@@ -60,7 +60,7 @@
       "approval": "The owner's merge of the PR that adds this record",
       "files": {
         "docs/requirements/requirements.md": "9977fb6df428c0e16825e143e47d0f623ae7ad71fcd09440256f3999d9b767ca",
-        "docs/requirements/carry-over.md": "4335dd434174486919d826546caceffa11531609fbf1d3bbcaab0bd91c319d78",
+        "docs/requirements/carry-over.md": "5a071af96cfe16c1851c4b30894202e5de55efc10474922e346517dc0df301fb",
         "docs/requirements/clarifications-log.md": "48955394f2f236c53a8acb3d415388722a9c24613196722659d18ece7487419a",
         "docs/sdd/SDD.md": "e704458688e590419316cb2c6a30e917b0f748f513233d79ca5563235e56a1ba",
         "docs/sdd/command-map.md": "8e4fe24e4dc7a0af7e4e3d939877d18dcf6b0c5252006f1ee1af85e944970d30",
