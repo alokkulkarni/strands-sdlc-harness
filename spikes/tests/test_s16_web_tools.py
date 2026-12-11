@@ -83,6 +83,13 @@ def test_fetch_goes_through_the_web_route_with_get_only(workspace, build, web):
         "http://worker/internal",
         "http://[::1]/",
         "http://10.0.0.5/",
+        "http://127.1/",
+        "http://0x7f.0.0.1/",
+        "http://2130706433/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://[::ffff:a9fe:a9fe]/",
+        "http://[64:ff9b::a9fe:a9fe]/",
+        "http://100.64.0.1/",
     ],
 )
 def test_private_and_internal_addresses_are_refused(workspace, build, web, url):
