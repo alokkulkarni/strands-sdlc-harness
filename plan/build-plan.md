@@ -15,7 +15,7 @@ rule 24).
 
 ```text
 Layer 0  M00 spec review (this PR)
-Layer 1  M01 spike (Strands runtime questions S-01…S-10)
+Layer 1  M01 spike (Strands runtime questions S-01…S-14)
 Layer 2  M02 freeze, repository skeleton and CI
 Layer 3  M03 core schemas and carried content
 Layer 4  M04 state engine and CLI
@@ -33,20 +33,20 @@ Layer 11 M15 Kubernetes (needs M14)
 
 | ID | Delivers | Exit criteria | Mode |
 |----|----------|---------------|------|
-| M00 | This spec pack: requirements, carry-over, clarifications, SDD, ADRs, diagrams, CLAUDE.md | Owner answers Q-02…Q-08, accepts or changes P-01…P-04, approves the PR | interactive |
-| M01 | `docs/spikes/M01.md`: answers to S-01…S-10 with runnable spike code under `spikes/` | Each S-question passes or the SDD and ADRs are corrected in the same PR | interactive |
-| M02 | Freeze record (`spec-freeze.json`); uv workspace and console skeleton; lint, type, test, coverage and import-rule gates; Compose skeleton; CODEOWNERS; PR template | CI green on an empty feature; import rules fail a planted violation | unattended |
+| M00 | This spec pack: requirements, carry-over, command map, clarifications, SDD, ADRs, diagrams, CLAUDE.md | Owner answers Q-02…Q-09, accepts or changes P-01…P-07, approves the PR | interactive |
+| M01 | `docs/spikes/M01.md`: answers to S-01…S-14 with runnable spike code under `spikes/` | Each S-question passes or the SDD and ADRs are corrected in the same PR | interactive |
+| M02 | Freeze record (`spec-freeze.json`); uv workspace and console skeleton; lint, type, test, coverage and import-rule gates; Compose skeleton; CODEOWNERS, branch protection and the config App on this repository; the `proposer-not-approver` check | CI green on an empty feature; import rules fail a planted violation; a PR approved only by its proposer is refused | unattended |
 | M03 | `sdlc_core`: Pydantic schemas from sdlc-harness JSON Schemas, loaders for definitions and governance, profiles, gate catalogue; content copied: agents, 63 skills, profiles, governance (+ `strands` bindings, `build-hosts.yaml`), fixtures, `code-intel`, `model-tasks` | Every sdlc-harness fixture's `.harness/` files validate; every agent and skill loads; ≥85% coverage | unattended |
 | M04 | `sdlc_state` and `sdlc_cli`: change IDs, state branch, plan DAG, leases, clarifications, freeze, verdicts, gates, gate verify, evidence, audit chain, run records | sdlc-harness CLI cases ported for these commands pass; three-level branching on a fixture repo | unattended |
 | M05 | `sdlc_policy`: Cedar compiler and golden bundles; the plugin; ported rules; fail-closed; interrupts; stop rules (with fake events) | Parity table: every ported hook case passes as a tool-call case; fault injection denies | unattended |
-| M06 | `sdlc_runtime` and `sdlc_tools`: agent builder, gateway model, Docker sandbox, sessions, typed tools | One node (spec-author on `sample-java-service`) runs end to end from `sdlc run --node`, through the gateway, in a container, with an audit chain | interactive |
-| M07 | `sdlc_worker` and `sdlc_api`: run slots, container lifecycle, worktrees, resume, events, OIDC with Dex, role matrix, REST; identity ADR (replaces sdlc-harness ADR-0016) | Kill-and-resume tests; role matrix test covers every route | unattended |
+| M06 | `sdlc_runtime` and `sdlc_tools`: agent builder, adapters, gateway model, hardened run sandbox, git boundary, sessions, typed tools, budgets; prompts rewritten to the command map | One node (spec-author on `sample-java-service`) runs end to end in local mode (`sdlc run --node --local`), through the gateway, in a hardened container, with an audit chain; sandbox and git-boundary tests green | interactive |
+| M07 | `sdlc_worker` and `sdlc_api`: run slots, derived queue, container lifecycle, per-run gateway keys, secret store, idempotent typed tools, resume, events, OIDC with Dex, CLI device flow, role matrix, REST; identity ADR (replaces sdlc-harness ADR-0016); warm-pool decision | Kill-and-resume tests (no repeated push, PR or merge); role matrix test covers every route; out-of-grant gateway call refused | unattended |
 | M08 | Console I: changes, change, run (live and replay), inbox, clarifications, repositories, start change | Playwright journeys for each page; axe clean; WCAG 2.2 AA keyboard pass | unattended |
 | M09 | Console II: registry views and editors for agents, skills, MCP, models, permissions, profiles → PRs; CI for configuration PRs | A skill, an agent and a permission change each go from editor to merged PR to first use | interactive |
-| M10 | Eval runner on Strands (runs, pass rate, two-thirds rule, budgets, trace graders); carried cases; greenfield end-to-end on `sample-java-service` and `sample-react-web`; nightly | Every agent meets its threshold; a full greenfield change merges on the fixture repo | interactive |
+| M10 | Eval runner on Strands (runs, pass rate, two-thirds rule, budgets, trace graders); carried cases; delivery sandbox; greenfield end-to-end on `sample-java-service` and `sample-react-web`; nightly | Every rewritten agent meets its carried threshold; a full greenfield change, delivery check included, merges on the fixture repo | interactive |
 | M11 | Brownfield: reverse engineering with `code-intel`, as-is docs, rules register, characterisation, migration and upgrade on the legacy fixtures | Carried RE and MIG acceptance on `sample-java-service-legacy`, `sample-monolith-dotnet`, `sample-legacy-cobol` | unattended |
 | M12 | Regulated profile: attestation, evidence pack, audit shipping, model-risk checks, trace view | Regulated change cannot merge without approvals; tampered audit detected | unattended |
-| M13 | One squad end to end: squad file, Jira features through the Jira MCP server, Actions entry point, budgets and WIP | A Jira feature goes to a merged PR started from a label | interactive |
+| M13 | One squad end to end: squad file, intents, Jira features through the Jira MCP server, Actions entry point on a self-hosted runner, budgets and WIP | A Jira feature goes to a merged PR started from a label; a fork's label is refused | interactive |
 | M14 | Pilot 0.1: versioned images and packages, release notes, onboarding guide, pilot runbook; decision on sdlc-harness (Q-02) | Pilot squad onboards a repository in under 10 minutes (NFR-005) | interactive |
 | M15 | Kubernetes: Helm chart, runs as Jobs, custom sandbox in the Job's pod (own ADR) | The M10 end-to-end passes on a kind cluster | unattended |
 
@@ -54,28 +54,39 @@ Layer 11 M15 Kubernetes (needs M14)
 
 | Requirements | Milestones |
 |--------------|------------|
-| REQ-RUN-001…003 | M01 (spike), M06 |
-| REQ-RUN-004, 005 | M01, M06, M07 (lifecycle), M15 (Kubernetes) |
-| REQ-RUN-006 | M01, M06 |
-| REQ-RUN-007, 008 | M06, M07 |
-| REQ-RUN-009…013 | M07, M13 (REQ-RUN-011 Actions entry point) |
+| REQ-RUN-001…003, 006, 008 | M01 (spike), M06 |
+| REQ-RUN-004, 007 | M01, M06, M07 (lifecycle), M15 (Kubernetes) |
+| REQ-RUN-005 | later (Q-05) |
+| REQ-RUN-009, 010, 012, 015 | M07 |
+| REQ-RUN-011 | M07 (console, CLI), M13 (Actions) |
+| REQ-RUN-013 | M06 (policy), M07 (gateway key) |
+| REQ-RUN-014 | M06 (rewrite), M10 (eval parity) |
+| REQ-RUN-016 | M01 (S-12), M10 |
 | REQ-POL-001…007 | M05, M06 (wired into the runtime) |
-| REQ-POL-008 | M09 |
+| REQ-POL-008 | M02 (check), M09 (editors) |
 | REQ-STA-001…004 | M03 (schemas), M04 |
-| REQ-APR-001…004 | M04 (merge rules), M05 (no agent approval), M07 (identity), M08 (inbox) |
+| REQ-STA-005 | M07 |
+| REQ-APR-001…004 | M02 (branch protection), M04 (merge rules), M05 (no agent approval), M07 (identity), M08 (inbox) |
+| REQ-SEC-007, 008 | M07 |
 | REQ-CON-001 | M07 |
 | REQ-CON-002…006, 011 | M08 |
 | REQ-CON-007…009 | M09 |
-| REQ-CON-010 | M12 |
-| Carried ORC | M04, M06, M07 |
+| REQ-CON-010 | M12 (trace), M13 (squad) |
+| NFR-012 | M01, every Strands upgrade |
+| NFR-013 | M07 |
+| NFR-014 | M08 |
+| NFR-015 | M06, M07 |
+| NFR-016 | M15 |
+| Carried ORC | M04, M06, M07 (ORC-009: later) |
 | Carried AGT | M03 (content), M06, M10 |
+| Carried PLT-007 | M02 (Compose skeleton), M07 |
 | Carried MDL, MCP | M03 (registers), M06 (runtime), M07 (gateway keys), M13 (Jira) |
 | Carried RE, MIG, DOC | M11 |
 | Carried GOV, SEC, OBS | M04, M05, M12 |
 | Carried QA | M02 (gates), M10 (evals) |
 | Carried DST | M14 |
 | Carried SQD | M13 |
-| NFR-012…015 | M01, M07, M08, M06 |
+| Carried NFR-001…011 | M02 (007), M06 (006), M07 (004, 008, 011), M08 (009), M11 (003), M12 (002, 010), M14 (001, 005) |
 
 ## 4. Progress
 

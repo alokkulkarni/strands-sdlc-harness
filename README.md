@@ -18,6 +18,7 @@ Code and GitHub Copilot are not used.
 |----------|---------------|
 | [Requirements](docs/requirements/requirements.md) | New and changed requirements: runtime, policy, state, approvals, console |
 | [Carry-over](docs/requirements/carry-over.md) | Every sdlc-harness requirement and what happens to it here |
+| [Command map](docs/sdd/command-map.md) | Every sdlc-harness agent command and the typed tool or sandbox command that replaces it |
 | [Clarifications log](docs/requirements/clarifications-log.md) | Owner decisions, proposals to confirm, open questions |
 | [SDD](docs/sdd/SDD.md) | The design, with the carried sdlc-harness sections in `docs/sdd/carried/` |
 | [ADRs](docs/adr/README.md) | Decisions, new and carried |

@@ -46,9 +46,9 @@ Built spec-first and test-first from the frozen design in this repo. These rules
 23. Update docs, ADRs and `plan/build-plan.md` progress in the same PR as the code.
 
 ## Review before every PR
-24. Run critic and validator subagents in fresh contexts on the diff (rubrics in
-    `definitions/agents/sdlc-core/`). Map diff → REQ IDs. Fix every blocker and major
-    before opening the PR; list the rest in it.
+24. Run critic and validator subagents in fresh contexts on the diff (rubrics: `critic.md`,
+    `validator.md` in `definitions/agents/sdlc-core/`; before M03, the same files in sdlc-harness).
+    Map diff → REQ IDs. Fix every blocker and major before opening the PR; list the rest in it.
 
 ## Commands
 `uv sync` · `uv run pytest` · `uv run ruff check` · `uv run mypy` · `pnpm -C console test`
