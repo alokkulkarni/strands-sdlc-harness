@@ -15,6 +15,13 @@ from strands.sandbox.docker import DockerSandbox
 RUN_IMAGE = "alpine:3.20"
 PROXY_IMAGE = "python:3.12-alpine"
 RUN_USER = "10001:10001"
+# The run container's hardening (REQ-RUN-004), shared by every container a run starts (S-06, S-11).
+HARDENED_FLAGS = (
+    "--user", RUN_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+    "--read-only", "--tmpfs", "/tmp:rw,size=64m",
+    "--pids-limit", "128", "--memory", "512m", "--cpus", "1",
+    "-e", "HOME=/tmp",
+)  # fmt: skip
 
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -45,11 +52,8 @@ class RunContainer:
         docker("network", "connect", "--alias", "proxy", self.network, self.proxy)
         mount = f"{self.worktree}:/workspace" + (":ro" if self._read_only else "")
         docker(
-            "run", "-d", "--name", self.name, "--network", self.network,
-            "--user", RUN_USER, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--read-only", "--tmpfs", "/tmp:rw,size=64m",
-            "--pids-limit", "128", "--memory", "512m", "--cpus", "1",
-            "-e", "HOME=/tmp", "-e", "https_proxy=http://proxy:3128", "-e", "http_proxy=http://proxy:3128",
+            "run", "-d", "--name", self.name, "--network", self.network, *HARDENED_FLAGS,
+            "-e", "https_proxy=http://proxy:3128", "-e", "http_proxy=http://proxy:3128",
             "-v", mount, "-w", "/workspace",
             RUN_IMAGE, "sleep", "infinity",
         )  # fmt: skip
