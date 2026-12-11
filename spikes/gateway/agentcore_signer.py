@@ -8,7 +8,9 @@ and streams the answer back unchanged. Only ``/inference/`` paths are forwarded.
 The router may serve a different model than the alias names (a rule, or a fallback). LiteLLM overwrites the
 answer's ``model`` with the alias, so the hop copies the served model into ``x-harness-served-model``
 (LiteLLM passes provider headers on as ``llm_provider-…``): from the JSON body, or from a stream's first
-``message_start`` event, read before the headers are sent.
+``message_start`` event, read before the headers are sent. It also reports the provider that served the call in
+``x-harness-served-provider``, from the message id: Bedrock's ids start ``msg_bdrk_``, the Anthropic API's ``msg_``.
+(The model name cannot tell them apart. The id prefix is a provider convention, not a contract: recorded as such.)
 
 Environment: AGENTCORE_GATEWAY_URL (https://<id>.gateway.bedrock-agentcore.<region>.amazonaws.com), AWS_REGION.
 """
@@ -65,12 +67,15 @@ class Handler(BaseHTTPRequestHandler):
                 break
             head += more
         served = served_model(head)
+        provider = served_provider(head)
         self.send_response(response.status)
         for key, value in response.getheaders():
             if key.lower() not in ("connection", "transfer-encoding", "content-length", "keep-alive"):
                 self.send_header(key, value)
         if served:
             self.send_header("x-harness-served-model", served)
+        if provider:
+            self.send_header("x-harness-served-provider", provider)
         self.end_headers()
         self.wfile.write(head)
         self.wfile.flush()
@@ -81,6 +86,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 MODEL = re.compile(rb'"model"\s*:\s*"([^"]{1,200})"')
+MESSAGE_ID = re.compile(rb'"id"\s*:\s*"(msg_[A-Za-z0-9_]{1,200})"')
 SAFE = re.compile(r"[A-Za-z0-9._:/@-]{1,200}")
 
 
@@ -95,6 +101,14 @@ def served_model(head: bytes) -> str | None:
         value = found.group(1).decode(errors="replace") if found else None
     # Never echo provider text into a header unless it is a plain model id (no CR/LF, no header injection).
     return value if isinstance(value, str) and SAFE.fullmatch(value) else None
+
+
+def served_provider(head: bytes) -> str | None:
+    """bedrock or anthropic, from the first message id in the answer; None when there is none."""
+    found = MESSAGE_ID.search(head)
+    if not found:
+        return None
+    return "bedrock" if found.group(1).startswith(b"msg_bdrk_") else "anthropic"
 
 
 if __name__ == "__main__":
