@@ -59,10 +59,12 @@ words are the decision. Where the author chose details (marked *author's choice*
 
 ## Decisions for M02 (2026-12-11; D-37…D-40)
 
+The owner's answers of 2026-12-11. Where the author chose details (marked *author's choice*), the owner can change them.
+
 | ID | Decision | Supersedes or excepts | Binds |
 |----|----------|-----------------------|-------|
-| D-37 | Branch protection on this repository's `main`: a PR is required, the CI gates and `proposer-not-approver` must pass, no force-push or deletion, and the rules apply to admins. No approving review is required while the owner is the only maintainer; it rises to one when a second maintainer joins. | Excepts a required approving review on this repository while it has one maintainer | plan/build-plan.md (M02), SDD §11.3 |
-| D-38 | The owner creates and installs the config App from a checklist written in M02; its private key is stored only when M07 needs it. | — | SDD §11.3, plan/build-plan.md (M02, M07) |
+| D-37 | Branch protection on this repository's `main`: a PR is required, the CI gates and `proposer-not-approver` must pass, and the rules apply to admins (*author's choice:* no force-push or deletion). No approving review is required while the owner is the only maintainer, except that REQ-POL-008 stays strict: a PR that changes `definitions/` or `governance/`, and a config-App PR, needs an approving review from someone other than its proposer, which `proposer-not-approver` enforces. The required review rises to one on every PR when a second maintainer joins. | Excepts a required approving review on this repository's other PRs while it has one maintainer | plan/build-plan.md (M02), SDD §11.3, REQ-POL-008 |
+| D-38 | The owner creates the config App from a checklist (*author's choice:* installed on this repository only, checklist written in M02, its private key stored only when M07 needs it). | — | SDD §11.3, plan/build-plan.md (M02, M07) |
 | D-39 | M02 enforces the import rule "`strands` only in `sdlc_runtime`" with import-linter. "`.harness/` writes only in `sdlc_state`" is enforced in M04 and "credentials only in `sdlc_worker` and `sdlc_api`" in M07, each when its code exists. | — | SDD §5, plan/build-plan.md (M02, M04, M07) |
 | D-40 | The first freeze record (F-001) freezes `requirements.md`, `carry-over.md`, `clarifications-log.md`, `SDD.md`, `command-map.md`, `docs/sdd/carried/` and every ADR, carried ones included; the ADRs become Accepted. `plan/build-plan.md` and the diagrams stay editable. | — | `docs/requirements/spec-freeze.json`, CLAUDE.md rule 5 |
 

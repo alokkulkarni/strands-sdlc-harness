@@ -15,7 +15,7 @@ sdlc-harness. The behaviour of the agents, the phases, the gates, the profiles a
 from sdlc-harness unchanged except where `carry-over.md` says otherwise; this document does not restate it. The
 carried sdlc-harness SDD sections are in `docs/sdd/carried/` (prefix `SH-`, commit `21adf8c`).
 
-Marker: **(M01)** — depends on a spike question in §17, confirmed or corrected before the M02 freeze. The proposals
+Marker: **(M01)** — depended on a spike question in §17; each was confirmed or corrected by M01 before the freeze. The proposals
 P-01…P-07 are decided (D-12, D-13); where this document rests on one, it cites the proposal and the decision.
 
 **Strands facts used here** come from the Strands documentation, read on 2026-12-11: the harness overview and
@@ -648,8 +648,9 @@ REST under `/api/v1`, JSON bodies validated by the shared Pydantic models; event
 An editor sends a proposal; the API validates it with the loaders the runtime uses, renders the diff, creates a branch
 `config/<kind>-<slug>` with the **config App** (a GitHub App installed only on this repository), commits with the
 person as co-author and a `Proposed-by: <login>` trailer, and opens a PR. CI runs schema checks, compiles the policy
-bundle, runs the changed agents' evals, and runs the required `proposer-not-approver` check, which fails while the only
-approving reviews are by the proposer. CODEOWNERS names maintainers for definitions and platform-admins for
+bundle, runs the changed agents' evals, and runs the required `proposer-not-approver` check, which fails until someone
+other than the proposer approves. The check treats every PR that changes `definitions/` or `governance/` the same way,
+its proposers being its author, its commit authors and any `Proposed-by` login (D-37). CODEOWNERS names maintainers for definitions and platform-admins for
 `governance/models.yaml` and `governance/mcp-registry.yaml` (REQ-POL-008, REQ-CON-007…009). Squad file edits go the
 same way to the onboarded repository.
 

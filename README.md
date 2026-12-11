@@ -8,7 +8,7 @@ The agents run on [Strands Agents](https://strandsagents.com/) (Python harness) 
 steered from a web console. The agent content, gates and state model are carried over from sdlc-harness; Claude
 Code and GitHub Copilot are not used.
 
-> **Status: design draft v0.1 (milestone M00).** Nothing is built yet. The spec is under review and not frozen.
+> **Status: spec v1.0, frozen by F-001 (milestone M02).** The M01 spike is done; the build starts in M02.
 
 ![Containers](docs/architecture/png/a02-containers.png)
 
@@ -19,7 +19,7 @@ Code and GitHub Copilot are not used.
 | [Requirements](docs/requirements/requirements.md) | New and changed requirements: runtime, policy, state, approvals, console |
 | [Carry-over](docs/requirements/carry-over.md) | Every sdlc-harness requirement and what happens to it here |
 | [Command map](docs/sdd/command-map.md) | Every sdlc-harness agent command and the typed tool or sandbox command that replaces it |
-| [Clarifications log](docs/requirements/clarifications-log.md) | Owner decisions, proposals to confirm, open questions |
+| [Clarifications log](docs/requirements/clarifications-log.md) | Owner decisions (D-11…) and the proposals they decided |
 | [SDD](docs/sdd/SDD.md) | The design, with the carried sdlc-harness sections in `docs/sdd/carried/` |
 | [ADRs](docs/adr/README.md) | Decisions, new and carried |
 | [Build plan](plan/build-plan.md) | Milestones M00–M15, their order and exit criteria |

@@ -3,7 +3,8 @@
 New decisions for this repository, then decisions carried from sdlc-harness.
 
 The ADRs were accepted by the first freeze record, F-001 (M02, D-40). Changing one needs a new ADR or a re-freeze
-(CLAUDE.md rule 5).
+(CLAUDE.md rule 5). Carried ADRs are Accepted here whatever their own status line says: it is
+sdlc-harness's record.
 
 | ADR | Decision | Status |
 |-----|----------|--------|
