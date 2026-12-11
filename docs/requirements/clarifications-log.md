@@ -35,6 +35,22 @@ binds the requirements, the SDD and the ADRs; changing one needs a new entry tha
 | D-21 | Public repositories have branch protection; private ones do not. For a private repository the harness enforces the gates itself (sdlc-harness's fallback), in the lite and smart profiles only; the regulated profile refuses it (answers Q-09). | ADR-0004, REQ-APR-005 |
 | D-22 | Long-term memory is kept per repository and agent role, in a durable store outside every repository; maintainers can view and delete entries in the console; no gate reads it. | ADR-0010, REQ-STA-006 |
 
+## Decisions during the M01 spike (2026-12-11; D-24…D-31)
+
+D-23 is logged by PR #3 (`feature/spec-d23`), which is not merged yet; this table continues after it. The owner's
+words are the decision. Where the author chose details (marked *author's choice*), the owner can change them.
+
+| ID | Decision | Supersedes or excepts | Binds |
+|----|----------|-----------------------|-------|
+| D-24 | In the smart profile, a call that Strands' risk classifier flags goes to a person; the approval echoes the call's digest. Strands' classifier only flags, it does not deny. | Supersedes the "no human tool-call approvals" part of D-20 | ADR-0005, ADR-0011, REQ-POL-010, SDD §9.4, diagram A04 |
+| D-25 | `web_search` is off in v1 until AgentCore web search is offered in `eu-west-2` (in the EU it is only in `eu-west-1`; the owner declined `eu-west-1` and third-party search). When it is turned on, it is the harness's AgentCore web search, run in the worker through the egress proxy. `web_fetch` stays on. | Excepts D-13 (and REQ-RUN-003) for `web_search` only | ADR-0010, REQ-RUN-003, SDD §6.2, §9.6 |
+| D-26 | Repositories with git submodules are allowed in v1. Declared submodules are cloned by the worker into its own git directory and never entered by git in the worktree; undeclared gitlinks and nested repositories are still refused. | Replaces the S-13 spike's refusal of every gitlink | SDD §6.6, carried REQ-ORC-009 |
+| D-27 | Model routing uses the Amazon Bedrock AgentCore Gateway (inference targets and rules, the "model router") **behind** the LiteLLM gateway. Agents still call LiteLLM with `harness/<alias>`; LiteLLM keeps per-run keys, budgets, tags and MCP grants; its routes go to AgentCore, whose rules pick the model for each task alias, with fallback. | Extends D-09 (the gateway is LiteLLM plus AgentCore) | ADR-0009, REQ-MDL-001, REQ-MDL-003, SDD §12 |
+| D-28 | A person can override the model per run (in the run request) and per agent (in the squad file), only to models the profile and the run key allow, and the override is audited. Overrides are pins: `harness/pin/<model>` aliases, never provider model IDs. | — | ADR-0009, REQ-MDL-001, SDD §12, CLAUDE.md rule 17 |
+| D-29 | The Anthropic API is a second provider, through the router's `anthropic` target (AgentCore's Anthropic connector; the key is in the AgentCore token vault, stored by the owner). It is reached **by pin only** (`harness/pin/anthropic/<model>`), never in a rule's fallback chain, because it processes outside `eu-west-2`. | Excepts NFR-008's default per pin binding | ADR-0009, REQ-MDL-002, NFR-008, SDD §12 |
+| D-30 | Bedrock offers Claude Fable 5.2 only as a global cross-region profile. It is allowed in pins and in routed chains, and stays **first** for `harness/reasoning` (owner confirmed knowing reasoning traffic may then be processed outside the EU). Every other Bedrock model stays on an EU profile unless a new decision says otherwise. | Excepts NFR-008's default for that model | ADR-0009, NFR-008, SDD §12 |
+| D-31 | Routed tasks use Claude Opus 5.5 and Fable 5.2 for reasoning and complex coding, with a new alias `harness/coding`; people override with pins (D-28). While the account cannot invoke Claude 5.x on Bedrock (agreement not yet available), the chains fall back to Claude 4.x. *Author's choice:* `harness/reasoning` = Fable 5.2 → Opus 5.5 → Sonnet 4.6; `harness/coding` = Opus 5.5 → Fable 5.2 → Sonnet 4.6 (the router allows two fallbacks). | — | ADR-0009, REQ-MDL-001, REQ-MDL-004, SDD §12 |
+
 ## Proposals from the spec author (decided at the M00 review, see D-12, D-13)
 
 | ID | Proposal | Why | Status |
