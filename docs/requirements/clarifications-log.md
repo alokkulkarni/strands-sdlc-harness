@@ -8,7 +8,7 @@ status: Draft v0.1 — not frozen
 Decisions the owner (@alokkulkarni) made before the spec, and the questions still open. A decision here
 binds the requirements, the SDD and the ADRs; changing one needs a new entry that supersedes it.
 
-## Decisions (2026-12-11; D-12…D-22 from the PR #1 review)
+## Decisions (2026-12-11; D-12…D-22 from the PR #1 review, D-23 from the PR #2 work)
 
 | ID | Decision | Binds |
 |----|----------|-------|
@@ -34,6 +34,7 @@ binds the requirements, the SDD and the ADRs; changing one needs a new entry tha
 | D-20 | Three profiles: lite and regulated pause risky tool calls for a person; a new **smart** profile lets Strands' risk classifier decide instead, with no human tool-call approvals (answers Q-08). GitHub reviews stay the approvals of record in every profile (D-05). | ADR-0011, REQ-POL-005, REQ-POL-010 |
 | D-21 | Public repositories have branch protection; private ones do not. For a private repository the harness enforces the gates itself (sdlc-harness's fallback), in the lite and smart profiles only; the regulated profile refuses it (answers Q-09). | ADR-0004, REQ-APR-005 |
 | D-22 | Long-term memory is kept per repository and agent role, in a durable store outside every repository; maintainers can view and delete entries in the console; no gate reads it. | ADR-0010, REQ-STA-006 |
+| D-23 | The smart profile keeps lite's gates, thresholds, merge policy and evidence; only the step-4 decider differs: Strands' risk classifier instead of a person, its decisions audited with its model and reason. Answered in chat on 2026-12-11, while D-12…D-22 were being applied (before PR #2 opened); no Q number. | ADR-0011, REQ-POL-010 |
 
 ## Decisions during the M01 spike (2026-12-11; D-24…D-36)
 
@@ -71,4 +72,4 @@ words are the decision. Where the author chose details (marked *author's choice*
 ## Open questions
 
 None. Q-01…Q-09 are answered by D-11 and D-14…D-21; the follow-ups on Q-04, Q-08 and Q-09 and the memory scope were
-answered in chat on 2026-12-11 and are part of D-16, D-20, D-21 and D-22.
+answered in chat on 2026-12-11 and are part of D-16, D-20, D-21 and D-22; how smart's gates relate to lite's is D-23.
