@@ -90,3 +90,4 @@ name = "Only sdlc_runtime imports strands"
 type = "forbidden"
 source_modules = ["sdlc_core", "sdlc_state", "sdlc_policy", "sdlc_tools", "sdlc_worker", "sdlc_api", "sdlc_cli"]
 forbidden_modules = ["strands", "strands_harness"]
+allow_indirect_imports = true  # SDD §5 limits who imports strands; the worker builds agents through sdlc_runtime
