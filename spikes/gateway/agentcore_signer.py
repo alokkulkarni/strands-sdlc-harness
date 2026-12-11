@@ -3,7 +3,8 @@
 LiteLLM can sign Bedrock calls but not calls to an AgentCore Gateway's ``/inference`` endpoint, and the gateway
 is set to ``AWS_IAM`` inbound auth (never ``NONE``). This hop listens only on the compose network, drops the
 caller's credentials headers, signs each request for ``bedrock-agentcore`` with the gateway stack's AWS identity,
-and streams the answer back unchanged. Only ``/inference/`` paths are forwarded.
+and streams the answer back unchanged. Only plain ``/inference/…`` paths are forwarded: every segment a plain
+name, so no ``.`` or ``..`` segment, percent escape, empty segment or query can reach another path upstream.
 
 The router may serve a different model than the alias names (a rule, or a fallback). LiteLLM overwrites the
 answer's ``model`` with the alias, so the hop copies the served model into ``x-harness-served-model``
@@ -30,6 +31,7 @@ from botocore.awsrequest import AWSRequest
 
 UPSTREAM = urlsplit(os.environ["AGENTCORE_GATEWAY_URL"])
 REGION = os.environ.get("AWS_REGION", "eu-west-2")
+INFERENCE_PATH = re.compile(r"/inference(?:/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){1,8}")
 FORWARD = ("content-type", "accept", "anthropic-version", "anthropic-beta", "traceparent", "tracestate")
 SESSION = boto3.Session()
 
@@ -47,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
         self._forward()
 
     def _forward(self) -> None:
-        if not self.path.startswith("/inference/"):
+        if not INFERENCE_PATH.fullmatch(self.path):
             self.send_error(404, "only /inference/ is forwarded")
             return
         length = int(self.headers.get("content-length") or 0)
