@@ -17,7 +17,9 @@ Anthropic API as a second provider (D-29), Claude Fable 5.2 through Bedrock's gl
 
 ## Decision
 - Agents name aliases (`harness/<alias>`): the carried role aliases. Each alias has one `strands` binding, which
-  names a task route (`harness/fast`, `harness/reasoning`, `harness/coding`, `harness/policy-classifier`) (D-32).
+  names a task route (`harness/fast`, `harness/reasoning`, `harness/coding`, `harness/policy-classifier`, and
+  `harness/bounded` for the bounded-task aliases) (D-32, D-41). The per-tool bindings go, so `governance/models.yaml`
+  becomes version 2 (D-45).
 - The gateway is LiteLLM with the Amazon Bedrock AgentCore Gateway behind it (D-27). LiteLLM keeps per-run keys,
   budgets, tags and MCP grants; each task route goes, through a SigV4 signing hop, to an AgentCore rule that picks
   the model and falls back down a chain of at most three models. Chains use Bedrock EU profiles, except Fable 5.2,
