@@ -90,6 +90,9 @@ def test_fetch_goes_through_the_web_route_with_get_only(workspace, build, web):
         "http://[::ffff:a9fe:a9fe]/",
         "http://[64:ff9b::a9fe:a9fe]/",
         "http://100.64.0.1/",
+        "http://[::127.0.0.1]/",
+        "http://[::ffff:0:7f00:1]/",
+        "http://8.8.8.8/",
     ],
 )
 def test_private_and_internal_addresses_are_refused(workspace, build, web, url):

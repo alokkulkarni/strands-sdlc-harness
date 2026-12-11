@@ -46,16 +46,15 @@ def check_url(url: str) -> Decision:
     host = parts.hostname.lower().rstrip(".")
     if host in INTERNAL_NAMES or host.endswith(INTERNAL_SUFFIXES) or "." not in host and ":" not in host:
         return Decision(False, "internal destination")
-    ip = _as_ip(host)
-    if ip is None:
-        return Decision(True, "public name; the proxy resolves and checks it")
-    if not ip.is_global:  # allowlist: only globally routable addresses
-        return Decision(False, "private address")
-    return Decision(True, "public address")
+    if _as_ip(host) is not None:
+        # Public web pages are addressed by name; refusing every IP spelling (dotted, hex, decimal,
+        # IPv4-mapped/compatible/translated IPv6) removes parser differentials with the resolver.
+        return Decision(False, "IP-literal hosts are refused")
+    return Decision(True, "public name; the proxy resolves and checks it")
 
 
 def _as_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """The address a host denotes when it is any spelling of an IP (``127.1``, ``0x7f.1``, mapped IPv6)."""
+    """The address a host denotes when it is any spelling of an IP (``127.1``, ``0x7f.1``, any IPv6)."""
     try:
         ip = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
@@ -63,12 +62,6 @@ def _as_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
             ip = ipaddress.ip_address(socket.inet_aton(host))  # the forms the C resolver accepts
         except OSError:
             return None
-    if isinstance(ip, ipaddress.IPv6Address):
-        embedded = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
-        if embedded is not None:
-            return embedded
-        if ip in ipaddress.ip_network("64:ff9b::/96"):  # NAT64
-            return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return ip
 
 
