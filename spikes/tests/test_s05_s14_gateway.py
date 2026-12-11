@@ -143,6 +143,63 @@ def test_the_budget_stops_the_key(broker):
     assert outcomes[-1] == "budget", outcomes
 
 
+BURST = 8
+
+
+def _burst(key: str, max_tokens: int | None) -> list[tuple[int, str]]:
+    """Send BURST calls at once with the run's key (a squad's agents share it), straight to the gateway."""
+    import urllib.error
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+
+    body = {"model": "harness/mock", "messages": [{"role": "user", "content": "hi"}]}
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
+
+    def call(_: int) -> tuple[int, str]:
+        request = urllib.request.Request(
+            f"{GATEWAY}/v1/chat/completions", data=json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        )  # fmt: skip
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status, ""
+        except urllib.error.HTTPError as error:
+            return error.code, error.read().decode()
+
+    with ThreadPoolExecutor(BURST) as pool:
+        return list(pool.map(call, range(BURST)))
+
+
+def test_a_burst_is_held_by_reservations_and_some_refusals_are_spurious(broker):
+    """LiteLLM reserves each in-flight call's worst-case cost (from max_tokens) against the key's budget. A burst
+    therefore overshoots by at most one call, like spaced calls; but a call is refused while recorded spend is still
+    under budget (a 422 budget_exceeded that is only the other calls' reservations)."""
+    key = broker.mint("run-burst", models=["harness/mock"], max_budget=0.005)  # one call costs about 0.003
+    try:
+        burst = _burst(key, max_tokens=None)  # no max_tokens: the route's default, a large reservation
+        admitted = [code for code, _ in burst if code == 200]
+        spend = wait_for(lambda: (s := broker.key_spend(key)) >= 0.0027 * len(admitted) and s, timeout=60)
+    finally:
+        broker.revoke(key)
+    refused = [text for code, text in burst if code != 200]
+    print("S-14 burst: admitted", len(admitted), "of", BURST, "spend", spend)
+    assert all("budget_exceeded" in text for text in refused), refused
+    assert refused, "expected the reservations to refuse part of the burst"
+    assert spend <= 0.005 + 0.003 + 1e-9, spend  # at most one call over, not the calls in flight
+    assert spend < 0.005 * len(burst), spend
+
+
+def test_a_burst_with_a_small_max_tokens_is_admitted(broker):
+    """The control: the same burst with max_tokens=10 reserves little, so every call is admitted."""
+    key = broker.mint("run-burst-small", models=["harness/mock"], max_budget=0.05)
+    try:
+        burst = _burst(key, max_tokens=10)
+    finally:
+        broker.revoke(key)
+    assert [code for code, _ in burst] == [200] * BURST, burst
+
+
 def test_a_revoked_key_is_dead(broker):
     from strands import Agent
 
