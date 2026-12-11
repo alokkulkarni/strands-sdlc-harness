@@ -81,3 +81,60 @@ def test_a_post_is_forwarded_with_its_body(hop: str) -> None:
     urllib.request.urlopen(request, timeout=10).read()
     method, _, body, _ = _Upstream.sent[-1]
     assert (method, body) == ("POST", payload)
+
+
+def _raw(hop: str, method: str, path: str, headers: dict[str, str] | None = None) -> int:
+    """Send ``path`` exactly as given (urllib could normalise it) and return the status."""
+    import http.client
+    from urllib.parse import urlsplit
+
+    conn = http.client.HTTPConnection(urlsplit(hop).netloc, timeout=10)
+    conn.request(method, path, headers=headers or {})
+    status = conn.getresponse().status
+    conn.close()
+    return status
+
+
+@pytest.mark.parametrize("path", ["/", "/v1/messages", "/inference", "/inferencex/v1/models", "/admin/inference/"])
+def test_only_inference_paths_are_forwarded(hop: str, path: str) -> None:
+    assert _raw(hop, "GET", path) == 404
+    assert _Upstream.sent == []
+
+
+@pytest.mark.parametrize("path", [
+    "/inference/../admin",
+    "/inference/v1/../../admin",
+    "/inference/%2e%2e/admin",
+    "/inference/%2E%2E/admin",
+    "/inference/.%2e/admin",
+    "/inference//admin",
+    "/inference/./v1/models",
+])
+def test_a_path_that_leaves_or_disguises_inference_is_refused(hop: str, path: str) -> None:
+    assert _raw(hop, "GET", path) == 404, path
+    assert _Upstream.sent == [], _Upstream.sent
+
+
+def test_the_callers_credentials_never_go_upstream(hop: str) -> None:
+    caller = {"authorization": "Bearer caller-key", "x-api-key": "caller-key", "cookie": "s=caller-key",
+              "x-amz-security-token": "caller-token", "x-amz-date": "20000101T000000Z", "traceparent": "00-" + "1" * 32
+              + "-" + "2" * 16 + "-01"}
+    assert _raw(hop, "GET", "/inference/v1/models", caller) == 200
+    _, _, _, headers = _Upstream.sent[-1]
+    sent = {k.lower(): v for k, v in headers.items()}
+    assert "caller-key" not in repr(sent) and "caller-token" not in repr(sent), sent
+    assert sent["authorization"].startswith("AWS4-HMAC-SHA256 "), sent["authorization"]
+    assert "cookie" not in sent and "x-api-key" not in sent
+    assert sent["traceparent"] == caller["traceparent"]  # what the hop does forward still goes
+
+
+@pytest.mark.parametrize("model", ["m\r\nx-injected: 1", "m x", "m;y", "m" * 201, ""])
+def test_a_served_model_that_is_not_a_plain_id_is_not_echoed(hop: str, model: str) -> None:  # hop: env set
+    import json as _json
+
+    spec = importlib.util.spec_from_file_location("agentcore_signer_guard", SIGNER)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.served_model(_json.dumps({"model": model}).encode()) is None
+    assert module.served_model(b'event: message_start\ndata: {"model":"' + model.encode() + b'"}') is None
