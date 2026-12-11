@@ -96,6 +96,16 @@ def refused(key: str, alias: str) -> bool:
     return False
 
 
+def test_the_runtime_sees_the_model_that_served_a_routed_call(key):
+    """The gateway prices by alias; the runtime learns the served model from the signer's header (S-19)."""
+    model = GatewayModel("harness/fast", base_url=GATEWAY, key=key, run_id="run-real", agent_id="a", max_tokens=16)
+    Agent(model=model, callback_handler=None)("Reply with the word OK.")
+    served = model.wait_served(timeout=10)
+    assert served is not None and served.alias == "harness/fast"
+    assert served.provider == "bedrock"
+    assert base_name(served.model) in {base_name(m) for m in CHAIN["harness/fast"]}, served
+
+
 @pytest.mark.parametrize("alias", sorted(RULES["litellm_aliases"]))
 def test_each_task_alias_is_served_by_a_model_in_its_rule_chain(key, alias):
     _, headers = chat(key, alias)

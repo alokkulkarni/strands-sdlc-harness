@@ -143,6 +143,22 @@ def test_the_budget_stops_the_key(broker):
     assert outcomes[-1] == "budget", outcomes
 
 
+def test_the_model_reports_what_served_each_call_after_the_call(broker):
+    """S-19: LiteLLM passes the gateway's response headers to a per-call logging callback, which runs after
+    Strands' AfterModelCallEvent (no inline hook carries them), so the runtime waits for it, never assumes it."""
+    from strands import Agent
+
+    key = broker.mint("run-served", models=["harness/mock"], max_budget=1.0)
+    model = GatewayModel("harness/mock", base_url=GATEWAY, key=key, run_id="run-served", agent_id="a")
+    try:
+        Agent(model=model, callback_handler=None)("hi")
+        served = model.wait_served(timeout=5)
+    finally:
+        broker.revoke(key)
+    assert served is not None
+    assert (served.alias, served.model, served.provider) == ("harness/mock", "openai/m01-mock", None)
+
+
 BURST = 8
 
 
