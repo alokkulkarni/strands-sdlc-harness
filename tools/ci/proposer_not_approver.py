@@ -5,9 +5,12 @@ A *strict* PR needs an approving review from someone who is not a proposer. A PR
 PRs), or was opened by a bot. A bot-opened PR that names no proposer is refused. Any other PR fails only when every
 approval is a proposer's; a PR with no approval is left to branch protection (D-37).
 
-Proposers are the PR's author, its commit authors and every ``Proposed-by`` login. Only approvals of the PR's head
-commit count, and each reviewer's latest decisive review wins: a comment changes nothing, a dismissal or a request
-for changes withdraws an approval. A PR too large for GitHub to list whole is refused rather than read in part.
+Proposers are the PR's author, its commit authors and every ``Proposed-by`` login; a strict PR with a commit that
+GitHub cannot link to an account is refused, since that author cannot be told apart from an approver. Only approvals
+of the PR's head commit count, and each reviewer's latest decisive review wins: a comment changes nothing, a dismissal
+or a request for changes withdraws an approval. The repository is public, so only people with a role on it (owner,
+member, collaborator) approve, and never a bot. A renamed file counts under its old path too. A PR too large for
+GitHub to list whole is refused rather than read in part.
 
 Run in CI with GITHUB_TOKEN, GITHUB_REPOSITORY and PR_NUMBER set; exits 1 when the PR is refused.
 """
@@ -25,6 +28,7 @@ from typing import Any
 
 TRAILER = re.compile(r"^proposed-by:[ \t]*([^\s<>]+)", re.IGNORECASE | re.MULTILINE)
 DECISIVE = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
+ROLES = {"OWNER", "MEMBER", "COLLABORATOR"}  # GitHub's author_association values for people with a role here
 STRICT_PATHS = ("definitions/", "governance/")
 PAGE = 100
 MAX_COMMITS = 250  # GitHub lists at most 250 commits of a PR
@@ -37,6 +41,7 @@ class Review:
     state: str
     order: int  # submission order (GitHub's review id grows with time)
     commit_id: str  # the commit the review was submitted on
+    association: str  # the reviewer's author_association with the repository
 
 
 def named_proposers(commit_messages: Iterable[str]) -> set[str]:
@@ -53,7 +58,11 @@ def approvers(reviews: Iterable[Review], head: str) -> set[str]:
     for review in sorted(reviews, key=lambda r: r.order):
         if review.state in DECISIVE:
             latest[review.login.lower()] = review
-    return {login for login, r in latest.items() if r.state == "APPROVED" and r.commit_id == head}
+    return {
+        login
+        for login, r in latest.items()
+        if r.state == "APPROVED" and r.commit_id == head and r.association in ROLES and not login.endswith("[bot]")
+    }
 
 
 def verdict(
@@ -64,6 +73,7 @@ def verdict(
     head: str,
     paths: Sequence[str],
     commit_logins: Sequence[str] = (),
+    unlinked_commits: bool = False,
 ) -> tuple[bool, str]:
     named = named_proposers(commit_messages)
     is_bot = author.lower().endswith("[bot]")
@@ -74,6 +84,8 @@ def verdict(
     others = approved - proposers
     strict = bool(named) or is_bot or any(path.startswith(STRICT_PATHS) for path in paths)
     if strict:
+        if unlinked_commits:
+            return False, "a commit's author is not linked to a GitHub account, so its proposers cannot all be named"
         if others:
             return True, f"approved by {', '.join(sorted(others))}, not a proposer"
         return False, "needs an approving review of the head commit from someone other than its proposers " + (
@@ -103,7 +115,7 @@ def check(get: Callable[[str], Any], repository: str, number: int) -> tuple[bool
     if len(commits) >= MAX_COMMITS or len(files) >= MAX_FILES:
         return False, f"the PR is too large to read whole ({MAX_COMMITS} commits or {MAX_FILES} files at most)"
     reviews = [
-        Review(r["user"]["login"], r["state"], r["id"], r.get("commit_id") or "")
+        Review(r["user"]["login"], r["state"], r["id"], r.get("commit_id") or "", r.get("author_association") or "")
         for r in fetch_all(get, f"{base}/reviews")
         if r["user"]
     ]
@@ -112,8 +124,9 @@ def check(get: Callable[[str], Any], repository: str, number: int) -> tuple[bool
         [c["commit"]["message"] for c in commits],
         reviews,
         head=pull["head"]["sha"],
-        paths=[f["filename"] for f in files],
+        paths=[path for f in files for path in (f["filename"], f.get("previous_filename")) if path],
         commit_logins=[c["author"]["login"] for c in commits if c.get("author")],
+        unlinked_commits=any(not c.get("author") for c in commits),
     )
 
 
