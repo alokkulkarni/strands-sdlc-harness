@@ -264,6 +264,7 @@ def test_a_burst_is_held_by_reservations_and_some_refusals_are_spurious(broker):
     print("S-14 burst: admitted", len(admitted), "of", BURST, "spend", spend)
     assert all("budget_exceeded" in text for text in refused), refused
     assert refused, "expected the reservations to refuse part of the burst"
+    assert admitted and spend > 0, (admitted, spend)  # spend arrived: a timeout (False) or nan fails here
     assert spend <= 0.005 + 0.003 + 1e-9, spend  # at most one call over, not the calls in flight
     assert spend < 0.005 * len(burst), spend
 
@@ -282,6 +283,7 @@ def test_a_burst_with_a_small_max_tokens_on_a_tight_budget_still_overshoots_by_a
         broker.revoke(key)
     print("S-14 burst, max_tokens=10, budget 0.005: admitted", len(admitted), "of", BURST, "spend", spend)
     assert all("budget_exceeded" in text for code, text in burst if code != 200), burst
+    assert admitted and spend > 0, (admitted, spend)
     assert spend <= 0.005 + 0.003 + 1e-9, (len(admitted), spend)
 
 

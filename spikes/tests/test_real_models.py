@@ -131,6 +131,7 @@ def test_a_burst_on_a_real_model_overshoots_its_budget_by_at_most_one_call(broke
         one = _spend_after(broker, probe, 1, 1e-9)
     finally:
         broker.revoke(probe)
+    assert one > 0, one  # a probe that never recorded spend would make every bound below vacuous
     budget = 2.5 * one
     key = broker.mint("run-real-burst", models=["harness/fast"], max_budget=budget)
     try:
@@ -141,6 +142,7 @@ def test_a_burst_on_a_real_model_overshoots_its_budget_by_at_most_one_call(broke
         broker.revoke(key)
     print(f"S-14 real burst: one call {one:.3g}, budget {budget:.3g}, admitted {codes.count(200)} of 8, spend {spend:.3g}")
     assert set(codes) <= {200, 422}, codes
+    assert codes.count(200) >= 1 and spend > 0, (codes, spend)
     assert codes.count(200) <= 3 and spend <= budget + 1.5 * one, (codes, spend)
 
 
