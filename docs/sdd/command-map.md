@@ -12,7 +12,7 @@ Every shell command an sdlc-harness agent may run, and what an agent here uses i
 - **typed tool**: run by the worker outside the sandbox, with credentials only the worker holds.
 - **sandbox shell**: allowed in the run sandbox by the agent's Cedar command grant; no credentials there.
 - **delivery sandbox (P-06)**: container work, in a separate per-check sandbox.
-- **macOS SSH sandbox**: Swift and iOS tools, on a registered build host (later, Q-05).
+- **macOS SSH sandbox**: Swift and iOS tools, on a registered build host (D-17).
 - **withdrawn**: the worker does it, or it has no use without a person's host.
 
 Carried agent prompts are rewritten to use these (REQ-RUN-014).
@@ -111,13 +111,13 @@ Carried agent prompts are rewritten to use these (REQ-RUN-014).
 | `npm` | sandbox shell | `npm` (Cedar command grant per agent) | backend-qa, mcp-engineer, mobile-qa, react-engineer, react-native-engineer, web-qa |
 | `npx` | sandbox shell | `npx` (Cedar command grant per agent) | backend-qa, dependency-analyst, mcp-engineer, mobile-qa, react-engineer, react-native-engineer, web-qa |
 | `pnpm` | sandbox shell | `pnpm` (Cedar command grant per agent) | backend-qa, mcp-engineer, react-engineer, react-native-engineer, web-qa |
-| `pod` | macOS SSH sandbox (later, Q-05) | `pod` | react-native-engineer |
+| `pod` | macOS SSH sandbox (D-17) | `pod` | react-native-engineer |
 | `scc` | sandbox shell | `scc` (Cedar command grant per agent) | repo-cartographer |
 | `semgrep` | sandbox shell | `semgrep` (Cedar command grant per agent) | security-reviewer |
-| `swift` | macOS SSH sandbox (later, Q-05) | `swift` | dependency-analyst, mobile-qa, swift-engineer |
+| `swift` | macOS SSH sandbox (D-17) | `swift` | dependency-analyst, mobile-qa, swift-engineer |
 | `syft` | sandbox shell | `syft` (Cedar command grant per agent) | security-reviewer |
 | `trivy` | sandbox shell | `trivy` (Cedar command grant per agent) | security-reviewer |
 | `upgrade-assistant` | sandbox shell | `upgrade-assistant` (Cedar command grant per agent) | upgrade-engineer |
-| `xcodebuild` | macOS SSH sandbox (later, Q-05) | `xcodebuild` | mobile-qa, react-native-engineer, swift-engineer |
-| `xcrun` | macOS SSH sandbox (later, Q-05) | `xcrun` | mobile-qa, swift-engineer, ui-reverse-engineer |
+| `xcodebuild` | macOS SSH sandbox (D-17) | `xcodebuild` | mobile-qa, react-native-engineer, swift-engineer |
+| `xcrun` | macOS SSH sandbox (D-17) | `xcrun` | mobile-qa, swift-engineer, ui-reverse-engineer |
 | `xvfb-run` | sandbox shell | `xvfb-run` (Cedar command grant per agent) | drawio-architect |

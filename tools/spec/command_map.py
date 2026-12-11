@@ -12,7 +12,7 @@ from collections import defaultdict
 import yaml
 
 TT, SB, SH, NO = "typed tool", "sandbox shell", "sandbox shell (read-only git)", "withdrawn"
-DS, MAC = "delivery sandbox (P-06)", "macOS SSH sandbox (later, Q-05)"
+DS, MAC = "delivery sandbox (P-06)", "macOS SSH sandbox (D-17)"
 
 # `harness <a> <b>` → (kind, replacement)
 HARNESS: dict[str, tuple[str, str]] = {
@@ -147,7 +147,7 @@ def main() -> None:
         "- **typed tool**: run by the worker outside the sandbox, with credentials only the worker holds.",
         "- **sandbox shell**: allowed in the run sandbox by the agent's Cedar command grant; no credentials there.",
         "- **delivery sandbox (P-06)**: container work, in a separate per-check sandbox.",
-        "- **macOS SSH sandbox**: Swift and iOS tools, on a registered build host (later, Q-05).",
+        "- **macOS SSH sandbox**: Swift and iOS tools, on a registered build host (D-17).",
         "- **withdrawn**: the worker does it, or it has no use without a person's host.",
         "",
         "Carried agent prompts are rewritten to use these (REQ-RUN-014).",

@@ -8,7 +8,7 @@ status: Draft v0.1 — not frozen
 Decisions the owner (@alokkulkarni) made before the spec, and the questions still open. A decision here
 binds the requirements, the SDD and the ADRs; changing one needs a new entry that supersedes it.
 
-## Decisions (2026-12-11)
+## Decisions (2026-12-11; D-12…D-22 from the PR #1 review)
 
 | ID | Decision | Binds |
 |----|----------|-------|
@@ -23,28 +23,31 @@ binds the requirements, the SDD and the ADRs; changing one needs a new entry tha
 | D-09 | Model traffic goes through the central gateway (LiteLLM, Amazon Bedrock in `eu-west-2` with EU geographic profiles), carried from sdlc-harness D-19. | ADR-0009, REQ-MDL-* |
 | D-10 | Console edits to agents, skills, MCP servers, models and permissions open pull requests on this repository; nothing changes until the PR merges. | ADR-0008, REQ-CON-007 |
 | D-11 | The repository is `alokkulkarni/strands-sdlc-harness` on GitHub (answers Q-01). | README, PR |
+| D-12 | Proposals P-01, P-02, P-04, P-05, P-06 and P-07 are accepted (PR #1 review). | see each proposal |
+| D-13 | P-03 is rejected: the Strands harness defaults stay on — long-term memory, the generalist subagent, the programmatic tool caller, background tasks, `web_search` and `web_fetch`. Web search results never change an agent's instructions: they are data. | ADR-0010, REQ-RUN-003, REQ-POL-009 |
+| D-14 | sdlc-harness is a separate repository; this project never changes it (answers Q-02). | D-02 |
+| D-15 | At most 2 node runs in flight per squad (answers Q-03). | REQ-RUN-012 |
+| D-16 | Run-local state is kept until the change PR merges into its base branch, or the change is abandoned, then deleted (answers Q-04). | REQ-STA-002 |
+| D-17 | A macOS build host is available in v1 (answers Q-05). | REQ-RUN-005, carried REQ-AGT-008 |
+| D-18 | The identity provider and the group-to-role mapping are placeholders for now (answers Q-06). | REQ-CON-001 |
+| D-19 | Multi-repository changes are in v1 (answers Q-07). | carried REQ-ORC-009, SDD §6.10 |
+| D-20 | Three profiles: lite and regulated pause risky tool calls for a person; a new **smart** profile lets Strands' risk classifier decide instead, with no human tool-call approvals (answers Q-08). GitHub reviews stay the approvals of record in every profile (D-05). | ADR-0011, REQ-POL-005, REQ-POL-010 |
+| D-21 | Public repositories have branch protection; private ones do not. For a private repository the harness enforces the gates itself (sdlc-harness's fallback), in the lite and smart profiles only; the regulated profile refuses it (answers Q-09). | ADR-0004, REQ-APR-005 |
+| D-22 | Long-term memory is kept per repository and agent role, in a durable store outside every repository; maintainers can view and delete entries in the console; no gate reads it. | ADR-0010, REQ-STA-006 |
 
-## Proposed by the spec author, for the owner to confirm at the M00 review
+## Proposals from the spec author (decided at the M00 review, see D-12, D-13)
 
-| ID | Proposal | Why |
-|----|----------|-----|
-| P-01 | Every plan node runs as its own run: a fresh Strands harness agent in its own session and sandbox. The orchestrator dispatches nodes through typed tools; it does not host specialists in its own process (`as_tool()`). | Matches sdlc-harness node isolation and fresh-context review; the Python docs do not confirm that interrupts propagate through agents used as tools. |
-| P-02 | Git writes, GitHub, Jira and change-state operations are typed tools that the worker executes outside the sandbox; agents never run `git commit`, `git push`, `gh` or a state-changing `sdlc` command through the shell (only the analysis commands the command map allows). | Credentials stay out of the sandbox; policy reads typed arguments instead of parsing shell lines. |
-| P-03 | Strands harness defaults overridden: long-term memory off, the built-in generalist subagent off, the programmatic tool caller off, background tasks off, `web_search` off, `web_fetch` only through the egress proxy, the harness's own `interventions` unset. | Memory is unreviewed state across changes; the generalist is an unnamed agent; the programmatic tool caller isolates code but not the tools it calls. |
-| P-04 | Python import packages `sdlc_*` and the CLI command `sdlc` (the repository name is D-11). | Avoids a clash with the `harness` CLI while both exist. |
-| P-05 | Branch protection and CODEOWNERS are required on every onboarded repository, in every profile; sdlc-harness's fallback for repositories without them is withdrawn, and so is the lite rule that a PR author's "Approved" comment counts. | Agents author PRs as the squad App, so the author rule would let an agent approve itself; D-05 needs GitHub to enforce approvals. Depends on Q-09. |
-| P-06 | Container work (the delivery check, tests that need containers) runs in a separate delivery sandbox per check, isolated by a user-space kernel, a microVM or a separate host, never in the run sandbox; if no option meets the isolation bar, the check runs only in the product's own CI. | Keeps the Docker socket out of every run sandbox while keeping sdlc-harness's delivery check (its REQ-AGT-014), which ran on a person's host. |
-| P-07 | In v1 the GitHub Actions entry point runs on a self-hosted runner beside the Compose stack and calls the API with the Actions OIDC token. | GitHub-hosted runners cannot reach a local stack; the OIDC token avoids a stored secret. |
+| ID | Proposal | Why | Status |
+|----|----------|-----|--------|
+| P-01 | Every plan node runs as its own run: a fresh Strands harness agent in its own session and sandbox. The orchestrator dispatches nodes through typed tools; it does not host specialists in its own process (`as_tool()`). | Matches sdlc-harness node isolation and fresh-context review; the Python docs do not confirm that interrupts propagate through agents used as tools. | Accepted (D-12) |
+| P-02 | Git writes, GitHub, Jira and change-state operations are typed tools that the worker executes outside the sandbox; agents never run `git commit`, `git push`, `gh` or a state-changing `sdlc` command through the shell (only the analysis commands the command map allows). | Credentials stay out of the sandbox; policy reads typed arguments instead of parsing shell lines. | Accepted (D-12) |
+| P-03 | Strands harness defaults overridden: long-term memory off, the built-in generalist subagent off, the programmatic tool caller off, background tasks off, `web_search` off, `web_fetch` only through the egress proxy, the harness's own `interventions` unset. | Memory is unreviewed state across changes; the generalist is an unnamed agent; the programmatic tool caller isolates code but not the tools it calls. | Rejected: D-13 keeps the defaults on |
+| P-04 | Python import packages `sdlc_*` and the CLI command `sdlc` (the repository name is D-11). | Avoids a clash with the `harness` CLI while both exist. | Accepted (D-12) |
+| P-05 | Branch protection and CODEOWNERS are required on every onboarded repository, in every profile; sdlc-harness's fallback for repositories without them is withdrawn, and so is the lite rule that a PR author's "Approved" comment counts. | Agents author PRs as the squad App, so the author rule would let an agent approve itself; D-05 needs GitHub to enforce approvals. Depends on Q-09. | Accepted (D-12), amended by D-21 for private repositories |
+| P-06 | Container work (the delivery check, tests that need containers) runs in a separate delivery sandbox per check, isolated by a user-space kernel, a microVM or a separate host, never in the run sandbox; if no option meets the isolation bar, the check runs only in the product's own CI. | Keeps the Docker socket out of every run sandbox while keeping sdlc-harness's delivery check (its REQ-AGT-014), which ran on a person's host. | Accepted (D-12) |
+| P-07 | In v1 the GitHub Actions entry point runs on a self-hosted runner beside the Compose stack and calls the API with the Actions OIDC token. | GitHub-hosted runners cannot reach a local stack; the OIDC token avoids a stored secret. | Accepted (D-12) |
 
-## Open questions (answer before the spec freezes)
+## Open questions
 
-| ID | Question | Default if unanswered |
-|----|----------|-----------------------|
-| Q-02 | What happens to sdlc-harness: maintenance only, or archived once this harness completes a change end to end? | Maintenance only; decided at M14 |
-| Q-03 | How many runs may one squad have in flight at once (worker and sandbox sizing)? | 4 concurrent node runs |
-| Q-04 | How long is run-local state (session snapshots, offloaded tool results) kept? | 30 days |
-| Q-05 | Is a macOS build host available in v1 for Swift and iOS work? | No: iOS nodes are out of v1; Android, Flutter and web stay in |
-| Q-06 | Which identity provider and group names map to the console roles? | OIDC with Dex locally; IdP chosen before M07 |
-| Q-07 | Multi-repository changes in v1, or later? | Later; v1 carries three-level branching for single-repository changes |
-| Q-08 | Do tool-call approvals apply in the lite profile, or only in regulated? | Regulated only; lite lists them as optional per agent |
-| Q-09 | Do all repositories to be onboarded have branch protection (public, or a GitHub plan that offers it on private repositories)? | Yes: `sdlc init` refuses a repository without it (P-05) |
+None. Q-01…Q-09 are answered by D-11 and D-14…D-21; the follow-ups on Q-04, Q-08 and Q-09 and the memory scope were
+answered in chat on 2026-12-11 and are part of D-16, D-20, D-21 and D-22.

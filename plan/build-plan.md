@@ -93,4 +93,4 @@ Layer 11 M15 Kubernetes (needs M14)
 
 | Milestone | Status | PR |
 |-----------|--------|----|
-| M00 | in review | — |
+| M00 | merged (PR #1). Owner decisions D-12…D-22 recorded in the clarifications log, requirements, carry-over and command map. **Still to apply:** the SDD (§2, §4, §6.2–6.5, a new §6.10 for multi-repository changes, §8, §9.4, a new §9.6 for untrusted content, §10, §11.1, §13, §17 S-15…S-18, §18), ADR-0003/0004/0005/0006/0007, new ADR-0010 (defaults kept, content as data) and ADR-0011 (lite, regulated and smart profiles), this plan (macOS host and smart profile in milestones, a new milestone for multi-repository changes) and diagrams A01–A05 | #1 |
