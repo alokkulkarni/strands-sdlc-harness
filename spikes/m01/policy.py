@@ -68,6 +68,28 @@ class SpikePolicy(Plugin):
             )
         )
 
+    def check_memory_write(self, content: str, *, source: str) -> Decision:
+        """Memory writes are not tool calls (S-15), so the memory store asks here directly."""
+        from m01.envelope import find_secret
+
+        try:
+            secret = find_secret(content)
+            decision = Decision(False, f"memory write holds a secret ({secret})") if secret else Decision(True, "allowed")
+        except Exception as error:  # fail closed
+            decision = Decision(False, f"policy error: {error}")
+        self.audit.append(
+            AuditRecord(
+                run_id=self.run_id,
+                agent_id=0,
+                tool="memory.write",
+                tool_input={"source": source, "length": len(content)},
+                allowed=decision.allowed,
+                reason=decision.reason,
+                step="rules",
+            )
+        )
+        return decision
+
     @hook
     async def before_tool_call(self, event: BeforeToolCallEvent) -> None:
         name = event.tool_use["name"]
