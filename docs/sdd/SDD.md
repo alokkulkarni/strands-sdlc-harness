@@ -700,7 +700,8 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
   `x-harness-served-provider`), and the runtime reads them from LiteLLM's success logging for each call
   (`GatewayModel.served`). That logging runs after `AfterModelCallEvent`, so the runtime waits for it and never relies
   on the order. LiteLLM's per-call `callbacks` argument joins one process-wide list (capped at 30, never removed),
-  so the runtime registers one logger and routes each event by the call's `x-harness-call-id` (M01 S-19). The run
+  so the runtime registers one logger and routes each event by the call's `x-harness-call-id`, minted once per model
+request and kept per call; a failed call records no served model (M01 S-19). The run
   record takes the served model from there (§8).
 - **Pricing** (D-33). LiteLLM prices a call by the alias, not by the served model, so a
   fallback is mispriced at the gateway. Each route therefore carries its chain's dearest price, so the key's hard
