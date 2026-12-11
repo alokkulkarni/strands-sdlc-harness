@@ -1,5 +1,5 @@
 {
-  "_comment": "M01 (D-27, D-28): the AgentCore Gateway m01-model-router's rules as created (eu-west-2, target 'bedrock' = bedrock-runtime connector, GATEWAY_IAM_ROLE). Task aliases are matched exactly; pins address the target directly and skip the rules. The S-19 tests read this file. Each rule keeps Claude 5.5 first and falls back (403 included, circuit breaker on) while the account cannot serve it. Pins: every model in any chain has one, so a test can prove a fallback was taken only because the earlier model is refused. 'unavailable' pins must be refused with 403 (account cannot invoke the model yet); every other pin must be served by exactly that model.",
+  "_comment": "M01 (D-27, D-28): the AgentCore Gateway m01-model-router's rules as created (eu-west-2, target 'bedrock' = bedrock-runtime connector, GATEWAY_IAM_ROLE). Task aliases are matched exactly; pins address the target directly and skip the rules. The S-19 tests read this file. Each rule names its best model first and falls back (403 included, circuit breaker on) while the account cannot serve it; the API allows at most two fallbacks, so the last one is a model the account serves today. Pins: every model in any chain has one, so a test can prove a fallback was taken only because the earlier model is refused. 'unavailable' pins must be refused with 403 (account cannot invoke the model yet); every other pin must be served by exactly that model.",
   "gateway": "m01-model-router",
   "target": "bedrock",
   "rules": [
@@ -42,7 +42,7 @@
     {
       "priority": 120,
       "alias": "harness-reasoning",
-      "model": "eu.anthropic.claude-sonnet-5-5",
+      "model": "global.anthropic.claude-fable-5-2",
       "fallback": {
         "on": [
           "403",
@@ -53,8 +53,27 @@
           "UNROUTABLE"
         ],
         "to": [
-          "eu.anthropic.claude-sonnet-4-6",
-          "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+          "eu.anthropic.claude-opus-5-5",
+          "eu.anthropic.claude-sonnet-4-6"
+        ]
+      }
+    },
+    {
+      "priority": 130,
+      "alias": "harness-coding",
+      "model": "eu.anthropic.claude-opus-5-5",
+      "fallback": {
+        "on": [
+          "403",
+          "429",
+          "5XX",
+          "CONNECTION_ERROR",
+          "FIRST_BYTE_TIMEOUT",
+          "UNROUTABLE"
+        ],
+        "to": [
+          "global.anthropic.claude-fable-5-2",
+          "eu.anthropic.claude-sonnet-4-6"
         ]
       }
     }
@@ -64,20 +83,27 @@
     "harness/pin/claude-sonnet-5-5": "eu.anthropic.claude-sonnet-5-5",
     "harness/pin/claude-haiku-4-5": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
     "harness/pin/claude-sonnet-4-6": "eu.anthropic.claude-sonnet-4-6",
-    "harness/pin/claude-opus-5-5": "eu.anthropic.claude-opus-5-5"
+    "harness/pin/claude-opus-5-5": "eu.anthropic.claude-opus-5-5",
+    "harness/pin/claude-fable-5-2": "global.anthropic.claude-fable-5-2"
   },
   "litellm_aliases": {
     "harness/fast": "harness-fast",
     "harness/policy-classifier": "harness-policy-classifier",
-    "harness/reasoning": "harness-reasoning"
+    "harness/reasoning": "harness-reasoning",
+    "harness/coding": "harness-coding"
   },
   "unavailable": {
     "harness/pin/claude-haiku-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
     "harness/pin/claude-sonnet-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
-    "harness/pin/claude-opus-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)"
+    "harness/pin/claude-opus-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
+    "harness/pin/claude-fable-5-2": "Claude Fable 5.2 model agreement NOT_AVAILABLE on the account (owner contacted AWS)"
+  },
+  "outside_region": {
+    "_comment": "NFR-008 destinations: models here are processed outside the EU and need an owner decision. Every other Bedrock model must be an eu.* profile.",
+    "global.anthropic.claude-fable-5-2": "D-30 (owner approved 2026-12-11): Bedrock offers Fable 5.2 only as a global cross-region profile; requests may be processed in any AWS commercial region. Allowed in pins and in the reasoning and coding chains."
   },
   "anthropic": {
-    "_comment": "D-29 (proposed): Anthropic API as an opt-in alternative provider. AgentCore target 'anthropic' (inference connector 'anthropic', API key from the AgentCore token vault). Reached only by these pins, never by a rule's fallback chain: it processes outside eu-west-2 (NFR-008 destination recorded per binding). Model ids confirmed from /inference/v1/models on 2026-12-11 (target 6YREW2JIMQ; listed as anthropic/<id>, undated).",
+    "_comment": "D-29 (approved by the owner 2026-12-11): Anthropic API as an opt-in alternative provider. AgentCore target 'anthropic' (inference connector 'anthropic', API key from the AgentCore token vault). Reached only by these pins, never by a rule's fallback chain: it processes outside eu-west-2 (NFR-008 destination recorded per binding). Model ids confirmed from /inference/v1/models on 2026-12-11 (target 6YREW2JIMQ; listed as anthropic/<id>, undated).",
     "target": "anthropic",
     "destination": "Anthropic API (api.anthropic.com), outside eu-west-2",
     "pins": {
