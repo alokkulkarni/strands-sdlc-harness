@@ -1,7 +1,7 @@
 ---
 id: ADR-0008
 title: Definitions are loaded at runtime; console edits are pull requests
-status: Proposed (freeze in M00)
+status: Proposed (freeze in M02)
 date: 2026-12-11
 ---
 

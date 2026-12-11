@@ -1,6 +1,6 @@
 ---
 title: SDD 13 — MCP registry, gateway and access
-status: Frozen — see docs/requirements/spec-freeze.json
+status: Carried from sdlc-harness, where it was frozen; here a draft until the M02 freeze
 ---
 
 > **Carried from sdlc-harness** (commit `21adf8c`). Binding here as adapted by `docs/requirements/carry-over.md` and `docs/sdd/SDD.md`. Parts that depend on Claude Code, GitHub Copilot, plugins, generated files or hooks are superseded by SDD §6–§9 and ADR-0001, ADR-0005, ADR-0006; `harness <command>` reads `sdlc <command>`. Links to diagrams and other files in the text point into sdlc-harness.

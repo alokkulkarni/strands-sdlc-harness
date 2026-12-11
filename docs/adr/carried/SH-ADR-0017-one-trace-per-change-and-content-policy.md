@@ -5,7 +5,7 @@ status: Proposed (D-46; Accepted at the HARNESS-SPEC-014 freeze)
 date: 2026-11-09
 ---
 
-> **Carried from sdlc-harness** (commit `21adf8c`). Binding in this repository. Parts that depend on Claude Code, GitHub Copilot, plugins, devcontainers or hooks are superseded by ADR-0001, ADR-0005 and ADR-0006; `harness <command>` reads `sdlc <command>`. ADR numbers in the text below are sdlc-harness's (prefix `SH-` here).
+> **Carried from sdlc-harness** (commit `21adf8c`). Binding in this repository. Parts that depend on Claude Code, GitHub Copilot, plugins, devcontainers or hooks are superseded by ADR-0001, ADR-0005 and ADR-0006; `harness <command>` reads `sdlc <command>`. IDs in the text below — ADR numbers, decisions (`D-`), questions (`Q-`), constraints (`C-`), milestones — are sdlc-harness's: read them with the prefix `SH-`.
 
 
 # ADR-0017 — One trace per change in the existing records; hashes and pointers, never content

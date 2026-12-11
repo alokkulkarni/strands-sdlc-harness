@@ -1,7 +1,7 @@
 ---
 id: ADR-0002
 title: Python backend, TypeScript console
-status: Proposed (freeze in M00)
+status: Proposed (freeze in M02)
 date: 2026-12-11
 ---
 

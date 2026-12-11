@@ -1,7 +1,7 @@
 ---
 id: ADR-0009
 title: Model aliases through the central gateway
-status: Proposed (freeze in M00)
+status: Proposed (freeze in M02)
 date: 2026-12-11
 supersedes: sdlc-harness ADR-0004 (carried, reduced to one binding)
 ---
@@ -15,8 +15,10 @@ can go through the gateway.
 
 ## Decision
 - Agents name aliases (`harness/<alias>`). Each alias has one `strands` binding.
-- The runtime builds the Strands model for the gateway (provider class settled in the M01 spike), with a key per
-  squad and the spend tags and trace context on every call (REQ-RUN-006).
+- The runtime builds the Strands model for the gateway (provider class settled in the M01 spike) with the spend
+  tags and trace context on every call (REQ-RUN-006).
+- The worker mints one gateway key per run, limited to the agent's models and MCP grants and to the run budget, and
+  revokes it when the run ends (REQ-SEC-008). The squad's own budget stays the ceiling.
 - The worker cannot reach a provider endpoint directly (egress allowlist).
 
 ## Consequences
