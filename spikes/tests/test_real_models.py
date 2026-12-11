@@ -106,6 +106,44 @@ def test_the_runtime_sees_the_model_that_served_a_routed_call(key):
     assert base_name(served.model) in {base_name(m) for m in CHAIN[RULES["litellm_aliases"]["harness/fast"]]}, served
 
 
+def _spend_after(broker: KeyBroker, key: str, calls: int, floor: float) -> float:
+    deadline = time.monotonic() + 60
+    while (spend := broker.key_spend(key)) < floor * calls and time.monotonic() < deadline:
+        time.sleep(2)
+    return spend
+
+
+def test_a_burst_on_a_real_model_overshoots_its_budget_by_at_most_one_call(broker):
+    """S-14 on a real model: output is capped by max_tokens, so each reservation is at least the call's cost and a
+    burst overshoots by at most one call (the mock breaks this by answering past max_tokens)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def call(key: str) -> int:
+        try:
+            chat(key, "harness/fast")
+            return 200
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    probe = broker.mint("run-real-burst-probe", models=["harness/fast"], max_budget=0.05)
+    try:
+        assert call(probe) == 200
+        one = _spend_after(broker, probe, 1, 1e-9)
+    finally:
+        broker.revoke(probe)
+    budget = 2.5 * one
+    key = broker.mint("run-real-burst", models=["harness/fast"], max_budget=budget)
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            codes = list(pool.map(lambda _: call(key), range(8)))
+        spend = _spend_after(broker, key, codes.count(200), 0.9 * one)
+    finally:
+        broker.revoke(key)
+    print(f"S-14 real burst: one call {one:.3g}, budget {budget:.3g}, admitted {codes.count(200)} of 8, spend {spend:.3g}")
+    assert set(codes) <= {200, 422}, codes
+    assert codes.count(200) <= 3 and spend <= budget + 1.5 * one, (codes, spend)
+
+
 @pytest.mark.parametrize("alias", sorted(RULES["litellm_aliases"]))
 def test_each_task_alias_is_served_by_a_model_in_its_rule_chain(key, alias):
     _, headers = chat(key, alias)
