@@ -36,3 +36,12 @@ JSON
 
 The approvals that REQ-POL-008 requires for `definitions/` and `governance/` are enforced by `proposer-not-approver`,
 not by the approval count (D-37).
+
+## Known limit
+
+A review re-runs the PR's own copy of `proposer-not-approver.yml`: GitHub has no base-branch event for reviews. A
+person with write access could edit that file in their PR, or add a job of the same name, and get a green check. The
+config App cannot (no Workflows permission). The check's scope stays `definitions/` and `governance/` (SDD §11.3,
+owner's choice in M02); it does not cover `.github/` or `tools/ci/`. An option the owner may turn on: **Settings →
+Actions → Fork pull request workflows → Require approval for all outside collaborators**, so a fork's workflow edits
+wait for a maintainer before they run.
