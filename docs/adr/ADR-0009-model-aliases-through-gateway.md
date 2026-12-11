@@ -1,7 +1,7 @@
 ---
 id: ADR-0009
 title: Model aliases through the central gateway
-status: Accepted (F-001, 2026-12-11)
+status: Accepted (F-001, 2026-12-11; amended under F-002, D-41, D-45)
 date: 2026-12-11
 supersedes: sdlc-harness ADR-0004 (carried, reduced to one binding)
 ---
@@ -22,8 +22,8 @@ Anthropic API as a second provider (D-29), Claude Fable 5.2 through Bedrock's gl
   becomes version 2 (D-45).
 - The gateway is LiteLLM with the Amazon Bedrock AgentCore Gateway behind it (D-27). LiteLLM keeps per-run keys,
   budgets, tags and MCP grants; each task route goes, through a SigV4 signing hop, to an AgentCore rule that picks
-  the model and falls back down a chain of at most three models. Chains use Bedrock EU profiles, except Fable 5.2,
-  which Bedrock offers only globally (D-30).
+  the model and falls back down a chain of at most three models. Chains use Bedrock EU profiles or in-Region `eu-west-2`
+  models (`harness/bounded`, D-41), except Fable 5.2, which Bedrock offers only globally (D-30).
 - A person overrides the model per run or per agent with a pin (`harness/pin/<model>`,
   `harness/pin/anthropic/<model>`), only to models the profile and the run key allow; the override is audited (D-28).
   The Anthropic API, through AgentCore's Anthropic connector, is reached by pin only, never in a chain (D-29).

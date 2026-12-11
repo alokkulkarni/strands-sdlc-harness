@@ -191,7 +191,7 @@ they are audited in the parent's chain (M01 S-02).
 | `mcp: [server]` | `mcp_servers`, intersected with `governance/mcp-access.yaml` |
 | `skills: [name]` | `skills`: `Skill` instances parsed by the worker (M01 S-08) |
 | `gates.produces` | which `record_verdict` and `record_gate` calls the agent may make |
-| `isolation`, `executors` | not used: every node run is isolated (REQ-RUN-008) |
+| `isolation`, `executors` | not used: every node run is isolated (REQ-RUN-008); removed in M06, when a marker replaces the `macos-host` executor (D-42) |
 | `modes` | carried: which modes may use the agent |
 
 A golden test per agent pins the resulting configuration (carried REQ-QA-002 as changed).
@@ -713,8 +713,8 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
   the gateway is not proven.
 - **Changes (D-32, D-35).** A task route's rule changes by PR from the repository, gated like a `models.yaml`
   change: the evals of every alias bound to that route pass and a platform approver approves (REQ-MDL-004).
-- **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile except Fable 5.2, which Bedrock offers only
-  as a global profile (D-30). `router_rules.json` in the spike, checked by an offline test, lists each exception with
+- **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile or in-Region in `eu-west-2` (the
+  `harness/bounded` models, D-41), except Fable 5.2, which Bedrock offers only as a global profile (D-30). `router_rules.json` in the spike, checked by an offline test, lists each exception with
   its decision.
 
 **The policy classifier** (smart profile, §9.4) is the alias `harness/policy-classifier` in `governance/models.yaml`,
