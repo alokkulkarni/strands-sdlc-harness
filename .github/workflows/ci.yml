@@ -19,12 +19,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.12"
           python-version: "3.12"
       - run: uv sync --locked
       - run: uv run ruff check
       - run: uv run mypy
       - run: uv run lint-imports
-      - run: uv run pytest --cov --cov-report=term
+      - run: uv run pytest --cov --cov-report=term --cov-report=json:coverage.json
+      - run: python3 tools/ci/coverage_gate.py coverage.json # ≥85% lines and branches per package (rule 9)
 
   console:
     name: console (types, tests, build)
