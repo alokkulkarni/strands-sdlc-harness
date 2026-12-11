@@ -1,0 +1,32 @@
+# Required check (REQ-POL-008, SDD §11.3, D-37): re-run on every push and every review, so the result follows the
+# latest head and reviews. On PR events pull_request_target takes this file from the base branch; the job reads only
+# and never checks out the PR's code. Reviews have no base-branch event, so a review runs the PR's copy of this file.
+# That holds against the config App, which cannot change workflows (docs/setup/config-app.md), but not against a
+# person with write access, who could edit this file or add a job with the same name.
+name: proposer-not-approver
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  proposer-not-approver:
+    name: proposer-not-approver
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }} # the base branch's check, not the PR's copy of it
+          persist-credentials: false
+      - run: python3 tools/ci/proposer_not_approver.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}

@@ -5,3 +5,6 @@ node_modules/
 dist/
 .agent/
 .env
+.coverage
+coverage/
+coverage.json

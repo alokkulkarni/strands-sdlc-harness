@@ -1,0 +1,93 @@
+# The uv workspace (SDD §5): every backend package, with the shared tool settings. CLAUDE.md commands run from here.
+[project]
+name = "strands-sdlc-harness"
+version = "0.0.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "sdlc-core",
+    "sdlc-state",
+    "sdlc-policy",
+    "sdlc-runtime",
+    "sdlc-tools",
+    "sdlc-worker",
+    "sdlc-api",
+    "sdlc-cli",
+]
+
+[dependency-groups]
+dev = [
+    "import-linter==2.17",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.7",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["backend/sdlc_*"]
+
+[tool.uv.sources]
+sdlc-core = { workspace = true }
+sdlc-state = { workspace = true }
+sdlc-policy = { workspace = true }
+sdlc-runtime = { workspace = true }
+sdlc-tools = { workspace = true }
+sdlc-worker = { workspace = true }
+sdlc-api = { workspace = true }
+sdlc-cli = { workspace = true }
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# The M01 spike is its own project, kept as evidence; tools/diagrams and tools/spec are the M00 doc generators.
+extend-exclude = ["spikes", "tools/diagrams", "tools/spec"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S603"]  # pytest asserts; tests run the repository's own tools
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["backend", "tools/ci"]
+exclude = ["spikes/"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend", "tools/ci"]
+addopts = "--import-mode=importlib"
+pythonpath = ["."]
+
+[tool.coverage.run]
+branch = true
+source = ["backend", "tools/ci"]
+omit = ["**/tests/**"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+
+# CLAUDE.md rule 14 and SDD §5: only sdlc_runtime imports strands. The other two SDD §5 rules land in M04 and M07 (D-39).
+[tool.importlinter]
+root_packages = [
+    "sdlc_core",
+    "sdlc_state",
+    "sdlc_policy",
+    "sdlc_runtime",
+    "sdlc_tools",
+    "sdlc_worker",
+    "sdlc_api",
+    "sdlc_cli",
+]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Only sdlc_runtime imports strands"
+type = "forbidden"
+source_modules = ["sdlc_core", "sdlc_state", "sdlc_policy", "sdlc_tools", "sdlc_worker", "sdlc_api", "sdlc_cli"]
+forbidden_modules = ["strands", "strands_harness"]
+allow_indirect_imports = true  # SDD §5 limits who imports strands; the worker builds agents through sdlc_runtime
