@@ -128,7 +128,7 @@ def test_a_model_outside_the_keys_grant_is_refused(recorder, run_key):
     other = GatewayModel("harness/mock-other", base_url=recorder.url, key=run_key, run_id="run-s05", agent_id="a")
     with pytest.raises(Exception) as refused:
         Agent(model=other, callback_handler=None)("hi")
-    assert "not allowed" in str(refused.value).lower() or "401" in str(refused.value)
+    assert "is not available for this api key" in str(refused.value).lower()
 
 
 def test_the_budget_stops_the_key(broker):
@@ -209,5 +209,22 @@ def test_an_mcp_tool_outside_the_keys_grant_is_refused_and_never_arrives(broker,
         broker.revoke(key)
         with pytest.raises(Exception), MCPClient(transport) as dead:  # noqa: B017
             dead.list_tools_sync()
+    finally:
+        broker.revoke(key)
+
+
+def test_a_key_without_mcp_grants_reaches_no_server(broker, mcp_server):
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+    from strands.tools.mcp import MCPClient
+
+    key = broker.mint("run-no-mcp", models=["harness/mock"], max_budget=1.0)  # no object_permission servers
+    try:
+        def transport():  # type: ignore[no-untyped-def]
+            client = create_mcp_http_client(headers={"Authorization": f"Bearer {key}"})
+            return streamable_http_client(f"{GATEWAY}/mcp/m01files", http_client=client)
+
+        with pytest.raises(Exception), MCPClient(transport) as client:  # noqa: B017
+            client.list_tools_sync()
+        assert mcp_server.read_text() == ""
     finally:
         broker.revoke(key)
