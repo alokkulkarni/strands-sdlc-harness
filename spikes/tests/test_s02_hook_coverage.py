@@ -125,7 +125,8 @@ def test_background_task_calls_pass_the_plugin(workspace, canary, build):
     agent, _ = build(script([call]), plugins=[policy])
     agent("go")
     assert not canary.exists()
-    assert not decisions(policy, "shell")[0].allowed
+    [record] = decisions(policy, "shell")
+    assert not record.allowed and record.tool_input.get("_background_execution") is True
 
 
 def test_worker_can_cancel_background_tasks_at_a_stop(workspace, tmp_path, build):
@@ -200,4 +201,6 @@ def test_background_typed_and_mcp_calls_are_denied(workspace, canary, build, kin
     agent = _kind_build(build, canary, script([call]), policy)
     agent("go")
     assert not canary.exists()
-    assert decisions(policy, name) and not decisions(policy, name)[0].allowed
+    [record] = decisions(policy, name)
+    # Decided while flagged for the background: the hook runs before Strands routes a call there.
+    assert not record.allowed and record.tool_input.get("_background_execution") is True

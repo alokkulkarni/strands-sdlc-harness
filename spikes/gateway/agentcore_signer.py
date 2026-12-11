@@ -4,7 +4,8 @@ LiteLLM can sign Bedrock calls but not calls to an AgentCore Gateway's ``/infere
 is set to ``AWS_IAM`` inbound auth (never ``NONE``). This hop listens only on the compose network, drops the
 caller's credentials headers, signs each request for ``bedrock-agentcore`` with the gateway stack's AWS identity,
 and streams the answer back unchanged. Only plain ``/inference/…`` paths are forwarded: every segment a plain
-name, so no ``.`` or ``..`` segment, percent escape, empty segment or query can reach another path upstream.
+name, so no ``.`` or ``..`` segment, percent escape or empty segment can reach another path upstream. Queries and
+ids with ``:`` are refused too (LiteLLM's chat calls use neither; model-list paging would need them).
 
 The router may serve a different model than the alias names (a rule, or a fallback). LiteLLM overwrites the
 answer's ``model`` with the alias, so the hop copies the served model into ``x-harness-served-model``

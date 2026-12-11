@@ -269,7 +269,12 @@ def test_a_burst_is_held_by_reservations_and_some_refusals_are_spurious(broker):
     assert spend < 0.005 * len(burst), spend
 
 
-@pytest.mark.xfail(strict=True, reason="finding: a reservation below the call's real cost (the mock answers past "
+class OvershootFinding(AssertionError):
+    """Raised only by the recorded finding's own bound, so a failed precondition is a failure, never the finding."""
+
+
+@pytest.mark.xfail(strict=True, raises=OvershootFinding,
+                   reason="finding: a reservation below the call's real cost (the mock answers past "
                    "max_tokens) admits about budget/reservation calls of a burst: 3 of 8, spend 0.0084 of 0.005")
 def test_a_burst_with_a_small_max_tokens_on_a_tight_budget_still_overshoots_by_at_most_one_call(broker):
     """The recommended setting (a realistic max_tokens) on the same tight budget: small reservations admit more of
@@ -284,7 +289,8 @@ def test_a_burst_with_a_small_max_tokens_on_a_tight_budget_still_overshoots_by_a
     print("S-14 burst, max_tokens=10, budget 0.005: admitted", len(admitted), "of", BURST, "spend", spend)
     assert all("budget_exceeded" in text for code, text in burst if code != 200), burst
     assert admitted and spend > 0, (admitted, spend)
-    assert spend <= 0.005 + 0.003 + 1e-9, (len(admitted), spend)
+    if spend > 0.005 + 0.003 + 1e-9:
+        raise OvershootFinding((len(admitted), spend))
 
 
 def test_a_burst_with_a_small_max_tokens_is_admitted(broker):
