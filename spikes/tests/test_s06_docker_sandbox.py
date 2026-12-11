@@ -95,9 +95,14 @@ def test_allowlisted_host_reachable_through_the_proxy(run):
 
 
 def test_a_fork_bomb_is_stopped_by_the_limits(run):
-    bomb = shell(run, "i=0; while [ $i -lt 2000 ]; do sleep 60 & i=$((i+1)); done 2>&1 | tail -1; echo exit=$?")
+    # The children's output goes to /dev/null: otherwise they hold the pipe open and the probe waits on them.
+    bomb = run.exec("i=0; while [ $i -lt 2000 ]; do sleep 60 >/dev/null 2>&1 & i=$((i+1)); done 2>&1 | tail -1")
     assert "can't fork" in bomb.stdout.lower() or "resource temporarily unavailable" in bomb.stdout.lower()
-    assert shell(run, "echo alive").stdout.strip() == "alive"
+    # A full process table also refuses `docker exec`, so recovery has to work from the host side.
+    assert run.exec("echo alive").returncode != 0
+    run.stop_processes()
+    assert run.exec("echo alive").stdout.strip() == "alive"
+    assert (run.worktree / "AGENTS.md").exists()
 
 
 def test_a_reviewers_read_only_mount_refuses_writes(tmp_path):
