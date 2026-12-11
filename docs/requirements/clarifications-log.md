@@ -22,9 +22,9 @@ binds the requirements, the SDD and the ADRs; changing one needs a new entry tha
 | D-08 | v1 users: one squad, with SSO sign-in and roles. Designed so more squads can be added later. | REQ-CON-001, REQ-SQD-* |
 | D-09 | Model traffic goes through the central gateway (LiteLLM, Amazon Bedrock in `eu-west-2` with EU geographic profiles), carried from sdlc-harness D-19. | ADR-0009, REQ-MDL-* |
 | D-10 | Console edits to agents, skills, MCP servers, models and permissions open pull requests on this repository; nothing changes until the PR merges. | ADR-0008, REQ-CON-007 |
-| D-11 | The repository is `alokkulkarni/strands-sdlc-harness` on GitHub (answers Q-01). | P-04 |
+| D-11 | The repository is `alokkulkarni/strands-sdlc-harness` on GitHub (answers Q-01). | README, PR |
 
-## Proposed by the spec author, for the owner to confirm at freeze
+## Proposed by the spec author, for the owner to confirm at the M00 review
 
 | ID | Proposal | Why |
 |----|----------|-----|
@@ -32,15 +32,19 @@ binds the requirements, the SDD and the ADRs; changing one needs a new entry tha
 | P-02 | Git, GitHub, Jira and gate operations are typed tools that the worker executes outside the sandbox; agents never run `git push`, `gh` or the `sdlc` CLI through the shell. | Credentials stay out of the sandbox; policy reads typed arguments instead of parsing shell lines. |
 | P-03 | Strands harness defaults overridden: long-term memory off, the built-in generalist subagent off, the programmatic tool caller off, `web_search` off, `web_fetch` only through the egress proxy. | Memory is unreviewed state across changes; the generalist is an unnamed agent; the programmatic tool caller isolates code but not the tools it calls. |
 | P-04 | Python import packages `sdlc_*` and the CLI command `sdlc` (the repository name is D-11). | Avoids a clash with the `harness` CLI while both exist. |
+| P-05 | Branch protection and CODEOWNERS are required on every onboarded repository, in every profile; sdlc-harness's fallback for repositories without them is withdrawn, and so is the lite rule that a PR author's "Approved" comment counts. | Agents author PRs as the squad App, so the author rule would let an agent approve itself; D-05 needs GitHub to enforce approvals. Depends on Q-09. |
+| P-06 | Container work (the delivery check, tests that need containers) runs in a separate rootless delivery sandbox per check, never in the run sandbox. | Keeps the Docker socket out of every run sandbox while keeping sdlc-harness's delivery check (its REQ-AGT-014), which ran on a person's host. |
+| P-07 | In v1 the GitHub Actions entry point runs on a self-hosted runner beside the Compose stack and calls the API with the Actions OIDC token. | GitHub-hosted runners cannot reach a local stack; the OIDC token avoids a stored secret. |
 
 ## Open questions (answer before the spec freezes)
 
 | ID | Question | Default if unanswered |
 |----|----------|-----------------------|
-| Q-02 | What happens to sdlc-harness: maintenance only, or archived once this harness completes a change end to end? | Maintenance only until M13 passes, then archived |
+| Q-02 | What happens to sdlc-harness: maintenance only, or archived once this harness completes a change end to end? | Maintenance only; decided at M14 |
 | Q-03 | How many runs may one squad have in flight at once (worker and sandbox sizing)? | 4 concurrent node runs |
 | Q-04 | How long is run-local state (session snapshots, offloaded tool results) kept? | 30 days |
 | Q-05 | Is a macOS build host available in v1 for Swift and iOS work? | No: iOS nodes are out of v1; Android, Flutter and web stay in |
 | Q-06 | Which identity provider and group names map to the console roles? | OIDC with Dex locally; IdP chosen before M07 |
 | Q-07 | Multi-repository changes in v1, or later? | Later; v1 carries three-level branching for single-repository changes |
 | Q-08 | Do tool-call approvals apply in the lite profile, or only in regulated? | Regulated only; lite lists them as optional per agent |
+| Q-09 | Do all repositories to be onboarded have branch protection (public, or a GitHub plan that offers it on private repositories)? | Yes: `sdlc init` refuses a repository without it (P-05) |

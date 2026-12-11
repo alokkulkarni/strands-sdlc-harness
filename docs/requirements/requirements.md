@@ -1,7 +1,7 @@
 ---
 title: Requirements — strands-sdlc-harness
-status: Draft v0.1 — not frozen (freeze in M00)
-source: owner decisions D-01…D-10 (clarifications-log.md); sdlc-harness requirements at commit 21adf8c
+status: Draft v0.1 — not frozen (freeze in M02)
+source: owner decisions D-01…D-11 and proposals P-01…P-07 (clarifications-log.md); sdlc-harness requirements at commit 21adf8c
 ---
 
 # Requirements — strands-sdlc-harness
@@ -38,8 +38,11 @@ people branch protection and CODEOWNERS name (D-05).
   `withdrawn`.
 - Requirements carried from sdlc-harness keep their sdlc-harness text and acceptance, adapted only where
   `carry-over.md` says so. Their new IDs are listed there; this file holds the new and the changed families.
-- "Run" means one execution of one plan node by one agent (P-01). "Change" means one change ID and its
+- "Run" means one execution of one plan node by one agent (P-01, proposed). "Change" means one change ID and its
   branches, as in sdlc-harness.
+- A requirement that rests on a proposal names it as "(P-0x, proposed)". It binds once the owner accepts the
+  proposal at the M00 review; a rejected proposal changes the requirement before the M02 freeze.
+- A requirement that rests on an open question names it (Q-0x) and assumes the default in the clarifications log.
 
 ## 4. Functional requirements
 
@@ -47,19 +50,22 @@ people branch protection and CODEOWNERS name (D-05).
 
 | ID | Pri | Requirement | Acceptance |
 |----|-----|-------------|------------|
-| REQ-RUN-001 | M | Agents run on the Strands Python harness, pinned to an exact version. Only the `sdlc_runtime` package imports `strands`. | Import-linter rule fails the build when another package imports `strands`; the lock file pins one version. |
+| REQ-RUN-001 | M | Agents run on the Strands Python harness, pinned to an exact version. Only `sdlc_runtime` imports `strands`: `sdlc_policy` and `sdlc_tools` are Strands-free, and the runtime adapts the policy engine into a Strands plugin and the typed tools into Strands tools. | An import-linter contract fails the build when any other package imports `strands`; the lock file pins one version. |
 | REQ-RUN-002 | M | Each run builds its agent with the harness factory from the node's agent definition at a recorded definitions commit: instructions from the definition body, the tools its definition allows, its skills, its MCP servers and its model alias. | A run record names the definitions commit, agent ID, model alias and resolved model, Strands version and policy bundle hash; a golden test covers the built configuration for every agent. |
-| REQ-RUN-003 | M | Harness defaults are fixed by the runtime, not by the agent: long-term memory off; built-in generalist subagent off; programmatic tool caller off; `web_search` off; `web_fetch` only through the egress proxy; session files on the run volume, outside every repository. | A test builds each agent and asserts these settings; a definition cannot turn them on. |
-| REQ-RUN-004 | M | Every run's shell and file tools execute in its own container started from the runner image; the worker creates the container before the run and removes it after. | No shell or file operation reaches the worker host (test with a host canary file); the container is gone after the run, whatever its outcome. |
-| REQ-RUN-005 | S | Nodes that need macOS (Swift, iOS builds) run their shell and file tools on a registered macOS build host over SSH. | A Swift fixture node builds on the host; the host is listed in `governance/build-hosts.yaml`. Depends on Q-05. |
+| REQ-RUN-003 | M | Harness defaults are fixed by the runtime, not by the agent (P-03, proposed): long-term memory off; built-in generalist subagent off; programmatic tool caller off; background tasks off; `web_search` off; `web_fetch` only through the egress proxy; the harness's own `interventions` unset (policy is the plugin, REQ-POL-001); session files on the run volume, outside every repository. | A test builds each agent and asserts these settings; a definition cannot turn them on; no `.agent/` folder appears in a worktree. |
+| REQ-RUN-004 | M | Every run's shell and file tools execute in its own container started from the runner image; the worker creates the container before the run and removes it after. The container runs as a non-root user with all capabilities dropped, no privilege escalation, no Docker socket, a read-only root filesystem with a scratch tmpfs, CPU, memory, process and time limits, and a network whose only route out is the egress proxy. Reviewer and other read-only agents get a read-only worktree mount. | A host canary file stays untouched; the user is not root; a direct connection that ignores the proxy settings fails; a fork bomb and a runaway process are stopped by the limits; a reviewer's write fails; the container is gone after the run, whatever its outcome. |
+| REQ-RUN-005 | C | Nodes that need macOS (Swift, iOS builds) run their shell and file tools on a registered macOS build host over SSH, one isolated user and working folder per run, with no credentials on the host. Later unless Q-05 says otherwise. | A Swift fixture node builds on the host; the host is listed in `governance/build-hosts.yaml`; two runs on one host cannot read each other's folders. |
 | REQ-RUN-006 | M | Every model call goes through the central gateway using the agent's model alias, carrying the trace context and the spend tags (change, node, agent, squad). | Gateway logs show each tag and the trace ID for every call of a smoke run; a direct provider endpoint is unreachable from the worker. |
-| REQ-RUN-007 | M | Git, GitHub, Jira and gate operations are typed tools that the worker executes outside the sandbox. GitHub, Jira and gateway credentials never enter the sandbox. | The sandbox environment and filesystem contain no credential (test scans both); `git push`, `gh` and `sdlc` through the shell are denied by policy. |
-| REQ-RUN-008 | M | The orchestrator dispatches plan nodes through typed tools; every node runs as its own run with a fresh agent, its own session and its own sandbox, in the node's worktree. | A critic run never sees the author run's conversation (test on the session store); a writer node's commits land only on its node branch. |
+| REQ-RUN-007 | M | Git writes, GitHub, Jira and change-state operations are typed tools that the worker executes outside the sandbox (P-02, proposed); `docs/sdd/command-map.md` lists what replaces each carried command. GitHub, Jira and gateway credentials never enter the sandbox. The worker runs git only against a git directory it owns, never one found in the worktree, with hooks, `fsmonitor` and filters off; the sandbox sees the git directory read-only. | The sandbox environment and filesystem contain no credential (test scans both); `git commit`, `git push`, `gh` and every `sdlc` command the command map marks as a typed tool are denied in the shell; a hook, an `fsmonitor` setting, a filter or a `gitdir:` redirect planted in the worktree never runs on the worker; a write under `.git` is denied. |
+| REQ-RUN-008 | M | The orchestrator dispatches plan nodes through typed tools; every node runs as its own run with a fresh agent, its own session and its own sandbox, in the node's worktree (P-01, proposed). | A critic run never sees the author run's conversation (test on the session store); a writer node's commits land only on its node branch. |
 | REQ-RUN-009 | M | Runs resume: change state is read from `.harness/` files and the conversation from the run's Strands session snapshot; a worker restart resumes a paused or interrupted run by its session ID. | Kill the worker mid-run and while a run waits on an approval; both resume and finish with one audit chain. |
 | REQ-RUN-010 | M | Run events (model output, tool calls, policy decisions, interrupts, node status, spend) stream to the console as they happen. | Events reach the console within 2 s of the worker emitting them (p95, local Compose). |
-| REQ-RUN-011 | M | A run can be started from the console, from the `sdlc` CLI, or by a GitHub Actions workflow (label or comment), always under the squad's service identity for the agent's own actions. | The three entry points start the same smoke node; commits and PRs carry the squad GitHub App identity. |
-| REQ-RUN-012 | S | Independent ready nodes run in parallel, up to the squad's roster limits and the worker's run slots. | A plan with three independent nodes runs them at once with slots ≥ 3; never more than the roster allows. |
-| REQ-RUN-013 | M | A run stops at its budget: per run, per plan (carried REQ-ORC-011) and per squad at the gateway. | A run over budget ends `paused-budget` with state saved; resuming needs a raised budget in the plan. |
+| REQ-RUN-011 | M | A run can be started from the console, from the `sdlc` CLI (signed in with the OIDC device flow) or by a GitHub Actions workflow on a label or comment. A workflow run authenticates to the API with the GitHub Actions OIDC token, runs only for issues and PRs of onboarded repositories, never for forks, and only when the GitHub actor maps to an `operator` in the squad file. In v1 the workflow runs on a self-hosted runner beside the Compose stack (P-07, proposed). Agents always act under the squad's service identity. | The three entry points start the same smoke node; commits and PRs carry the squad GitHub App identity; a label from a fork, from a non-member and from a member who is not an operator is refused and logged. |
+| REQ-RUN-012 | S | Independent ready nodes run in parallel, up to the squad's roster limits and the worker's run slots (Q-03). | A plan with three independent nodes runs them at once with three slots; never more than the roster allows. |
+| REQ-RUN-013 | M | A run stops at its budget: per run, per plan (carried REQ-ORC-011) and per squad at the gateway. At the run or plan budget the policy allows only read and state tools so the agent can record where it stopped; the run then ends `paused-budget`. The gateway key's own budget is the hard stop. | A run over its budget ends `paused-budget` with state saved; a run that keeps calling the model past it is cut off by the gateway; resuming needs a raised budget in the plan. |
+| REQ-RUN-014 | M | Every carried agent prompt is rewritten to use the typed tools and sandbox commands of the command map instead of `harness` and `gh` shell commands, keeping its mission, rubric and gates. | No prompt names a `harness` or `gh` command; each rewritten agent meets its carried eval threshold (REQ-QA-003). |
+| REQ-RUN-015 | M | Typed tools that change something outside the run (push, PR open, merge, release, Jira) are idempotent across resumes: each call carries an operation key recorded in the run record, and a repeated key returns the first result. | Kill the worker after a `push`, a `pr_open` and a `merge_request`; on resume none is repeated. |
+| REQ-RUN-016 | M | Container work — the delivery check (carried REQ-AGT-014) and tests that need containers — runs in a separate delivery sandbox per check: rootless, no credentials, egress through the proxy, removed after the check, never the run sandbox (P-06, proposed). | The delivery check of a fixture with `api/` and `web/` builds both images and brings the Compose stack up healthy; no Docker socket is reachable from a run sandbox. |
 
 ### 4.2 Policy and permissions (POL)
 
@@ -69,10 +75,10 @@ people branch protection and CODEOWNERS name (D-05).
 | REQ-POL-002 | M | Static permissions — per agent: tools, shell command prefixes, writable paths, MCP servers and tools, network destinations — are compiled from `definitions/` and `governance/` into a policy bundle (Cedar). Default deny. | Golden tests for the compiled bundle; an agent without a grant is denied; the bundle hash is in every run record. |
 | REQ-POL-003 | M | The stateful rules of sdlc-harness's hooks carry over with their test cases: protected and state branches, spec integrity, secret patterns in writes, cost guard, no direct merge, no agent approval, checkout scope, MCP scope per squad, verdict and gate recording only by the agent whose gates produce them. | Each ported rule passes its sdlc-harness cases translated to Strands tool calls (parity table in the PR). |
 | REQ-POL-004 | M | Stop rules: the orchestrator cannot finish while a dispatched node is neither complete nor escalated, and a reviewer cannot finish without recording its verdict. The runtime re-prompts the agent a bounded number of times, then ends the run `blocked`; `sdlc gate verify` stays the control. | Tests for each rule: a re-prompt, then `blocked` at the bound; a run that recorded its verdict ends normally. |
-| REQ-POL-005 | M | Tool calls that need a person (by registry risk class, profile and agent grant) pause the run with an interrupt; the run resumes when an `approver` approves or denies it in the console, with a reason. | A `risk: write` MCP call in the regulated profile pauses; approve and deny both resume; the decision is in the audit chain. |
+| REQ-POL-005 | M | Tool calls that need a person (by registry risk class, profile and agent grant; Q-08) pause the run with an interrupt; the run resumes when an `approver` approves or denies it in the console, with a reason. | A `risk: write` MCP call in the regulated profile pauses; approve and deny both resume; the decision is in the audit chain. |
 | REQ-POL-006 | M | Policy fails closed: an error, a missing bundle or a decision over its time budget denies. | Fault-injection tests for each case. |
 | REQ-POL-007 | M | Every decision — allow, deny, interrupt, approval, denial by a person, re-prompt — is written to the run's hash-chained audit record with the rule or person that decided it. | A tampered chain fails `sdlc audit verify`; every decision type appears in a smoke run's chain. |
-| REQ-POL-008 | M | Permissions change only through a reviewed PR on this repository. In the regulated profile the approver is not the requester. | The console permission editor produces a PR, never a direct change; CI recompiles the bundle and runs the affected agents' evals. |
+| REQ-POL-008 | M | Permissions, agents, skills, MCP grants and model bindings change only through a reviewed PR on this repository. The person who proposed a change can never be the one whose review approves it, in every profile. | The console editors produce PRs, never direct changes; a PR approved only by its proposer fails the required `proposer-not-approver` check; CI recompiles the bundle and runs the affected agents' evals. |
 
 ### 4.3 State (STA)
 
@@ -82,6 +88,7 @@ people branch protection and CODEOWNERS name (D-05).
 | REQ-STA-002 | M | Run-local state — Strands session snapshots, pending interrupts, offloaded tool results — lives on the run volume. It is never read by a gate and is deleted after the retention period (Q-04). | Gates pass and fail identically with the run volume removed; a retention job deletes expired run state. |
 | REQ-STA-003 | M | Writes to change state go only through the state library (`sdlc_state`), as commits by the identity the requirement names; the API and the console never edit `.harness/` files directly. | Import rule and tests; a console answer to a clarification is a commit by the person. |
 | REQ-STA-004 | M | Every schema carried from sdlc-harness keeps its meaning; a change to a schema is an ADR and a version bump. | Pydantic models validate every sdlc-harness fixture's `.harness/` files. |
+| REQ-STA-005 | M | The run queue is derived from state, not kept beside it: ready nodes in `plan.json`, dispatch requests recorded by `dispatch_node`, and paused runs on the run volume. A restarted worker rebuilds its queue from them. | Restart the API and worker with queued, running and paused runs; every one is picked up again and none runs twice. |
 
 ### 4.4 Approvals (APR)
 
@@ -92,17 +99,24 @@ people branch protection and CODEOWNERS name (D-05).
 | REQ-APR-003 | M | Agents act under the squad's GitHub App identity; people approve under their own. Agents can never write a review. | `deny-agent-approval` parity cases pass; branch protection requires CODEOWNER reviews by people. |
 | REQ-APR-004 | M | In the regulated profile, the person who approves a paused tool call is not the person who started the run. | Test: the requester's approval is refused. |
 
-### 4.5 Console (CON)
+### 4.5 Server security (SEC, new)
 
 | ID | Pri | Requirement | Acceptance |
 |----|-----|-------------|------------|
-| REQ-CON-001 | M | Sign-in by OIDC; the roles in §2 come from identity-provider groups; every API call is authorised by role. | Role matrix tests for every endpoint; Dex in the local stack. |
+| REQ-SEC-007 | M | Server-held secrets — the GitHub App keys, the OIDC client secret, the gateway admin key, per-person GitHub tokens — are read from a secret store, never from images, repositories or the run volume. Per-person tokens are encrypted at rest and used only for that person's own actions. Each secret has a documented rotation. | A scan of images, repositories and volumes finds no secret; rotating each secret is a tested runbook step; a person's token is never used for an agent's action. |
+| REQ-SEC-008 | M | Each run gets its own gateway key, minted by the worker for that run, limited to the agent's models and MCP grants and to the run budget, and revoked when the run ends. | A run's key cannot call a model or MCP tool outside its grant, works for no other run, and is refused after the run ends. |
+
+### 4.6 Console (CON)
+
+| ID | Pri | Requirement | Acceptance |
+|----|-----|-------------|------------|
+| REQ-CON-001 | M | Sign-in by OIDC; the roles in §2 come from identity-provider groups (Q-06); every API call is authorised by role. | Role matrix tests for every endpoint; Dex in the local stack. |
 | REQ-CON-002 | M | Changes view: each change's phase, plan DAG, nodes and their status, gates, PRs, spend and blockers, read from `.harness/` state. | Matches `sdlc plan status --json` for every fixture plan. |
 | REQ-CON-003 | M | Run view: the live stream of a run (REQ-RUN-010) and the replay of a finished run from its records. | Smoke run watched live and replayed; same events in both. |
-| REQ-CON-004 | M | Start and steer work: onboard a repository (detect, then an onboarding PR), start a change from a request or a Jira feature, resume, pause and stop runs. | Each action from the console produces the same state as the `sdlc` CLI command it wraps. |
+| REQ-CON-004 | M | Start and steer work: onboard a repository (detect, then an onboarding PR), start a change from a request, an accepted intent (carried REQ-ORC-012) or a Jira feature, assign intents and features to the squad (carried REQ-SQD-010), and resume, pause and stop runs. | Each action from the console produces the same state as the `sdlc` CLI command it wraps. |
 | REQ-CON-005 | M | Clarifications: the requester answers Phase 0 questions in the console; each answer is committed under the person's own GitHub identity. | The commit author is the person; an agent cannot answer (carried rule). |
 | REQ-CON-006 | M | Approvals inbox: paused tool calls to approve or deny (REQ-POL-005) and the GitHub reviews waiting on the signed-in person. | Inbox counts match GitHub and the paused runs. |
-| REQ-CON-007 | M | Registry views and editors: agents (subagents), skills, MCP servers and grants, model aliases, permissions and profiles. An edit is validated, previewed as a diff, then opened as a PR on this repository. | Each editor opens a PR whose CI validates it; nothing is live before merge. |
+| REQ-CON-007 | M | Registry views and editors: agents (subagents), skills, MCP grants, profiles and the squad file (maintainer); model bindings and MCP registry entries (platform-admin). An edit is validated, previewed as a diff, then opened as a PR on this repository (squad file: on the onboarded repository). | Each editor opens a PR whose CI validates it; nothing is live before merge; a maintainer cannot open a model or registry change. |
 | REQ-CON-008 | M | Skill authoring: create or edit a `SKILL.md` (front matter and instructions, agentskills.io format) with lint, and attach it to agents. | A new skill PR passes lint and is loaded by the agents it is attached to after merge. |
 | REQ-CON-009 | M | Subagent authoring: create or edit an agent definition (role, instructions, model alias, tools, skills, MCP servers, gates, modes) with schema validation; a new agent's PR must add its minimum eval cases (carried REQ-QA-008). | Schema and eval-stub checks fail a PR that lacks them. |
 | REQ-CON-010 | S | Trace view of a change (carried REQ-OBS-004) and squad status (carried REQ-SQD-009). | Same content as `sdlc audit trace --json`. |
@@ -112,18 +126,19 @@ people branch protection and CODEOWNERS name (D-05).
 
 Carried NFR-001…011 apply as adapted in `carry-over.md`. New:
 
-| ID | Area | Requirement |
-|----|------|-------------|
-| NFR-012 | Dependency risk | Strands is pinned exactly; an upgrade is a PR with the full eval suite green and the policy parity tests green (ADR-0001). |
-| NFR-013 | Availability | A worker or API restart loses no change state and no pending approval (REQ-RUN-009, REQ-STA-001). |
-| NFR-014 | Latency | Console views load in under 2 s (p95) for a change with 100 nodes on the local stack. |
-| NFR-015 | Isolation | One run cannot read another run's sandbox, session or worktree. |
+| ID | Area | Requirement | Acceptance |
+|----|------|-------------|------------|
+| NFR-012 | Dependency risk | Strands is pinned exactly; an upgrade is a PR with the full eval suite and the policy parity tests green (ADR-0001). | A Strands version change without both green fails CI. |
+| NFR-013 | Availability | A worker or API restart loses no change state, no queued run and no pending approval (REQ-RUN-009, REQ-STA-005). | Restart test with queued, running and paused runs. |
+| NFR-014 | Latency | Console views load in under 2 s (p95) for a change with 100 nodes on the local stack. | Playwright timing on the 100-node fixture plan, cold and warm cache. |
+| NFR-015 | Isolation | One run cannot read another run's sandbox, session, worktree or gateway key. | Cross-run read attempts fail for each of the four. |
+| NFR-016 | Deployment | The harness deploys on Kubernetes (Helm) with the same behaviour as on Compose; each node run is a Job (D-07). | The M10 end-to-end change passes on a kind cluster. |
 
 ## 6. Out of scope for v1
 
 - Claude Code, GitHub Copilot and any IDE surface (D-01); the plugin marketplace and generated platform files.
 - More than one squad (D-08); multi-repository changes (Q-07).
-- iOS work unless a macOS build host is available (Q-05).
+- iOS work unless a macOS build host is available (Q-05); custom MCP servers built by a platform-engineering squad (carried REQ-MCP-006).
 - A database for change state (D-04).
 - The managed AgentCore harness as a runtime target (revisit after M15).
 
