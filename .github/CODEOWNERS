@@ -1,0 +1,12 @@
+# Code owners (SDD §11.3, REQ-POL-008, D-37). Later lines win over earlier ones.
+# This repository has one maintainer, so every role below names that account; replace it with the team when one exists.
+
+# Everything: the owner.
+*                               @alokkulkarni
+
+# Agents, skills and profiles: maintainers.
+/definitions/                   @alokkulkarni
+
+# Model register and MCP registry: platform-admins.
+/governance/models.yaml         @alokkulkarni
+/governance/mcp-registry.yaml   @alokkulkarni
