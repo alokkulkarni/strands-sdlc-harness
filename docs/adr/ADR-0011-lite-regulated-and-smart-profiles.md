@@ -28,15 +28,16 @@ review on 2026-12-11: they are the same.
    | | lite | regulated | smart |
    |-|------|-----------|-------|
    | Gates, thresholds, evidence | lite set | regulated set (attestation, full evidence, audit shipping, model-review dates) | lite set |
-   | Merge policy | person's approving review of each PR's head, through `merge_request` | the same, plus branch protection and an approver who is not the requester | as lite |
+   | Merge policy | person's approving review of each PR's head, through `merge_request`; on a private repository without branch protection, by a listed approver who is not the requester | the same, plus branch protection and an approver who is not the requester | as lite |
    | Step-4 tool calls | a person in the console (REQ-POL-005) | a person in the console, not the run's requester (REQ-APR-004) | the classifier, `harness/policy-classifier` through the gateway (REQ-POL-010) |
-   | Repository without branch protection | allowed: the harness enforces gates (REQ-APR-005) | refused | allowed: the harness enforces gates (REQ-APR-005) |
+   | Private repository without branch protection | allowed: the harness enforces gates (REQ-APR-005) | refused | allowed: the harness enforces gates (REQ-APR-005) |
 
 2. In every profile the approvals of record are GitHub reviews (D-05, ADR-0004), and the classifier never approves a
    gate: it decides tool calls only.
 3. The smart profile sets the harness's `interventions` to the classifier, or our plugin calls it directly (M01
    S-18). Either way the classifier runs after fail-closed, Cedar and the stateful rules, and its failures deny
-   (ADR-0005).
+   (ADR-0005). It sees only the structured call inside the untrusted-data envelope, never the agent's conversation,
+   and its evals include injection cases aimed at it (SDD §9.4).
 4. The overlay plugin of carried SH-ADR-0011 is superseded: profiles are configuration loaded with the definitions
    at a pinned commit (ADR-0008), and changing one is a reviewed PR (REQ-POL-008).
 

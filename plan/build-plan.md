@@ -14,7 +14,7 @@ rule 24).
 ![Milestone DAG](../docs/architecture/png/a05-milestone-dag.png)
 
 ```text
-Layer 0  M00 spec review (done)
+Layer 0  M00 spec review (done: #1, #2)
 Layer 1  M01 spike (Strands runtime questions S-01…S-18)
 Layer 2  M02 freeze, repository skeleton and CI
 Layer 3  M03 core schemas and carried content
@@ -46,9 +46,9 @@ Layer 12 M15 Kubernetes (needs M14)
 | M09 | Console II: registry views and editors for agents, skills, MCP grants and registry, models, permissions, profiles and the squad file → PRs; CI for configuration PRs; the Memory page (maintainers view and delete entries, REQ-STA-006) | A skill, an agent and a permission change each go from editor to merged PR to first use; a maintainer deletes a memory entry, the deletion is in the memory audit log and the next run no longer sees it; a non-maintainer cannot see the page | interactive |
 | M10 | Eval runner on Strands (runs, pass rate, two-thirds rule, budgets, trace graders); carried cases; injection cases for web content, MCP results, files and memory (REQ-POL-009); delivery sandbox; greenfield end-to-end on `sample-java-service` and `sample-react-web`; a Swift fixture node on the macOS build host; nightly | Every rewritten agent meets its carried threshold, injection cases included; a full greenfield change, delivery check included, merges on the fixture repo; the Swift fixture node builds on the host | interactive |
 | M11 | Brownfield: reverse engineering with `code-intel`, as-is docs, rules register, characterisation, migration and upgrade on the legacy fixtures | Carried RE and MIG acceptance on `sample-java-service-legacy`, `sample-monolith-dotnet`, `sample-legacy-cobol` | unattended |
-| M12 | Governance profiles: regulated (attestation, evidence pack, audit shipping, model-risk checks, trace view) and smart (profile file; `harness/policy-classifier` alias with its `strands` binding, evals and register entry; the classifier through the gateway with the run's key); regulated refuses repositories without branch protection | Regulated change cannot merge without approvals; tampered audit detected; regulated on an unprotected fixture repository fails `gate_verify`; in a smart-profile fixture a risky call is decided by the classifier with no person, and the audit names the classifier and its model | unattended |
-| M13 | One squad end to end: squad file, intents, Jira features through the Jira MCP server, Actions entry point on a self-hosted runner, budgets and WIP | A Jira feature goes to a merged PR started from a label; a fork's label is refused | interactive |
-| M16 | Multi-repository changes (D-19, carried REQ-ORC-009, SDD §6.10): workspace manifest in the coordination repository, link records, `repo` on nodes, runs in each node's repository, linked change PRs, merge and release order, a delivery node per repository | The carried REQ-ORC-009 acceptance on this runtime. A manifest lists 3 fixture repositories and a change touches 2: the change has 2 linked PRs carrying the same `change-id` label, and each repository's `gate_verify` checks its commits against the coordination repository's record. `merge_request` merges the provider first and the coordination PR last; releases deploy provider before consumer. A regulated change naming an unprotected repository is refused | interactive |
+| M12 | Governance profiles: regulated (attestation, evidence pack, audit shipping, model-risk checks, trace view) and smart (profile file; `harness/policy-classifier` alias with its `strands` binding, evals including injection cases aimed at the classifier, and register entry; the classifier through the gateway with the run's key); regulated refuses repositories without branch protection | Regulated change cannot merge without approvals; tampered audit detected; regulated on an unprotected fixture repository fails `gate_verify`; in a smart-profile fixture a risky call is decided by the classifier with no person, and the audit names the classifier and its model | unattended |
+| M13 | One squad end to end: squad file, intents, Jira features through the Jira MCP server, Actions entry point on a self-hosted runner, budgets and WIP; the deploy workflow's gate-verify job for repositories without branch protection (REQ-APR-005) | A Jira feature goes to a merged PR started from a label; a fork's label is refused; on a private fixture repository the deploy waits for a passing gate-verify job | interactive |
+| M16 | Multi-repository changes (D-19, carried REQ-ORC-009, SDD §6.10): workspace manifest in the coordination repository, link records, `repo` on nodes, runs in each node's repository, linked change PRs, merge and release order, a delivery node per repository | The carried REQ-ORC-009 acceptance on this runtime. A manifest lists 3 fixture repositories and a change touches 2: the change has 2 linked PRs carrying the same `change-id` label, and each repository's `gate_verify` checks its commits against the coordination repository's record. `merge_request` merges the provider first and the coordination PR last; releases deploy provider before consumer. A repository missing from the manifest, or outside the squad App's installation, is refused | interactive |
 | M14 | Pilot 0.1: versioned images and packages, release notes, onboarding guide, pilot runbook | Pilot squad onboards a repository in under 10 minutes (NFR-005) | interactive |
 | M15 | Kubernetes: Helm chart, runs as Jobs, custom sandbox in the Job's pod (own ADR) | The M10 end-to-end passes on a kind cluster | unattended |
 
@@ -74,7 +74,7 @@ Layer 12 M15 Kubernetes (needs M14)
 | REQ-STA-005 | M07 |
 | REQ-STA-006 | M01 (S-15), M04 (memory audit log), M06 (memory store), M07 (memory volume), M09 (Memory page) |
 | REQ-APR-001…004 | M02 (branch protection), M04 (merge rules), M05 (no agent approval), M07 (identity), M08 (inbox) |
-| REQ-APR-005 | M04 (mode in `sdlc init`, `merge_request`), M05 (`deny-direct-merge`), M12 (regulated refuses) |
+| REQ-APR-005 | M04 (mode in `sdlc init`, `merge_request`), M05 (`deny-direct-merge`), M12 (regulated refuses), M13 (deploy gate-verify job) |
 | REQ-SEC-007, 008 | M07 |
 | REQ-CON-001 | M07 |
 | REQ-CON-002, 003, 005, 006, 011 | M08 |
@@ -101,4 +101,4 @@ Layer 12 M15 Kubernetes (needs M14)
 
 | Milestone | Status | PR |
 |-----------|--------|----|
-| M00 | done when #2 merges: spec pack merged (#1); owner decisions D-12…D-22 applied to the SDD, ADRs (0003–0007, new 0010 and 0011), this plan and diagrams A01–A05 (#2) | #1, #2 |
+| M00 | done: spec pack (#1); owner decisions D-12…D-22 applied to the SDD, ADRs (0003–0007, new 0010 and 0011), this plan and diagrams A01–A05 (#2) | #1, #2 |

@@ -122,6 +122,7 @@ def a02_containers() -> Diagram:
            points=[(962, 494), (962, 364)])
     d.edge("rt", "sb", "shell + file tools (docker exec)", exit=(0.5, 1), entry=(0.5, 0))
     d.edge("cls", "gw", "", exit=(0.5, 0), entry=(0.5, 1))
+    d.edge("w", "mem", "", exit=(0.44, 1), entry=(1, 0.5), points=[(584, 835)])
     d.edge("gw", "mt", "", exit=(0.25, 1), entry=(0.5, 0))
     d.edge("gw", "jmcp", "", exit=(0.75, 1), entry=(0.5, 0))
     d.edge("w", "ds", "delivery_verify", exit=(1, 0.95), entry=(0, 0.5), points=[(950, 575), (950, 602)])
@@ -143,7 +144,7 @@ def a03_node_run() -> Diagram:
     steps = [
         ("s1", "<b>1 · Start</b><br>console, CLI or Actions asks the API<br>role check · enqueue", "console"),
         ("s2", "<b>2 · Claim</b><br>worker leases the node · mints the run's gateway key<br>run record: definitions commit, agent,<br>model alias, Strands version, policy hash", "strands"),
-        ("s3", "<b>3 · Prepare</b><br>fetch into the worker's own git dir · node worktree<br>start hardened container from runner image<br>open session dir on run volume", "strands"),
+        ("s3", "<b>3 · Prepare</b><br>fetch into the worker's own git dir · node worktree<br>start hardened container from runner image<br>open session dir · memory folder (repo, role)", "strands"),
         ("s4", "<b>4 · Build</b><br>create_harness from the definition<br>policy plugin attached<br>harness defaults on; every call through policy", "strands"),
     ]
     for i, (cid, label, kind) in enumerate(steps):
@@ -161,10 +162,10 @@ def a03_node_run() -> Diagram:
     d.edge("s5", "s6", "agent finishes", exit=(1, 0.8), entry=(0.5, 0), points=[(1480, 436)])
     d.edge("s6", "s7", "", exit=(0.5, 1), entry=(0.5, 0))
     d.node("p1", "<b>5a · Pause</b> (lite, regulated)<br>policy raises an interrupt · snapshot keeps it<br>container removed · worktree kept · slot released", 40, 560, 300, 100, kind="warn", size=11)
-    d.node("p2", "<b>Inbox</b><br>an approver decides in the console<br>(regulated: not the requester;<br>smart: the classifier, no pause)", 400, 560, 300, 100,
+    d.node("p2", "<b>Inbox</b><br>an approver decides in the console<br>(regulated: not the requester)", 400, 560, 300, 100,
            kind="console")
     d.node("p3", "<b>Resume</b><br>new container on the same worktree<br>session reloaded · the hook receives the decision", 760, 560, 300, 100, kind="warn", size=11)
-    d.edge("s5", "p1", "call needs a person", exit=(0, 0.5), entry=(0.5, 0), points=[(190, 400)])
+    d.edge("s5", "p1", "call needs a person (lite, regulated; smart: classifier, no pause)", exit=(0, 0.5), entry=(0.5, 0), points=[(190, 400)])
     d.edge("p1", "p2", "", exit=(1, 0.5), entry=(0, 0.5))
     d.edge("p2", "p3", "approve / deny + reason", exit=(1, 0.5), entry=(0, 0.5))
     d.edge("p3", "s5", "", exit=(0.5, 0), entry=(0.55, 1))

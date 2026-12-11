@@ -21,16 +21,24 @@ REQ-SEC-006).
 ## Decision
 1. **Defaults on** (REQ-RUN-003). Every agent is built with the harness defaults. Two things change: read-only agents
    lose `write` and `edit` (carried REQ-AGT-003), and the harness's own `interventions` is set only for the smart
-   profile's classifier (ADR-0011). The rest is bound by the run but not removed: model, instructions, typed tools,
+   profile's classifier, unless our plugin calls the classifier itself (ADR-0011, M01 S-18). The rest is bound by the run but not removed: model, instructions, typed tools,
    MCP servers, skills, the policy plugin, session and memory folders, and the sandbox (SDD §6.2).
 2. **Every call through policy** (REQ-POL-001). The policy plugin decides every tool call, whether the agent, the
    generalist, programmatic tool calling or a background task makes it. The generalist inherits its parent's
    plugins, sandbox and interventions, so its calls are decided for the parent's principal and belong to the parent
    run: same budget, same gateway key, same audit chain. If the M01 spike finds a path that bypasses the plugin
    (S-02), the runtime refuses to build an agent with that feature until the bypass is closed, and the owner is told.
-3. **Web access only through the proxy.** `web_search` and `web_fetch` reach the internet only through the egress
-   proxy, which refuses private and internal addresses. A search provider key, if one is needed, stays in the
-   gateway or the worker, never in the sandbox (M01 S-16).
+3. **Web access only through the proxy.** The sandbox shell keeps the carried egress allowlist. `web_search` and
+   `web_fetch` get a separate web route through the egress proxy (SDD §9.6):
+   - public destinations only;
+   - GET without a body or credentials;
+   - capped URLs;
+   - secret scanning of every URL and query;
+   - every destination audited.
+
+   A search provider key, if one is needed, stays in the gateway or the worker, never in the sandbox (M01 S-16).
+   Leaking short text through a URL or query remains possible as a consequence of D-13; exfiltration evals
+   measure it.
 4. **Content is data** (REQ-POL-009):
    - The plugin's `AfterToolCallEvent` hook wraps every tool result in an untrusted-data envelope before the model
      sees it, and memory entries are wrapped the same way (M01 S-15, S-17).

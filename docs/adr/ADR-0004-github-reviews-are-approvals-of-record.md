@@ -23,11 +23,12 @@ single tool call for a person (Strands interrupts). Public repositories have bra
 - Agents act under the squad's GitHub App identity and can never write a review; people approve under their own.
 - Branch protection and CODEOWNERS are required on every onboarded repository (P-05, accepted by D-12). sdlc-harness's
   lite rule that a PR author's "Approved" comment counts stays withdrawn, because agents author PRs as the squad App.
-- **Exception for private repositories (D-21, REQ-APR-005).** A repository without branch protection is accepted in
-  the lite and smart profiles. There the harness enforces the gates itself, as sdlc-harness's fallback did (carried
-  REQ-GOV-008):
+- **Exception for private repositories (D-21, REQ-APR-005).** A private repository without branch protection is
+  accepted in the lite and smart profiles, and the harness then enforces the gates itself, as sdlc-harness's fallback
+  did (carried REQ-GOV-008). A public repository without branch protection is refused in every profile. In harness
+  mode:
   - Agents merge only through `merge_request`, which runs `gate_verify` first and requires approving reviews of the
-    head commit by people the squad file lists as approvers.
+    head commit by people the squad file lists as approvers, never the change's requester (carried REQ-GOV-008).
   - Deploys wait for a gate-verify job.
   - `sdlc init` records the mode in config and in each change's evidence.
 - The regulated profile refuses a repository without branch protection: `sdlc init` stops, and `gate_verify` fails a
