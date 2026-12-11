@@ -40,6 +40,14 @@ _HEADER = "llm_provider-"  # LiteLLM's prefix for the gateway's response headers
 _CALL: contextvars.ContextVar[str | None] = contextvars.ContextVar("harness_call_id", default=None)
 
 
+def _reset(token: contextvars.Token[str | None]) -> None:
+    """Restore the call id; a stream finalised from another context (loop shutdown) cannot, and must not raise."""
+    try:
+        _CALL.reset(token)
+    except ValueError:
+        pass
+
+
 @dataclass(frozen=True)
 class Served:
     alias: str | None  # the model group the agent named
@@ -141,7 +149,7 @@ class GatewayModel(LiteLLMModel):
             self._router.forget(call_id)
             raise
         finally:
-            _CALL.reset(token)
+            _reset(token)
 
     async def structured_output(self, *args: Any, **kwargs: Any) -> AsyncGenerator[Any, None]:  # type: ignore[override]
         call_id, token = self._begin()
@@ -152,7 +160,7 @@ class GatewayModel(LiteLLMModel):
             self._router.forget(call_id)
             raise
         finally:
-            _CALL.reset(token)
+            _reset(token)
 
     def _record_served(self, call_id: str, served: Served) -> None:
         with self._served_cond:
