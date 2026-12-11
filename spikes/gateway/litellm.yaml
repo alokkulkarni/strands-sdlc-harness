@@ -27,10 +27,14 @@ model_list:
     litellm_params:
       <<: *router
       model: anthropic/bedrock/eu.anthropic.claude-haiku-5-5
+  - model_name: harness/pin/claude-haiku-4-5
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0
   # Direct Bedrock route, for comparison only (S-05 provider check without the router).
   - model_name: harness/direct-fast
     litellm_params:
-      model: bedrock/eu.anthropic.claude-haiku-5-5
+      model: bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0
       aws_region_name: eu-west-2
       max_tokens: 400
   # Offline routes: LiteLLM answers itself (mock_response), no provider call, a set price so budgets bite.
