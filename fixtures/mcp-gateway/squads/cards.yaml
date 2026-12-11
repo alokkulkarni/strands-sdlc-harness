@@ -1,0 +1,38 @@
+# Fixture squad: cards, no AWS scope, a production account it must never be shown.
+id: cards
+platform: payments
+name: Cards squad
+mission: Card controls
+stacks: [java]
+roster:
+  lead: { agents: [orchestrator], instances: 1 }
+  analyst: { agents: [requirements-analyst, spec-author], instances: 1 }
+  developer: { agents: [java-engineer], instances: 1 }
+  tester: { agents: [backend-qa], instances: 1 }
+  reviewer: { agents: [critic, validator, security-reviewer], instances: 1 }
+gateOwners:
+  productOwners: ["jira:po-cards"]
+  techLeads: ["@cards-lead"]
+operators: ["@cards-lead"]
+owns:
+  - { repo: payments-api, paths: ["src/main/java/**/cards/**"] }
+jira:
+  projects: [CARDS]
+  featureIssueTypes: [Feature]
+  readyStatus: Ready for squad
+  label: harness
+  statusMap:
+    {
+      analysis: In analysis,
+      in-progress: In progress,
+      in-review: In review,
+      ready-for-release: Ready for release,
+      released: Released,
+      blocked: Blocked,
+    }
+mcpScope:
+  atlassian: { projects: [CARDS] }
+  github: { repos: [payments-api] }
+  aws: { accounts: ["333333333333", "999999999999"] }
+wipLimit: 1
+budgets: { monthlyUsd: 500 }

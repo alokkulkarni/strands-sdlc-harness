@@ -1,0 +1,30 @@
+# Fixture squad (M16): accounts. All agents; people only own gates.
+id: accounts
+platform: payments
+name: Accounts squad
+stacks: [java, react]
+roster:
+  lead: { agents: [orchestrator], instances: 2 }
+  analyst: { agents: [requirements-analyst, spec-author], instances: 1 }
+  designer: { agents: [ux-designer, drawio-architect], instances: 1 }
+  developer: { agents: [java-engineer, react-engineer], instances: 2 }
+  tester: { agents: [backend-qa, web-qa], instances: 2 }
+  documenter: { agents: [okf-documenter], instances: 1 }
+  reviewer: { agents: [critic, validator, security-reviewer], instances: 2 }
+gateOwners:
+  productOwners: ["@acc-po"]
+  techLeads: ["@acc-tl"]
+operators: ["@acc-tl"]
+owns:
+  - { repo: payments-api, paths: ["src/main/java/**/accounts/**", "src/test/java/**/accounts/**"] }
+  - { repo: payments-web, paths: ["src/accounts/**", "e2e/accounts/**"] }
+jira:
+  projects: [ACC]
+  featureIssueTypes: [Feature, Epic]
+  readyStatus: Ready for squad
+  label: harness
+mcpScope:
+  atlassian: { projects: [ACC] }
+  github: { repos: [payments-api, payments-web] }
+wipLimit: 2
+budgets: { monthlyUsd: 1500, perFeatureUsd: 250 }

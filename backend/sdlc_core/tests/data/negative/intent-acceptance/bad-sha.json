@@ -1,0 +1,14 @@
+{
+  "description": "sha256 is bare lowercase hex",
+  "data": {
+    "schemaVersion": 1,
+    "path": "intent/account-statements.md",
+    "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "pr": "https://github.com/alokkulkarni/payments-api/pull/41",
+    "reviewedCommit": "0123456789abcdef0123456789abcdef01234567",
+    "ref": "https://github.com/alokkulkarni/payments-api/pull/41#pullrequestreview-1",
+    "approver": "@alokkulkarni",
+    "acceptedAt": "2026-10-24T14:00:00Z",
+    "consumedBy": null
+  }
+}

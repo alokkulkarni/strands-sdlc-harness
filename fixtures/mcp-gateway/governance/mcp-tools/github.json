@@ -1,0 +1,232 @@
+{
+  "server": "github-mcp-server (fixture)",
+  "version": "0.20.0",
+  "observedAt": "2026-11-01",
+  "tools": [
+    {
+      "name": "get_issue",
+      "description": "Return an issue of a repository.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "repo",
+          "issue_number"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "issue_number": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "name": "search_issues",
+      "description": "Search issues and pull requests.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    {
+      "name": "get_pull_request",
+      "description": "Return a pull request.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "repo",
+          "pullNumber"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "pullNumber": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_file_contents",
+      "description": "Return a file or directory of a repository.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "repo",
+          "path"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      }
+    },
+    {
+      "name": "create_issue",
+      "description": "Create an issue.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "repo",
+          "title"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 8000
+          }
+        }
+      }
+    },
+    {
+      "name": "add_issue_comment",
+      "description": "Comment on an issue or pull request.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "repo",
+          "issue_number",
+          "body"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "issue_number": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 8000
+          }
+        }
+      }
+    },
+    {
+      "name": "create_pull_request",
+      "description": "Open a pull request.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "repo",
+          "title",
+          "head",
+          "base"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "head": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "base": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 8000
+          }
+        }
+      }
+    },
+    {
+      "name": "merge_pull_request",
+      "description": "Merge a pull request.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "repo",
+          "pullNumber"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "repo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "pullNumber": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  ]
+}

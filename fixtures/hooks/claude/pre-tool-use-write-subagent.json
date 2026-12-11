@@ -1,0 +1,19 @@
+{
+  "session_id": "1ed8de85-a329-4b1a-b07b-239ad5cffff7",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "86f6219d-6389-45f3-8589-5ac600a230a9",
+  "permission_mode": "default",
+  "agent_id": "ab61691cc07a50e93",
+  "agent_type": "recorder-sub",
+  "effort": {
+    "level": "high"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "/work/repo/sub-note.txt",
+    "content": "from the subagent"
+  },
+  "tool_use_id": "toolu_bdrk_01FrPr74LBCwJTe6e6aMst3W"
+}

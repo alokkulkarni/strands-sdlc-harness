@@ -1,0 +1,36 @@
+{
+  "description": "missing required property 'id'",
+  "data": {
+    "plugin": "sdlc-core",
+    "displayName": "Critic / advisor",
+    "description": "Independent reviewer for every phase's output. Read-only. Writes a pass or changes-required verdict with numbered, located findings tied to requirements. Never reviews work from its own session.",
+    "role": "reviewer",
+    "model": "harness/critic",
+    "tools": ["Read", "Grep", "Glob", "Bash"],
+    "bashAllow": ["harness gate record", "git diff", "git log", "git show"],
+    "mcp": ["code-intel"],
+    "skills": ["critique-rubric", "spec-traceability"],
+    "readOnly": true,
+    "isolation": "none",
+    "executors": [
+      "claude-code",
+      "claude-code-headless",
+      "copilot-ide",
+      "copilot-cli",
+      "copilot-cloud"
+    ],
+    "modes": ["greenfield", "brownfield", "as-is", "migration", "upgrade"],
+    "inputs": [
+      "node outputs (paths)",
+      "frozen spec (docs/specs/<change-id>/)",
+      "docs/adr/",
+      "commit range <base>...<head> passed by the orchestrator (phase 6: the PR delta)",
+      "previous verdicts for this node"
+    ],
+    "outputs": [".harness/verdicts/<node>.critic-verdict.json"],
+    "gates": {
+      "produces": ["critic-verdict"]
+    },
+    "version": "0.1.0"
+  }
+}

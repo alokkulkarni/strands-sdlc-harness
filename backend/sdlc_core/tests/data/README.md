@@ -1,0 +1,11 @@
+# Carried schema test data
+
+Copied verbatim from sdlc-harness at commit `21adf8c` (SDD §16, REQ-STA-004):
+
+| Here | From |
+|------|------|
+| `schemas/` | `packages/core/schemas/` (the JSON Schemas; the reference the Pydantic models are checked against) |
+| `examples/` | `specs/examples/` (one valid file per schema) |
+| `negative/` | `packages/core/test/fixtures/negative/` (invalid files, at least two per schema) |
+
+Changes to these files are deliberate deviations, each named by a decision in its commit.

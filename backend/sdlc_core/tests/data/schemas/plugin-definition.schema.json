@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/plugin-definition.schema.json",
+  "title": "Plugin metadata (definitions/plugins/<plugin>.yaml)",
+  "description": "Source for both plugin manifests (.claude-plugin/plugin.json and Agent Plugins 1.0 plugin.json). Agents, skills, hooks and commands are discovered from definitions/ by plugin name.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "version",
+    "description",
+    "dependencies"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^sdlc-[a-z]+$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+    },
+    "displayName": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^sdlc-[a-z]+$"
+      },
+      "uniqueItems": true
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Skills this plugin ships (placement per skills catalogue)"
+    },
+    "hooks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Hook IDs from definitions/hooks/hooks.yaml shipped by this plugin"
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "templates": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]+$"
+      },
+      "description": "Directories under definitions/templates/ this plugin ships verbatim at templates/<name>/ (M15: mcp-server-ts in sdlc-platform, SDD 13 §7)"
+    },
+    "mcpServers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{1,40}$"
+      },
+      "description": "Registry IDs (governance/mcp-registry.yaml) whose client config this plugin ships"
+    },
+    "profile": {
+      "enum": [
+        "any",
+        "regulated"
+      ],
+      "default": "any"
+    },
+    "keywords": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "server": "aws-api-mcp-server (fixture)",
+  "version": "1.2.3",
+  "observedAt": "2026-11-01",
+  "tools": [
+    {
+      "name": "suggest_aws_commands",
+      "description": "Suggest AWS CLI commands for a task.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "name": "call_aws",
+      "description": "Run an AWS CLI command with the server's role.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cli_command"
+        ],
+        "properties": {
+          "cli_command": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,270 @@
+{
+  "description": "missing required property 'schemaVersion'",
+  "data": {
+    "changeId": "CHG-0001",
+    "profile": "lite",
+    "enforcement": "harness-fallback",
+    "requestedBy": "jira:<accounts-product-owner-account-id>",
+    "modelAccess": "gateway",
+    "pr": {
+      "repo": "alokkulkarni/payments-api",
+      "number": 42,
+      "branch": "feature/ACC-123-account-statements",
+      "baseBranch": "develop",
+      "linked": ["alokkulkarni/payments-web#17"]
+    },
+    "specFreeze": {
+      "files": {
+        "docs/specs/CHG-0001/requirements.md": "3f16dc2d82fb7160af0446ff433d9283bbf80575d673588ddfedadcceab35cf5",
+        "docs/specs/CHG-0001/sdd.md": "4c8c088fd0ee42610862058674408021b34412209faddf9ee77db132b109f643",
+        "docs/specs/CHG-0001/contracts/statements.openapi.yaml": "7bd5ae2a0e99e1a717c0de741689b95131affa5cb3be5eea7c005c066ac2d5db"
+      },
+      "approvedBy": "@alokkulkarni",
+      "approvedAt": "2026-10-23T15:05:00Z"
+    },
+    "plan": {
+      "nodes": [
+        {
+          "id": "N01-clarify",
+          "agent": "orchestrator",
+          "executor": "claude-code",
+          "attempts": 1,
+          "status": "complete"
+        },
+        {
+          "id": "N02-requirements",
+          "agent": "requirements-analyst",
+          "executor": "claude-code",
+          "attempts": 1,
+          "status": "complete"
+        },
+        {
+          "id": "N03-spec",
+          "agent": "spec-author",
+          "executor": "claude-code",
+          "attempts": 2,
+          "status": "complete"
+        },
+        {
+          "id": "N07-tests-api",
+          "agent": "backend-qa",
+          "executor": "claude-code-headless",
+          "attempts": 1,
+          "status": "complete"
+        },
+        {
+          "id": "N09-impl-api",
+          "agent": "java-engineer",
+          "executor": "copilot-cli",
+          "attempts": 2,
+          "status": "complete"
+        },
+        {
+          "id": "N11-security",
+          "agent": "security-reviewer",
+          "executor": "claude-code-headless",
+          "attempts": 1,
+          "status": "complete"
+        },
+        {
+          "id": "N12-validate",
+          "agent": "validator",
+          "executor": "claude-code-headless",
+          "attempts": 1,
+          "status": "complete"
+        }
+      ]
+    },
+    "tddCommits": [
+      {
+        "ac": "REQ-STM-003/AC-3",
+        "red": {
+          "commit": "7c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+          "failed": 2,
+          "passed": 41,
+          "report": ".harness/changes/CHG-0001/evidence/tests/red-7c1d2e3.xml"
+        },
+        "green": {
+          "commit": "e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3",
+          "failed": 0,
+          "passed": 43,
+          "report": ".harness/changes/CHG-0001/evidence/tests/green-e4f5a6b.xml"
+        }
+      },
+      {
+        "ac": "REQ-STM-004/AC-1",
+        "red": {
+          "commit": "8d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e",
+          "failed": 1,
+          "passed": 43
+        },
+        "green": {
+          "commit": "f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4",
+          "failed": 0,
+          "passed": 44
+        }
+      }
+    ],
+    "attachments": [
+      {
+        "kind": "sbom",
+        "path": ".harness/changes/CHG-0001/evidence/sbom/sbom.cdx.json"
+      },
+      {
+        "kind": "scan-report",
+        "path": ".harness/changes/CHG-0001/evidence/scan-report/semgrep.sarif",
+        "description": "SAST report attached by security-reviewer"
+      }
+    ],
+    "verdicts": [
+      ".harness/changes/CHG-0001/verdicts/N03-spec.critic-verdict.json",
+      ".harness/changes/CHG-0001/verdicts/N07-tests-api.tests-red-first.json",
+      ".harness/changes/CHG-0001/verdicts/N09-impl-api.critic-verdict.json",
+      ".harness/changes/CHG-0001/verdicts/N11-security.security.json",
+      ".harness/changes/CHG-0001/verdicts/N12-validate.validator.json"
+    ],
+    "tests": {
+      "suites": [
+        {
+          "name": "service unit",
+          "kind": "unit",
+          "passed": 44,
+          "failed": 0,
+          "skipped": 0,
+          "report": ".harness/changes/CHG-0001/evidence/tests/unit.xml"
+        },
+        {
+          "name": "statements contract",
+          "kind": "contract",
+          "passed": 12,
+          "failed": 0,
+          "report": ".harness/changes/CHG-0001/evidence/tests/contract.xml"
+        },
+        {
+          "name": "statements e2e",
+          "kind": "e2e",
+          "passed": 6,
+          "failed": 0,
+          "skipped": 1,
+          "report": ".harness/changes/CHG-0001/evidence/tests/e2e.xml"
+        }
+      ],
+      "coverage": {
+        "lines": 0.91,
+        "branches": 0.87
+      }
+    },
+    "security": {
+      "scans": [
+        {
+          "tool": "semgrep",
+          "kind": "sast",
+          "blocking": 0,
+          "critical": 0,
+          "high": 0,
+          "medium": 1,
+          "low": 3,
+          "report": ".harness/changes/CHG-0001/evidence/semgrep.sarif"
+        },
+        {
+          "tool": "snyk",
+          "kind": "sca",
+          "blocking": 0,
+          "critical": 0,
+          "high": 0,
+          "medium": 2,
+          "low": 5
+        },
+        {
+          "tool": "gitleaks",
+          "kind": "secrets",
+          "blocking": 0,
+          "critical": 0,
+          "high": 0,
+          "medium": 0,
+          "low": 0
+        }
+      ],
+      "sbom": ".harness/changes/CHG-0001/evidence/sbom.cdx.json"
+    },
+    "models": [
+      {
+        "node": "N03-spec",
+        "alias": "harness/spec",
+        "binding": "claude-code",
+        "provider": "bedrock",
+        "model": "claude-opus-5-5",
+        "inputTokens": 182340,
+        "outputTokens": 21480,
+        "costUsd": 9.84
+      },
+      {
+        "node": "N09-impl-api",
+        "alias": "harness/coder",
+        "binding": "copilot-cli",
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 412900,
+        "outputTokens": 38210,
+        "costUsd": 7.12
+      },
+      {
+        "node": "N11-security",
+        "alias": "harness/security",
+        "binding": "claude-code",
+        "provider": "bedrock",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 96120,
+        "outputTokens": 8030,
+        "costUsd": 1.61
+      }
+    ],
+    "versions": {
+      "harness": "0.5.0",
+      "plugins": {
+        "sdlc-core": "0.1.0",
+        "sdlc-backend": "0.1.0",
+        "sdlc-quality": "0.1.0"
+      },
+      "tools": {
+        "semgrep": "<pinned>",
+        "gitleaks": "<pinned>",
+        "snyk": "<pinned>"
+      }
+    },
+    "approvals": [
+      {
+        "gate": "spec-freeze-approval",
+        "by": "@alokkulkarni",
+        "at": "2026-10-23T15:05:00Z",
+        "reference": "https://github.com/alokkulkarni/payments-api/pull/41#pullrequestreview-<id>"
+      },
+      {
+        "gate": "pr-approval",
+        "by": "@alokkulkarni",
+        "at": "2026-10-24T09:12:00Z",
+        "reference": "https://github.com/alokkulkarni/payments-api/pull/42#pullrequestreview-<id>"
+      }
+    ],
+    "costUsd": 41.2,
+    "feature": {
+      "jiraKey": "ACC-123",
+      "squad": "accounts",
+      "platform": "payments"
+    },
+    "mcp": [
+      {
+        "id": "code-intel",
+        "pin": "0.1.0",
+        "calls": 57,
+        "identities": ["person"]
+      },
+      {
+        "id": "snyk",
+        "pin": "<pinned>",
+        "calls": 2,
+        "identities": ["service"]
+      }
+    ]
+  }
+}

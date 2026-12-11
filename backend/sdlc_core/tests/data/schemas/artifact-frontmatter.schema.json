@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/artifact-frontmatter.schema.json",
+  "title": "Chain artifact frontmatter",
+  "description": "YAML frontmatter of intent.md, requirements.md, sdd.md, plan.md, plan/<node-id>.md and conformance.md, and of the repository's docs/architecture/solution.md, in product repos (REQ-GOV-010, SDD 02 §13). Acceptance is recorded outside the file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "stage",
+    "changeId",
+    "authors",
+    "upstream"
+  ],
+  "properties": {
+    "stage": {
+      "description": "The artifact's place in the chain: intent, requirements, sdd, plan, plan-node, conformance, or solution-architecture for the repository's docs/architecture/solution.md (written by the first change with a design phase and amended by later ones; changeId is the change that last wrote it; never frozen)",
+      "enum": [
+        "intent",
+        "requirements",
+        "sdd",
+        "plan",
+        "plan-node",
+        "conformance",
+        "solution-architecture"
+      ]
+    },
+    "changeId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^CHG-[0-9]{4,}$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "squad": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "authors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "login"
+            ],
+            "properties": {
+              "login": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "$ref": "https://sdlc-harness.dev/schemas/gate-verdict.schema.json#/$defs/agentSession"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "agent"
+            ],
+            "properties": {
+              "agent": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{2,40}$"
+              }
+            },
+            "description": "An intent's drafting agent (no change, so no agent session)"
+          }
+        ]
+      }
+    },
+    "upstream": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changeId",
+          "repo",
+          "path"
+        ],
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "pattern": "^CHG-[0-9]{4,}$"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "not": {
+              "const": "intent"
+            }
+          }
+        },
+        "required": [
+          "stage"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "changeId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "const": "intent"
+          }
+        },
+        "required": [
+          "stage"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "changeId": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "46f05111-c1ab-4a51-9f92-df321ec5b637",
+  "timestamp": "2026-10-26T21:20:47.252Z",
+  "cwd": "/work/repo",
+  "traceparent": "00-4dd4302f5a360151afd5fffa997c36fb-cff131350c108123-01",
+  "agent_id": "46f05111-c1ab-4a51-9f92-df321ec5b637",
+  "agent_type": "hprobe:probe-agent",
+  "parent_agent_id": "3c9c10bd-033d-4f03-a31a-fb5c2610a96b",
+  "tool_name": "probe-ping",
+  "tool_input": {
+    "projectKey": "ACC"
+  }
+}

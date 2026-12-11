@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/traceability.schema.json",
+  "title": "Traceability matrix (.harness/changes/<id>/traceability.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "base",
+    "head",
+    "requirements",
+    "unmappedHunks"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "enum": [
+        1,
+        2
+      ],
+      "description": "2 adds projects (owner decision 133); 1 still reads"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^CHG-[0-9]{4,}$"
+    },
+    "base": {
+      "type": "string",
+      "description": "Base commit of the diff"
+    },
+    "head": {
+      "type": "string"
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "inScope",
+          "acceptanceCriteria"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(REQ-[A-Z0-9]+-[0-9]{3,}|NFR-[0-9]{3,})$"
+          },
+          "inScope": {
+            "type": "boolean"
+          },
+          "acceptanceCriteria": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "tests",
+                "code"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "tests": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "test file::test name"
+                  }
+                },
+                "code": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[^:]+:L[0-9]+(-L[0-9]+)?$"
+                  }
+                },
+                "status": {
+                  "enum": [
+                    "covered",
+                    "missing-test",
+                    "missing-code"
+                  ]
+                },
+                "results": {
+                  "type": "object",
+                  "description": "Test → result from the head's test reports (harness trace build --results); for a test run in projects (Playwright), its outcome across the required projects",
+                  "additionalProperties": {
+                    "enum": [
+                      "pass",
+                      "fail",
+                      "skipped"
+                    ]
+                  }
+                },
+                "projects": {
+                  "type": "object",
+                  "description": "Test → each project's outcome, for a runner with projects (Playwright's <testsuite hostname>); schemaVersion 2",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "enum": [
+                        "pass",
+                        "fail",
+                        "skipped"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "unmappedHunks": {
+      "type": "array",
+      "description": "Changed hunks that serve no requirement (feature creep unless justified)",
+      "items": {
+        "type": "object",
+        "required": [
+          "location",
+          "classification"
+        ],
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "classification": {
+            "enum": [
+              "creep",
+              "test-support",
+              "refactor",
+              "generated"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

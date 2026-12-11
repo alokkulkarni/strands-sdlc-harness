@@ -1,0 +1,17 @@
+{
+  "description": "acceptance is recorded outside the file (no acceptedBy)",
+  "data": {
+    "stage": "requirements",
+    "changeId": "CHG-0001",
+    "authors": [
+      {
+        "login": "@alokkulkarni"
+      }
+    ],
+    "upstream": [],
+    "acceptedBy": {
+      "login": "@x",
+      "ref": "https://x"
+    }
+  }
+}

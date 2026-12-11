@@ -1,0 +1,552 @@
+{
+  "description": "unknown root property (additionalProperties: false)",
+  "data": {
+    "version": 1,
+    "gateway": {
+      "url": "https://gateway.<your-domain>/mcp",
+      "localUrl": "http://localhost:4000/mcp",
+      "mode": "gateway"
+    },
+    "servers": {
+      "github": {
+        "description": "GitHub issues, pull requests and files",
+        "serverJson": {
+          "name": "io.github.github/github-mcp-server",
+          "version": "<pinned>",
+          "remotes": [
+            {
+              "type": "streamable-http",
+              "url": "https://api.githubcopilot.com/mcp/"
+            }
+          ]
+        },
+        "source": "published",
+        "hosting": "remote-via-gateway",
+        "pin": "<pinned>",
+        "tools": [
+          {
+            "name": "get_issue",
+            "risk": "read"
+          },
+          {
+            "name": "search_issues",
+            "risk": "read"
+          },
+          {
+            "name": "get_pull_request",
+            "risk": "read"
+          },
+          {
+            "name": "get_file_contents",
+            "risk": "read"
+          },
+          {
+            "name": "create_issue",
+            "risk": "write"
+          },
+          {
+            "name": "add_issue_comment",
+            "risk": "write"
+          },
+          {
+            "name": "create_pull_request",
+            "risk": "write"
+          },
+          {
+            "name": "merge_pull_request",
+            "risk": "destructive"
+          }
+        ],
+        "identity": {
+          "interactive": "person-oauth",
+          "headless": "github-app"
+        },
+        "scopeDimensions": ["repos"],
+        "dataClassifications": ["internal", "confidential"],
+        "residency": "GitHub.com",
+        "cloudAgent": {
+          "supported": true
+        },
+        "owner": "@alokkulkarni",
+        "status": "proposed"
+      },
+      "atlassian": {
+        "description": "Jira and Confluence Cloud \u2014 features, comments, transitions, pages",
+        "serverJson": {
+          "name": "com.atlassian/rovo-mcp",
+          "version": "<pinned>",
+          "remotes": [
+            {
+              "type": "streamable-http",
+              "url": "<atlassian-rovo-mcp-endpoint>"
+            }
+          ]
+        },
+        "source": "published",
+        "hosting": "remote-via-gateway",
+        "pin": "<pinned>",
+        "tools": [
+          {
+            "name": "getJiraIssue",
+            "risk": "read"
+          },
+          {
+            "name": "searchJiraIssuesUsingJql",
+            "risk": "read"
+          },
+          {
+            "name": "getTransitionsForJiraIssue",
+            "risk": "read"
+          },
+          {
+            "name": "getJiraIssueRemoteIssueLinks",
+            "risk": "read"
+          },
+          {
+            "name": "getConfluencePage",
+            "risk": "read"
+          },
+          {
+            "name": "searchConfluenceUsingCql",
+            "risk": "read"
+          },
+          {
+            "name": "addCommentToJiraIssue",
+            "risk": "write"
+          },
+          {
+            "name": "transitionJiraIssue",
+            "risk": "write"
+          },
+          {
+            "name": "editJiraIssue",
+            "risk": "write"
+          },
+          {
+            "name": "createJiraIssue",
+            "risk": "write"
+          }
+        ],
+        "identity": {
+          "interactive": "person-oauth",
+          "headless": "squad-service-account"
+        },
+        "scopeDimensions": ["projects", "confluenceSpaces"],
+        "dataClassifications": ["internal", "confidential"],
+        "residency": "Atlassian Cloud (data residency per Atlassian site)",
+        "cloudAgent": {
+          "supported": true,
+          "secretPrefix": "COPILOT_MCP_"
+        },
+        "owner": "@alokkulkarni",
+        "status": "proposed"
+      },
+      "aws": {
+        "description": "Read-only AWS API access in non-production accounts (self-hosted; the managed AWS MCP Server would be remote-via-gateway, Frankfurt)",
+        "serverJson": {
+          "name": "io.github.awslabs/aws-api-mcp-server",
+          "version": "<pinned>",
+          "packages": [
+            {
+              "registryType": "oci",
+              "identifier": "<registry>/mcp-aws",
+              "version": "<pinned>",
+              "transport": {
+                "type": "streamable-http"
+              }
+            }
+          ]
+        },
+        "source": "published",
+        "hosting": "gateway-hosted",
+        "pin": "sha256:<image-digest>",
+        "tools": [
+          {
+            "name": "suggest_aws_commands",
+            "risk": "read"
+          },
+          {
+            "name": "call_aws",
+            "risk": "read"
+          }
+        ],
+        "identity": {
+          "interactive": "person-source-identity",
+          "headless": "squad-oidc-role"
+        },
+        "scopeDimensions": ["accounts"],
+        "dataClassifications": ["internal"],
+        "residency": "eu-west-2",
+        "environments": ["dev", "test"],
+        "owner": "@alokkulkarni",
+        "status": "proposed"
+      },
+      "azure": {
+        "description": "Read-only Azure resource access in non-production subscriptions (Q-08)",
+        "serverJson": {
+          "name": "com.microsoft/azure-mcp",
+          "version": "<pinned>",
+          "packages": [
+            {
+              "registryType": "oci",
+              "identifier": "<registry>/mcp-azure",
+              "version": "<pinned>",
+              "transport": {
+                "type": "streamable-http"
+              }
+            }
+          ]
+        },
+        "source": "published",
+        "hosting": "gateway-hosted",
+        "pin": "sha256:<image-digest>",
+        "tools": [
+          {
+            "name": "<subscription-list-tool>",
+            "risk": "read"
+          },
+          {
+            "name": "<resource-group-list-tool>",
+            "risk": "read"
+          }
+        ],
+        "identity": {
+          "interactive": "person-obo",
+          "headless": "squad-workload-identity"
+        },
+        "scopeDimensions": ["subscriptions"],
+        "dataClassifications": ["internal"],
+        "residency": "uksouth",
+        "environments": ["dev", "test"],
+        "owner": "@alokkulkarni",
+        "status": "proposed"
+      },
+      "figma": {
+        "description": "Figma design context and frames",
+        "serverJson": {
+          "name": "com.figma/mcp",
+          "version": "<pinned>",
+          "remotes": [
+            {
+              "type": "streamable-http",
+              "url": "<figma-mcp-endpoint>"
+            }
+          ]
+        },
+        "source": "published",
+        "hosting": "remote-via-gateway",
+        "pin": "<pinned>",
+        "tools": [
+          {
+            "name": "get_design_context",
+            "risk": "read"
+          },
+          {
+            "name": "get_metadata",
+            "risk": "read"
+          },
+          {
+            "name": "get_screenshot",
+            "risk": "read"
+          },
+          {
+            "name": "get_variable_defs",
+            "risk": "read"
+          },
+          {
+            "name": "get_code_connect_map",
+            "risk": "read"
+          },
+          {
+            "name": "add_code_connect_map",
+            "risk": "write"
+          },
+          {
+            "name": "create_frame",
+            "risk": "write"
+          },
+          {
+            "name": "set_variables",
+            "risk": "write"
+          }
+        ],
+        "identity": {
+          "interactive": "person-oauth",
+          "headless": "not-used"
+        },
+        "dataClassifications": ["internal"],
+        "owner": "@alokkulkarni",
+        "status": "proposed"
+      },
+      "snyk": {
+        "description": "Snyk code, dependency, IaC, container and SBOM scans of local files",
+        "serverJson": {
+          "name": "io.snyk/snyk-cli",
+          "version": "<pinned>"
+        },
+        "source": "published",
+        "hosting": "local-stdio",
+        "localException": "Scans files in the sandbox; token from the person or a CI secret",
+        "command": ["snyk", "mcp", "-t", "stdio"],
+        "env": {
+          "SNYK_TOKEN": "SNYK_TOKEN"
+        },
+        "pin": "<pinned>",
+        "tools": [
+          {
+            "name": "snyk_code_scan",
+            "risk": "read"
+          },
+          {
+            "name": "snyk_sca_scan",
+            "risk": "read"
+          },
+          {
+            "name": "snyk_iac_scan",
+            "risk": "read"
+          },
+          {
+            "name": "snyk_container_scan",
+            "risk": "read"
+          },
+          {
+            "name": "snyk_sbom_scan",
+            "risk": "read"
+          }
+        ],
+        "identity": {
+          "interactive": "person-token",
+          "headless": "org-service-token"
+        },
+        "dataClassifications": ["internal", "confidential"],
+        "cloudAgent": {
+          "supported": true,
+          "secretPrefix": "COPILOT_MCP_"
+        },
+        "owner": "@alokkulkarni",
+        "status": "proposed"
+      },
+      "playwright": {
+        "description": "Browser automation inside the sandbox",
+        "serverJson": {
+          "name": "com.microsoft/playwright-mcp",
+          "version": "<pinned>"
+        },
+        "source": "published",
+        "hosting": "local-stdio",
+        "command": ["playwright-mcp", "--headless"],
+        "pin": "<pinned>",
+        "tools": [
+          {
+            "name": "browser_navigate",
+            "risk": "read"
+          },
+          {
+            "name": "browser_snapshot",
+            "risk": "read"
+          },
+          {
+            "name": "browser_take_screenshot",
+            "risk": "read"
+          },
+          {
+            "name": "browser_click",
+            "risk": "write"
+          },
+          {
+            "name": "browser_type",
+            "risk": "write"
+          },
+          {
+            "name": "browser_network_requests",
+            "risk": "read"
+          }
+        ],
+        "identity": {
+          "interactive": "none",
+          "headless": "none"
+        },
+        "dataClassifications": ["internal"],
+        "cloudAgent": {
+          "supported": true
+        },
+        "owner": "@alokkulkarni",
+        "status": "proposed"
+      },
+      "code-intel": {
+        "description": "Read-only code graph queries (SDD 05 \u00a74)",
+        "serverJson": {
+          "name": "dev.sdlc-harness/code-intel",
+          "version": "0.1.0"
+        },
+        "source": "harness",
+        "hosting": "local-stdio",
+        "command": ["harness-code-intel-mcp"],
+        "pin": "0.1.0",
+        "definitionsFile": "specs/examples/mcp-tools/code-intel.json",
+        "definitionsHash": "sha256:eb9188bf2a8310d204a5794e1392cabdbd7d13aa189accc8085c89e527e9678c",
+        "tools": [
+          {
+            "name": "search_symbols",
+            "risk": "read"
+          },
+          {
+            "name": "get_symbol",
+            "risk": "read"
+          },
+          {
+            "name": "callers",
+            "risk": "read"
+          },
+          {
+            "name": "callees",
+            "risk": "read"
+          },
+          {
+            "name": "dependents",
+            "risk": "read"
+          },
+          {
+            "name": "dependencies",
+            "risk": "read"
+          },
+          {
+            "name": "data_access",
+            "risk": "read"
+          },
+          {
+            "name": "endpoints",
+            "risk": "read"
+          },
+          {
+            "name": "remote_calls",
+            "risk": "read"
+          },
+          {
+            "name": "screens",
+            "risk": "read"
+          },
+          {
+            "name": "screen",
+            "risk": "read"
+          },
+          {
+            "name": "rules",
+            "risk": "read"
+          },
+          {
+            "name": "rule",
+            "risk": "read"
+          },
+          {
+            "name": "hotspots",
+            "risk": "read"
+          },
+          {
+            "name": "cite",
+            "risk": "read"
+          }
+        ],
+        "identity": {
+          "interactive": "none",
+          "headless": "none"
+        },
+        "dataClassifications": ["internal", "confidential"],
+        "cloudAgent": {
+          "supported": true
+        },
+        "owner": "harness",
+        "status": "approved",
+        "requestedBy": "@<platform-engineer>",
+        "evidence": "https://github.com/alokkulkarni/sdlc-harness/pull/<pr>",
+        "approvedBy": "@alokkulkarni",
+        "approvedAt": "2026-10-23",
+        "reviewBy": "2027-04-23"
+      },
+      "model-tasks": {
+        "description": "Bounded model calls through the gateway (SDD 04 \u00a75)",
+        "serverJson": {
+          "name": "dev.sdlc-harness/model-tasks",
+          "version": "0.1.0"
+        },
+        "source": "harness",
+        "hosting": "local-stdio",
+        "command": ["harness-model-tasks-mcp"],
+        "localException": "Calls only the gateway, with the session's gateway key",
+        "env": {
+          "GATEWAY_URL": "HARNESS_GATEWAY_URL",
+          "GATEWAY_KEY": "HARNESS_GATEWAY_KEY"
+        },
+        "pin": "0.1.0",
+        "tools": [
+          {
+            "name": "summarise",
+            "risk": "read"
+          },
+          {
+            "name": "classify",
+            "risk": "read"
+          },
+          {
+            "name": "extract_structured",
+            "risk": "read"
+          },
+          {
+            "name": "compare",
+            "risk": "read"
+          }
+        ],
+        "identity": {
+          "interactive": "none",
+          "headless": "none"
+        },
+        "dataClassifications": ["internal", "confidential"],
+        "owner": "harness",
+        "status": "proposed"
+      },
+      "feature-flags": {
+        "description": "Internal feature-flag service \u2014 read flags, propose changes (built by mcp-engineer)",
+        "serverJson": {
+          "name": "<your-org>/mcp-feature-flags",
+          "version": "0.1.0",
+          "packages": [
+            {
+              "registryType": "oci",
+              "identifier": "<registry>/mcp-feature-flags",
+              "version": "0.1.0",
+              "transport": {
+                "type": "streamable-http"
+              }
+            }
+          ]
+        },
+        "source": "internal",
+        "hosting": "gateway-hosted",
+        "pin": "sha256:<image-digest>",
+        "tools": [
+          {
+            "name": "get_flag",
+            "risk": "read"
+          },
+          {
+            "name": "list_flags",
+            "risk": "read"
+          },
+          {
+            "name": "propose_flag_change",
+            "risk": "write"
+          }
+        ],
+        "identity": {
+          "interactive": "person-oauth",
+          "headless": "squad-service-account"
+        },
+        "dataClassifications": ["internal"],
+        "environments": ["dev", "test"],
+        "owner": "@alokkulkarni",
+        "status": "proposed"
+      }
+    },
+    "notInTheSchema": true
+  }
+}

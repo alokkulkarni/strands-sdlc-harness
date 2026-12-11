@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "repo": "payments-api",
+  "changeId": "CHG-0001",
+  "pr": 42,
+  "holder": "claude-code-headless:run-91c2",
+  "leaseUntil": "2026-10-24T09:20:00Z"
+}

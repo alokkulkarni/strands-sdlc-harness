@@ -1,0 +1,11 @@
+# Its own workspace root, so pnpm never treats it as part of the harness repository's workspace.
+packages:
+  - "."
+saveExact: true
+# Jest resolves react-native's nested dependencies by Node's rules: a flat node_modules, as npm lays it out.
+nodeLinker: hoisted
+
+# Dependabot (M14, docs/spikes/M14.md): the smallest versions that clear the open advisories (minimatch GHSA-g3hv-75wg-m249, glob GHSA-3g3m-2fjr-6pw4).
+overrides:
+  "minimatch@>=7 <11.0.1": "11.0.1"
+  "glob@>=9 <14.0.2": "14.0.2"

@@ -1,0 +1,8 @@
+# Its own workspace root, so pnpm never treats it as part of the harness repository's workspace.
+packages:
+  - "."
+saveExact: true
+
+# Dependabot (M14, docs/spikes/M14.md): the smallest versions that clear the open advisories (minimatch GHSA-g3hv-75wg-m249).
+overrides:
+  "minimatch@>=7 <11.0.1": "11.0.1"

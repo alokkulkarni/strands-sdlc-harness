@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/squad.schema.json",
+  "title": "Squad (squads/<id>.yaml) — an all-agent team (SDD 12)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "platform",
+    "name",
+    "roster",
+    "gateOwners",
+    "owns",
+    "wipLimit"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "platform": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "name": {
+      "type": "string"
+    },
+    "mission": {
+      "type": "string"
+    },
+    "stacks": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "java",
+          "dotnet",
+          "swift",
+          "kotlin",
+          "react",
+          "react-native",
+          "flutter",
+          "cobol",
+          "vb6",
+          "dotnet-framework",
+          "angularjs",
+          "other"
+        ]
+      }
+    },
+    "roster": {
+      "type": "object",
+      "description": "Squad role → agents and parallel instances",
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": [
+          "lead",
+          "analyst",
+          "designer",
+          "developer",
+          "tester",
+          "documenter",
+          "reviewer",
+          "brownfield"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "agents",
+          "instances"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]+$"
+            }
+          },
+          "instances": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        }
+      }
+    },
+    "gateOwners": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "productOwners",
+        "techLeads"
+      ],
+      "properties": {
+        "productOwners": {
+          "$ref": "#/$defs/people",
+          "description": "Answer questions, approve spec freeze (with tech leads), accept features"
+        },
+        "techLeads": {
+          "$ref": "#/$defs/people"
+        },
+        "smes": {
+          "$ref": "#/$defs/people"
+        }
+      }
+    },
+    "owns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repo",
+          "paths"
+        ],
+        "properties": {
+          "repo": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]+$"
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "jira": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "projects",
+        "featureIssueTypes",
+        "readyStatus"
+      ],
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "projects": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]+$"
+          }
+        },
+        "featureIssueTypes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "readyStatus": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "default": "harness"
+        },
+        "statusMap": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "enum": [
+              "analysis",
+              "in-progress",
+              "in-review",
+              "ready-for-release",
+              "released",
+              "blocked"
+            ]
+          }
+        }
+      }
+    },
+    "mcpScope": {
+      "type": "object",
+      "description": "Narrowing only (REQ-MCP-002); keys are registry IDs, inner keys the server's scopeDimensions",
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "enum": [
+            "projects",
+            "confluenceSpaces",
+            "repos",
+            "accounts",
+            "subscriptions"
+          ]
+        },
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{1,40}$"
+      }
+    },
+    "identities": {
+      "type": "object",
+      "description": "References to the squad's headless service identities — never secrets",
+      "additionalProperties": false,
+      "properties": {
+        "githubApp": {
+          "type": "string"
+        },
+        "awsRoleArn": {
+          "type": "string",
+          "pattern": "^arn:aws:iam::[0-9]{12}:role/.+$"
+        },
+        "azureClientId": {
+          "type": "string"
+        },
+        "atlassianServiceAccount": {
+          "type": "string"
+        }
+      }
+    },
+    "wipLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "monthlyUsd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "perFeatureUsd": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "profile": {
+      "enum": [
+        "lite",
+        "regulated"
+      ]
+    },
+    "operators": {
+      "$ref": "#/$defs/people",
+      "description": "People who may start and steer this squad's runs interactively (harness login --squad)"
+    }
+  },
+  "$defs": {
+    "people": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "description": "GitHub @user / @org/team, or a Jira account ID prefixed jira:"
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "hook_event_name": "SessionStart",
+  "session_id": "5b0cb61b-c732-4c45-a7ec-60fdf6544f01",
+  "timestamp": "2026-10-26T15:26:20.795Z",
+  "cwd": "/work/repo",
+  "source": "new",
+  "initial_prompt": "Run the shell command: git log --oneline -1. Then create the file main-note.txt containing 'from main'. Then delegate to the recorder-sub agent and wait for it to finish. Then stop."
+}

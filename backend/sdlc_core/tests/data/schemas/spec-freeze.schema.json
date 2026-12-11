@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/spec-freeze.schema.json",
+  "title": "Spec freeze record (.harness/changes/<change-id>/spec-freeze.json; the harness repo's own: docs/requirements/spec-freeze.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "files",
+    "approvedBy",
+    "approvedAt",
+    "requestedBy"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^(CHG-[0-9]{4,}|HARNESS-SPEC-[0-9]{3,})$",
+      "description": "CHG-NNNN; the harness repo's own freeze uses HARNESS-SPEC-NNN"
+    },
+    "files": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "description": "Repo-relative path → SHA-256 of the file at freeze"
+    },
+    "requestedBy": {
+      "type": "string"
+    },
+    "approvedBy": {
+      "type": "string"
+    },
+    "approvedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approvalReference": {
+      "type": "string",
+      "description": "PR review URL or comment link"
+    },
+    "criticVerdict": {
+      "type": "string",
+      "description": "Path to the spec critic verdict"
+    },
+    "supersedes": {
+      "type": "string",
+      "description": "Previous freeze record when re-frozen"
+    },
+    "inputs": {
+      "type": "array",
+      "description": "Provider files from other squads' changes (dependsOn), resolved on the provider repo's integration branch at freeze (SDD 02 §13)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changeId",
+          "repo",
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "pattern": "^CHG-[0-9]{4,}$"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    }
+  }
+}

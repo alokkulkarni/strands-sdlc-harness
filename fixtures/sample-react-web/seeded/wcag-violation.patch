@@ -1,0 +1,10 @@
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -1,6 +1,6 @@
+ :root {
+   --text: #1a1a1a;
+-  --muted: #4a4a4a;
++  --muted: #b0b0b0;
+   --background: #ffffff;
+   --accent: #0b57d0;
+   font-family: system-ui, sans-serif;

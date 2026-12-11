@@ -1,0 +1,13 @@
+{
+  "description": "changeId may be null only for an intent",
+  "data": {
+    "stage": "requirements",
+    "changeId": null,
+    "authors": [
+      {
+        "login": "@alokkulkarni"
+      }
+    ],
+    "upstream": []
+  }
+}

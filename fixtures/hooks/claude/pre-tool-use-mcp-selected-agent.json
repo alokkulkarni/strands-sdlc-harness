@@ -1,0 +1,21 @@
+{
+  "session_id": "c4c6d436-ca7e-45b5-9b2c-dac6ffa02b99",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "0f518e37-288b-44d0-a4df-92a1d451067a",
+  "permission_mode": "default",
+  "agent_type": "hprobe:probe-agent",
+  "effort": {
+    "level": "high"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "mcp__plugin_hprobe_probe__ping",
+  "tool_input": {
+    "projectKey": "ACC"
+  },
+  "tool_use_id": "toolu_bdrk_01Hgj4QSv4ECLECW62EJJEA7",
+  "mcp_server": {
+    "name": "plugin:hprobe:probe",
+    "source": "plugin"
+  }
+}

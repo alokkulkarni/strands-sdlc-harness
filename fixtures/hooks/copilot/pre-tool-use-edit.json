@@ -1,0 +1,13 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "5605d40d-51e4-4abf-be7c-df321e71fef3",
+  "timestamp": "2026-10-26T15:26:35.123Z",
+  "cwd": "/work/repo",
+  "traceparent": "00-fad913c29cd5ce17a060cc8d6d3a89e6-b615be1b0b8b3b2f-01",
+  "tool_name": "Edit",
+  "tool_input": {
+    "path": "/work/repo/sub-note.txt",
+    "old_str": "from the subagent",
+    "new_str": "from the subagent"
+  }
+}
