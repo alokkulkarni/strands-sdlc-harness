@@ -36,7 +36,9 @@ DEFAULT_TOOLS = {
     "retrieve_context",
     "search_memory",
 }
-DEFAULT_PLUGINS = {"EnvironmentContext", "ContextManager", "_BackgroundTasks", "AgentDelegation", "MemoryManager"}
+# _ModelPlugin ("strands:model") is added by Agent itself, not the harness; it clears messages only for a
+# server-stateful model (ours is not). Found when this check became exact (S-10).
+DEFAULT_PLUGINS = {"EnvironmentContext", "ContextManager", "_BackgroundTasks", "AgentDelegation", "MemoryManager", "_ModelPlugin"}
 
 
 def allow_all() -> SpikePolicy:
@@ -49,9 +51,10 @@ def plugin_types(agent) -> set[str]:  # type: ignore[no-untyped-def]
 
 def test_every_default_is_on_and_listed(workspace, build):
     agent, _ = build(script())
-    assert DEFAULT_TOOLS <= set(agent.tool_names)
+    # Exact, not a subset: a Strands upgrade that adds or drops a default must fail here and be reviewed (S-10).
+    assert set(agent.tool_names) == DEFAULT_TOOLS
     assert "web_search" not in agent.tool_names  # off: no gateway backend; owner keeps it off in v1
-    assert DEFAULT_PLUGINS <= plugin_types(agent)
+    assert plugin_types(agent) == DEFAULT_PLUGINS
 
 
 def test_our_settings_pass_through_unchanged(workspace, worker_dir, build):
