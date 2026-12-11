@@ -1,0 +1,37 @@
+# Aliases the agents name (harness/<alias>, CLAUDE.md rule 17). Smallest model, Bedrock eu-west-2.
+model_list:
+  - model_name: harness/fast
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-haiku-5-5
+      aws_region_name: eu-west-2
+      max_tokens: 400
+  - model_name: harness/policy-classifier
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-haiku-5-5
+      aws_region_name: eu-west-2
+      max_tokens: 300
+  - model_name: harness/other
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-haiku-5-5
+      aws_region_name: eu-west-2
+      max_tokens: 50
+  # Offline routes: LiteLLM answers itself (mock_response), no provider call, a set price so budgets bite.
+  - model_name: harness/mock
+    litellm_params:
+      model: openai/m01-mock
+      mock_response: "MOCK-OK"
+      input_cost_per_token: 0.0001
+      output_cost_per_token: 0.0001
+  - model_name: harness/mock-other
+    litellm_params:
+      model: openai/m01-mock-other
+      mock_response: "MOCK-OTHER"
+litellm_settings:
+  drop_params: true
+  callbacks: ["otel"]
+  extra_spend_tag_headers:
+    - x-harness-run-id
+    - x-harness-agent-id
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL

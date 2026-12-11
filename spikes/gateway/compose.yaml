@@ -1,0 +1,47 @@
+# M01 gateway spike (S-05, S-14, S-18): the carried LiteLLM and Postgres pins (sdlc-harness 21adf8c
+# docker/versions.env), loopback only. Spike shortcut: one AWS profile's static keys are mounted read-only
+# from a 0600 file outside the repo (up.sh); the product uses the gateway's own role (SDD §12).
+name: m01-gateway
+services:
+  gateway:
+    image: ghcr.io/berriai/litellm:v1.104.3@sha256:c1909418aea76c798222f701ccd27a1b963d8cf713f797fa072fd222a6a774a4
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    volumes:
+      - ./litellm.yaml:/app/config.yaml:ro
+      - ${M01_AWS_CREDENTIALS_FILE:?}:/aws/credentials:ro
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+      DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD:?}@gateway-db:5432/litellm
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      AWS_PROFILE: sdlc-harness-dev
+      AWS_REGION: eu-west-2
+      OTEL_EXPORTER: console
+      OTEL_SERVICE_NAME: m01-gateway
+    ports: ["127.0.0.1:4000:4000"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [outbound, db]
+    depends_on:
+      gateway-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=5)"]
+      interval: 5s
+      retries: 60
+
+  gateway-db:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: litellm
+    networks: [db]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "litellm"]
+      interval: 5s
+      retries: 20
+
+networks:
+  outbound: {}
+  db:
+    internal: true
