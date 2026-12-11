@@ -712,8 +712,15 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "boto3" },
+    { name = "botocore" },
+    { name = "mcp" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-sdk" },
+    { name = "pydantic" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
@@ -724,8 +731,15 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "boto3", specifier = "==1.44.23" },
+    { name = "botocore", specifier = "==1.44.23" },
+    { name = "mcp", specifier = "==2.3.0" },
+    { name = "opentelemetry-api", specifier = "==1.46.1" },
+    { name = "opentelemetry-sdk", specifier = "==1.46.1" },
+    { name = "pydantic", specifier = "==2.14.4" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-asyncio", specifier = "==1.5.0" },
+    { name = "pyyaml", specifier = "==6.0.4" },
 ]
 
 [[package]]
