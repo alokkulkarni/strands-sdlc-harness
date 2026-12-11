@@ -1,0 +1,19 @@
+# The local stack (SDD §13), M02 skeleton. Each service joins when the milestone that builds it lands:
+# egress proxy and gateway in M06; API, worker and Dex in M07; console in M08. Secrets are Docker secrets (REQ-SEC-007).
+name: strands-sdlc-harness
+
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    networks: [internal]
+
+networks:
+  internal:
+    internal: true # no route out; services that need the internet join their own network
+
+volumes:
+  runs: {} # run state, deleted when the change merges or is abandoned (D-16)
+  memory: {} # long-term memory, outside every repository (D-22)
