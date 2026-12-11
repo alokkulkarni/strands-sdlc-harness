@@ -3,7 +3,10 @@ name = "sdlc-core"
 version = "0.0.0"
 description = "Schemas (Pydantic), definitions and governance loaders, profiles, gate catalogue."
 requires-python = "==3.12.*"
-dependencies = []
+dependencies = [
+    "pydantic==2.14.4",
+    "ruamel-yaml==0.19.1",
+]
 
 [build-system]
 requires = ["hatchling==1.33.0"]
