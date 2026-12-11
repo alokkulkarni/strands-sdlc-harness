@@ -159,6 +159,28 @@ def test_the_model_reports_what_served_each_call_after_the_call(broker):
     assert (served.alias, served.model, served.provider) == ("harness/mock", "openai/m01-mock", None)
 
 
+def test_each_model_hears_only_its_own_calls_past_litellms_callback_cap(broker):
+    """LiteLLM's per-call callbacks join one process-wide list capped at 30; the model must still learn its own
+    served model when 40 models exist and two of them call different routes."""
+    from strands import Agent
+
+    key = broker.mint("run-served-many", models=["harness/mock", "harness/mock-other"], max_budget=1.0)
+    try:
+        models = [GatewayModel("harness/mock", base_url=GATEWAY, key=key, run_id="r", agent_id=f"a{i}") for i in range(40)]
+        other = GatewayModel("harness/mock-other", base_url=GATEWAY, key=key, run_id="r", agent_id="other")
+        for model in models[:35]:
+            Agent(model=model, callback_handler=None)("hi")
+        Agent(model=other, callback_handler=None)("hi")
+        Agent(model=models[-1], callback_handler=None)("hi")
+        last, mine = models[-1].wait_served(timeout=5), other.wait_served(timeout=5)
+        unused = models[36].wait_served(timeout=0.5)
+    finally:
+        broker.revoke(key)
+    assert last is not None and last.alias == "harness/mock"
+    assert mine is not None and mine.alias == "harness/mock-other"
+    assert unused is None, "a model that made no call heard another model's call"
+
+
 BURST = 8
 
 

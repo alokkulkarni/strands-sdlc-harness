@@ -103,7 +103,7 @@ def test_the_runtime_sees_the_model_that_served_a_routed_call(key):
     served = model.wait_served(timeout=10)
     assert served is not None and served.alias == "harness/fast"
     assert served.provider == "bedrock"
-    assert base_name(served.model) in {base_name(m) for m in CHAIN["harness/fast"]}, served
+    assert base_name(served.model) in {base_name(m) for m in CHAIN[RULES["litellm_aliases"]["harness/fast"]]}, served
 
 
 @pytest.mark.parametrize("alias", sorted(RULES["litellm_aliases"]))
