@@ -1,12 +1,13 @@
 # Required check (REQ-POL-008, SDD §11.3, D-37): re-run on every push and every review, so the result follows the
-# latest head and reviews. On PR events pull_request_target takes this file from the base branch; the job reads only
-# and never checks out the PR's code. Reviews have no base-branch event, so a review runs the PR's copy of this file.
-# That holds against the config App, which cannot change workflows (docs/setup/config-app.md), but not against a
-# person with write access, who could edit this file or add a job with the same name.
+# latest head and reviews. The job reads only and runs the check script from the base commit, never the PR's copy.
+# This file itself comes from the PR: GitHub blocks pull_request_target in public repositories (since 2026-12-02),
+# and reviews have no base-branch event anyway. That holds against the config App, which cannot change workflows
+# (docs/setup/config-app.md), but not against a person with write access, who could edit this file or add a job with
+# the same name (docs/setup/branch-protection.md, "Known limit").
 name: proposer-not-approver
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   pull_request_review:
     types: [submitted, edited, dismissed]

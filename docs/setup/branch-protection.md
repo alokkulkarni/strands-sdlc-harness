@@ -39,7 +39,9 @@ not by the approval count (D-37).
 
 ## Known limit
 
-A review re-runs the PR's own copy of `proposer-not-approver.yml`: GitHub has no base-branch event for reviews. A
+The gate runs the PR's own copy of `proposer-not-approver.yml` (only the check script comes from the base commit):
+GitHub has no base-branch event for reviews, and blocks `pull_request_target` in public repositories by default
+(since 2026-12-02; the owner chose `pull_request` over a policy exception in M03). A
 person with write access could edit that file in their PR, or add a job of the same name, and get a green check. The
 config App cannot (no Workflows permission). The check's scope stays `definitions/` and `governance/` (SDD §11.3,
 owner's choice in M02); it does not cover `.github/` or `tools/ci/`. An option the owner may turn on: **Settings →
