@@ -1,7 +1,7 @@
 ---
 id: ADR-0011
 title: Lite, regulated and smart profiles, as configuration
-status: Proposed (freeze in M02)
+status: Accepted (F-001, 2026-12-11)
 date: 2026-12-11
 extends: sdlc-harness ADR-0011 (carried as docs/adr/carried/SH-ADR-0011-lite-and-regulated-profiles.md)
 ---

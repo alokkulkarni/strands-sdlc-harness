@@ -1,7 +1,7 @@
 ---
 id: ADR-0007
 title: One container per run, from the runner image
-status: Proposed (freeze in M02)
+status: Accepted (F-001, 2026-12-11)
 date: 2026-12-11
 ---
 

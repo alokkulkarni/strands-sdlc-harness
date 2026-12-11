@@ -1,6 +1,6 @@
 ---
 title: SDD 04 — Model routing and gateway
-status: Carried from sdlc-harness, where it was frozen; here a draft until the M02 freeze
+status: Carried from sdlc-harness, where it was frozen; frozen here by F-001 (M02, D-40)
 facts-checked: 2026-10-23 (Claude Code on Bedrock, Copilot BYOK: 2026-11-05; telemetry and spend log: 2026-11-09)
 ---
 

@@ -2,22 +2,22 @@
 
 New decisions for this repository, then decisions carried from sdlc-harness.
 
-Status *Proposed* is the ADR's lifecycle state until the M02 freeze record. It does not mean a pending owner
-proposal: the proposals P-01…P-07 are decided (D-12, D-13 in `../requirements/clarifications-log.md`).
+The ADRs were accepted by the first freeze record, F-001 (M02, D-40). Changing one needs a new ADR or a re-freeze
+(CLAUDE.md rule 5).
 
 | ADR | Decision | Status |
 |-----|----------|--------|
-| [ADR-0001](ADR-0001-strands-native-runtime.md) | A Strands-native runtime replaces Claude Code and GitHub Copilot | Proposed |
-| [ADR-0002](ADR-0002-python-backend-typescript-console.md) | Python backend, TypeScript console | Proposed |
-| [ADR-0003](ADR-0003-files-as-state-run-local-state.md) | Files under .harness/ stay the change state; run-local state lives on the run volume; memory has its own store | Proposed |
-| [ADR-0004](ADR-0004-github-reviews-are-approvals-of-record.md) | GitHub reviews are the approvals of record; the console mirrors them | Proposed |
-| [ADR-0005](ADR-0005-one-policy-plugin.md) | One policy plugin — Cedar for static permissions, Python rules for stateful ones | Proposed |
-| [ADR-0006](ADR-0006-typed-tools-credentials-outside-sandbox.md) | Typed harness tools; credentials stay outside the sandbox | Proposed |
-| [ADR-0007](ADR-0007-one-container-per-run.md) | One container per run, from the runner image | Proposed |
-| [ADR-0008](ADR-0008-definitions-at-runtime-edits-as-prs.md) | Definitions are loaded at runtime; console edits are pull requests | Proposed |
-| [ADR-0009](ADR-0009-model-aliases-through-gateway.md) | Model aliases through the central gateway | Proposed |
-| [ADR-0010](ADR-0010-harness-defaults-kept-content-as-data.md) | The Strands harness defaults stay on; web content and memory are data | Proposed |
-| [ADR-0011](ADR-0011-lite-regulated-and-smart-profiles.md) | Lite, regulated and smart profiles, as configuration (extends SH-ADR-0011) | Proposed |
+| [ADR-0001](ADR-0001-strands-native-runtime.md) | A Strands-native runtime replaces Claude Code and GitHub Copilot | Accepted |
+| [ADR-0002](ADR-0002-python-backend-typescript-console.md) | Python backend, TypeScript console | Accepted |
+| [ADR-0003](ADR-0003-files-as-state-run-local-state.md) | Files under .harness/ stay the change state; run-local state lives on the run volume; memory has its own store | Accepted |
+| [ADR-0004](ADR-0004-github-reviews-are-approvals-of-record.md) | GitHub reviews are the approvals of record; the console mirrors them | Accepted |
+| [ADR-0005](ADR-0005-one-policy-plugin.md) | One policy plugin — Cedar for static permissions, Python rules for stateful ones | Accepted |
+| [ADR-0006](ADR-0006-typed-tools-credentials-outside-sandbox.md) | Typed harness tools; credentials stay outside the sandbox | Accepted |
+| [ADR-0007](ADR-0007-one-container-per-run.md) | One container per run, from the runner image | Accepted |
+| [ADR-0008](ADR-0008-definitions-at-runtime-edits-as-prs.md) | Definitions are loaded at runtime; console edits are pull requests | Accepted |
+| [ADR-0009](ADR-0009-model-aliases-through-gateway.md) | Model aliases through the central gateway | Accepted |
+| [ADR-0010](ADR-0010-harness-defaults-kept-content-as-data.md) | The Strands harness defaults stay on; web content and memory are data | Accepted |
+| [ADR-0011](ADR-0011-lite-regulated-and-smart-profiles.md) | Lite, regulated and smart profiles, as configuration (extends SH-ADR-0011) | Accepted |
 
 ## Carried from sdlc-harness
 

@@ -1,7 +1,7 @@
 ---
 id: ADR-0004
 title: GitHub reviews are the approvals of record; the console mirrors them
-status: Proposed (freeze in M02)
+status: Accepted (F-001, 2026-12-11)
 date: 2026-12-11
 ---
 

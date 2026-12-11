@@ -1,6 +1,6 @@
 ---
 title: Software design document — strands-sdlc-harness
-status: Draft v0.1 — not frozen (freeze in M02)
+status: v1.0 — frozen (F-001, M02, D-40)
 date: 2026-12-11
 requirements: docs/requirements/requirements.md, docs/requirements/carry-over.md
 ---
@@ -98,7 +98,8 @@ docs/  plan/  tools/
 ```
 
 Package and command names (`sdlc_*`, `sdlc`) are P-04 (D-12). Import rules, enforced in CI by an import-linter contract: `strands` only in `sdlc_runtime`; `.harness/` writes
-only in `sdlc_state`; credentials only in `sdlc_worker` and `sdlc_api`.
+only in `sdlc_state`; credentials only in `sdlc_worker` and `sdlc_api`. M02 enforces the first; the second is checked
+from M04 and the third from M07, when their code exists (D-39).
 
 ## 6. Node runs
 
