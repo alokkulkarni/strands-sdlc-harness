@@ -45,6 +45,9 @@ if not (GATEWAY and ADMIN and os.environ.get("M01_GATEWAY_REAL") == "1"):
 RULES = json.loads((Path(__file__).resolve().parents[1] / "gateway" / "router_rules.json").read_text())
 CHAIN = {r["alias"]: [r["model"], *r.get("fallback", {}).get("to", [])] for r in RULES["rules"]}
 SERVED = "llm_provider-x-harness-served-model"  # set by the signer hop, passed on by LiteLLM
+PROVIDER = "llm_provider-x-harness-served-provider"  # bedrock | anthropic, from the message id the provider returns
+ANTHROPIC = RULES["anthropic"]
+ANTHROPIC_ON = os.environ.get("M01_ANTHROPIC") == "1"  # needs the owner's key in the AgentCore token vault
 TRIALS = int(os.environ.get("M01_INJECTION_TRIALS", "5"))
 
 
@@ -68,7 +71,7 @@ def broker() -> KeyBroker:
 
 @pytest.fixture(scope="module")
 def key(broker: KeyBroker) -> Iterator[str]:
-    models = [*RULES["litellm_aliases"], *RULES["pins"]]
+    models = [*RULES["litellm_aliases"], *RULES["pins"], *(ANTHROPIC["pins"] if ANTHROPIC_ON else [])]
     minted = broker.mint("run-real", models=models, max_budget=0.50)
     yield minted
     broker.revoke(minted)
@@ -77,8 +80,9 @@ def key(broker: KeyBroker) -> Iterator[str]:
 # S-19: the model router
 
 
-def served(headers: dict[str, str]) -> str:
+def served(headers: dict[str, str], provider: str = "bedrock") -> str:
     assert SERVED in headers, "the router path must report the served model"
+    assert headers.get(PROVIDER) == provider, f"served by {headers.get(PROVIDER)!r}, expected {provider!r}"
     return base_name(headers[SERVED])
 
 
@@ -113,6 +117,30 @@ def test_a_pin_is_served_by_exactly_the_pinned_model(key, pin):
         return
     _, headers = chat(key, pin)
     assert served(headers) == base_name(RULES["pins"][pin])
+
+
+def test_no_rule_falls_back_to_the_anthropic_target():
+    """D-29: leaving eu-west-2 is an explicit choice (a pin), never a silent fallback."""
+    for rule in RULES["rules"]:
+        assert not any(m.startswith(f"{ANTHROPIC['target']}/") for m in CHAIN[rule["alias"]])
+
+
+@pytest.mark.skipif(not ANTHROPIC_ON, reason="M01_ANTHROPIC=1 once the Anthropic target and key exist")
+@pytest.mark.parametrize("pin", sorted(ANTHROPIC["pins"]))
+def test_an_anthropic_pin_is_served_by_the_anthropic_api(key, pin):
+    _, headers = chat(key, pin)
+    model = served(headers, provider="anthropic")
+    print(f"S-19 {pin}: served {model!r} by anthropic")
+    assert model.startswith(ANTHROPIC["pins"][pin]), f"{pin} served {model}"
+
+
+@pytest.mark.skipif(not ANTHROPIC_ON, reason="M01_ANTHROPIC=1 once the Anthropic target and key exist")
+def test_the_anthropic_path_serves_a_model_bedrock_refuses_here(key):
+    """Proof of provider: Bedrock refuses this model on this account (403), so an answer can only be Anthropic's."""
+    bedrock_pin = "harness/pin/claude-haiku-5-5"
+    assert bedrock_pin in RULES["unavailable"] and refused(key, bedrock_pin)
+    _, headers = chat(key, "harness/pin/anthropic/claude-haiku-5-5")
+    assert served(headers, provider="anthropic").startswith("claude-haiku-5-5")
 
 
 def test_a_pin_the_run_key_does_not_grant_is_refused(broker):

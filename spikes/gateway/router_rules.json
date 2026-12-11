@@ -73,5 +73,14 @@
   "unavailable": {
     "harness/pin/claude-haiku-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
     "harness/pin/claude-sonnet-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)"
+  },
+  "anthropic": {
+    "_comment": "D-29 (proposed): Anthropic API as an opt-in alternative provider. AgentCore target 'anthropic' (inference connector 'anthropic', API key from the AgentCore token vault). Reached only by these pins, never by a rule's fallback chain: it processes outside eu-west-2 (NFR-008 destination recorded per binding). Model ids to be confirmed from /inference/v1/models once the target exists.",
+    "target": "anthropic",
+    "destination": "Anthropic API (api.anthropic.com), outside eu-west-2",
+    "pins": {
+      "harness/pin/anthropic/claude-haiku-5-5": "claude-haiku-5-5",
+      "harness/pin/anthropic/claude-sonnet-5-5": "claude-sonnet-5-5"
+    }
   }
 }
