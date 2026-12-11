@@ -104,4 +104,4 @@ Layer 12 M15 Kubernetes (needs M14)
 |-----------|--------|----|
 | M00 | done: spec pack (#1); owner decisions D-12…D-22 applied to the SDD, ADRs (0003–0007, new 0010 and 0011), this plan and diagrams A01–A05 (#2) | #1, #2 |
 | M01 | done: S-01…S-19 answered in `docs/spikes/M01.md` (S-12 and S-01's SSH half not run, carried to M10 and M07 by D-34); owner decisions D-24…D-36; SDD, ADRs 0005 and 0009–0011, requirements and diagrams A03–A04 corrected | #4 |
-| M02 | in progress: owner decisions D-37…D-40; first freeze record F-001 | (this PR) |
+| M02 | in progress: owner decisions D-37…D-40; first freeze record F-001 (#5); uv workspace with eight empty packages, console shell, Compose skeleton, CI gates, the `strands` import rule, `proposer-not-approver`, CODEOWNERS and the config App checklist (`docs/setup/config-app.md`); branch protection is applied once the checks have run on `main` | #5, (this PR) |
