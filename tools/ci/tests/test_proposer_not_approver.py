@@ -4,7 +4,9 @@ M02 exit: a PR approved only by its proposer is refused. A *strict* PR (it chang
 ``governance/``, names a proposer in a ``Proposed-by`` trailer, or was opened by a bot such as the config App) needs an
 approving review from someone who is not a proposer. Any other PR fails only when all its approvals are a proposer's;
 no approval at all is left to branch protection (D-37). Proposers are the PR's author, its commit authors and every
-``Proposed-by`` login. Only approvals of the head commit count, and each reviewer's latest decisive review wins.
+``Proposed-by`` login. Only approvals of the head commit count, each reviewer's latest decisive review wins, and only
+people with a role on the repository (owner, member, collaborator) approve: the repository is public. A renamed file
+counts under its old path too, and a strict PR with a commit GitHub cannot link to an account is refused.
 """
 
 from __future__ import annotations
@@ -20,8 +22,8 @@ CONFIG = ["feat(config): grant jira to critic\n\nProposed-by: alice\nCo-authored
 PLAIN = ["fix: typo"]
 
 
-def approve(login: str, order: int = 0, commit: str = HEAD) -> Review:
-    return Review(login, "APPROVED", order, commit)
+def approve(login: str, order: int = 0, commit: str = HEAD, association: str = "COLLABORATOR") -> Review:
+    return Review(login, "APPROVED", order, commit, association)
 
 
 def decide(
@@ -30,8 +32,17 @@ def decide(
     reviews: list[Review],
     paths: Sequence[str] = ("docs/x.md",),
     commit_logins: Sequence[str] = (),
+    unlinked_commits: bool = False,
 ) -> tuple[bool, str]:
-    return verdict(author, messages, reviews, head=HEAD, paths=paths, commit_logins=commit_logins)
+    return verdict(
+        author,
+        messages,
+        reviews,
+        head=HEAD,
+        paths=paths,
+        commit_logins=commit_logins,
+        unlinked_commits=unlinked_commits,
+    )
 
 
 # Configuration PRs (a Proposed-by trailer).
@@ -83,20 +94,20 @@ def test_an_approval_of_an_older_commit_does_not_count() -> None:
 
 
 def test_a_dismissed_approval_does_not_count() -> None:
-    reviews = [approve("bob", 1), Review("bob", "DISMISSED", 2, HEAD), approve("alice", 3)]
+    reviews = [approve("bob", 1), Review("bob", "DISMISSED", 2, HEAD, "COLLABORATOR"), approve("alice", 3)]
     assert not decide(APP, CONFIG, reviews)[0]
 
 
 def test_changes_requested_after_an_approval_withdraws_it() -> None:
-    assert not decide(APP, CONFIG, [approve("bob", 1), Review("bob", "CHANGES_REQUESTED", 2, HEAD)])[0]
+    assert not decide(APP, CONFIG, [approve("bob", 1), Review("bob", "CHANGES_REQUESTED", 2, HEAD, "COLLABORATOR")])[0]
 
 
 def test_a_comment_after_an_approval_keeps_it() -> None:
-    assert decide(APP, CONFIG, [approve("bob", 1), Review("bob", "COMMENTED", 2, HEAD)])[0]
+    assert decide(APP, CONFIG, [approve("bob", 1), Review("bob", "COMMENTED", 2, HEAD, "COLLABORATOR")])[0]
 
 
 def test_reviews_are_ordered_by_submission_not_by_list_position() -> None:
-    assert not decide(APP, CONFIG, [Review("bob", "CHANGES_REQUESTED", 2, HEAD), approve("bob", 1)])[0]
+    assert not decide(APP, CONFIG, [Review("bob", "CHANGES_REQUESTED", 2, HEAD, "COLLABORATOR"), approve("bob", 1)])[0]
 
 
 # PRs that change definitions/ or governance/ (REQ-POL-008, strict by D-37).
@@ -113,6 +124,30 @@ def test_a_governance_change_approved_by_someone_else_passes() -> None:
 def test_a_commit_author_is_a_proposer() -> None:
     reviews = [approve("carol")]
     assert not decide("alokkulkarni", PLAIN, reviews, paths=["definitions/x.md"], commit_logins=["Carol"])[0]
+
+
+def test_an_approval_by_someone_without_a_role_on_the_repository_does_not_count() -> None:
+    # The repository is public: any account can submit an approving review.
+    for association in ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE", "MANNEQUIN"):
+        assert not decide(APP, CONFIG, [approve("mallory", association=association)])[0], association
+
+
+def test_owners_members_and_collaborators_approve() -> None:
+    for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+        assert decide(APP, CONFIG, [approve("bob", association=association)])[0], association
+
+
+def test_an_approval_by_a_bot_does_not_count() -> None:
+    assert not decide(APP, CONFIG, [approve("helper[bot]")])[0]
+
+
+def test_a_strict_pr_with_a_commit_linked_to_no_account_is_refused() -> None:
+    ok, reason = decide("alokkulkarni", PLAIN, [approve("bob")], paths=["definitions/x.md"], unlinked_commits=True)
+    assert not ok and "account" in reason
+
+
+def test_a_plain_pr_with_a_commit_linked_to_no_account_is_left_to_branch_protection() -> None:
+    assert decide("alokkulkarni", PLAIN, [], unlinked_commits=True)[0]
 
 
 def test_a_path_that_only_starts_like_definitions_is_not_strict() -> None:
@@ -141,13 +176,23 @@ def fake_api(  # type: ignore[no-untyped-def]
     author: str,
     messages: list[str],
     reviews: Sequence[tuple[int, str | None, str, str]],
-    files: Sequence[str] = ("docs/x.md",),
+    files: Sequence[str | dict[str, str]] = ("docs/x.md",),
+    unlinked: bool = False,
 ):
     commits: list[dict[str, Any]] = [{"commit": {"message": m}, "author": {"login": "dev"}} for m in messages]
+    if unlinked:
+        commits.append({"commit": {"message": "fix: x"}, "author": None})
     review_items: list[dict[str, Any]] = [
-        {"id": i, "user": {"login": u} if u else None, "state": s, "commit_id": c} for i, u, s, c in reviews
+        {
+            "id": i,
+            "user": {"login": u} if u else None,
+            "state": s,
+            "commit_id": c,
+            "author_association": "NONE" if u == "mallory" else "COLLABORATOR",
+        }
+        for i, u, s, c in reviews
     ]
-    file_items: list[dict[str, Any]] = [{"filename": f} for f in files]
+    file_items: list[dict[str, Any]] = [f if isinstance(f, dict) else {"filename": f} for f in files]
     calls: list[str] = []
 
     def get(path: str):  # type: ignore[no-untyped-def]
@@ -224,3 +269,26 @@ def test_check_refuses_a_pr_too_large_to_read_whole() -> None:
     get, _ = fake_api("alokkulkarni", ["chore: x"] * 250, [(1, "bob", "APPROVED", HEAD)])
     ok, reason = check(get, "o/r", 1)
     assert not ok and "250" in reason
+
+
+def test_check_reads_a_renamed_file_under_its_old_path() -> None:
+    from tools.ci.proposer_not_approver import check
+
+    renamed = {"filename": "docs/models.yaml", "previous_filename": "governance/models.yaml", "status": "renamed"}
+    get, _ = fake_api("alokkulkarni", PLAIN, [], files=[renamed])
+    assert not check(get, "o/r", 1)[0]
+
+
+def test_check_refuses_a_strict_pr_with_a_commit_linked_to_no_account() -> None:
+    from tools.ci.proposer_not_approver import check
+
+    get, _ = fake_api(APP, CONFIG, [(2, "bob", "APPROVED", HEAD)], unlinked=True)
+    ok, reason = check(get, "o/r", 1)
+    assert not ok and "account" in reason
+
+
+def test_check_reads_the_reviewer_association() -> None:
+    from tools.ci.proposer_not_approver import check
+
+    get, _ = fake_api(APP, CONFIG, [(2, "mallory", "APPROVED", HEAD)])
+    assert not check(get, "o/r", 1)[0]
