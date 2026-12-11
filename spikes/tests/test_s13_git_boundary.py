@@ -632,6 +632,22 @@ def test_a_declared_submodule_keeps_git_out_of_its_folder(lab: Lab) -> None:
     assert lab.fired() == []
 
 
+def test_control_the_declared_plant_fires_once_skip_worktree_is_cleared(lab: Lab) -> None:
+    """Without the skip-worktree mark the same declared plant runs its filter: the mark is what holds."""
+    declared_submodule(lab)
+    with tempfile.TemporaryDirectory() as scratch:
+
+        def raw(*args: str) -> None:
+            command, env = invocation(list(args), git_dir=lab.git_dir, work_tree=lab.work_tree,
+                                      empty_dir=Path(scratch))
+            subprocess.run(command, env=env, cwd=lab.work_tree, capture_output=True, check=False)
+
+        raw("update-index", "--no-skip-worktree", "--", "sub")
+        raw("add", "--", "sub")
+        raw("add", "--", "sub")
+    assert lab.fired() == ["submodule-clean"]
+
+
 def test_a_change_inside_a_declared_submodule_is_committed_by_the_worker(lab: Lab) -> None:
     sub = declared_submodule(lab)
     before = gitlink(lab, "sub")
