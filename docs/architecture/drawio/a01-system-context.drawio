@@ -1,0 +1,143 @@
+<mxfile host="sdlc-harness-generator" version="1.0">
+  <diagram name="a01-system-context" id="a01-system-context">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1720" pageHeight="980" math="0" shadow="0" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="legend" value="Legend" style="rounded=1;whiteSpace=wrap;html=1;arcSize=2;fillColor=#FFFFFF;strokeColor=#999999;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontFamily=Helvetica;fontSize=11;fontColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="40" y="780" width="220" height="134" as="geometry" />
+        </mxCell>
+        <mxCell id="title" value="&lt;b&gt;A01 · System context&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=22;fontColor=#222222;" vertex="1" parent="1">
+          <mxGeometry x="30" y="20" width="1660" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="strands-sdlc-harness · design draft v0.1 · 2026-12-11 · C4 level 1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=13;fontColor=#555555;" vertex="1" parent="1">
+          <mxGeometry x="30" y="56" width="1660" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="req" value="&lt;b&gt;Requester / developer&lt;/b&gt;&lt;br&gt;starts changes, answers questions" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFF2CC;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="150" width="250" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="appr" value="&lt;b&gt;Approver&lt;/b&gt;&lt;br&gt;tech lead · product owner · SME" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFF2CC;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="270" width="250" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="maint" value="&lt;b&gt;Squad maintainer&lt;/b&gt;&lt;br&gt;agents, skills, permissions" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFF2CC;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="390" width="250" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="plat" value="&lt;b&gt;Platform team&lt;/b&gt;&lt;br&gt;models, MCP registry, runner image" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFF2CC;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="510" width="250" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="risk" value="&lt;b&gt;Risk and audit&lt;/b&gt;&lt;br&gt;evidence, audit trail, traces" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFF2CC;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="630" width="250" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="h" value="&lt;b&gt;strands-sdlc-harness&lt;/b&gt;&lt;br&gt;&lt;br&gt;web console · control API · worker&lt;br&gt;agents run on the Strands Python harness, one sandboxed run per plan node&lt;br&gt;one policy plugin on every tool call · state and evidence in git (.harness/)&lt;br&gt;local Docker first, then Kubernetes" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FDEBD0;strokeColor=#CA6F1E;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="540" y="290" width="620" height="230" as="geometry" />
+        </mxCell>
+        <mxCell id="gh" value="&lt;b&gt;GitHub&lt;/b&gt;&lt;br&gt;repos · PRs · reviews · branch protection · Actions" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1360" y="150" width="320" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="cfg" value="&lt;b&gt;This repository&lt;/b&gt;&lt;br&gt;definitions · governance · config PRs" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1360" y="250" width="320" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="idp" value="&lt;b&gt;Identity provider&lt;/b&gt;&lt;br&gt;OIDC sign-in and groups" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1360" y="350" width="320" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="jira" value="&lt;b&gt;Jira&lt;/b&gt;&lt;br&gt;features · questions · status" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1360" y="450" width="320" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="fig" value="&lt;b&gt;Figma&lt;/b&gt;&lt;br&gt;design context and frames" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1360" y="550" width="320" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="mac" value="&lt;b&gt;macOS build host&lt;/b&gt;&lt;br&gt;Swift and iOS builds (later)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1360" y="650" width="320" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="gw" value="&lt;b&gt;Gateway&lt;/b&gt; (LiteLLM) — models and MCP&lt;br&gt;keys · budgets · audit · region pinning · kill switch" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#D4F1F4;strokeColor=#0E7C86;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="590" y="640" width="520" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="bed" value="&lt;b&gt;Amazon Bedrock&lt;/b&gt; · eu-west-2&lt;br&gt;EU geographic profiles" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="590" y="820" width="260" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="anth" value="&lt;b&gt;Anthropic API&lt;/b&gt;&lt;br&gt;optional binding" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="880" y="820" width="230" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="console: start, steer, answer" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.1;entryDx=0;entryDy=0;" edge="1" parent="1" source="req" target="h">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="console: approve paused tool calls" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.30000000000000004;entryDx=0;entryDy=0;" edge="1" parent="1" source="appr" target="h">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="console: propose changes (PRs)" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="maint" target="h">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="model register, MCP registry" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.7000000000000001;entryDx=0;entryDy=0;" edge="1" parent="1" source="plat" target="h">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="console: evidence and traces" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.9;entryDx=0;entryDy=0;" edge="1" parent="1" source="risk" target="h">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="approves PRs — the gates of record" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#B85450;strokeWidth=1.6;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="appr" target="gh">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="18" y="304" />
+              <mxPoint x="18" y="110" />
+              <mxPoint x="1300" y="110" />
+              <mxPoint x="1300" y="184" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e7" value="squad GitHub App: commits, PRs" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.08;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="h" target="gh">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="definitions at a pinned commit" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.248;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="h" target="cfg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="OIDC" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.41600000000000004;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="h" target="idp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" value="Jira MCP via gateway" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.584;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="h" target="jira">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" value="Figma MCP via gateway" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.752;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="h" target="fig">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" value="SSH sandbox" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;exitX=1;exitY=0.92;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="h" target="mac">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" value="every model and MCP call" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="h" target="gw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" value="" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;exitX=0.3;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gw" target="bed">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" value="" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;exitX=0.8;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gw" target="anth">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="lg0" value="" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFF2CC;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="50" y="808" width="22" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt0" value="Person / role" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=10;fontColor=#222222;" vertex="1" parent="1">
+          <mxGeometry x="80" y="806" width="175" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1" value="" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FDEBD0;strokeColor=#CA6F1E;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="50" y="834" width="22" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt1" value="This harness" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=10;fontColor=#222222;" vertex="1" parent="1">
+          <mxGeometry x="80" y="832" width="175" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" value="" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#D4F1F4;strokeColor=#0E7C86;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="50" y="860" width="22" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt2" value="Gateway" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=10;fontColor=#222222;" vertex="1" parent="1">
+          <mxGeometry x="80" y="858" width="175" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" value="" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="50" y="886" width="22" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt3" value="External system" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=10;fontColor=#222222;" vertex="1" parent="1">
+          <mxGeometry x="80" y="884" width="175" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="n1" value="&lt;b&gt;No IDE route&lt;/b&gt; (D-01). People work in the console and on GitHub.&lt;br&gt;&lt;b&gt;Gates of record&lt;/b&gt; are GitHub reviews (D-05); the console mirrors them." style="shape=note;whiteSpace=wrap;html=1;size=14;align=left;spacingLeft=8;spacingRight=6;fillColor=#FFFBE6;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1360" y="780" width="320" height="90" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

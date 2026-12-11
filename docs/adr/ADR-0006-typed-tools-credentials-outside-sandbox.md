@@ -1,0 +1,31 @@
+---
+id: ADR-0006
+title: Typed harness tools; credentials stay outside the sandbox
+status: Proposed (freeze in M02) — rests on P-02 (proposed)
+date: 2026-12-11
+---
+
+# ADR-0006 — Typed harness tools; credentials stay outside the sandbox
+
+## Context
+In sdlc-harness, agents ran `git`, `gh` and `harness` through the shell with the person's or the runner's
+credentials, and the hooks parsed command lines to police them (with documented residual risk from wrappers,
+aliases and scripts). With our own runtime, those operations can be tools.
+
+## Decision
+- Plan, gate, git-write, pull-request, release and dispatch operations are typed tools (`sdlc_tools`) that the
+  worker executes outside the sandbox, with credentials only the worker holds. `docs/sdd/command-map.md` maps every
+  carried agent command to a typed tool, a sandbox command or nothing.
+- Inside the sandbox the shell may read git (`status`, `diff`, `log`, `show`) against a read-only git directory,
+  and run the `sdlc` analysis commands that write only in the worktree (`re`, `docs diagram`, `characterise`).
+  `git commit`, `git push`, `gh` and every state-changing `sdlc` command are denied there by policy.
+- The worker runs git only against the git directory it owns — never one named by a `.git` file in the worktree —
+  with hooks, `fsmonitor` and filters off; policy denies writes under `.git` (REQ-RUN-007).
+- Typed tools that change something outside the run carry an operation key, so a resumed run never repeats them
+  (REQ-RUN-015).
+- Jira and other services are MCP servers reached through the gateway, which holds their credentials.
+
+## Consequences
+- No credential can be printed, copied or misused from inside a run (REQ-RUN-007).
+- Policy reads typed arguments (branch, paths, PR number) instead of parsing shell lines.
+- Each typed tool needs its own tests and schema; the tool set is small and versioned.
