@@ -93,7 +93,7 @@ DISPOSITIONS: dict[str, tuple[str, str, str]] = {
     "NFR-005": (C, "v1", "`sdlc init` onboarding in under 10 minutes."),
     "NFR-006": (C, "v1", "Agent descriptions ≤300 characters; generated `AGENTS.md` ≤60 lines; detail lives in skills."),
     "NFR-007": (C, "v1", "Single source; compiled artefacts (policy bundle) marked and checked for drift."),
-    "NFR-008": (C, "v1", "Default unchanged; named exceptions: Anthropic API pins (D-29) and Claude Fable 5.2 through Bedrock's global profile, in pins and chains (D-30). A test over the router rules refuses any other non-EU model."),
+    "NFR-008": (C, "v1", "Default unchanged; named exceptions: Anthropic API pins (D-29) and Claude Fable 5.2 through Bedrock's global profile, in pins and chains (D-30). The `harness/bounded` models run in-Region in the source Region `eu-west-2` (D-41), within the default. A test over the router rules refuses any other non-EU model."),
     "NFR-009": (C, "v1", "Applies to the console too (REQ-CON-011)."),
 }
 
@@ -160,7 +160,7 @@ def main() -> None:
     out = [
         "---",
         "title: Requirements carried from sdlc-harness",
-        "status: v1.0 — frozen (F-001, M02, D-40)",
+        "status: v1.1 — frozen (F-002, M03, D-46)",
         f"source: sdlc-harness docs/requirements/requirements.md at commit {commit[:7]}",
         "generator: tools/spec/carry_over.py (edit the dispositions there, then regenerate)",
         "---",

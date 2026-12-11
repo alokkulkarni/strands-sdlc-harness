@@ -8,7 +8,7 @@ The agents run on [Strands Agents](https://strandsagents.com/) (Python harness) 
 steered from a web console. The agent content, gates and state model are carried over from sdlc-harness; Claude
 Code and GitHub Copilot are not used.
 
-> **Status: spec v1.0, frozen by F-001 (milestone M02).** The M01 spike is done; the build starts in M02.
+> **Status: spec v1.1, frozen by F-002 (milestone M03).** M02 is done; M03 is in progress.
 
 ![Containers](docs/architecture/png/a02-containers.png)
 

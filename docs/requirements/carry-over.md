@@ -1,6 +1,6 @@
 ---
 title: Requirements carried from sdlc-harness
-status: v1.0 — frozen (F-001, M02, D-40)
+status: v1.1 — frozen (F-002, M03, D-46)
 source: sdlc-harness docs/requirements/requirements.md at commit 21adf8c
 generator: tools/spec/carry_over.py (edit the dispositions there, then regenerate)
 ---
@@ -153,7 +153,7 @@ Every sdlc-harness requirement, with what happens to it here. IDs are unchanged.
 | NFR-005 | Usability | Changed | v1 | `harness init` onboarding of a product repo in under 10 minutes. |  | `sdlc init` onboarding in under 10 minutes. |
 | NFR-006 | Context economy | Changed | v1 | Agent descriptions ≤300 characters; generated `CLAUDE.md` ≤60 lines; detail lives in skills. |  | Agent descriptions ≤300 characters; generated `AGENTS.md` ≤60 lines; detail lives in skills. |
 | NFR-007 | Maintainability | Changed | v1 | Single canonical source; generated files marked; ADR for every significant decision. |  | Single source; compiled artefacts (policy bundle) marked and checked for drift. |
-| NFR-008 | Data residency | Changed | v1 | Region pinning configurable per model binding. Default (D-19): source Region `eu-west-2`, EU geographic inference profiles (processing within EU Regions); destination Regions recorded per binding. |  | Default unchanged; named exceptions: Anthropic API pins (D-29) and Claude Fable 5.2 through Bedrock's global profile, in pins and chains (D-30). A test over the router rules refuses any other non-EU model. |
+| NFR-008 | Data residency | Changed | v1 | Region pinning configurable per model binding. Default (D-19): source Region `eu-west-2`, EU geographic inference profiles (processing within EU Regions); destination Regions recorded per binding. |  | Default unchanged; named exceptions: Anthropic API pins (D-29) and Claude Fable 5.2 through Bedrock's global profile, in pins and chains (D-30). The `harness/bounded` models run in-Region in the source Region `eu-west-2` (D-41), within the default. A test over the router rules refuses any other non-EU model. |
 | NFR-009 | Accessibility | Changed | v1 | UIs produced by the harness meet WCAG 2.2 AA. |  | Applies to the console too (REQ-CON-011). |
 | NFR-010 | Licensing | Kept | v1 | Third-party tools are licence-checked; CodeQL on private repos requires GitHub Advanced Security (Q-05). |  |  |
 | NFR-011 | Reproducibility | Kept | v1 | Runner image, tool versions, plugin versions and model versions are pinned and recorded in evidence. |  |  |

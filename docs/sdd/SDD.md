@@ -1,6 +1,6 @@
 ---
 title: Software design document — strands-sdlc-harness
-status: v1.0 — frozen (F-001, M02, D-40)
+status: v1.1 — frozen (F-002, M03, D-46)
 date: 2026-12-11
 requirements: docs/requirements/requirements.md, docs/requirements/carry-over.md
 ---
@@ -191,7 +191,7 @@ they are audited in the parent's chain (M01 S-02).
 | `mcp: [server]` | `mcp_servers`, intersected with `governance/mcp-access.yaml` |
 | `skills: [name]` | `skills`: `Skill` instances parsed by the worker (M01 S-08) |
 | `gates.produces` | which `record_verdict` and `record_gate` calls the agent may make |
-| `isolation`, `executors` | not used: every node run is isolated (REQ-RUN-008) |
+| `isolation`, `executors` | not used: every node run is isolated (REQ-RUN-008); removed in M06, when a marker replaces the `macos-host` executor (D-42) |
 | `modes` | carried: which modes may use the agent |
 
 A golden test per agent pins the resulting configuration (carried REQ-QA-002 as changed).
@@ -648,8 +648,8 @@ REST under `/api/v1`, JSON bodies validated by the shared Pydantic models; event
 An editor sends a proposal; the API validates it with the loaders the runtime uses, renders the diff, creates a branch
 `config/<kind>-<slug>` with the **config App** (a GitHub App installed only on this repository), commits with the
 person as co-author and a `Proposed-by: <login>` trailer, and opens a PR. CI runs schema checks, compiles the policy
-bundle, runs the changed agents' evals, and runs the required `proposer-not-approver` check, which fails until someone
-other than the proposer approves. The check treats every PR that changes `definitions/` or `governance/` the same way,
+bundle, runs the changed agents' evals, and runs the required `proposer-not-approver` check (on `pull_request` and
+`pull_request_review`, D-44), which fails until someone other than the proposer approves. The check treats every PR that changes `definitions/` or `governance/` the same way,
 its proposers being its author, its commit authors and any `Proposed-by` login (D-37). CODEOWNERS names maintainers for definitions and platform-admins for
 `governance/models.yaml` and `governance/mcp-registry.yaml` (REQ-POL-008, REQ-CON-007…009). Squad file edits go the
 same way to the onboarded repository.
@@ -667,7 +667,7 @@ records a manual keyboard and screen-reader pass (REQ-CON-011).
 
 ## 12. Models and the gateway
 
-Each alias in `governance/models.yaml` gets a `strands` binding (provider, gateway model name, region data). For each
+Each alias in `governance/models.yaml` (version 2, D-45) has one `strands` binding, which names its task route (D-32, D-41). For each
 run the worker mints a gateway key limited to the agent's alias models, its MCP grants (so the gateway enforces MCP
 access per role, carried REQ-MCP-002/003 and REQ-SEC-005), and the run budget, and revokes it at run end
 (REQ-SEC-008; M01 S-14). The worker asks the key broker for each key (§10.1); it never holds the gateway admin key. The runtime builds the Strands model against the gateway with Strands' `LiteLLMModel` in proxy mode (M01
@@ -684,10 +684,12 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
 | `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 4.5 |
 | `harness/reasoning` | Fable 5.2 (global profile, D-30) → Opus 5.5 → Sonnet 4.6 | Sonnet 4.6 |
 | `harness/coding` | Opus 5.5 → Fable 5.2 (global) → Sonnet 4.6 | Sonnet 4.6 |
+| `harness/bounded` (D-41) | Nova Pro → Qwen3 Coder, in `eu-west-2` | Nova Pro |
 
 - **Role aliases and task routes** (D-32). The register keeps the carried role aliases
   (`harness/orchestrator`, `harness/critic`, `harness/coder` and the rest, REQ-MDL-001), and each alias's `strands`
-  binding names one task route above. A change of chain is a change of every alias bound to that route, with
+  binding names one task route above (D-41 assigns them; the `tasks/*` aliases of the `model-tasks` server use
+  `harness/bounded`, carried REQ-MDL-006). A change of chain is a change of every alias bound to that route, with
   their evals (REQ-MDL-004).
 - **Pins (D-28, D-29).** `harness/pin/<model>` addresses one Bedrock model and `harness/pin/anthropic/<model>` one
   Anthropic API model, with no fallback. A person overrides the model per run or per agent only with a pin the
@@ -711,8 +713,8 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
   the gateway is not proven.
 - **Changes (D-32, D-35).** A task route's rule changes by PR from the repository, gated like a `models.yaml`
   change: the evals of every alias bound to that route pass and a platform approver approves (REQ-MDL-004).
-- **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile except Fable 5.2, which Bedrock offers only
-  as a global profile (D-30). `router_rules.json` in the spike, checked by an offline test, lists each exception with
+- **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile or in-Region in `eu-west-2` (the
+  `harness/bounded` models, D-41), except Fable 5.2, which Bedrock offers only as a global profile (D-30). `router_rules.json` in the spike, checked by an offline test, lists each exception with
   its decision.
 
 **The policy classifier** (smart profile, §9.4) is the alias `harness/policy-classifier` in `governance/models.yaml`,
@@ -757,14 +759,14 @@ PR from `sdlc init`), **New change** (request, intent or Jira feature), **Docume
 
 | From sdlc-harness | To | How |
 |-------------------|----|-----|
-| `definitions/agents/**` | `definitions/agents/**` | copy; remove Claude Code and Copilot-only fields; rewrite bodies to the command map (REQ-RUN-014), then meet each agent's eval threshold |
+| `definitions/agents/**` | `definitions/agents/**` | copy verbatim (M03); remove Claude Code and Copilot-only fields and rewrite bodies to the command map (REQ-RUN-014, M06), then meet each agent's eval threshold (D-42) |
 | `definitions/skills/**` (63) | `definitions/skills/**` | copy; rewrite only skills that name `harness` or `gh` commands |
 | `definitions/profiles/*.yaml` | same | copy; drop plugin references |
-| `governance/*.yaml` | same | copy; add `strands` bindings; add `build-hosts.yaml` |
+| `governance/*.yaml` | same | copy; replace the per-tool bindings with one `strands` binding per alias, register version 2, carried SH-04 §2 rules 1, 2 and 6 dropped (D-41, D-45); add `build-hosts.yaml` |
 | `packages/core` schemas | `sdlc_core` | JSON Schema → Pydantic; validate every fixture's files |
 | `packages/cli` state and gate logic | `sdlc_state`, `sdlc_cli`, `sdlc_tools` | port tests first, then code |
 | `packages/hooks-runtime` | `sdlc_policy` | port each hook's cases as tool-call cases, then the rule |
-| `packages/code-intel-mcp`, `packages/model-tasks-mcp` | `mcp/code-intel`, `mcp/model-tasks` | copy as is |
+| `packages/code-intel-mcp`, `packages/model-tasks-mcp` | `mcp/code-intel`, `mcp/model-tasks` | copy; `code-intel` with the five core helpers it imports vendored, built and tested in CI (D-43) |
 | `evals/**`, `fixtures/**` | same | copy; eval runner rewritten on Strands |
 | `docker/**` | `docker/**` | runner image, gateway, proxy and Compose kept (`carried/SH-04`, `carried/SH-08`); devcontainer and Copilot setup removed |
 | `packages/generator`, `plugins/**`, marketplace | — | not ported |
