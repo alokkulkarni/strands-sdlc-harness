@@ -1,0 +1,28 @@
+# Required check (REQ-POL-008, SDD §11.3, D-37): re-run on every push and every review, so the result follows the
+# latest head and reviews. Reads only; uses no code from the PR's branch beyond the checked-in script.
+name: proposer-not-approver
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  proposer-not-approver:
+    name: proposer-not-approver
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }} # the base branch's check, not the PR's copy of it
+      - run: python3 tools/ci/proposer_not_approver.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
