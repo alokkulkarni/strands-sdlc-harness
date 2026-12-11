@@ -228,6 +228,23 @@ def test_a_burst_is_held_by_reservations_and_some_refusals_are_spurious(broker):
     assert spend < 0.005 * len(burst), spend
 
 
+@pytest.mark.xfail(strict=True, reason="finding: a reservation below the call's real cost (the mock answers past "
+                   "max_tokens) admits about budget/reservation calls of a burst: 3 of 8, spend 0.0084 of 0.005")
+def test_a_burst_with_a_small_max_tokens_on_a_tight_budget_still_overshoots_by_at_most_one_call(broker):
+    """The recommended setting (a realistic max_tokens) on the same tight budget: small reservations admit more of
+    the burst, so this is the case where "at most one call over" could fail."""
+    key = broker.mint("run-burst-tight", models=["harness/mock"], max_budget=0.005)  # one call costs about 0.003
+    try:
+        burst = _burst(key, max_tokens=10)
+        admitted = [code for code, _ in burst if code == 200]
+        spend = wait_for(lambda: (s := broker.key_spend(key)) >= 0.0027 * len(admitted) and s, timeout=60)
+    finally:
+        broker.revoke(key)
+    print("S-14 burst, max_tokens=10, budget 0.005: admitted", len(admitted), "of", BURST, "spend", spend)
+    assert all("budget_exceeded" in text for code, text in burst if code != 200), burst
+    assert spend <= 0.005 + 0.003 + 1e-9, (len(admitted), spend)
+
+
 def test_a_burst_with_a_small_max_tokens_is_admitted(broker):
     """The control: the same burst with max_tokens=10 reserves little, so every call is admitted."""
     key = broker.mint("run-burst-small", models=["harness/mock"], max_budget=0.05)
