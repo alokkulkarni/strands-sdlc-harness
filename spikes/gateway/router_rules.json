@@ -63,7 +63,8 @@
     "harness/pin/claude-haiku-5-5": "eu.anthropic.claude-haiku-5-5",
     "harness/pin/claude-sonnet-5-5": "eu.anthropic.claude-sonnet-5-5",
     "harness/pin/claude-haiku-4-5": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-    "harness/pin/claude-sonnet-4-6": "eu.anthropic.claude-sonnet-4-6"
+    "harness/pin/claude-sonnet-4-6": "eu.anthropic.claude-sonnet-4-6",
+    "harness/pin/claude-opus-5-5": "eu.anthropic.claude-opus-5-5"
   },
   "litellm_aliases": {
     "harness/fast": "harness-fast",
@@ -72,7 +73,8 @@
   },
   "unavailable": {
     "harness/pin/claude-haiku-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
-    "harness/pin/claude-sonnet-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)"
+    "harness/pin/claude-sonnet-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
+    "harness/pin/claude-opus-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)"
   },
   "anthropic": {
     "_comment": "D-29 (proposed): Anthropic API as an opt-in alternative provider. AgentCore target 'anthropic' (inference connector 'anthropic', API key from the AgentCore token vault). Reached only by these pins, never by a rule's fallback chain: it processes outside eu-west-2 (NFR-008 destination recorded per binding). Model ids confirmed from /inference/v1/models on 2026-12-11 (target 6YREW2JIMQ; listed as anthropic/<id>, undated).",
@@ -81,7 +83,8 @@
     "pins": {
       "harness/pin/anthropic/claude-haiku-5-5": "claude-haiku-5-5",
       "harness/pin/anthropic/claude-sonnet-5-5": "claude-sonnet-5-5",
-      "harness/pin/anthropic/claude-opus-5-5": "claude-opus-5-5"
+      "harness/pin/anthropic/claude-opus-5-5": "claude-opus-5-5",
+      "harness/pin/anthropic/claude-fable-5-2": "claude-fable-5-2"
     }
   }
 }
