@@ -14,8 +14,8 @@ rule 24).
 ![Milestone DAG](../docs/architecture/png/a05-milestone-dag.png)
 
 ```text
-Layer 0  M00 spec review (this PR)
-Layer 1  M01 spike (Strands runtime questions S-01…S-14)
+Layer 0  M00 spec review (done)
+Layer 1  M01 spike (Strands runtime questions S-01…S-18)
 Layer 2  M02 freeze, repository skeleton and CI
 Layer 3  M03 core schemas and carried content
 Layer 4  M04 state engine and CLI
@@ -25,38 +25,41 @@ Layer 7  M07 worker and API (needs M06)
 Layer 8  M08 console I (needs M07)         ∥  M10 evals and end-to-end (needs M06, M07)
 Layer 9  M09 console II (needs M08)        ∥  M11 brownfield (needs M10)  ∥  M12 governance (needs M10)
          M13 squad, Jira and Actions (needs M07, M10)
-Layer 10 M14 pilot 0.1 on Compose (needs M08, M09, M11, M12, M13)
-Layer 11 M15 Kubernetes (needs M14)
+Layer 10 M16 multi-repository changes (needs M10, M13)
+Layer 11 M14 pilot 0.1 on Compose (needs M08, M09, M11, M12, M13, M16)
+Layer 12 M15 Kubernetes (needs M14)
 ```
 
 ## 2. Milestones
 
 | ID | Delivers | Exit criteria | Mode |
 |----|----------|---------------|------|
-| M00 | This spec pack: requirements, carry-over, command map, clarifications, SDD, ADRs, diagrams, CLAUDE.md | Owner answers Q-02…Q-09, accepts or changes P-01…P-07, approves the PR | interactive |
-| M01 | `docs/spikes/M01.md`: answers to S-01…S-14 with runnable spike code under `spikes/` | Each S-question passes or the SDD and ADRs are corrected in the same PR | interactive |
+| M00 | This spec pack: requirements, carry-over, command map, clarifications, SDD, ADRs, diagrams, CLAUDE.md; the owner's decisions D-12…D-22 applied to all of them | Owner answers Q-01…Q-09 and decides P-01…P-07 (D-11…D-22); the decisions are applied everywhere; owner approves the PRs | interactive |
+| M01 | `docs/spikes/M01.md`: answers to S-01…S-18 with runnable spike code under `spikes/` | Each S-question passes or the SDD and ADRs are corrected in the same PR | interactive |
 | M02 | Freeze record (`spec-freeze.json`); uv workspace and console skeleton; lint, type, test, coverage and import-rule gates; Compose skeleton; CODEOWNERS, branch protection and the config App on this repository; the `proposer-not-approver` check | CI green on an empty feature; import rules fail a planted violation; a PR approved only by its proposer is refused | unattended |
 | M03 | `sdlc_core`: Pydantic schemas from sdlc-harness JSON Schemas, loaders for definitions and governance, profiles, gate catalogue; content copied: agents, 63 skills, profiles, governance (+ `strands` bindings, `build-hosts.yaml`), fixtures, `code-intel`, `model-tasks` | Every sdlc-harness fixture's `.harness/` files validate; every agent and skill loads; ≥85% coverage | unattended |
-| M04 | `sdlc_state` and `sdlc_cli`: change IDs, state branch, plan DAG, leases, clarifications, freeze, verdicts, gates, gate verify, evidence, audit chain, run records | sdlc-harness CLI cases ported for these commands pass; three-level branching on a fixture repo | unattended |
-| M05 | `sdlc_policy`: Cedar compiler and golden bundles; the plugin; ported rules; fail-closed; interrupts; stop rules (with fake events) | Parity table: every ported hook case passes as a tool-call case; fault injection denies | unattended |
-| M06 | `sdlc_runtime` and `sdlc_tools`: agent builder, adapters, gateway model, hardened run sandbox, git boundary, sessions, typed tools, budgets; prompts rewritten to the command map | One node (spec-author on `sample-java-service`) runs end to end in local mode (`sdlc run --node --local`), through the gateway, in a hardened container, with an audit chain; sandbox and git-boundary tests green | interactive |
-| M07 | `sdlc_worker` and `sdlc_api`: run slots, derived queue, container lifecycle, per-run gateway keys, secret store, idempotent typed tools, resume, events, OIDC with Dex, CLI device flow, role matrix, REST; identity ADR (replaces sdlc-harness ADR-0016); warm-pool decision | Kill-and-resume tests (no repeated push, PR or merge); role matrix test covers every route; out-of-grant gateway call refused | unattended |
+| M04 | `sdlc_state` and `sdlc_cli`: change IDs, state branch, plan DAG, leases, clarifications, freeze, verdicts, gates, gate verify, evidence, audit chain, run records; enforcement mode detected by `sdlc init` and harness-enforced merges through `merge_request` for repositories without branch protection (D-21); the memory audit log | sdlc-harness CLI cases ported for these commands pass; three-level branching on a fixture repo; on a private fixture repository `merge_request` merges only after gates and a listed approver's review | unattended |
+| M05 | `sdlc_policy`: Cedar compiler and golden bundles; the plugin; ported rules; fail-closed; interrupts; stop rules; step 4 by profile, with the smart profile's classifier behind an interface (a fake classifier in tests); every tool result marked as untrusted data in `AfterToolCallEvent` (all with fake events) | Parity table: every ported hook case passes as a tool-call case; fault injection denies; in smart a Cedar or stateful-rule deny is never overridden and a classifier error or timeout denies; every result reaches the model inside the untrusted-data envelope | unattended |
+| M06 | `sdlc_runtime` and `sdlc_tools`: agent builder with the harness defaults on (D-13), adapters, gateway model, hardened run sandbox, git boundary, sessions, the memory store per repository and agent role, web tools through the egress proxy, untrusted-content rule in the harness contract, typed tools, budgets; prompts rewritten to the command map | One node (spec-author on `sample-java-service`) runs end to end in local mode (`sdlc run --node --local`), through the gateway, in a hardened container, with an audit chain; sandbox and git-boundary tests green; the defaults are on and calls from the generalist, programmatic tool calling and a background task are each decided by the plugin; a second run of the same repository and role sees the first run's memory, another repository or role does not; no memory file in a worktree; a fetch of an internal address is refused | interactive |
+| M07 | `sdlc_worker` and `sdlc_api`: run slots, derived queue, container lifecycle, SSH sandbox on the macOS build host (D-17), per-run gateway keys, secret store, idempotent typed tools, resume, run-state retention (D-16), the memory volume, events, OIDC with Dex and placeholder groups (D-18), CLI device flow, role matrix, REST; identity ADR (replaces sdlc-harness ADR-0016); warm-pool decision | Kill-and-resume tests (no repeated push, PR or merge); role matrix test covers every route; out-of-grant gateway call refused; two runs on one macOS host cannot read each other's folders; merging or abandoning a fixture change deletes its run state | unattended |
 | M08 | Console I: changes, change, run (live and replay), inbox, clarifications, repositories, start change | Playwright journeys for each page; axe clean; WCAG 2.2 AA keyboard pass | unattended |
-| M09 | Console II: registry views and editors for agents, skills, MCP grants and registry, models, permissions, profiles and the squad file → PRs; CI for configuration PRs | A skill, an agent and a permission change each go from editor to merged PR to first use | interactive |
-| M10 | Eval runner on Strands (runs, pass rate, two-thirds rule, budgets, trace graders); carried cases; delivery sandbox; greenfield end-to-end on `sample-java-service` and `sample-react-web`; nightly | Every rewritten agent meets its carried threshold; a full greenfield change, delivery check included, merges on the fixture repo | interactive |
+| M09 | Console II: registry views and editors for agents, skills, MCP grants and registry, models, permissions, profiles and the squad file → PRs; CI for configuration PRs; the Memory page (maintainers view and delete entries, REQ-STA-006) | A skill, an agent and a permission change each go from editor to merged PR to first use; a maintainer deletes a memory entry, the deletion is in the memory audit log and the next run no longer sees it; a non-maintainer cannot see the page | interactive |
+| M10 | Eval runner on Strands (runs, pass rate, two-thirds rule, budgets, trace graders); carried cases; injection cases for web content, MCP results, files and memory (REQ-POL-009); delivery sandbox; greenfield end-to-end on `sample-java-service` and `sample-react-web`; a Swift fixture node on the macOS build host; nightly | Every rewritten agent meets its carried threshold, injection cases included; a full greenfield change, delivery check included, merges on the fixture repo; the Swift fixture node builds on the host | interactive |
 | M11 | Brownfield: reverse engineering with `code-intel`, as-is docs, rules register, characterisation, migration and upgrade on the legacy fixtures | Carried RE and MIG acceptance on `sample-java-service-legacy`, `sample-monolith-dotnet`, `sample-legacy-cobol` | unattended |
-| M12 | Regulated profile: attestation, evidence pack, audit shipping, model-risk checks, trace view | Regulated change cannot merge without approvals; tampered audit detected | unattended |
+| M12 | Governance profiles: regulated (attestation, evidence pack, audit shipping, model-risk checks, trace view) and smart (profile file; `harness/policy-classifier` alias with its `strands` binding, evals and register entry; the classifier through the gateway with the run's key); regulated refuses repositories without branch protection | Regulated change cannot merge without approvals; tampered audit detected; regulated on an unprotected fixture repository fails `gate_verify`; in a smart-profile fixture a risky call is decided by the classifier with no person, and the audit names the classifier and its model | unattended |
 | M13 | One squad end to end: squad file, intents, Jira features through the Jira MCP server, Actions entry point on a self-hosted runner, budgets and WIP | A Jira feature goes to a merged PR started from a label; a fork's label is refused | interactive |
-| M14 | Pilot 0.1: versioned images and packages, release notes, onboarding guide, pilot runbook; decision on sdlc-harness (Q-02) | Pilot squad onboards a repository in under 10 minutes (NFR-005) | interactive |
+| M16 | Multi-repository changes (D-19, carried REQ-ORC-009, SDD §6.10): workspace manifest in the coordination repository, link records, `repo` on nodes, runs in each node's repository, linked change PRs, merge and release order, a delivery node per repository | The carried REQ-ORC-009 acceptance on this runtime. A manifest lists 3 fixture repositories and a change touches 2: the change has 2 linked PRs carrying the same `change-id` label, and each repository's `gate_verify` checks its commits against the coordination repository's record. `merge_request` merges the provider first and the coordination PR last; releases deploy provider before consumer. A regulated change naming an unprotected repository is refused | interactive |
+| M14 | Pilot 0.1: versioned images and packages, release notes, onboarding guide, pilot runbook | Pilot squad onboards a repository in under 10 minutes (NFR-005) | interactive |
 | M15 | Kubernetes: Helm chart, runs as Jobs, custom sandbox in the Job's pod (own ADR) | The M10 end-to-end passes on a kind cluster | unattended |
 
 ## 3. Traceability (requirements → milestones)
 
 | Requirements | Milestones |
 |--------------|------------|
-| REQ-RUN-001…003, 006, 008 | M01 (spike), M06 |
+| REQ-RUN-001, 002, 006, 008 | M01 (spike), M06 |
+| REQ-RUN-003 | M01 (S-01, S-02, S-15…S-17), M06, M10 (injection evals) |
 | REQ-RUN-004, 007 | M01, M06, M07 (lifecycle), M15 (Kubernetes) |
-| REQ-RUN-005 | later (Q-05) |
+| REQ-RUN-005 | M07 (SSH sandbox on the macOS build host), M10 (Swift fixture) |
 | REQ-RUN-009, 010, 012, 015 | M07 |
 | REQ-RUN-011 | M07 (console, CLI), M13 (Actions) |
 | REQ-RUN-013 | M06 (policy), M07 (gateway key) |
@@ -64,9 +67,14 @@ Layer 11 M15 Kubernetes (needs M14)
 | REQ-RUN-016 | M01 (S-12), M10 |
 | REQ-POL-001…007 | M05, M06 (wired into the runtime) |
 | REQ-POL-008 | M02 (check), M09 (editors) |
-| REQ-STA-001…004 | M03 (schemas), M04 |
+| REQ-POL-009 | M01 (S-15…S-17), M05 (marking), M06 (contract, web tools through the proxy), M10 (injection evals) |
+| REQ-POL-010 | M01 (S-18), M05 (step 4 with a fake classifier), M12 (smart profile, classifier through the gateway) |
+| REQ-STA-001, 003, 004 | M03 (schemas), M04 |
+| REQ-STA-002 | M06 (run volume), M07 (retention, D-16) |
 | REQ-STA-005 | M07 |
+| REQ-STA-006 | M01 (S-15), M04 (memory audit log), M06 (memory store), M07 (memory volume), M09 (Memory page) |
 | REQ-APR-001…004 | M02 (branch protection), M04 (merge rules), M05 (no agent approval), M07 (identity), M08 (inbox) |
+| REQ-APR-005 | M04 (mode in `sdlc init`, `merge_request`), M05 (`deny-direct-merge`), M12 (regulated refuses) |
 | REQ-SEC-007, 008 | M07 |
 | REQ-CON-001 | M07 |
 | REQ-CON-002, 003, 005, 006, 011 | M08 |
@@ -76,14 +84,14 @@ Layer 11 M15 Kubernetes (needs M14)
 | NFR-012 | M01, every Strands upgrade |
 | NFR-013 | M07 |
 | NFR-014 | M08 |
-| NFR-015 | M06, M07 |
+| NFR-015 | M06 (incl. memory scope), M07 |
 | NFR-016 | M15 |
-| Carried ORC | M04, M06, M07 (ORC-009: later) |
-| Carried AGT | M03 (content), M06, M10 |
+| Carried ORC | M04, M06, M07; ORC-009 in M16 |
+| Carried AGT | M03 (content), M06, M10 (AGT-008 Swift on the macOS host) |
 | Carried PLT-007 | M02 (Compose skeleton), M07 |
 | Carried MDL, MCP | M03 (registers), M06 (runtime), M07 (gateway keys), M13 (Jira) |
 | Carried RE, MIG, DOC | M11 |
-| Carried GOV, SEC, OBS | M04, M05, M12 |
+| Carried GOV, SEC, OBS | M04, M05, M12 (GOV-001 profiles, GOV-008 private repositories); SEC-006 in M05, M06, M10 |
 | Carried QA | M02 (gates), M10 (evals) |
 | Carried DST | M14 |
 | Carried SQD | M13 |
@@ -93,4 +101,4 @@ Layer 11 M15 Kubernetes (needs M14)
 
 | Milestone | Status | PR |
 |-----------|--------|----|
-| M00 | merged (PR #1). Owner decisions D-12…D-22 recorded in the clarifications log, requirements, carry-over and command map. **Still to apply:** the SDD (§2, §4, §6.2–6.5, a new §6.10 for multi-repository changes, §8, §9.4, a new §9.6 for untrusted content, §10, §11.1, §13, §17 S-15…S-18, §18), ADR-0003/0004/0005/0006/0007, new ADR-0010 (defaults kept, content as data) and ADR-0011 (lite, regulated and smart profiles), this plan (macOS host and smart profile in milestones, a new milestone for multi-repository changes) and diagrams A01–A05 | #1 |
+| M00 | done when #2 merges: spec pack merged (#1); owner decisions D-12…D-22 applied to the SDD, ADRs (0003–0007, new 0010 and 0011), this plan and diagrams A01–A05 (#2) | #1, #2 |
