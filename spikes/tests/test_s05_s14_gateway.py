@@ -181,6 +181,46 @@ def test_each_model_hears_only_its_own_calls_past_litellms_callback_cap(broker):
     assert unused is None, "a model that made no call heard another model's call"
 
 
+def test_a_failed_call_reports_nothing_rather_than_the_previous_calls_model(broker):
+    """After a served call, a call that fails must not read back the earlier call's model (it would misprice)."""
+    from strands import Agent
+
+    key = broker.mint("run-served-fail", models=["harness/mock"], max_budget=1.0)
+    model = GatewayModel("harness/mock", base_url=GATEWAY, key=key, run_id="r", agent_id="a")
+    try:
+        Agent(model=model, callback_handler=None)("hi")
+        first = model.wait_served(timeout=5)
+    finally:
+        broker.revoke(key)
+    with pytest.raises(Exception):
+        Agent(model=model, callback_handler=None)("hi")  # the key is revoked
+    assert first is not None
+    assert model.wait_served(timeout=1) is None
+
+
+def test_concurrent_calls_on_one_model_each_get_their_own_record_and_leave_nothing_waiting(broker):
+    """Strands reads client_args several times per request; only real calls may be expected, each recorded once."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from strands import Agent
+
+    from m01 import gateway
+
+    key = broker.mint("run-served-many-calls", models=["harness/mock"], max_budget=1.0)
+    model = GatewayModel("harness/mock", base_url=GATEWAY, key=key, run_id="r", agent_id="a")
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda _: Agent(model=model, callback_handler=None)("hi"), range(4)))
+        deadline = time.monotonic() + 5
+        while len(model.served_calls) < 4 and time.monotonic() < deadline:
+            time.sleep(0.1)
+    finally:
+        broker.revoke(key)
+    assert len(model.served_calls) == 4, model.served_calls
+    assert all(s.alias == "harness/mock" for s in model.served_calls.values())
+    assert not [cid for cid, m in gateway._router()._waiting.items() if m is model], "phantom or unrecorded calls"
+
+
 BURST = 8
 
 
