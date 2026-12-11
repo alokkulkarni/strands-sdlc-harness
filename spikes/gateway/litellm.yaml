@@ -39,6 +39,21 @@ model_list:
     litellm_params:
       <<: *router
       model: anthropic/bedrock/eu.anthropic.claude-sonnet-4-6
+  # D-29 (proposed): the Anthropic API, through the router's 'anthropic' target (key in the AgentCore token
+  # vault, never here). Pin-only: no rule falls back to it, because it processes outside eu-west-2 (NFR-008).
+  # Ids as /inference/v1/models lists them on 2026-12-11 (undated).
+  - model_name: harness/pin/anthropic/claude-haiku-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/anthropic/claude-haiku-5-5
+  - model_name: harness/pin/anthropic/claude-sonnet-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/anthropic/claude-sonnet-5-5
+  - model_name: harness/pin/anthropic/claude-opus-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/anthropic/claude-opus-5-5
   # Direct Bedrock route, for comparison only (S-05 provider check without the router).
   - model_name: harness/direct-fast
     litellm_params:

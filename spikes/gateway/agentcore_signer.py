@@ -51,7 +51,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404, "only /inference/ is forwarded")
             return
         length = int(self.headers.get("content-length") or 0)
-        body = self.rfile.read(length) if length else b""
+        # No body when none came: the gateway's front end refuses a GET with Content-Length: 0 (400).
+        body = self.rfile.read(length) if length else None
         headers = {k: v for k, v in self.headers.items() if k.lower() in FORWARD}
         headers["host"] = UPSTREAM.netloc
         request = AWSRequest(method=self.command, url=f"https://{UPSTREAM.netloc}{self.path}", data=body, headers=headers)
