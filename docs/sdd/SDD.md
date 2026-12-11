@@ -60,8 +60,9 @@ through its MCP server there.
 | State (`sdlc_state`) | `.harness/` files and the state branch; gate verification; evidence; audit chain; run records | Python, git | REQ-STA-*, carried ORC/GOV |
 | CLI (`sdlc`) | The same operations for people and CI; the sandbox-safe analysis commands for agents | Python | carried ORC/DST/RE |
 | Run sandbox | One hardened container per node run from the runner image (§6.5) | Docker | REQ-RUN-004, NFR-015 |
-| Delivery sandbox | One rootless container engine per delivery check or container test (§6.9) | Docker (rootless) | REQ-RUN-016 |
+| Delivery sandbox | One isolated container engine per delivery check or container test (§6.9) | gVisor, microVM or separate host (M01 S-12) | REQ-RUN-016 |
 | Gateway | Model and MCP routing, per-run keys, budgets, audit, region pinning, kill switch | LiteLLM (carried) | REQ-RUN-006, REQ-SEC-008, carried MDL/MCP |
+| Key broker | Holds the gateway admin key; mints and revokes per-run keys within given limits | Python | REQ-SEC-008 |
 | `code-intel` MCP | Code graph and reverse-engineering queries, inside each run's sandbox (§6.8) | TypeScript (carried) | carried RE |
 | `model-tasks` MCP | Bounded summarise, classify and extract steps through the gateway | TypeScript (carried) | carried REQ-MDL-006 |
 | Egress proxy | The only route out of sandboxes and the worker | carried | carried SEC-003 |
@@ -91,7 +92,7 @@ deploy/helm/             Kubernetes (M15)
 docs/  plan/  tools/
 ```
 
-Import rules, enforced in CI by an import-linter contract: `strands` only in `sdlc_runtime`; `.harness/` writes
+Package and command names (`sdlc_*`, `sdlc`) are P-04 (proposed). Import rules, enforced in CI by an import-linter contract: `strands` only in `sdlc_runtime`; `.harness/` writes
 only in `sdlc_state`; credentials only in `sdlc_worker` and `sdlc_api`.
 
 ## 6. Node runs
@@ -108,7 +109,8 @@ Numbers match diagram A03.
 2. **Claim.** A worker slot takes the run, claims the node (lease in `plan.json`, as in sdlc-harness), mints the
    run's gateway key (§12) and writes the run start record (`runs/<run-id>.json`) with the definitions commit,
    agent, model alias, Strands version and policy bundle hash (REQ-RUN-002).
-3. **Prepare.** The worker fetches the repository into its own git directory, checks out the node's worktree on its
+3. **Prepare.** The worker fetches the repository into a git directory of the run's own (one per run, so a run sees
+   no other run's branches, NFR-015), checks out the node's worktree on its
    node branch (carried three-level branching, §6.6), starts the run container (§6.5) and opens the run's session
    directory on the run volume.
 4. **Build.** `sdlc_runtime` builds the agent (§6.2).
@@ -125,6 +127,7 @@ Numbers match diagram A03.
 ### 6.2 Building a node's agent
 
 Option names are from the Strands harness configuration reference; values marked (M01) are confirmed by the spike.
+The fixed defaults are P-03 (proposed, REQ-RUN-003).
 
 ```python
 # sdlc_runtime/build.py — shape, not final code
@@ -140,7 +143,8 @@ agent = create_harness(
     session={"id": run.session_id, "dir": run.session_dir}, # run volume, outside every repository
     memory=False,                                           # off (M01: exact "off" value)
     background_tasks=None,                                  # off (M01: exact "off" value)
-    builtin_plugins=["environment"],                        # environment only (platform, date, cwd, AGENTS.md)
+    builtin_plugins=["environment"],                        # environment only; must describe the sandbox's
+                                                            # /workspace and its AGENTS.md, not the worker (M01 S-01)
     sandbox=DockerSandbox(run.container_id, working_dir="/workspace", user="harness"),  # passed through (M01)
 )
 ```
@@ -175,7 +179,7 @@ review rules need.
 | Console | people | OIDC session | REQ-CON-004 |
 | `sdlc` CLI | people, scripts | OIDC device flow (`sdlc login`), short-lived API token | same API as the console |
 | GitHub Actions | label `harness:run` or a `/harness` comment | GitHub Actions OIDC token, verified by the API (issuer, repository, workflow) | v1: self-hosted runner beside the Compose stack (P-07, proposed). The workflow skips forks; the API refuses actors who are not `operator`s in the squad file (REQ-RUN-011, carried REQ-SEC-002) |
-| Local mode `sdlc run --node <id> --local` | developers of this repository | none (local credentials) | Runs the worker in-process with the same runtime and policy, on fixture repositories only, for tests and M06 before the API exists; refused when the profile is regulated |
+| Local mode `sdlc run --node <id> --local` | developers of this repository | a test GitHub App and a test gateway key, never the developer's own credentials | Runs the worker in-process with the same runtime and policy, for tests and M06 before the API exists. It refuses any repository whose remote is not a local bare repository or a repository of the test organisation, and refuses the regulated profile |
 
 ### 6.5 Sandbox hardening
 
@@ -217,10 +221,16 @@ Shared MCP servers (GitHub, Jira, Figma, `model-tasks`) are reached through the 
 ### 6.9 Delivery sandbox (P-06, proposed)
 
 `delivery_verify` (carried REQ-AGT-014) and tests that need containers ask the worker for a delivery sandbox: a
-rootless container engine started for that check alone, with the worktree copied in read-only, no credentials,
-egress through the proxy, and the carried rule that Compose settings reaching outside the repository are refused.
-The worker returns the report and removes the sandbox. No Docker socket is ever reachable from a run sandbox
-(REQ-RUN-016; M01 S-12).
+container engine started for that check alone, with the worktree copied in read-only, no credentials, egress through
+the proxy, and the carried rule that Compose settings reaching outside the repository are refused. The worker returns
+the report and removes the sandbox. No Docker socket is ever reachable from a run sandbox.
+
+A container engine inside a container usually needs privileges the run sandbox forbids, so the delivery sandbox gets
+its isolation from a stronger boundary, not from relaxed container settings: a user-space kernel (gVisor), a microVM
+(Firecracker or Kata) or a separate build host. It must meet REQ-RUN-004's bar — no route to the worker, the gateway,
+the Docker API or other runs, resource limits, never a privileged container on the worker host. M01 S-12 picks the
+option; if none meets the bar locally, the delivery check runs only in the product's own CI and the delivery node
+records that (REQ-RUN-016).
 
 ## 7. Typed tools
 
@@ -342,7 +352,7 @@ pointers, never content. `sdlc audit verify` checks the chain.
 | Squad GitHub App private key | secret store | read by the worker only | per runbook; GitHub Apps allow two active keys | reloaded |
 | Config GitHub App private key | secret store | read by the API only | per runbook | reloaded |
 | OIDC client secret | secret store | read by the API only | per runbook | reloaded |
-| Gateway admin key | secret store | read by the worker only, to mint run keys | per runbook | reloaded |
+| Gateway admin key | secret store | read only by the key broker, a small service beside the gateway that mints run keys within the limits it is given; the worker, which runs agent loops on untrusted model output, holds only a credential to call the broker | per runbook | reloaded |
 | Per-run gateway keys | worker memory | scoped to one run (§12) | revoked at run end | re-minted on resume |
 | Per-person GitHub tokens | API volume | encrypted at rest with a key from the secret store; used only for that person | refreshed; revoked on sign-out | kept |
 | Run queue | derived from state (§8) | — | — | rebuilt |
@@ -401,7 +411,7 @@ records a manual keyboard and screen-reader pass (REQ-CON-011).
 Each alias in `governance/models.yaml` gets a `strands` binding (provider, gateway model name, region data). For each
 run the worker mints a gateway key limited to the agent's alias models, its MCP grants (so the gateway enforces MCP
 access per role, carried REQ-MCP-002/003 and REQ-SEC-005), and the run budget, and revokes it at run end
-(REQ-SEC-008; M01 S-14). The runtime builds the Strands model against the gateway (LiteLLM-compatible; M01 S-05 picks
+(REQ-SEC-008; M01 S-14). The worker asks the key broker for each key (§10.1); it never holds the gateway admin key. The runtime builds the Strands model against the gateway (LiteLLM-compatible; M01 S-05 picks
 the provider class) with the run key, spend tags and `traceparent` on each call. Provider endpoints are not on the
 worker's egress list.
 
@@ -450,7 +460,7 @@ PR from `sdlc init`), **New change** (request, intent or Jira feature), **Docume
 
 | ID | Question | Pass when |
 |----|----------|-----------|
-| S-01 | Does `create_harness` pass `sandbox`, `plugins`, a session manager and our tool lists through unchanged? What values turn memory and background tasks off? | A built agent shows each setting; no `.agent/` folder appears in the worktree |
+| S-01 | Does `create_harness` pass `sandbox`, `plugins`, a session manager and our tool lists through unchanged? What values turn memory and background tasks off? Does the environment plugin describe the sandbox's working folder and its `AGENTS.md`, or the worker's? | A built agent shows each setting; no `.agent/` folder appears in the worktree; the agent's environment text names `/workspace` and the product's `AGENTS.md` |
 | S-02 | Does a plugin's `BeforeToolCallEvent` hook see every tool — built-in, typed and MCP — and does `cancel_tool` stop each? | Denial test for each tool kind |
 | S-03 | Do interrupts survive a worker restart with our session settings, and does resuming return the response to the hook? | Kill-and-resume test |
 | S-04 | Does `AfterInvocationEvent.resume` re-prompt with our reason, and can we bound it? | Stop-rule tests |
@@ -461,7 +471,7 @@ PR from `sdlc init`), **New change** (request, intent or Jira feature), **Docume
 | S-09 | Streaming events from the agent to SSE without blocking the loop | Events in the console within 2 s |
 | S-10 | Version pinning and upgrade cost: diff of two harness releases against our tests | Upgrade playbook written |
 | S-11 | `code-intel` as a stdio MCP server through `docker exec` inside the run container | Queries answer from the run's worktree only |
-| S-12 | A rootless delivery sandbox that builds images and brings a Compose stack up, without a Docker socket in the run sandbox | Fixture delivery check passes |
+| S-12 | A delivery sandbox (gVisor, microVM or separate host) that builds images and brings a Compose stack up while meeting REQ-RUN-004's bar | Fixture delivery check passes; isolation tests of REQ-RUN-016 pass |
 | S-13 | Git boundary: planted hook, `fsmonitor`, filter, attributes and `gitdir:` redirect | None runs on the worker |
 | S-14 | Per-run gateway keys: mint, scope to models and MCP tools, budget, revoke | Out-of-grant call refused; key dead after the run |
 

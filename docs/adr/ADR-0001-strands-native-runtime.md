@@ -16,7 +16,8 @@ both tools (D-01) in a new repository (D-02).
 
 The Strands harness returns a fully assembled agent — shell and file tools, skills, MCP servers, sessions,
 context management, interventions and a pluggable sandbox — as a plain Strands `Agent`, so every part can be
-narrowed or replaced. It is versioned below 1.0 and has already made breaking changes.
+narrowed or replaced. It is versioned below 1.0 and has already made breaking changes (its subagents page lists them). Facts here are from
+the Strands documentation read on 2026-12-11 (SDD §1).
 
 ## Decision
 Run every agent on the Strands **Python** harness (`strands-harness`), pinned to an exact version. Only the

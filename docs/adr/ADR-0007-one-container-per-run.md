@@ -20,8 +20,9 @@ runner image with every toolchain and an egress proxy (its ADR-0010).
   route out is the egress proxy. No credentials are injected.
 - Per-repository MCP servers that read the worktree (`code-intel`) run inside the run's container over stdio, so
   they see only that run (M01 S-11).
-- Container work (the delivery check, tests that need containers) runs in a separate rootless delivery sandbox
-  per check (REQ-RUN-016, P-06, proposed).
+- Container work (the delivery check, tests that need containers) runs in a separate delivery sandbox per check,
+  isolated by a user-space kernel, a microVM or a separate host, never by a privileged container on the worker host
+  (REQ-RUN-016, P-06, proposed; M01 S-12).
 - The runtime gives the agent a Docker sandbox bound to that container.
 - macOS nodes use the SSH sandbox to a registered build host (REQ-RUN-005).
 - Kubernetes (M15): a custom sandbox that executes in the run's pod; that needs its own ADR.
