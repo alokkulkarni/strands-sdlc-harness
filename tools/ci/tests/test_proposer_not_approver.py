@@ -81,3 +81,53 @@ def test_a_plain_pr_approved_by_another_person_passes() -> None:
 
 def test_a_plain_pr_approved_only_by_its_author_is_refused() -> None:
     assert not verdict("alokkulkarni", PLAIN, [approve("AlokKulkarni")])[0]
+
+
+# The GitHub side, with a fake API.
+
+
+def fake_api(author: str, messages: list[str], reviews: list[tuple[int, str | None, str]]):  # type: ignore[no-untyped-def]
+    commits = [{"commit": {"message": m}} for m in messages]
+    review_items = [{"id": i, "user": {"login": u} if u else None, "state": s} for i, u, s in reviews]
+    calls: list[str] = []
+
+    def get(path: str):  # type: ignore[no-untyped-def]
+        calls.append(path)
+        base, _, query = path.partition("?")
+        params = dict(p.split("=") for p in query.split("&")) if query else {}
+        if base.endswith("/commits"):
+            items = commits
+        elif base.endswith("/reviews"):
+            items = review_items
+        else:
+            return {"user": {"login": author}}
+        page, size = int(params["page"]), int(params["per_page"])
+        return items[(page - 1) * size : page * size]
+
+    return get, calls
+
+
+def test_check_reads_every_page_of_commits_and_reviews() -> None:
+    from tools.ci.proposer_not_approver import check
+
+    messages = ["chore: filler"] * 150 + ["feat(config): x\n\nProposed-by: alice"]
+    reviews = [(n, "alice", "COMMENTED") for n in range(1, 120)] + [(500, "alice", "APPROVED")]
+    get, calls = fake_api("config-app[bot]", messages, reviews)
+    ok, reason = check(get, "o/r", 7)
+    assert not ok and "alice" in reason  # the trailer on page 2 and the approval on page 2 were both read
+    assert "/repos/o/r/pulls/7/commits?per_page=100&page=2" in calls
+    assert "/repos/o/r/pulls/7/reviews?per_page=100&page=2" in calls
+
+
+def test_check_passes_with_another_reviewer_and_skips_deleted_accounts() -> None:
+    from tools.ci.proposer_not_approver import check
+
+    get, _ = fake_api("config-app[bot]", CONFIG, [(1, None, "APPROVED"), (2, "bob", "APPROVED")])
+    assert check(get, "o/r", 1)[0]
+
+
+def test_check_orders_reviews_by_id() -> None:
+    from tools.ci.proposer_not_approver import check
+
+    get, _ = fake_api("config-app[bot]", CONFIG, [(9, "bob", "CHANGES_REQUESTED"), (3, "bob", "APPROVED")])
+    assert not check(get, "o/r", 1)[0]
