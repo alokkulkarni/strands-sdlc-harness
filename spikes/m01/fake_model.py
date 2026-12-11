@@ -66,17 +66,19 @@ class Request:
 Responder = Callable[[Request], Sequence[Block]]
 
 
-def script(*turns: Sequence[Block]) -> Responder:
+def script(*turns: Sequence[Block], facts: Sequence[str] = ()) -> Responder:
     """A responder that answers the agent's own calls in order, then ends with text.
 
-    Requests whose system prompt does not look like the agent's (a memory extractor, a classifier)
-    get an empty JSON array, which the memory extractor reads as "no facts".
+    A memory extractor's request gets ``facts`` (once) as the JSON array the extractor parses, then
+    an empty array, which it reads as "no facts".
     """
     queue = list(turns)
+    pending_facts = [list(facts)]
 
     def respond(request: Request) -> Sequence[Block]:
         if _is_auxiliary(request):
-            return [Text("[]")]
+            batch = pending_facts.pop() if pending_facts else []
+            return [Text(json.dumps([{"content": fact} for fact in batch]))]
         if queue:
             return queue.pop(0)
         return [Text("done")]
