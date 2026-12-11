@@ -22,6 +22,13 @@ model_list:
       model: anthropic/harness-reasoning
       input_cost_per_token: 0.000003
       output_cost_per_token: 0.000015
+  # Complex coding: Opus 5.5 first, then Fable 5.2 (global, D-30), then Sonnet 4.6.
+  - model_name: harness/coding
+    litellm_params:
+      <<: *router
+      model: anthropic/harness-coding
+      input_cost_per_token: 0.000003
+      output_cost_per_token: 0.000015
   # D-28: pins address one model on the router's target directly (no routing rule applies).
   - model_name: harness/pin/claude-haiku-5-5
     litellm_params:
@@ -43,8 +50,12 @@ model_list:
     litellm_params:
       <<: *router
       model: anthropic/bedrock/eu.anthropic.claude-opus-5-5
-  # No Bedrock Fable 5.2 pin: Bedrock offers it only as a global cross-region profile (outside eu-west-2).
-  # D-29 (proposed): the Anthropic API, through the router's 'anthropic' target (key in the AgentCore token
+  # D-30: Bedrock offers Fable 5.2 only as a global cross-region profile (any AWS commercial region).
+  - model_name: harness/pin/claude-fable-5-2
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/global.anthropic.claude-fable-5-2
+  # D-29 (approved 2026-12-11): the Anthropic API, through the router's 'anthropic' target (key in the AgentCore token
   # vault, never here). Pin-only: no rule falls back to it, because it processes outside eu-west-2 (NFR-008).
   # Ids as /inference/v1/models lists them on 2026-12-11 (undated).
   - model_name: harness/pin/anthropic/claude-haiku-5-5
