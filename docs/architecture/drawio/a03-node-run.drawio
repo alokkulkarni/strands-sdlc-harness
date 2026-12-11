@@ -19,7 +19,7 @@
         <mxCell id="s3" value="&lt;b&gt;3 · Prepare&lt;/b&gt;&lt;br&gt;fetch into the worker's own git dir · node worktree&lt;br&gt;start hardened container from runner image&lt;br&gt;open session dir on run volume" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FDEBD0;strokeColor=#CA6F1E;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="900" y="130" width="370" height="120" as="geometry" />
         </mxCell>
-        <mxCell id="s4" value="&lt;b&gt;4 · Build&lt;/b&gt;&lt;br&gt;create_harness from the definition&lt;br&gt;policy plugin attached&lt;br&gt;memory, generalist, PTC, web_search off" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FDEBD0;strokeColor=#CA6F1E;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="s4" value="&lt;b&gt;4 · Build&lt;/b&gt;&lt;br&gt;create_harness from the definition&lt;br&gt;policy plugin attached&lt;br&gt;harness defaults on; every call through policy" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FDEBD0;strokeColor=#CA6F1E;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="1330" y="130" width="370" height="120" as="geometry" />
         </mxCell>
         <mxCell id="e1" value="" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="s1" target="s2">
@@ -57,10 +57,10 @@
         <mxCell id="e6" value="" style="html=1;rounded=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.2;fontFamily=Helvetica;fontSize=10;labelBackgroundColor=#FFFFFF;fontColor=#333333;edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="s6" target="s7">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="p1" value="&lt;b&gt;5a · Pause&lt;/b&gt;&lt;br&gt;policy raises an interrupt · snapshot keeps it&lt;br&gt;container removed · worktree kept · slot released" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFE6CC;strokeColor=#D79B00;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
+        <mxCell id="p1" value="&lt;b&gt;5a · Pause&lt;/b&gt; (lite, regulated)&lt;br&gt;policy raises an interrupt · snapshot keeps it&lt;br&gt;container removed · worktree kept · slot released" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFE6CC;strokeColor=#D79B00;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="40" y="560" width="300" height="100" as="geometry" />
         </mxCell>
-        <mxCell id="p2" value="&lt;b&gt;Inbox&lt;/b&gt;&lt;br&gt;an approver decides in the console&lt;br&gt;(regulated: not the requester)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#E8DAEF;strokeColor=#7D3C98;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="p2" value="&lt;b&gt;Inbox&lt;/b&gt;&lt;br&gt;an approver decides in the console&lt;br&gt;(regulated: not the requester;&lt;br&gt;smart: the classifier, no pause)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#E8DAEF;strokeColor=#7D3C98;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="400" y="560" width="300" height="100" as="geometry" />
         </mxCell>
         <mxCell id="p3" value="&lt;b&gt;Resume&lt;/b&gt;&lt;br&gt;new container on the same worktree&lt;br&gt;session reloaded · the hook receives the decision" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFE6CC;strokeColor=#D79B00;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
