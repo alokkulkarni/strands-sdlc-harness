@@ -4,10 +4,14 @@ The agent edits files in a worktree inside the run sandbox; the worker, outside 
 for the typed tools (``commit``, ``push``). Everything in the worktree is untrusted, so ``run_git``:
 
 - uses the worker's own git directory, passed explicitly, never one found in the worktree;
-- refuses to run while the index holds a gitlink (mode 160000): git spawns a child git inside an
-  embedded repository it re-stages, with ``GIT_DIR=<path>/.git``, and that child reads the planted
-  repo's config (its clean filter runs even with every setting below; the S-13 test shows it). The
-  index lives in the worker's git directory, which the sandbox sees read-only, so this check cannot race;
+- refuses to run while the index holds an undeclared gitlink (mode 160000): git spawns a child git
+  inside an embedded repository it re-stages, with ``GIT_DIR=<path>/.git``, and that child reads the
+  planted repo's config (its clean filter runs even with every setting below; the S-13 test shows it).
+  The index lives in the worker's git directory, which the sandbox sees read-only, so this cannot race;
+- allows declared submodules (D-26): ``register_submodule`` keeps the submodule's git directory under the
+  worker's (``modules/<path>``), lists it in the worker's registry and marks its gitlink ``skip-worktree``,
+  so the parent's git never enters the folder; ``commit_submodule`` commits a change inside it through
+  this same boundary (its own git dir, the folder as work tree) and moves the gitlink by plumbing;
 - refuses ``add`` of a path holding a nested ``.git`` (the first add of an embedded repository runs
   nothing but records the gitlink; refusing it early gives the agent a clear error);
 - refuses to run when the worker's own config names a program (it should never; fail closed);
@@ -174,24 +178,48 @@ def _query(args: list[str], git_dir: Path, work_tree: Path, empty_dir: Path, wha
     return done.stdout
 
 
+REGISTRY = "sdlc-submodules"
+"""File in the worker's git directory listing the declared submodule paths, one per line."""
+
+
+def declared_submodules(git_dir: Path) -> frozenset[str]:
+    registry = git_dir / REGISTRY
+    return frozenset(filter(None, registry.read_text().splitlines())) if registry.exists() else frozenset()
+
+
 def _check_index(git_dir: Path, work_tree: Path, empty_dir: Path) -> None:
-    """Fail closed if the index holds a gitlink: git would run a child git inside it."""
-    out = _query(["ls-files", "--stage", "-z"], git_dir, work_tree, empty_dir, "index")
+    """Fail closed if the index holds a gitlink that is not a declared, skip-worktree submodule: git
+    would run a child git inside it."""
+    declared = declared_submodules(git_dir)
+    out = _query(["ls-files", "-t", "--stage", "-z"], git_dir, work_tree, empty_dir, "index")
     for entry in filter(None, out.split("\0")):
-        if entry.startswith("160000 "):
-            path = entry.split("\t", 1)[-1]
-            raise GitBoundaryError(f"gitlink in the index: {path}")
+        tag, rest = entry.split(" ", 1)
+        if rest.startswith("160000 "):
+            path = rest.split("\t", 1)[-1]
+            if tag != "S" or path not in declared:
+                raise GitBoundaryError(f"gitlink in the index: {path}")
 
 
-def _check_add_paths(args: Sequence[str], work_tree: Path) -> None:
-    """Refuse ``add`` of a path that holds a nested ``.git``; no ``--`` paths means the whole tree."""
+def _within(path: Path, roots: list[Path]) -> bool:
+    return any(path == root or root in path.parents for root in roots)
+
+
+def _check_add_paths(args: Sequence[str], work_tree: Path, declared: frozenset[str] = frozenset()) -> None:
+    """Refuse ``add`` of a path that holds a nested ``.git``, or of a declared submodule's folder (the
+    worker commits those with ``commit_submodule``); no ``--`` paths means the whole tree. A ``.git``
+    inside a declared submodule does not count here: the parent's git never enters that folder."""
     paths = list(args[args.index("--") + 1:]) if "--" in args else []
     targets = [(work_tree / p).resolve() for p in paths] or [work_tree]
+    roots = [(work_tree / d).resolve() for d in declared]
     for target in targets:
         if target != work_tree and work_tree not in target.parents:
             raise GitBoundaryError(f"path outside the worktree: {target}")
-        if target.exists() and (nested := nested_git(work_tree, target)):
-            raise GitBoundaryError(f"nested git repository in the worktree: {nested[0]}")
+        if _within(target, roots):
+            raise GitBoundaryError(f"declared submodule {target.relative_to(work_tree)}: use commit_submodule")
+        if target.exists():
+            nested = [n for n in nested_git(work_tree, target) if not _within(n, roots)]
+            if nested:
+                raise GitBoundaryError(f"nested git repository in the worktree: {nested[0]}")
 
 
 def _check_config(git_dir: Path, work_tree: Path, empty_dir: Path) -> None:
@@ -221,7 +249,7 @@ def run_git(
         _check_config(git_dir, work_tree, empty_dir)
         _check_index(git_dir, work_tree, empty_dir)
         if args[0] == "add":
-            _check_add_paths(args, work_tree)
+            _check_add_paths(args, work_tree, declared_submodules(git_dir))
         command, env = invocation(args, git_dir=git_dir, work_tree=work_tree, empty_dir=empty_dir)
         return subprocess.run(command, env=env, cwd=work_tree, capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=timeout, check=False)
@@ -239,3 +267,72 @@ def init_git_dir(git_dir: Path) -> None:
         ):
             subprocess.run(argv, env=env, cwd=empty_dir, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=30, check=True)
+
+
+def _plumb(args: list[str], *, git_dir: Path, work_tree: Path) -> str:
+    """A worker-side git call outside the typed-tool allowlist (index plumbing), with the same settings
+    and environment as ``run_git``; fails closed."""
+    with tempfile.TemporaryDirectory(prefix="sdlc-git-") as scratch:
+        command, env = invocation(args, git_dir=git_dir, work_tree=work_tree, empty_dir=Path(scratch))
+        done = subprocess.run(command, env=env, cwd=work_tree, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=120, check=False)
+    if done.returncode != 0:
+        raise GitBoundaryError(f"git {args[0]} failed: {done.stderr.strip()}")
+    return done.stdout
+
+
+def _submodule_path(work_tree: Path, path: str) -> Path:
+    target = (work_tree / path).resolve()
+    if not path or path.startswith("/") or ".." in Path(path).parts or work_tree not in target.parents:
+        raise GitBoundaryError(f"submodule path must be inside the worktree: {path!r}")
+    return target
+
+
+def _set_gitlink(git_dir: Path, work_tree: Path, path: str, sha: str) -> None:
+    _plumb(["update-index", "--add", "--cacheinfo", f"160000,{sha},{path}"], git_dir=git_dir, work_tree=work_tree)
+    _plumb(["update-index", "--skip-worktree", "--", path], git_dir=git_dir, work_tree=work_tree)
+
+
+def register_submodule(git_dir: Path, work_tree: Path, path: str, *, source: Path) -> str:
+    """Declare a submodule the trusted base carries: clone it into the worker's ``modules/<path>``, check
+    its files out into the worktree folder, record the gitlink (skip-worktree) and list it in the registry.
+    ``source`` stands in for the fetch (production fetches over https with the App token in the worker,
+    never in the sandbox). Returns the gitlink's commit."""
+    git_dir, work_tree = git_dir.resolve(strict=True), work_tree.resolve(strict=True)
+    folder = _submodule_path(work_tree, path)
+    modules = git_dir / "modules" / path
+    with tempfile.TemporaryDirectory(prefix="sdlc-git-") as scratch:
+        empty_dir = Path(scratch)
+        env = environment(empty_dir, git_dir=git_dir, work_tree=work_tree)
+        del env["GIT_DIR"], env["GIT_WORK_TREE"]
+        env["GIT_ALLOW_PROTOCOL"] = "file"  # the trusted local stand-in for the https fetch
+        modules.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([GIT, "-c", "protocol.file.allow=always", "clone", "-q", "--bare", "--no-hardlinks",
+                        f"--template={empty_dir}", "--", str(source), str(modules)],
+                       env=env, cwd=empty_dir, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                       timeout=120, check=True)
+    _plumb(["config", "core.bare", "false"], git_dir=modules, work_tree=git_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    _plumb(["reset", "-q", "--hard", "HEAD"], git_dir=modules, work_tree=folder)
+    sha = _plumb(["rev-parse", "HEAD"], git_dir=modules, work_tree=folder).strip()
+    _set_gitlink(git_dir, work_tree, path, sha)
+    with (git_dir / REGISTRY).open("a") as registry:
+        registry.write(f"{path}\n")
+    return sha
+
+
+def commit_submodule(git_dir: Path, work_tree: Path, path: str, *, message: str) -> str:
+    """Commit the agent's changes inside a declared submodule through the same boundary (its own git dir,
+    the folder as work tree, every check), then move the parent's gitlink to the new commit."""
+    git_dir, work_tree = git_dir.resolve(strict=True), work_tree.resolve(strict=True)
+    if path not in declared_submodules(git_dir):
+        raise GitBoundaryError(f"not a declared submodule: {path}")
+    folder = _submodule_path(work_tree, path)
+    modules = git_dir / "modules" / path
+    for args in (["add", "-A"], ["commit", "-q", "-m", message]):
+        done = run_git(args, git_dir=modules, work_tree=folder)
+        if done.returncode != 0:
+            raise GitBoundaryError(f"git {args[0]} in submodule {path} failed: {done.stderr.strip()}")
+    sha = _plumb(["rev-parse", "HEAD"], git_dir=modules, work_tree=folder).strip()
+    _set_gitlink(git_dir, work_tree, path, sha)
+    return sha
