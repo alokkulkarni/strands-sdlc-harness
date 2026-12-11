@@ -11,12 +11,25 @@ supersedes: sdlc-harness ADR-0004 (carried, reduced to one binding)
 ## Context
 sdlc-harness binds each model alias per tool in `governance/models.yaml` and routes what it can through a LiteLLM
 gateway backed by Amazon Bedrock in `eu-west-2` with EU geographic profiles (D-09). With one runtime every call
-can go through the gateway.
+can go through the gateway. In M01 the owner added model routing with fallback (D-27), overrides by pin (D-28), the
+Anthropic API as a second provider (D-29), Claude Fable 5.2 through Bedrock's global profile (D-30), a coding route
+(D-31), and settled how aliases, routes and budgets fit together (D-32, D-33).
 
 ## Decision
-- Agents name aliases (`harness/<alias>`). Each alias has one `strands` binding.
-- The runtime builds the Strands model for the gateway (provider class settled in the M01 spike) with the spend
-  tags and trace context on every call (REQ-RUN-006).
+- Agents name aliases (`harness/<alias>`): the carried role aliases. Each alias has one `strands` binding, which
+  names a task route (`harness/fast`, `harness/reasoning`, `harness/coding`, `harness/policy-classifier`) (D-32).
+- The gateway is LiteLLM with the Amazon Bedrock AgentCore Gateway behind it (D-27). LiteLLM keeps per-run keys,
+  budgets, tags and MCP grants; each task route goes, through a SigV4 signing hop, to an AgentCore rule that picks
+  the model and falls back down a chain of at most three models. Chains use Bedrock EU profiles, except Fable 5.2,
+  which Bedrock offers only globally (D-30).
+- A person overrides the model per run or per agent with a pin (`harness/pin/<model>`,
+  `harness/pin/anthropic/<model>`), only to models the profile and the run key allow; the override is audited (D-28).
+  The Anthropic API, through AgentCore's Anthropic connector, is reached by pin only, never in a chain (D-29).
+- The runtime builds the Strands model for the gateway with `LiteLLMModel` in proxy mode (M01 S-05), with the spend
+  tags and trace context on every call (REQ-RUN-006). It learns which model served each call from the signing hop's
+  response headers (M01 S-19) and records it.
+- Each task route carries its chain's dearest price at the gateway; the runtime's own tally prices each call at the
+  model that served it and decides `paused-budget` (D-33, SDD §6.7).
 - The worker mints one gateway key per run, limited to the agent's models and MCP grants and to the run budget, and
   revokes it when the run ends (REQ-SEC-008). The squad's own budget stays the ceiling.
 - The worker cannot reach a provider endpoint directly (egress allowlist).
@@ -24,3 +37,8 @@ can go through the gateway.
 ## Consequences
 - Audit, budgets, rate limits, region pinning and the kill switch cover all traffic.
 - Model changes keep sdlc-harness's rule: the alias's evals pass and a platform approver signs the register entry.
+  A chain change is a change for every alias bound to that route (D-32).
+- Fallback hides behind the alias at the gateway: LiteLLM prices and reports by alias, so the served model comes
+  from the signing hop, and the gateway's price is a conservative ceiling, not the exact cost.
+- Pins and the global Fable 5.2 profile are exceptions to NFR-008's default, each named by a decision and checked
+  by a test over the router rules.

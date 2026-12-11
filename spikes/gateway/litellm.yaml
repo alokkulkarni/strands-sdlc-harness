@@ -1,0 +1,102 @@
+# Aliases the agents name (harness/<alias>, CLAUDE.md rule 17). Smallest model, Bedrock eu-west-2.
+model_list:
+  # D-27: task aliases go to the AgentCore model router, whose rules pick the model (Anthropic Messages
+  # dialect; the router translates to Bedrock InvokeModel). Prices are SPIKE PLACEHOLDERS so budgets bite;
+  # the model register (M06) supplies real ones. LiteLLM cannot price an alias it does not know.
+  - model_name: harness/fast
+    litellm_params: &router
+      model: anthropic/harness-fast
+      api_base: http://agentcore-signer:8080/inference
+      api_key: signer-replaces-this
+      max_tokens: 400
+      input_cost_per_token: 0.000001
+      output_cost_per_token: 0.000005
+  - model_name: harness/policy-classifier
+    litellm_params:
+      <<: *router
+      model: anthropic/harness-policy-classifier
+      max_tokens: 300
+  - model_name: harness/reasoning
+    litellm_params:
+      <<: *router
+      model: anthropic/harness-reasoning
+      input_cost_per_token: 0.000003
+      output_cost_per_token: 0.000015
+  # Complex coding: Opus 5.5 first, then Fable 5.2 (global, D-30), then Sonnet 4.6.
+  - model_name: harness/coding
+    litellm_params:
+      <<: *router
+      model: anthropic/harness-coding
+      input_cost_per_token: 0.000003
+      output_cost_per_token: 0.000015
+  # D-28: pins address one model on the router's target directly (no routing rule applies).
+  - model_name: harness/pin/claude-haiku-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-haiku-5-5
+  - model_name: harness/pin/claude-haiku-4-5
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0
+  - model_name: harness/pin/claude-sonnet-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-sonnet-5-5
+  - model_name: harness/pin/claude-sonnet-4-6
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-sonnet-4-6
+  - model_name: harness/pin/claude-opus-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-opus-5-5
+  # D-30: Bedrock offers Fable 5.2 only as a global cross-region profile (any AWS commercial region).
+  - model_name: harness/pin/claude-fable-5-2
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/global.anthropic.claude-fable-5-2
+  # D-29 (approved 2026-12-11): the Anthropic API, through the router's 'anthropic' target (key in the AgentCore token
+  # vault, never here). Pin-only: no rule falls back to it, because it processes outside eu-west-2 (NFR-008).
+  # Ids as /inference/v1/models lists them on 2026-12-11 (undated).
+  - model_name: harness/pin/anthropic/claude-haiku-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/anthropic/claude-haiku-5-5
+  - model_name: harness/pin/anthropic/claude-sonnet-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/anthropic/claude-sonnet-5-5
+  - model_name: harness/pin/anthropic/claude-opus-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/anthropic/claude-opus-5-5
+  - model_name: harness/pin/anthropic/claude-fable-5-2
+    litellm_params:
+      <<: *router
+      model: anthropic/anthropic/claude-fable-5-2
+  # Direct Bedrock route, for comparison only (S-05 provider check without the router).
+  - model_name: harness/direct-fast
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0
+      aws_region_name: eu-west-2
+      max_tokens: 400
+  # Offline routes: LiteLLM answers itself (mock_response), no provider call, a set price so budgets bite.
+  - model_name: harness/mock
+    litellm_params:
+      model: openai/m01-mock
+      mock_response: "MOCK-OK"
+      input_cost_per_token: 0.0001
+      output_cost_per_token: 0.0001
+  - model_name: harness/mock-other
+    litellm_params:
+      model: openai/m01-mock-other
+      mock_response: "MOCK-OTHER"
+litellm_settings:
+  drop_params: true
+  callbacks: ["otel"]
+  extra_spend_tag_headers:
+    - x-harness-run-id
+    - x-harness-agent-id
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL

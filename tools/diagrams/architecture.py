@@ -161,11 +161,11 @@ def a03_node_run() -> Diagram:
            1240, 730, 480, 90, kind="harness", size=12)
     d.edge("s5", "s6", "agent finishes", exit=(1, 0.8), entry=(0.5, 0), points=[(1480, 436)])
     d.edge("s6", "s7", "", exit=(0.5, 1), entry=(0.5, 0))
-    d.node("p1", "<b>5a · Pause</b> (lite, regulated)<br>policy raises an interrupt · snapshot keeps it<br>container removed · worktree kept · slot released", 40, 560, 300, 100, kind="warn", size=11)
+    d.node("p1", "<b>5a · Pause</b> (lite, regulated; smart if flagged)<br>policy raises an interrupt · snapshot keeps it<br>container removed · worktree kept · slot released", 40, 560, 300, 100, kind="warn", size=11)
     d.node("p2", "<b>Inbox</b><br>an approver decides in the console<br>(regulated: not the requester)", 400, 560, 300, 100,
            kind="console")
     d.node("p3", "<b>Resume</b><br>new container on the same worktree<br>session reloaded · the hook receives the decision", 760, 560, 300, 100, kind="warn", size=11)
-    d.edge("s5", "p1", "call needs a person (lite, regulated; smart: classifier, no pause)", exit=(0, 0.5), entry=(0.5, 0), points=[(190, 400)])
+    d.edge("s5", "p1", "call needs a person (lite, regulated; smart: only if the classifier flags it)", exit=(0, 0.5), entry=(0.5, 0), points=[(190, 400)])
     d.edge("p1", "p2", "", exit=(1, 0.5), entry=(0, 0.5))
     d.edge("p2", "p3", "approve / deny + reason", exit=(1, 0.5), entry=(0, 0.5))
     d.edge("p3", "s5", "", exit=(0.5, 0), entry=(0.55, 1))
@@ -188,8 +188,8 @@ def a04_policy_decision() -> Diagram:
     d.node("g3", "<b>3 · Stateful rules</b> (ported hooks)<br>protected branches · spec integrity · secrets · run and plan budgets<br>"
                  "no direct merge · no agent approval · checkout scope · MCP scope", 500, 450, 420, 100, kind="governance")
     d.gate("g4", "4 · needs a<br>decision?", 650, 590, 120, 90, size=11)
-    d.node("hitl", "<b>Interrupt</b> (lite, regulated)<br>event.interrupt(…) → console inbox<br>approver decides", 900, 595, 300, 80, kind="console")
-    d.node("cls", "<b>Classifier</b> (smart)<br>harness/policy-classifier via gateway<br>error or timeout → deny", 330, 600, 270, 70,
+    d.node("hitl", "<b>Interrupt</b> (lite, regulated; smart if flagged)<br>event.interrupt(…) → console inbox<br>approver decides on the call's digest", 900, 595, 300, 80, kind="console", size=11)
+    d.node("cls", "<b>Classifier</b> (smart)<br>harness/policy-classifier via gateway<br>flags or not · error or timeout → deny", 330, 600, 270, 70,
            kind="governance", size=11)
     d.node("data", "<b>Result marked as data</b><br>untrusted-data envelope (SDD §9.6)", 560, 840, 300, 60, kind="governance")
     d.node("ok", "<b>Allow</b><br>run the tool: sandbox · worker · gateway", 560, 730, 300, 70, kind="ok")
@@ -202,8 +202,9 @@ def a04_policy_decision() -> Diagram:
     d.edge("g4", "ok", "no", exit=(0.5, 1), entry=(0.5, 0))
     d.edge("g4", "hitl", "yes · lite, regulated", exit=(1, 0.5), entry=(0, 0.5))
     d.edge("g4", "cls", "yes · smart", exit=(0, 0.5), entry=(1, 0.5))
-    d.edge("cls", "ok", "allow", exit=(0.5, 1), entry=(0, 0.5), points=[(465, 765)])
-    d.edge("cls", "deny", "deny", exit=(0.25, 0), entry=(0.5, 1), dashed=True, points=[(397, 570), (245, 570)])
+    d.edge("cls", "ok", "not flagged", exit=(0.5, 1), entry=(0, 0.5), points=[(465, 765)])
+    d.edge("cls", "deny", "error · timeout", exit=(0.25, 0), entry=(0.5, 1), dashed=True, points=[(397, 570), (245, 570)])
+    d.edge("cls", "hitl", "flagged → a person (D-24)", exit=(0.9, 0), entry=(0.8, 0), points=[(573, 582), (1140, 582)])
     d.edge("hitl", "ok", "approved", exit=(0.5, 1), entry=(1, 0.5), points=[(1050, 765)])
     d.edge("hitl", "deny", "denied", exit=(0.3, 0), entry=(0.5, 1), dashed=True, points=[(990, 570), (245, 570)])
     for g, ey in [("g1", 0.106), ("g2", 0.4545), ("g3", 0.848)]:
@@ -214,8 +215,9 @@ def a04_policy_decision() -> Diagram:
     d.node("stop", "<b>After the agent's turn</b> (AfterInvocationEvent)<br>orchestrator with open nodes · reviewer without a verdict<br>"
                    "→ resume with the reason, up to the bound → else run <b>blocked</b>",
            1000, 950, 460, 90, kind="warn")
-    d.note("n1", "The classifier decides only at step 4, only in the smart profile. Not used: natural-language "
-                 "interventions (not deterministic); Dogwood (experimental, in-memory history).", 1000, 1070, 460, 60, size=10)
+    d.note("n1", "The classifier runs only at step 4, only in the smart profile. It flags a call for a person and "
+                 "never allows what steps 1–3 denied (D-24, M01 S-18). Not used: natural-language interventions "
+                 "(not deterministic); Dogwood (experimental, in-memory history).", 1000, 1070, 460, 70, size=10)
     return d
 
 

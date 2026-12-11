@@ -1,0 +1,34 @@
+[project]
+name = "m01-spikes"
+version = "0.0.0"
+description = "M01 spike: answers to SDD §17 S-01…S-19 against the pinned Strands harness"
+requires-python = "==3.12.*"
+dependencies = [
+    "strands-harness==0.7.0",
+    "strands-agents[cedar,litellm]==1.69.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    # Imported directly by the spike and its tests; already in the lock through Strands, pinned at the locked version.
+    "boto3==1.44.23",
+    "botocore==1.44.23",
+    "mcp==2.3.0",
+    "opentelemetry-api==1.46.1",
+    "opentelemetry-sdk==1.46.1",
+    "pydantic==2.14.4",
+    "pyyaml==6.0.4",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = [
+    "gateway: needs the local LiteLLM gateway and Bedrock (paid calls); skipped unless M01_GATEWAY_URL is set",
+    "docker: needs a Docker daemon",
+]

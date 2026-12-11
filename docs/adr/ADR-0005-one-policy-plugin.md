@@ -15,6 +15,8 @@ harness's own `interventions` option accepts presets, natural-language policies,
 is a risk classifier (`"smart"`). Dogwood (history-aware Cedar) is documented as experimental, with history held only
 in memory. The owner added a smart profile in which that classifier decides instead of a person (D-20), and kept the
 harness defaults on, so the generalist, programmatic tool calling and background tasks also make tool calls (D-13).
+The M01 spike found that the classifier in `strands-agents` 1.69 never denies: it only flags a call for a person
+(S-18). The owner then decided that in smart a flagged call goes to a person (D-24).
 
 ## Decision
 `sdlc_policy` provides one policy engine, free of Strands types; `sdlc_runtime` adapts it into one Strands plugin
@@ -27,9 +29,10 @@ subagent, programmatic tool calling or a background task — in order:
    staged diff.
 4. **Calls that need a decision beyond the rules**, by profile (D-20, ADR-0011):
    - In lite and regulated, a person decides: the call pauses with an interrupt (REQ-POL-005).
-   - In smart, the classifier decides, with the model alias `harness/policy-classifier` through the gateway
-     (REQ-POL-010). It sees only calls that passed steps 1–3, so it can never turn a deny into an allow. Its error,
-     timeout or unparseable answer denies.
+   - In smart, the classifier looks first, with the model alias `harness/policy-classifier` through the gateway
+     (REQ-POL-010). A call it does not flag goes ahead; a call it flags pauses for a person as in lite, with the
+     approval bound to the call's digest (D-24). It sees only calls that passed steps 1–3, so it can never turn a
+     deny into an allow. Its error, timeout or unparseable answer denies.
 5. **Audit**: record the decision and the rule, person or classifier that made it (REQ-POL-007).
 
 After each tool call the plugin marks the result as untrusted data before the model sees it (REQ-POL-009, ADR-0010).
@@ -44,10 +47,14 @@ The classifier is used only at step 4 and only in the smart profile.
 
 ## Consequences
 - One place decides and audits every call; steps 1–3 are deterministic and unit-testable.
-- Smart trades a person's judgement for the classifier's on step-4 calls only. Steps 1–3 bound it, its failures deny,
-  and its decisions are audited with their model and reason.
+- Smart trades a person's judgement for the classifier's on the step-4 calls it does not flag; flagged calls still
+  wait for a person. Steps 1–3 bound it, its failures deny, and its decisions are audited with their model and
+  reason.
 - Parity with sdlc-harness is shown by porting each hook's test cases.
 - The engine can be tested without Strands; the adapter is thin and covered by the runtime's tests.
-- The M01 spike settles two points; either way there is one decision and one audit record per call:
-  - whether the plugin evaluates Cedar itself or composes the harness's Cedar intervention;
-  - whether it calls the classifier itself or composes the harness's `interventions` after its own hook (S-18).
+- The M01 spike settled both open points, with one decision and one audit record per call:
+  - the plugin evaluates Cedar itself, with the bundle parsed once (p95 0.27 ms for 480 policies; the harness's
+    Cedar intervention re-parses on every call, p95 6.8 ms), and every request carries every context key, because
+    a `forbid` reading a missing key is skipped silently (S-07);
+  - the plugin calls the classifier itself as step 4, passing it the call already wrapped as data, and the
+    harness's `interventions` stay unset (S-18).
