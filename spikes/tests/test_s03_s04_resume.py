@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from m01.fake_model import Call, Text, script
+from m01.fake_model import Call, Text, _is_auxiliary, script
 from m01.stoprules import StopRules
 
 from .conftest import FIXTURES
@@ -44,7 +44,7 @@ def test_a_paused_call_resumes_in_a_new_worker_process(tmp_path: Path):
 TESTS_RAN = "make test"
 
 
-def tests_not_run(agent) -> str | None:  # type: ignore[no-untyped-def]
+def rule_tests_not_run(agent) -> str | None:  # type: ignore[no-untyped-def]
     ran = any(
         block.get("toolUse", {}).get("input", {}).get("command") == TESTS_RAN
         for message in agent.messages
@@ -54,7 +54,7 @@ def tests_not_run(agent) -> str | None:  # type: ignore[no-untyped-def]
 
 
 def test_a_stop_rule_re_prompts_with_its_reason(workspace, build):
-    rules = StopRules([tests_not_run], max_resumes=2)
+    rules = StopRules([rule_tests_not_run], max_resumes=2)
     turns = [[Text("all done")], [Call("shell", {"command": TESTS_RAN})], [Text("tests pass, done")]]
     agent, model = build(script(*turns), plugins=[rules])
     agent("implement it")
@@ -64,10 +64,10 @@ def test_a_stop_rule_re_prompts_with_its_reason(workspace, build):
 
 
 def test_stop_rule_resumes_are_bounded(workspace, build):
-    rules = StopRules([tests_not_run], max_resumes=2)
+    rules = StopRules([rule_tests_not_run], max_resumes=2)
     agent, model = build(script(*[[Text("done")]] * 10), plugins=[rules])
     agent("implement it")
-    end_turns = [r for r in model.requests if not r.tool_results()]
+    end_turns = [r for r in model.requests if not r.tool_results() and not _is_auxiliary(r)]
     assert len(end_turns) == 3  # the first stop plus two resumes
     state = agent.state.get(StopRules.STATE_KEY)
     assert state["resumes"] == 2 and "make test" in state["exhausted"]
