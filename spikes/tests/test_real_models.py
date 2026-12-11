@@ -169,13 +169,21 @@ def test_routed_spend_is_recorded_and_non_zero(broker):
         broker.revoke(spender)
 
 
-def test_tool_calls_and_structured_output_survive_the_router(key):
+# The 5.x models refuse forced tool_choice, sampling params and disabled thinking with a 400, which no rule falls
+# back on: so the probe also runs on the routed reasoning/coding aliases and, with the Anthropic path on, on the
+# 5.x models those chains lead with.
+PROBED = ["harness/fast", "harness/reasoning", "harness/coding",
+          *(["harness/pin/anthropic/claude-opus-5-5", "harness/pin/anthropic/claude-fable-5-2"] if ANTHROPIC_ON else [])]
+
+
+@pytest.mark.parametrize("alias", PROBED)
+def test_tool_calls_and_structured_output_survive_the_router(key, alias):
     @tool
     def add(a: int, b: int) -> int:
         """Add two integers."""
         return a + b
 
-    model = GatewayModel("harness/fast", base_url=GATEWAY, key=key, run_id="run-real", agent_id="probe")
+    model = GatewayModel(alias, base_url=GATEWAY, key=key, run_id="run-real", agent_id="probe")
     agent = Agent(model=model, tools=[add], callback_handler=None)
     result = agent("Use the add tool to add 19 and 23, then reply with only the number.")
     assert "42" in str(result)
@@ -186,7 +194,7 @@ def test_tool_calls_and_structured_output_survive_the_router(key):
         country: str
         city: str
 
-    shaped = Agent(model=GatewayModel("harness/fast", base_url=GATEWAY, key=key, run_id="run-real", agent_id="probe"),
+    shaped = Agent(model=GatewayModel(alias, base_url=GATEWAY, key=key, run_id="run-real", agent_id="probe"),
                    callback_handler=None)("What is the capital of France?", structured_output_model=Capital)
     assert isinstance(shaped.structured_output, Capital) and shaped.structured_output.city.lower() == "paris"
 
