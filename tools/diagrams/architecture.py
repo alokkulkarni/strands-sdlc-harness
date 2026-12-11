@@ -86,16 +86,17 @@ def a02_containers() -> Diagram:
             320, 290, 600, 300, kind="strands", size=12)
     d.node("st", "<b>State library</b> (sdlc_state)<br>.harness/ files · gate verify · audit chain", 340, 340, 270, 80,
            kind="state")
-    d.node("pol", "<b>Policy plugin</b> (sdlc_policy)<br>fail closed · Cedar · ported rules · audit", 340, 470, 270, 80,
-           kind="governance")
+    d.node("pol", "<b>Policy engine</b> (sdlc_policy)<br>fail closed · Cedar · ported rules · audit<br>adapted as a Strands plugin",
+           340, 470, 270, 80, kind="governance", size=11)
     d.node("tt", "<b>Typed tools</b> (sdlc_tools)<br>plan · gates · commit · push · PRs", 630, 340, 270, 80)
     d.node("rt", "<b>Runtime</b> (sdlc_runtime)<br>Strands harness agent per node run", 630, 470, 270, 80, kind="strands")
     d.db("vol", "<b>Run volume</b><br>Strands session snapshots<br>interrupts · offloaded results", 340, 650, 230, 100)
-    d.node("sb", "<b>Run sandboxes</b><br>one container per node run · runner image<br>worktree only · no credentials",
-           600, 660, 320, 90, kind="coder")
+    d.node("sb", "<b>Run sandboxes</b> — one hardened container per node run<br>runner image · non-root · worktree only<br>"
+                 "no credentials · code-intel MCP over stdio", 600, 660, 320, 90, kind="coder", size=11)
     d.node("gw", "<b>Gateway</b> (LiteLLM)<br>models + MCP · keys · budgets · audit", 980, 300, 340, 80, kind="gateway")
-    d.node("ci", "<b>code-intel</b> MCP<br>(carried, TypeScript)", 980, 480, 160, 70, kind="reverse")
-    d.node("mt", "<b>model-tasks</b> MCP<br>(carried)", 1160, 480, 160, 70, kind="reverse")
+    d.node("mt", "<b>model-tasks</b> MCP<br>(carried)", 980, 470, 160, 70, kind="reverse")
+    d.node("jmcp", "<b>Jira, GitHub, Figma</b><br>MCP servers", 1160, 470, 160, 70, kind="reverse")
+    d.node("ds", "<b>Delivery sandbox</b> — rootless, one per check (P-06)", 980, 575, 340, 55, kind="coder", size=11)
     d.node("eg", "<b>Egress proxy</b><br>allowlist", 980, 670, 160, 70, kind="external")
     d.node("ot", "<b>OTel collector</b><br>traces from worker, runtime, gateway", 1160, 670, 160, 70, kind="docs", size=11)
 
@@ -118,9 +119,10 @@ def a02_containers() -> Diagram:
     d.edge("rt", "gw", "model calls: alias · tags · traceparent", exit=(1, 0.3), entry=(0, 0.8),
            points=[(962, 494), (962, 364)])
     d.edge("rt", "sb", "shell + file tools (docker exec)", exit=(0.5, 1), entry=(0.5, 0))
-    d.edge("gw", "ci", "", exit=(0.25, 1), entry=(0.5, 0))
-    d.edge("gw", "mt", "", exit=(0.75, 1), entry=(0.5, 0))
-    d.edge("gw", "jira", "", exit=(1, 0.3), entry=(0, 0.5), points=[(1360, 324), (1360, 375)])
+    d.edge("gw", "mt", "", exit=(0.25, 1), entry=(0.5, 0))
+    d.edge("gw", "jmcp", "", exit=(0.75, 1), entry=(0.5, 0))
+    d.edge("w", "ds", "delivery_verify", exit=(1, 0.95), entry=(0, 0.5), points=[(950, 575), (950, 602)])
+    d.edge("jmcp", "jira", "", exit=(1, 0.3), entry=(0, 0.5), points=[(1360, 491), (1360, 375)])
     d.edge("gw", "bed", "", exit=(1, 0.7), entry=(0, 0.5), points=[(1385, 356), (1385, 515)])
     d.edge("sb", "eg", "egress", exit=(1, 0.7), entry=(0, 0.75), straight=True)
     d.edge("sb", "mac", "", dashed=True, exit=(0.5, 1), entry=(0, 0.5), points=[(760, 790), (1400, 790), (1400, 735)])
@@ -137,8 +139,8 @@ def a03_node_run() -> Diagram:
     d = Diagram("a03-node-run", "A03 · One node run", SUB + " · lifecycle of a plan node (SDD §6)", 1760, 900)
     steps = [
         ("s1", "<b>1 · Start</b><br>console, CLI or Actions asks the API<br>role check · enqueue", "console"),
-        ("s2", "<b>2 · Claim</b><br>worker leases the node<br>run record: definitions commit, agent,<br>model alias, Strands version, policy hash", "strands"),
-        ("s3", "<b>3 · Prepare</b><br>fetch repo · node worktree on its node branch<br>start container from runner image<br>open session dir on run volume", "strands"),
+        ("s2", "<b>2 · Claim</b><br>worker leases the node · mints the run's gateway key<br>run record: definitions commit, agent,<br>model alias, Strands version, policy hash", "strands"),
+        ("s3", "<b>3 · Prepare</b><br>fetch into the worker's own git dir · node worktree<br>start hardened container from runner image<br>open session dir on run volume", "strands"),
         ("s4", "<b>4 · Build</b><br>create_harness from the definition<br>policy plugin attached<br>memory, generalist, PTC, web_search off", "strands"),
     ]
     for i, (cid, label, kind) in enumerate(steps):
@@ -149,16 +151,16 @@ def a03_node_run() -> Diagram:
                  "shell/file → sandbox · typed tool → worker · MCP → gateway<br>events stream to the console",
            600, 340, 560, 120, kind="strands", size=12)
     d.edge("s4", "s5", "", exit=(0.5, 1), entry=(1, 0.5), points=[(1515, 400)])
-    d.node("s6", "<b>6 · Finish</b><br>stop rules (bounded resume) · run end record<br>audit segment closed · container removed",
+    d.node("s6", "<b>6 · Finish</b><br>stop rules (bounded resume) · run end record<br>audit segment closed · key revoked · container removed",
            1240, 560, 480, 110, kind="strands", size=12)
     d.node("s7", "<b>7 · Next</b><br>orchestrator sees the node's status<br>dispatches the next ready nodes",
            1240, 730, 480, 90, kind="harness", size=12)
     d.edge("s5", "s6", "agent finishes", exit=(1, 0.8), entry=(0.5, 0), points=[(1480, 436)])
     d.edge("s6", "s7", "", exit=(0.5, 1), entry=(0.5, 0))
-    d.node("p1", "<b>Pause</b><br>policy raises an interrupt<br>snapshot keeps it · slot released", 40, 560, 300, 100, kind="warn")
+    d.node("p1", "<b>5a · Pause</b><br>policy raises an interrupt · snapshot keeps it<br>container removed · worktree kept · slot released", 40, 560, 300, 100, kind="warn", size=11)
     d.node("p2", "<b>Inbox</b><br>an approver decides in the console<br>(regulated: not the requester)", 400, 560, 300, 100,
            kind="console")
-    d.node("p3", "<b>Resume</b><br>worker reloads the session<br>the hook receives the decision", 760, 560, 300, 100, kind="warn")
+    d.node("p3", "<b>Resume</b><br>new container on the same worktree<br>session reloaded · the hook receives the decision", 760, 560, 300, 100, kind="warn", size=11)
     d.edge("s5", "p1", "call needs a person", exit=(0, 0.5), entry=(0.5, 0), points=[(190, 400)])
     d.edge("p1", "p2", "", exit=(1, 0.5), entry=(0, 0.5))
     d.edge("p2", "p3", "approve / deny + reason", exit=(1, 0.5), entry=(0, 0.5))
@@ -174,12 +176,12 @@ def a03_node_run() -> Diagram:
 
 def a04_policy_decision() -> Diagram:
     d = Diagram("a04-policy-decision", "A04 · Policy decision for one tool call",
-                SUB + " · the policy plugin (ADR-0005, SDD §9)", 1500, 1060)
+                SUB + " · the policy engine, adapted as a Strands plugin (ADR-0005, SDD §9)", 1500, 1060)
     d.node("call", "<b>Tool call</b><br>BeforeToolCallEvent", 560, 110, 300, 70, kind="strands")
     d.node("g1", "<b>1 · Fail closed</b><br>bundle loaded · within time budget · no error", 560, 220, 300, 70, kind="governance")
     d.node("g2", "<b>2 · Static permissions</b> (Cedar, default deny)<br>agent × tool × command × paths × MCP × destination",
            530, 330, 360, 80, kind="governance")
-    d.node("g3", "<b>3 · Stateful rules</b> (ported hooks)<br>protected branches · spec integrity · secrets · cost guard<br>"
+    d.node("g3", "<b>3 · Stateful rules</b> (ported hooks)<br>protected branches · spec integrity · secrets · run and plan budgets<br>"
                  "no direct merge · no agent approval · checkout scope · MCP scope", 500, 450, 420, 100, kind="governance")
     d.gate("g4", "4 · needs a<br>person?", 650, 590, 120, 90, size=11)
     d.node("hitl", "<b>Interrupt</b><br>event.interrupt(…) → console inbox<br>approver decides", 900, 595, 300, 80, kind="console")

@@ -7,7 +7,7 @@
         <mxCell id="title" value="&lt;b&gt;A04 · Policy decision for one tool call&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=22;fontColor=#222222;" vertex="1" parent="1">
           <mxGeometry x="30" y="20" width="1440" height="34" as="geometry" />
         </mxCell>
-        <mxCell id="subtitle" value="strands-sdlc-harness · design draft v0.1 · 2026-12-11 · the policy plugin (ADR-0005, SDD §9)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=13;fontColor=#555555;" vertex="1" parent="1">
+        <mxCell id="subtitle" value="strands-sdlc-harness · design draft v0.1 · 2026-12-11 · the policy engine, adapted as a Strands plugin (ADR-0005, SDD §9)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=13;fontColor=#555555;" vertex="1" parent="1">
           <mxGeometry x="30" y="56" width="1440" height="24" as="geometry" />
         </mxCell>
         <mxCell id="call" value="&lt;b&gt;Tool call&lt;/b&gt;&lt;br&gt;BeforeToolCallEvent" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FDEBD0;strokeColor=#CA6F1E;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
@@ -19,7 +19,7 @@
         <mxCell id="g2" value="&lt;b&gt;2 · Static permissions&lt;/b&gt; (Cedar, default deny)&lt;br&gt;agent × tool × command × paths × MCP × destination" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#D0CEE2;strokeColor=#56517E;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="530" y="330" width="360" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="g3" value="&lt;b&gt;3 · Stateful rules&lt;/b&gt; (ported hooks)&lt;br&gt;protected branches · spec integrity · secrets · cost guard&lt;br&gt;no direct merge · no agent approval · checkout scope · MCP scope" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#D0CEE2;strokeColor=#56517E;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="g3" value="&lt;b&gt;3 · Stateful rules&lt;/b&gt; (ported hooks)&lt;br&gt;protected branches · spec integrity · secrets · run and plan budgets&lt;br&gt;no direct merge · no agent approval · checkout scope · MCP scope" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#D0CEE2;strokeColor=#56517E;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="500" y="450" width="420" height="100" as="geometry" />
         </mxCell>
         <mxCell id="g4" value="4 · needs a&lt;br&gt;person?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#F8CECC;strokeColor=#B85450;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
