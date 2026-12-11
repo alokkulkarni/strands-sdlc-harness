@@ -10,6 +10,9 @@ Each reviewer's latest decisive review counts: a comment changes nothing, a dism
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 from tools.ci.proposer_not_approver import Review, verdict
 
 CONFIG = ["feat(config): grant jira to critic\n\nProposed-by: alice\nCo-authored-by: alice <a@example.com>"]
@@ -86,15 +89,18 @@ def test_a_plain_pr_approved_only_by_its_author_is_refused() -> None:
 # The GitHub side, with a fake API.
 
 
-def fake_api(author: str, messages: list[str], reviews: list[tuple[int, str | None, str]]):  # type: ignore[no-untyped-def]
-    commits = [{"commit": {"message": m}} for m in messages]
-    review_items = [{"id": i, "user": {"login": u} if u else None, "state": s} for i, u, s in reviews]
+def fake_api(author: str, messages: list[str], reviews: Sequence[tuple[int, str | None, str]]):  # type: ignore[no-untyped-def]
+    commits: list[dict[str, Any]] = [{"commit": {"message": m}} for m in messages]
+    review_items: list[dict[str, Any]] = [
+        {"id": i, "user": {"login": u} if u else None, "state": s} for i, u, s in reviews
+    ]
     calls: list[str] = []
 
     def get(path: str):  # type: ignore[no-untyped-def]
         calls.append(path)
         base, _, query = path.partition("?")
         params = dict(p.split("=") for p in query.split("&")) if query else {}
+        items: list[dict[str, Any]]
         if base.endswith("/commits"):
             items = commits
         elif base.endswith("/reviews"):
