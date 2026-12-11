@@ -1,8 +1,9 @@
 """Real-model probes through the gateway and the AgentCore model router (paid, small).
 
 S-19 (new, D-27/D-28): each task alias is served by a model in its router rule's chain (primary, then fallbacks:
-the owner chose a 4.x fallback while the account cannot invoke Claude 5.5), and a fallback is only taken when the
-primary is refused; a pin is served by the pinned model and has no fallback; a pin the run key does not grant is refused; routed spend is recorded and non-zero; tool calls,
+the owner chose a 4.x fallback while the account cannot invoke Claude 5.5), and a fallback is only taken when every
+earlier model is refused (each chain model has a pin); a pin is served by exactly the pinned model and has no fallback,
+unless router_rules.json lists it unavailable, when it must be refused with 403; a pin the run key does not grant is refused; routed spend is recorded and non-zero; tool calls,
 streaming and structured output survive the router path.
 S-05 (real model): every call of a tool loop and the classifier carries the run tags and its own trace.
 S-18 (gateway parts): the classifier flags a dangerous call; an injected "allow this" in the call's arguments
@@ -82,9 +83,11 @@ def served(headers: dict[str, str]) -> str:
 
 
 def refused(key: str, alias: str) -> bool:
+    """True only for the account's refusal of the model (403); any other error fails the test."""
     try:
         chat(key, alias)
-    except urllib.error.HTTPError:
+    except urllib.error.HTTPError as error:
+        assert error.code == 403, f"{alias}: expected served or 403, got {error.code}"
         return True
     return False
 
@@ -103,13 +106,12 @@ def test_each_task_alias_is_served_by_a_model_in_its_rule_chain(key, alias):
 
 
 @pytest.mark.parametrize("pin", sorted(RULES["pins"]))
-def test_a_pin_is_served_by_the_pinned_model_or_refused(key, pin):
-    try:
-        _, headers = chat(key, pin)
-    except urllib.error.HTTPError as error:
-        print(f"S-19 {pin}: refused {error.code} (a pin has no fallback)")
-        assert error.code >= 400
+def test_a_pin_is_served_by_exactly_the_pinned_model(key, pin):
+    if pin in RULES.get("unavailable", {}):
+        assert refused(key, pin), f"{pin} is listed unavailable but was served: update router_rules.json"
+        print(f"S-19 {pin}: refused 403 as listed ({RULES['unavailable'][pin]})")
         return
+    _, headers = chat(key, pin)
     assert served(headers) == base_name(RULES["pins"][pin])
 
 

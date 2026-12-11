@@ -1,5 +1,5 @@
 {
-  "_comment": "M01 (D-27, D-28): the AgentCore Gateway m01-model-router's rules as created (eu-west-2, target 'bedrock' = bedrock-runtime connector, GATEWAY_IAM_ROLE). Task aliases are matched exactly; pins address the target directly and skip the rules. The S-19 tests read this file. Each rule keeps Claude 5.5 first and falls back (403 included, circuit breaker on) while the account cannot serve it.",
+  "_comment": "M01 (D-27, D-28): the AgentCore Gateway m01-model-router's rules as created (eu-west-2, target 'bedrock' = bedrock-runtime connector, GATEWAY_IAM_ROLE). Task aliases are matched exactly; pins address the target directly and skip the rules. The S-19 tests read this file. Each rule keeps Claude 5.5 first and falls back (403 included, circuit breaker on) while the account cannot serve it. Pins: every model in any chain has one, so a test can prove a fallback was taken only because the earlier model is refused. 'unavailable' pins must be refused with 403 (account cannot invoke the model yet); every other pin must be served by exactly that model.",
   "gateway": "m01-model-router",
   "target": "bedrock",
   "rules": [
@@ -61,11 +61,17 @@
   ],
   "pins": {
     "harness/pin/claude-haiku-5-5": "eu.anthropic.claude-haiku-5-5",
-    "harness/pin/claude-haiku-4-5": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    "harness/pin/claude-sonnet-5-5": "eu.anthropic.claude-sonnet-5-5",
+    "harness/pin/claude-haiku-4-5": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "harness/pin/claude-sonnet-4-6": "eu.anthropic.claude-sonnet-4-6"
   },
   "litellm_aliases": {
     "harness/fast": "harness-fast",
     "harness/policy-classifier": "harness-policy-classifier",
     "harness/reasoning": "harness-reasoning"
+  },
+  "unavailable": {
+    "harness/pin/claude-haiku-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
+    "harness/pin/claude-sonnet-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)"
   }
 }
