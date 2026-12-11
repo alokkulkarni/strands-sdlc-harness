@@ -35,7 +35,7 @@ binds the requirements, the SDD and the ADRs; changing one needs a new entry tha
 | D-21 | Public repositories have branch protection; private ones do not. For a private repository the harness enforces the gates itself (sdlc-harness's fallback), in the lite and smart profiles only; the regulated profile refuses it (answers Q-09). | ADR-0004, REQ-APR-005 |
 | D-22 | Long-term memory is kept per repository and agent role, in a durable store outside every repository; maintainers can view and delete entries in the console; no gate reads it. | ADR-0010, REQ-STA-006 |
 
-## Decisions during the M01 spike (2026-12-11; D-24…D-31)
+## Decisions during the M01 spike (2026-12-11; D-24…D-34)
 
 D-23 is logged by PR #3 (`feature/spec-d23`), which is not merged yet; this table continues after it. The owner's
 words are the decision. Where the author chose details (marked *author's choice*), the owner can change them.
@@ -50,6 +50,9 @@ words are the decision. Where the author chose details (marked *author's choice*
 | D-29 | The Anthropic API is a second provider, through the router's `anthropic` target (AgentCore's Anthropic connector; the key is in the AgentCore token vault, stored by the owner). It is reached **by pin only** (`harness/pin/anthropic/<model>`), never in a rule's fallback chain, because it processes outside `eu-west-2`. | Excepts NFR-008's default per pin binding | ADR-0009, REQ-MDL-002, NFR-008, SDD §12 |
 | D-30 | Bedrock offers Claude Fable 5.2 only as a global cross-region profile. It is allowed in pins and in routed chains, and stays **first** for `harness/reasoning` (owner confirmed knowing reasoning traffic may then be processed outside the EU). Every other Bedrock model stays on an EU profile unless a new decision says otherwise. | Excepts NFR-008's default for that model | ADR-0009, NFR-008, SDD §12 |
 | D-31 | Routed tasks use Claude Opus 5.5 and Fable 5.2 for reasoning and complex coding, with a new alias `harness/coding`; people override with pins (D-28). While the account cannot invoke Claude 5.x on Bedrock (agreement not yet available), the chains fall back to Claude 4.x. *Author's choice:* `harness/reasoning` = Fable 5.2 → Opus 5.5 → Sonnet 4.6; `harness/coding` = Opus 5.5 → Fable 5.2 → Sonnet 4.6 (the router allows two fallbacks). | — | ADR-0009, REQ-MDL-001, REQ-MDL-004, SDD §12 |
+| D-32 | The model register keeps the carried role aliases (`harness/orchestrator`, `harness/critic`, `harness/coder` …); each alias's `strands` binding names one router task route (`harness/fast`, `harness/reasoning`, `harness/coding`, `harness/policy-classifier`), whose AgentCore rule holds the chain. A chain change is a change for every alias bound to that route, with their evals. | Extends D-27, D-31; changes the `models.yaml` schema (M03) | ADR-0009, REQ-MDL-001, REQ-MDL-004, SDD §12 |
+| D-33 | Budgets and pricing: (a) each task route carries its chain's dearest price at the gateway, so the key's hard stop is conservative; (b) the runtime's own tally prices each call at the served model, or at the chain's dearest while the served model is not yet known; (c) a run ends `paused-budget` only when that tally reaches the budget, and a `budget_exceeded` below it is retried after the calls in flight finish. | — | ADR-0009, REQ-RUN-013, SDD §6.7, §12 |
+| D-34 | S-01's SSH half and S-12 (the delivery sandbox), not run on the owner's machine, become entry spikes of M07 and M10. Until S-12 passes, the delivery check runs only in the product's own CI. | Amends M01's exit for those two questions | plan/build-plan.md, SDD §6.5, §6.9, REQ-RUN-005, REQ-RUN-016 |
 
 ## Proposals from the spec author (decided at the M00 review, see D-12, D-13)
 

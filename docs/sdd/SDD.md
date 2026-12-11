@@ -250,7 +250,7 @@ the worker removes the user and its folder. Each run user reaches the network on
 the same allowlist as a run container (§9.6). M07 tests that, the limits and the isolation between users against
 REQ-RUN-005's acceptance. `code-intel` and the delivery check never run there. The SSH half of M01 S-01 (does
 `create_harness` pass the SSH sandbox through unchanged) was not run, because the owner excluded an SSH host on the
-development machine; it is proposed as an entry spike of M07.
+development machine; it is an entry spike of M07 (D-34).
 
 ### 6.6 Git across the sandbox boundary
 
@@ -281,7 +281,7 @@ token scoped to the declared repositories that never enters the sandbox) is buil
 The run budget comes from the node (default per agent), the plan budget from the plan (carried REQ-ORC-011), the
 squad budget from the gateway. The policy engine keeps the run's own spend tally from each model call's usage
 (`AfterModelCallEvent`), priced at the model that served the call when the gateway has reported it, else at the
-dearest model in the alias's chain (§12; *proposed in M01 S-19, author's choice*). At the run or plan budget it
+dearest model in the alias's chain (§12, D-33). At the run or plan budget it
 allows only read and state tools, tells the agent to record where it stopped, and the run ends `paused-budget`. The
 run's gateway key has the run budget as its own limit, so a run that keeps going is cut off by the gateway
 (REQ-RUN-013, REQ-SEC-008).
@@ -294,7 +294,7 @@ What M01 S-14 measured at the gateway (LiteLLM v1.104.3):
   reservation covers the call's real cost, which holds on real models because output is capped by `max_tokens`.
 - A `budget_exceeded` refusal can be only other calls' reservations: 7 of 8 parallel calls were refused while spend
   was a third of the budget. So the runtime ends a run `paused-budget` only when its own tally reaches the budget,
-  and otherwise retries the refused call after the calls in flight finish (*proposed, built in M06*).
+  and otherwise retries the refused call after the calls in flight finish (D-33; built in M06).
 - Budgets for parallel agents leave room for their reservations (calls in flight × `max_tokens` × output price), and
   each alias sets a realistic `max_tokens`.
 
@@ -321,7 +321,7 @@ its isolation from a stronger boundary, not from relaxed container settings: a u
 (Firecracker or Kata) or a separate build host. It must meet REQ-RUN-004's bar — no route to the worker, the gateway,
 the Docker API or other runs, resource limits, never a privileged container on the worker host. M01 S-12 was not run:
 the owner excluded a delivery sandbox on the development host, where Docker Desktop offers only `runc`. It is
-proposed as an entry spike of M10, which picks the option. Until it passes, and if no option meets the bar, the
+an entry spike of M10 (D-34), which picks the option. Until it passes, and if no option meets the bar, the
 delivery check runs only in the product's own CI and the delivery node records that (REQ-RUN-016).
 
 ### 6.10 Multi-repository changes (D-19)
@@ -683,7 +683,7 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
 | `harness/reasoning` | Fable 5.2 (global profile, D-30) → Opus 5.5 → Sonnet 4.6 | Sonnet 4.6 |
 | `harness/coding` | Opus 5.5 → Fable 5.2 (global) → Sonnet 4.6 | Sonnet 4.6 |
 
-- **Role aliases and task routes** (*proposed, author's choice*). The register keeps the carried role aliases
+- **Role aliases and task routes** (D-32). The register keeps the carried role aliases
   (`harness/orchestrator`, `harness/critic`, `harness/coder` and the rest, REQ-MDL-001), and each alias's `strands`
   binding names one task route above. A change of chain is a change of every alias bound to that route, with
   their evals (REQ-MDL-004).
@@ -702,7 +702,7 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
   on the order. LiteLLM's per-call `callbacks` argument joins one process-wide list (capped at 30, never removed),
   so the runtime registers one logger and routes each event by the call's `x-harness-call-id` (M01 S-19). The run
   record takes the served model from there (§8).
-- **Pricing** (*proposed, author's choice*). LiteLLM prices a call by the alias, not by the served model, so a
+- **Pricing** (D-33). LiteLLM prices a call by the alias, not by the served model, so a
   fallback is mispriced at the gateway. Each route therefore carries its chain's dearest price, so the key's hard
   stop is conservative, and the runtime's own tally prices each call at the served model (§6.7). Exact pricing at
   the gateway is not proven.

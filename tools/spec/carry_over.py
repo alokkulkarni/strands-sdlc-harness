@@ -34,9 +34,9 @@ DISPOSITIONS: dict[str, tuple[str, str, str]] = {
     "REQ-PLT-005": (W, "—", "Node dispatch is REQ-RUN-008."),
     "REQ-PLT-006": (W, "—", "Hooks replaced by the policy plugin (REQ-POL-001, REQ-POL-003)."),
     "REQ-PLT-007": (C, "v1", "Compose and the runner image carry over; the devcontainer is withdrawn."),
-    "REQ-MDL-001": (C, "v1", "One `strands` binding per alias in `governance/models.yaml`."),
-    "REQ-MDL-002": (C, "v1", "Amazon Bedrock and the Anthropic API through the gateway; Copilot-hosted models withdrawn."),
-    "REQ-MDL-003": (C, "v1", "All model traffic goes through the gateway, with no exception."),
+    "REQ-MDL-001": (C, "v1", "One `strands` binding per alias in `governance/models.yaml`, naming a router task route (D-32); a person overrides per run or per agent only with a `harness/pin/<model>` alias the profile and run key allow, audited (D-28)."),
+    "REQ-MDL-002": (C, "v1", "Amazon Bedrock and the Anthropic API through the gateway; the Anthropic API by pin only, through the AgentCore router's Anthropic target, never in a fallback chain (D-29); Copilot-hosted models withdrawn."),
+    "REQ-MDL-003": (C, "v1", "All model traffic goes through the gateway, with no exception. The gateway is LiteLLM with the AgentCore model router behind it, which picks the model per task route with fallback (D-27)."),
     "REQ-MDL-004": (K, "v1", ""),
     "REQ-MDL-005": (W, "—", "No traffic outside the gateway remains."),
     "REQ-MDL-006": (K, "v1", ""),
@@ -93,6 +93,7 @@ DISPOSITIONS: dict[str, tuple[str, str, str]] = {
     "NFR-005": (C, "v1", "`sdlc init` onboarding in under 10 minutes."),
     "NFR-006": (C, "v1", "Agent descriptions ≤300 characters; generated `AGENTS.md` ≤60 lines; detail lives in skills."),
     "NFR-007": (C, "v1", "Single source; compiled artefacts (policy bundle) marked and checked for drift."),
+    "NFR-008": (C, "v1", "Default unchanged; named exceptions: Anthropic API pins (D-29) and Claude Fable 5.2 through Bedrock's global profile, in pins and chains (D-30). A test over the router rules refuses any other non-EU model."),
     "NFR-009": (C, "v1", "Applies to the console too (REQ-CON-011)."),
 }
 
