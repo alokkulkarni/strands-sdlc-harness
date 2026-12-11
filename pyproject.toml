@@ -58,6 +58,11 @@ python_version = "3.12"
 files = ["backend", "tools/ci"]
 exclude = ["spikes/"]
 
+# jsonschema has no type information; it is only the reference validator of sdlc_core's schema tests.
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["backend", "tools/ci"]
 addopts = "--import-mode=importlib"
