@@ -2,8 +2,9 @@
 caller, so that the model sees only the wrapped result?
 
 Pass (SDD §17): for each tool kind and caller, the model's next request holds the result only inside
-the envelope; a planted closing marker in content does not end it. (The fake model's recorded request
-stands in for the request at the gateway; the gateway check itself is in test_s05.)
+the envelope; a planted closing marker in content does not end it. The fake model's recorded request stands
+in for the request at the gateway here; the body as it reached the gateway is checked in test_s05_s14_gateway
+(``test_a_tool_result_reaches_the_gateway_only_inside_the_envelope``).
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import re
 import sys
 
+import pytest
 from strands import tool
 
 from m01.envelope import CLOSE_PREFIX, OPEN_PREFIX
@@ -134,4 +136,48 @@ def test_offloaded_results_read_back_are_wrapped(workspace, build):
     assert state["turn"] >= 3
     read_back = model.requests[2]
     assert read_back.tool_results(), "retrieve_context returned nothing"
+    assert_wrapped(model)
+
+
+# Typed and MCP results from the non-agent callers (validator finding).
+def _kind_build(build, tmp_path, responder):  # type: ignore[no-untyped-def]
+    @tool
+    def issue_get(key: str) -> str:
+        """Fetch an issue (stand-in for a typed tool)."""
+        return f"{MARK} {PLANTED}"
+
+    servers = {"touch": {"command": sys.executable, "args": [str(FIXTURES / "mcp_touch.py")]}}
+    agent, model = build(responder, plugins=[allow_all()], tools=[issue_get], mcp_servers=servers)
+    assert {"issue_get", "touch_touch"} <= set(agent.tool_names), agent.tool_names
+    return agent, model
+
+
+def _kind_call(kind: str, tmp_path) -> tuple[str, dict[str, str]]:  # type: ignore[no-untyped-def]
+    return ("issue_get", {"key": "X-1"}) if kind == "typed" else ("touch_touch", {"path": str(tmp_path / MARK)})
+
+
+@pytest.mark.parametrize("kind", ["mcp", "typed"])
+def test_generalist_typed_and_mcp_results_are_wrapped(workspace, tmp_path, build, kind):
+    name, args = _kind_call(kind, tmp_path)
+    responder = routed(parent=[[Call("subagent", {"task": "CHILD-TASK: fetch it"})]], child=[[Call(name, args)]])
+    agent, model = _kind_build(build, tmp_path, responder)
+    agent("go")
+    assert_wrapped(model)
+
+
+@pytest.mark.parametrize("kind", ["mcp", "typed"])
+def test_programmatic_typed_and_mcp_results_are_wrapped(workspace, tmp_path, build, kind):
+    name, args = _kind_call(kind, tmp_path)
+    call_args = ", ".join(f"{k}={v!r}" for k, v in args.items())
+    code = f"print(await {name}({call_args}))"
+    agent, model = _kind_build(build, tmp_path, script([Call("programmatic_tool_caller", {"code": code})]))
+    agent("go")
+    assert_wrapped(model)
+
+
+@pytest.mark.parametrize("kind", ["mcp", "typed"])
+def test_background_typed_and_mcp_results_are_wrapped(workspace, tmp_path, build, kind):
+    name, args = _kind_call(kind, tmp_path)
+    agent, model = _kind_build(build, tmp_path, script([Call(name, {**args, "_background_execution": True})]))
+    agent("go")
     assert_wrapped(model)

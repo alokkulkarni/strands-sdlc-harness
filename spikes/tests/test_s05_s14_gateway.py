@@ -373,3 +373,55 @@ def test_a_key_without_mcp_grants_reaches_no_server(broker, mcp_server):
         assert mcp_server.read_text() == ""
     finally:
         broker.revoke(key)
+
+
+# S-17 at the gateway: the body that reached the gateway holds a tool result only inside the envelope.
+
+
+class _ScriptedThroughGateway(GatewayModel):
+    """Sends each real request to the gateway (so the recorder holds its body), then answers from a script: the
+    gateway's mock model cannot ask for a tool."""
+
+    def __init__(self, responder, alias: str, **kwargs):  # type: ignore[no-untyped-def]
+        super().__init__(alias, **kwargs)
+        from m01.fake_model import ScriptedModel
+
+        self._script = ScriptedModel(responder)
+
+    async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs):  # type: ignore[no-untyped-def,override]
+        async for _ in super().stream(messages, tool_specs, system_prompt, **kwargs):
+            pass
+        async for event in self._script.stream(messages, tool_specs, system_prompt, **kwargs):
+            yield event
+
+
+def _tool_texts(body) -> list[str]:  # type: ignore[no-untyped-def]
+    texts = []
+    for message in body.get("messages", []):
+        if message.get("role") != "tool":
+            continue
+        content = message.get("content")
+        texts += [content] if isinstance(content, str) else [c.get("text", "") for c in content or []]
+    return texts
+
+
+@pytest.mark.parametrize("wrap", [True, False], ids=["wrapped", "control-unwrapped"])
+def test_a_tool_result_reaches_the_gateway_only_inside_the_envelope(recorder, run_key, workspace, worker_dir, wrap):
+    from strands_harness import create_harness
+
+    from m01.fake_model import Call, script
+    from tests.test_s17_result_envelope import MARK, PLANTED, outside_envelope
+
+    (workspace / "data.txt").write_text(f"{MARK}\n{PLANTED}\n")
+    agent_id = "s17-" + ("wrapped" if wrap else "control")
+    model = _ScriptedThroughGateway(script([Call("read", {"path": str(workspace / "data.txt")})]), "harness/mock",
+                                    base_url=recorder.url, key=run_key, run_id="run-s17", agent_id=agent_id)
+    policy = SpikePolicy("run-s17", lambda name, args: Decision(True, "allowed"), wrap_results=wrap)
+    agent = create_harness(model=model, plugins=[policy], session={"dir": str(worker_dir / "sessions")},
+                           memory={"dir": str(worker_dir / "memory")}, callback_handler=None)
+    agent("go")
+    texts = [t for c in recorder.chats() if c.headers.get("x-harness-agent-id") == agent_id
+             for t in _tool_texts(c.body) if MARK in t]
+    assert texts, "no request carried the tool result to the gateway"
+    leaked = [t for t in texts if MARK in outside_envelope(t)]
+    assert not leaked if wrap else leaked, texts
