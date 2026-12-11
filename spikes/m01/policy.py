@@ -47,8 +47,17 @@ Step4 = Callable[[BeforeToolCallEvent], Awaitable[Decision | None]]
 class SpikePolicy(Plugin):
     name = "sdlc-policy-spike"
 
-    def __init__(self, run_id: str, decide: Decide, *, step4: Step4 | None = None, wrap_results: bool = True) -> None:
+    def __init__(
+        self,
+        run_id: str,
+        decide: Decide,
+        *,
+        step4: Step4 | None = None,
+        wrap_results: bool = True,
+        trusted_results: set[str] | frozenset[str] = frozenset(),
+    ) -> None:
         super().__init__()
+        self._trusted = frozenset(trusted_results)  # tools whose results are harness content (skills)
         self.run_id = run_id
         self._decide = decide
         self._step4 = step4
@@ -113,7 +122,7 @@ class SpikePolicy(Plugin):
 
     @hook
     def after_tool_call(self, event: AfterToolCallEvent) -> None:
-        if not self._wrap or event.result is None:
+        if not self._wrap or event.result is None or event.tool_use["name"] in self._trusted:
             return
         source = f"tool:{event.tool_use['name']}"
         result = dict(event.result)
