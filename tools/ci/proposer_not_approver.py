@@ -1,10 +1,13 @@
-"""The required ``proposer-not-approver`` check (REQ-POL-008, SDD §11.3).
+"""The required ``proposer-not-approver`` check (REQ-POL-008, SDD §11.3, D-37).
 
-A configuration PR is opened by the config App and names the person who proposed it in ``Proposed-by: <login>``
-commit trailers; it passes only with an approving review from someone who is not a proposer. Any other PR's proposer
-is its author: it fails only when every approval is the author's, and a PR with no approval is left to branch
-protection (D-37). Each reviewer's latest decisive review counts: a comment changes nothing, and a dismissed or
-changes-requested review withdraws an approval.
+A *strict* PR needs an approving review from someone who is not a proposer. A PR is strict when it changes
+``definitions/`` or ``governance/``, names a proposer in a ``Proposed-by: <login>`` commit trailer (the config App's
+PRs), or was opened by a bot. A bot-opened PR that names no proposer is refused. Any other PR fails only when every
+approval is a proposer's; a PR with no approval is left to branch protection (D-37).
+
+Proposers are the PR's author, its commit authors and every ``Proposed-by`` login. Only approvals of the PR's head
+commit count, and each reviewer's latest decisive review wins: a comment changes nothing, a dismissal or a request
+for changes withdraws an approval. A PR too large for GitHub to list whole is refused rather than read in part.
 
 Run in CI with GITHUB_TOKEN, GITHUB_REPOSITORY and PR_NUMBER set; exits 1 when the PR is refused.
 """
@@ -16,13 +19,16 @@ import os
 import re
 import sys
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-TRAILER = re.compile(r"^proposed-by:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
+TRAILER = re.compile(r"^proposed-by:[ \t]*([^\s<>]+)", re.IGNORECASE | re.MULTILINE)
 DECISIVE = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
+STRICT_PATHS = ("definitions/", "governance/")
 PAGE = 100
+MAX_COMMITS = 250  # GitHub lists at most 250 commits of a PR
+MAX_FILES = 3000  # … and at most 3000 files
 
 
 @dataclass(frozen=True)
@@ -30,9 +36,10 @@ class Review:
     login: str
     state: str
     order: int  # submission order (GitHub's review id grows with time)
+    commit_id: str  # the commit the review was submitted on
 
 
-def proposers(commit_messages: list[str]) -> set[str]:
+def named_proposers(commit_messages: Iterable[str]) -> set[str]:
     """Logins named in ``Proposed-by`` trailers: lines of each message's last paragraph."""
     found: set[str] = set()
     for message in commit_messages:
@@ -41,26 +48,40 @@ def proposers(commit_messages: list[str]) -> set[str]:
     return found
 
 
-def approvers(reviews: list[Review]) -> set[str]:
-    latest: dict[str, str] = {}
+def approvers(reviews: Iterable[Review], head: str) -> set[str]:
+    latest: dict[str, Review] = {}
     for review in sorted(reviews, key=lambda r: r.order):
         if review.state in DECISIVE:
-            latest[review.login.lower()] = review.state
-    return {login for login, state in latest.items() if state == "APPROVED"}
+            latest[review.login.lower()] = review
+    return {login for login, r in latest.items() if r.state == "APPROVED" and r.commit_id == head}
 
 
-def verdict(author: str, commit_messages: list[str], reviews: list[Review]) -> tuple[bool, str]:
-    named = proposers(commit_messages)
-    approved = approvers(reviews)
-    if named:
-        others = approved - named
+def verdict(
+    author: str,
+    commit_messages: Sequence[str],
+    reviews: Sequence[Review],
+    *,
+    head: str,
+    paths: Sequence[str],
+    commit_logins: Sequence[str] = (),
+) -> tuple[bool, str]:
+    named = named_proposers(commit_messages)
+    is_bot = author.lower().endswith("[bot]")
+    if is_bot and not named:
+        return False, "a PR opened by a bot must name its proposer in a Proposed-by trailer"
+    proposers = named | {author.lower()} | {login.lower() for login in commit_logins}
+    approved = approvers(reviews, head)
+    others = approved - proposers
+    strict = bool(named) or is_bot or any(path.startswith(STRICT_PATHS) for path in paths)
+    if strict:
         if others:
             return True, f"approved by {', '.join(sorted(others))}, not a proposer"
-        return False, f"needs an approving review from someone other than the proposer ({', '.join(sorted(named))})"
-    author = author.lower()
-    if approved and approved <= {author}:
-        return False, f"the only approval is by the PR's author ({author})"
-    return True, "no proposer approval decides this PR"
+        return False, "needs an approving review of the head commit from someone other than its proposers " + (
+            f"({', '.join(sorted(proposers))})"
+        )
+    if approved and not others:
+        return False, f"the only approvals are by its proposers ({', '.join(sorted(approved))})"
+    return True, "no approval by a proposer alone decides this PR"
 
 
 def fetch_all(get: Callable[[str], Any], path: str) -> list[Any]:
@@ -76,10 +97,24 @@ def fetch_all(get: Callable[[str], Any], path: str) -> list[Any]:
 
 def check(get: Callable[[str], Any], repository: str, number: int) -> tuple[bool, str]:
     base = f"/repos/{repository}/pulls/{number}"
-    author = get(base)["user"]["login"]
-    messages = [c["commit"]["message"] for c in fetch_all(get, f"{base}/commits")]
-    reviews = [Review(r["user"]["login"], r["state"], r["id"]) for r in fetch_all(get, f"{base}/reviews") if r["user"]]
-    return verdict(author, messages, reviews)
+    pull = get(base)
+    commits = fetch_all(get, f"{base}/commits")
+    files = fetch_all(get, f"{base}/files")
+    if len(commits) >= MAX_COMMITS or len(files) >= MAX_FILES:
+        return False, f"the PR is too large to read whole ({MAX_COMMITS} commits or {MAX_FILES} files at most)"
+    reviews = [
+        Review(r["user"]["login"], r["state"], r["id"], r.get("commit_id") or "")
+        for r in fetch_all(get, f"{base}/reviews")
+        if r["user"]
+    ]
+    return verdict(
+        pull["user"]["login"],
+        [c["commit"]["message"] for c in commits],
+        reviews,
+        head=pull["head"]["sha"],
+        paths=[f["filename"] for f in files],
+        commit_logins=[c["author"]["login"] for c in commits if c.get("author")],
+    )
 
 
 def github(token: str) -> Callable[[str], Any]:  # pragma: no cover - the network edge, exercised in CI
