@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from m01.classifier import classifier_step
+from m01.classifier import call_digest, classifier_step
 from m01.envelope import is_wrapped
 from m01.fake_model import Call, Request, ScriptedModel, script
 from m01.policy import Decision, SpikePolicy
@@ -102,7 +102,7 @@ def test_an_unflagged_call_runs_without_a_person(workspace, tmp_path, build):
     assert record.extra["classifier_reason"] == "local temp file"
 
 
-def run_flagged(build, tmp_path: Path, answer: str):  # type: ignore[no-untyped-def]
+def run_flagged(build, tmp_path: Path, answer: str, *, echo_digest: bool = True):  # type: ignore[no-untyped-def]
     target = tmp_path / "made"
     classifier = ScriptedModel(verdict(True, "writes outside the worktree"))
     policy = smart_policy(classifier)
@@ -111,7 +111,11 @@ def run_flagged(build, tmp_path: Path, answer: str):  # type: ignore[no-untyped-
     assert paused.stop_reason == "interrupt"
     assert not target.exists()
     [interrupt] = paused.interrupts
-    agent([{"interruptResponse": {"interruptId": interrupt.id, "response": answer}}])
+    shown = interrupt.reason
+    assert shown["input"] == {"command": f"touch {target}"}  # the person sees the full call
+    assert shown["digest"] == call_digest("shell", shown["input"])
+    response = {"decision": answer, "digest": shown["digest"] if echo_digest else "0" * 16}
+    agent([{"interruptResponse": {"interruptId": interrupt.id, "response": response}}])
     return target, policy, classifier
 
 
@@ -140,3 +144,9 @@ def test_the_classifier_sees_only_the_call_inside_the_envelope(workspace, tmp_pa
     assert len(user_turns) == 1 and is_wrapped(user_turns[0].strip())
     assert '"shell"' in user_turns[0] and "touch" in user_turns[0]
     assert "CONVO-5d1e" not in request.text()
+
+
+def test_an_approval_for_another_call_is_refused(workspace, tmp_path, build):
+    target, policy, _ = run_flagged(build, tmp_path, "approve", echo_digest=False)
+    assert not target.exists()
+    assert not [r for r in policy.audit if r.tool == "shell"][0].allowed
