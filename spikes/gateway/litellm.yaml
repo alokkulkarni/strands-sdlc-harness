@@ -31,6 +31,14 @@ model_list:
     litellm_params:
       <<: *router
       model: anthropic/bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0
+  - model_name: harness/pin/claude-sonnet-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-sonnet-5-5
+  - model_name: harness/pin/claude-sonnet-4-6
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-sonnet-4-6
   # Direct Bedrock route, for comparison only (S-05 provider check without the router).
   - model_name: harness/direct-fast
     litellm_params:

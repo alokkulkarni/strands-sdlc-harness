@@ -81,16 +81,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 MODEL = re.compile(rb'"model"\s*:\s*"([^"]{1,200})"')
+SAFE = re.compile(r"[A-Za-z0-9._:/@-]{1,200}")
 
 
 def served_model(head: bytes) -> str | None:
-    """The served model from a JSON answer or the first stream event; None when it is not there."""
+    """The served model from a JSON answer or the first stream event; None when absent or not a plain model id."""
+    value: object = None
     try:
-        value = json.loads(head).get("model")
-        return str(value) if value else None
+        body = json.loads(head)
+        value = body.get("model") if isinstance(body, dict) else None
     except ValueError:
         found = MODEL.search(head)
-        return found.group(1).decode(errors="replace") if found else None
+        value = found.group(1).decode(errors="replace") if found else None
+    # Never echo provider text into a header unless it is a plain model id (no CR/LF, no header injection).
+    return value if isinstance(value, str) and SAFE.fullmatch(value) else None
 
 
 if __name__ == "__main__":
