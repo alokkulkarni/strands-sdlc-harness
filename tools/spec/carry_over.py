@@ -93,7 +93,7 @@ DISPOSITIONS: dict[str, tuple[str, str, str]] = {
     "NFR-005": (C, "v1", "`sdlc init` onboarding in under 10 minutes."),
     "NFR-006": (C, "v1", "Agent descriptions ≤300 characters; generated `AGENTS.md` ≤60 lines; detail lives in skills."),
     "NFR-007": (C, "v1", "Single source; compiled artefacts (policy bundle) marked and checked for drift."),
-    "NFR-008": (C, "v1", "Default unchanged; named exceptions: Anthropic API pins (D-29) and Claude Fable 5.2 through Bedrock's global profile, in pins and chains (D-30). A test over the router rules refuses any other non-EU model."),
+    "NFR-008": (C, "v1", "Default unchanged; named exceptions: Anthropic API pins (D-29) and Claude Fable 5.2 through Bedrock's global profile, in pins and chains (D-30). The `harness/bounded` models run in-Region in the source Region `eu-west-2` (D-41), within the default. A test over the router rules refuses any other non-EU model."),
     "NFR-009": (C, "v1", "Applies to the console too (REQ-CON-011)."),
 }
 
