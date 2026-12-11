@@ -57,7 +57,7 @@ def _git(repo: Path, *args: str) -> None:
 
 
 @pytest.fixture(scope="module")
-def container(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def worktree(tmp_path_factory: pytest.TempPathFactory) -> Path:
     worktree = tmp_path_factory.mktemp("s11") / "worktree"
     (worktree / "src/main/java/com/acme").mkdir(parents=True)
     (worktree / "src/main/java/com/acme/Orders.java").write_text(ORDERS)
@@ -66,12 +66,21 @@ def container(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     _git(worktree, "init", "-q", "-b", "main")
     _git(worktree, "add", "-A")
     _git(worktree, "-c", "user.name=m01", "-c", "user.email=m01@example.invalid", "commit", "-qm", "fixture")
+    return worktree
 
+
+def _start(worktree: Path, mount_mode: str = "") -> str:
     name = f"m01-s11-{uuid.uuid4().hex[:8]}"
     _docker(
         "run", "-d", "--name", name, "--network", "none", *HARDENED_FLAGS,
-        "-v", f"{worktree}:/workspace", "-w", "/workspace", IMAGE, "sleep", "infinity",
+        "-v", f"{worktree}:/workspace{mount_mode}", "-w", "/workspace", IMAGE, "sleep", "infinity",
     )  # fmt: skip
+    return name
+
+
+@pytest.fixture(scope="module")
+def container(worktree: Path) -> Iterator[str]:
+    name = _start(worktree)
     try:
         built = _docker("exec", "--user", RUN_USER, name, "node", "/opt/code-intel/extract.mjs", "/workspace")
         assert json.loads(built.stdout.strip().splitlines()[-1])["files"] >= 1, built.stdout
@@ -173,3 +182,16 @@ def test_a_killed_client_leaves_the_server_until_the_worker_kills_it(container):
     _docker("exec", "--user", RUN_USER, container, "sh", "-c", "kill -KILL -1", check=False)
     assert lingering, "expected the server to outlive its killed client (S-06 finding)"
     assert _servers(container) == []
+
+
+def test_a_reviewer_read_only_mount_serves_a_graph_built_earlier(container, worktree):
+    """A reviewer's worktree is mounted read-only (S-06), so the graph cannot be built there; one built
+    earlier in the run is enough for the server."""
+    reviewer = _start(worktree, ":ro")
+    try:
+        refused = _docker("exec", "--user", RUN_USER, reviewer, "node", "/opt/code-intel/extract.mjs", "/workspace", check=False)
+        [(err, found)] = _call(reviewer, [("search_symbols", {"query": "total"})])
+    finally:
+        _docker("rm", "-f", reviewer, check=False)
+    assert refused.returncode != 0
+    assert not err and "com.acme.Orders.total" in found
