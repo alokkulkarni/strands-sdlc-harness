@@ -57,6 +57,14 @@ def test_every_default_is_on_and_listed(workspace, build):
     assert plugin_types(agent) == DEFAULT_PLUGINS
 
 
+def test_the_corrected_configuration_swaps_only_the_environment_plugin(workspace, build):
+    # S-01 as corrected: builtin_plugins=[] names only the harness's built-in feature plugins ("environment"
+    # by default; "todos" is opt-in), so every other default stays on and DataEnvironment takes the one slot.
+    agent, _ = build(script(), plugins=[allow_all(), DataEnvironment()], builtin_plugins=[])
+    assert set(agent.tool_names) == DEFAULT_TOOLS
+    assert plugin_types(agent) == DEFAULT_PLUGINS - {"EnvironmentContext"} | {"SpikePolicy", "DataEnvironment"}
+
+
 def test_our_settings_pass_through_unchanged(workspace, worker_dir, build):
     sandbox = NotASandboxLocalEnvironment()
     policy = allow_all()

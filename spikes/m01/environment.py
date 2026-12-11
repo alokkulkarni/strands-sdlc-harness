@@ -5,7 +5,8 @@ The default plugin puts ``AGENTS.md`` inside a ``<system-reminder>``, outside an
 repository's own text would reach the model with the weight of a system reminder. This one keeps the
 reminder to facts the worker can vouch for (platform, working folder, date) and puts ``AGENTS.md`` in the
 envelope (SDD §9.6). Reads go through the agent's sandbox, as the default's do. Use it with
-``builtin_plugins=[]``.
+``builtin_plugins=[]``, which drops only the default ``environment`` plugin; every other default stays on
+(test_s01_factory checks the exact set).
 """
 
 from __future__ import annotations
