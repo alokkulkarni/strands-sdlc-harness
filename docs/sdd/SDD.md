@@ -1,6 +1,6 @@
 ---
 title: Software design document — strands-sdlc-harness
-status: v1.0 — frozen (F-001, M02, D-40)
+status: v1.1 — frozen (F-002, M03, D-46)
 date: 2026-12-11
 requirements: docs/requirements/requirements.md, docs/requirements/carry-over.md
 ---
@@ -648,7 +648,7 @@ REST under `/api/v1`, JSON bodies validated by the shared Pydantic models; event
 An editor sends a proposal; the API validates it with the loaders the runtime uses, renders the diff, creates a branch
 `config/<kind>-<slug>` with the **config App** (a GitHub App installed only on this repository), commits with the
 person as co-author and a `Proposed-by: <login>` trailer, and opens a PR. CI runs schema checks, compiles the policy
-bundle, runs the changed agents' evals, and runs the required `proposer-not-approver` check, which fails until someone
+bundle, runs the changed agents' evals, and runs the required `proposer-not-approver` check (on `pull_request`, D-44), which fails until someone
 other than the proposer approves. The check treats every PR that changes `definitions/` or `governance/` the same way,
 its proposers being its author, its commit authors and any `Proposed-by` login (D-37). CODEOWNERS names maintainers for definitions and platform-admins for
 `governance/models.yaml` and `governance/mcp-registry.yaml` (REQ-POL-008, REQ-CON-007…009). Squad file edits go the
@@ -667,7 +667,7 @@ records a manual keyboard and screen-reader pass (REQ-CON-011).
 
 ## 12. Models and the gateway
 
-Each alias in `governance/models.yaml` gets a `strands` binding (provider, gateway model name, region data). For each
+Each alias in `governance/models.yaml` has one `strands` binding, which names its task route (D-32, D-41). For each
 run the worker mints a gateway key limited to the agent's alias models, its MCP grants (so the gateway enforces MCP
 access per role, carried REQ-MCP-002/003 and REQ-SEC-005), and the run budget, and revokes it at run end
 (REQ-SEC-008; M01 S-14). The worker asks the key broker for each key (§10.1); it never holds the gateway admin key. The runtime builds the Strands model against the gateway with Strands' `LiteLLMModel` in proxy mode (M01
@@ -757,14 +757,14 @@ PR from `sdlc init`), **New change** (request, intent or Jira feature), **Docume
 
 | From sdlc-harness | To | How |
 |-------------------|----|-----|
-| `definitions/agents/**` | `definitions/agents/**` | copy; remove Claude Code and Copilot-only fields; rewrite bodies to the command map (REQ-RUN-014), then meet each agent's eval threshold |
+| `definitions/agents/**` | `definitions/agents/**` | copy verbatim (M03); remove Claude Code and Copilot-only fields and rewrite bodies to the command map (REQ-RUN-014, M06), then meet each agent's eval threshold (D-42) |
 | `definitions/skills/**` (63) | `definitions/skills/**` | copy; rewrite only skills that name `harness` or `gh` commands |
 | `definitions/profiles/*.yaml` | same | copy; drop plugin references |
 | `governance/*.yaml` | same | copy; add `strands` bindings; add `build-hosts.yaml` |
 | `packages/core` schemas | `sdlc_core` | JSON Schema → Pydantic; validate every fixture's files |
 | `packages/cli` state and gate logic | `sdlc_state`, `sdlc_cli`, `sdlc_tools` | port tests first, then code |
 | `packages/hooks-runtime` | `sdlc_policy` | port each hook's cases as tool-call cases, then the rule |
-| `packages/code-intel-mcp`, `packages/model-tasks-mcp` | `mcp/code-intel`, `mcp/model-tasks` | copy as is |
+| `packages/code-intel-mcp`, `packages/model-tasks-mcp` | `mcp/code-intel`, `mcp/model-tasks` | copy; `code-intel` with the five core helpers it imports vendored, built and tested in CI (D-43) |
 | `evals/**`, `fixtures/**` | same | copy; eval runner rewritten on Strands |
 | `docker/**` | `docker/**` | runner image, gateway, proxy and Compose kept (`carried/SH-04`, `carried/SH-08`); devcontainer and Copilot setup removed |
 | `packages/generator`, `plugins/**`, marketplace | — | not ported |

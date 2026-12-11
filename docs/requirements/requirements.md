@@ -1,6 +1,6 @@
 ---
 title: Requirements — strands-sdlc-harness
-status: v1.0 — frozen (F-001, M02, D-40)
+status: v1.1 — frozen (F-002, M03, D-46)
 source: owner decisions D-01…D-22 (clarifications-log.md); sdlc-harness requirements at commit 21adf8c
 ---
 
@@ -87,7 +87,7 @@ people branch protection and CODEOWNERS name (D-05).
 | REQ-STA-001 | M | Change state — clarifications, freeze records, plan DAG, claims, verdicts, gates, evidence, run records, audit — stays in schema-validated files under `.harness/` on the change's branches and the state branch, as in sdlc-harness (carried ADR-0003). | Deleting the API's cache loses nothing: the console rebuilds every view from git. |
 | REQ-STA-002 | M | Run-local state — Strands session snapshots, pending interrupts, offloaded tool results, worktrees of paused runs — lives on the run volume. It is never read by a gate and is deleted when the change PR merges into its base branch or the change is abandoned (D-16). | Gates pass and fail identically with the run volume removed; merging or abandoning a fixture change deletes its run state. |
 | REQ-STA-003 | M | Writes to change state go only through the state library (`sdlc_state`), as commits by the identity the requirement names; the API and the console never edit `.harness/` files directly. | Import rule and tests; a console answer to a clarification is a commit by the person. |
-| REQ-STA-004 | M | Every schema carried from sdlc-harness keeps its meaning; a change to a schema is an ADR and a version bump. | Pydantic models validate every sdlc-harness fixture's `.harness/` files. |
+| REQ-STA-004 | M | Every schema carried from sdlc-harness keeps its meaning; a change that breaks existing files is an ADR and a version bump, and an addition that keeps them valid is an ADR (D-45). | Pydantic models validate every sdlc-harness fixture's `.harness/` files. |
 | REQ-STA-005 | M | The run queue is derived from state, not kept beside it: ready nodes in `plan.json`, dispatch requests recorded by `dispatch_node`, and paused runs on the run volume. A restarted worker rebuilds its queue from them. | Restart the API and worker with queued, running and paused runs; every one is picked up again and none runs twice. |
 | REQ-STA-006 | M | Long-term memory is kept per repository and agent role in a durable store outside every repository (D-22). No gate reads it; its entries are data (REQ-POL-009); maintainers can list and delete entries in the console, and each deletion is audited. | A second run of the same agent role on the same repository sees the first run's memory; another repository or role does not; no memory file appears in a worktree; a deleted entry is gone from the next run. |
 

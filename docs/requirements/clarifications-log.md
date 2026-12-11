@@ -1,6 +1,6 @@
 ---
 title: Clarifications log
-status: v1.0 — frozen (F-001, M02, D-40)
+status: v1.1 — frozen (F-002, M03, D-46)
 ---
 
 # Clarifications log
@@ -67,6 +67,20 @@ The owner's answers of 2026-12-11. Where the author chose details (marked *autho
 | D-38 | The owner creates the config App from a checklist (*author's choice:* installed on this repository only, checklist written in M02, its private key stored only when M07 needs it). | — | SDD §11.3, plan/build-plan.md (M02, M07) |
 | D-39 | M02 enforces the import rule "`strands` only in `sdlc_runtime`" with import-linter. "`.harness/` writes only in `sdlc_state`" is enforced in M04 and "credentials only in `sdlc_worker` and `sdlc_api`" in M07, each when its code exists. | — | SDD §5, plan/build-plan.md (M02, M04, M07) |
 | D-40 | The first freeze record (F-001) freezes `requirements.md`, `carry-over.md`, `clarifications-log.md`, `SDD.md`, `command-map.md`, `docs/sdd/carried/` and every ADR, carried ones included; the ADRs become Accepted. `plan/build-plan.md` and the diagrams stay editable. | — | `docs/requirements/spec-freeze.json`, CLAUDE.md rule 5 |
+
+## Decisions for M03 (2026-12-11; D-41…D-46)
+
+The owner's answers of 2026-12-11 at the start of M03. Where the author chose details (marked *author's choice*), the
+owner can change them.
+
+| ID | Decision | Supersedes or excepts | Binds |
+|----|----------|-----------------------|-------|
+| D-41 | Each role alias's `strands` binding names a task route by the kind of work the role does (*author's choice* of the assignment): `harness/reasoning` for `orchestrator`, `spec`, `critic`, `validator`, `re-rules`, `migration`, `analyst`, `designer`, `security` and `release`; `harness/coding` for `coder` and `tester`; `harness/fast` for `re-mapper`, `documenter` and the bounded-task aliases `tasks/bulk-summarise`, `tasks/classify` and `tasks/extract` (no route serves their former Nova and Qwen models); `harness/policy-classifier` for the alias of that name (§12). The per-tool bindings (`claude-code`, `copilot-*`, `model-tasks`) are dropped and the register becomes version 2 (ADR-0009, D-45). | Completes D-32 | ADR-0009, REQ-MDL-001, SDD §12, plan M03 |
+| D-42 | M03 copies the carried agents verbatim and loads them against the carried agent schema. The Claude Code and Copilot-only fields (`executors`, `isolation`) are removed in M06 together with the prompt rewrite (REQ-RUN-014), which also gives the macOS need (today the `macos-host` executor) its own marker. | Times SDD §16's agent row | SDD §16, REQ-RUN-005, REQ-RUN-014, plan M03, M06 |
+| D-43 | `code-intel` is carried with the five helpers it imports from sdlc-harness's TypeScript core (`readYaml`, `validateSchema`, `composeBuilds`, `findDelivery`, `isRootCompose`) and the schema they need vendored into `mcp/code-intel`, so it builds alone; CI builds both MCP servers and runs their tests. | Excepts SDD §16's "copy as is" | SDD §16, plan M03 |
+| D-44 | `proposer-not-approver` runs on `pull_request`: GitHub blocks `pull_request_target` in public repositories by default (since 2026-12-02). The check script still comes from the base commit; the workflow file comes from the PR, so a person with write access could edit it or add a job of the same name, and the owner accepts that limit (`docs/setup/branch-protection.md`). The check's scope stays `definitions/` and `governance/`. | Completes D-37 | SDD §11.3, REQ-POL-008 |
+| D-45 | A schema change that breaks existing files is an ADR and a version bump; an addition that keeps every existing file valid (a new optional field, a new enum value such as `smart`, ADR-0011) is an ADR without a bump. The model register's new binding is breaking: `governance/models.yaml` becomes version 2 (ADR-0009). | Amends REQ-STA-004 | REQ-STA-004, ADR-0009, ADR-0011 |
+| D-46 | Freeze record F-002 supersedes F-001 over the same files, with D-41…D-45 applied. | — | `spec-freeze.json` |
 
 ## Proposals from the spec author (decided at the M00 review, see D-12, D-13)
 
