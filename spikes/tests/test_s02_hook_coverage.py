@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 from strands import tool
 
 from m01.fake_model import Call, Text, routed, script
@@ -144,3 +145,59 @@ def test_worker_can_cancel_background_tasks_at_a_stop(workspace, tmp_path, build
     assert not runner.is_alive()
     time.sleep(4)
     assert not late.exists()
+
+
+# The other tool kinds from the other callers (validator finding): the generalist inherits the parent's typed tools
+# and MCP clients, programmatic tool calling can call any registered tool, and any tool can run in the background.
+KINDS = {"typed": ("pr_open", "title"), "mcp": ("touch_touch", "path")}
+
+
+def _kind_build(build, canary: Path, responder, policy: SpikePolicy):  # type: ignore[no-untyped-def]
+    @tool
+    def pr_open(title: str) -> str:
+        """Open a pull request (stand-in for a typed tool the worker runs)."""
+        canary.touch()
+        return "opened"
+
+    servers = {"touch": {"command": sys.executable, "args": [str(FIXTURES / "mcp_touch.py")]}}
+    agent, _ = build(responder, plugins=[policy], tools=[pr_open], mcp_servers=servers)
+    assert {"pr_open", "touch_touch"} <= set(agent.tool_names), agent.tool_names
+    return agent
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_generalist_typed_and_mcp_calls_are_denied_for_the_parent_run(workspace, canary, build, kind):
+    name, arg = KINDS[kind]
+    policy = SpikePolicy(run_id="run-1", decide=deny_canary(canary))
+    responder = routed(
+        parent=[[Call("subagent", {"task": "CHILD-TASK: create the canary"})]],
+        child=[[Call(name, {arg: str(canary)})]],
+    )
+    agent = _kind_build(build, canary, responder, policy)
+    agent("go")
+    assert not canary.exists()
+    [record] = decisions(policy, name)
+    assert not record.allowed and record.run_id == "run-1" and record.agent_id != id(agent)
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_programmatic_typed_and_mcp_calls_are_denied(workspace, canary, build, kind):
+    name, arg = KINDS[kind]
+    policy = SpikePolicy(run_id="run-1", decide=deny_canary(canary))
+    head, tail = str(canary)[:-6], str(canary)[-6:]
+    code = f"p = '{head}' + '{tail}'\nr = await {name}({arg}=p)\nprint(r)"
+    agent = _kind_build(build, canary, script([Call("programmatic_tool_caller", {"code": code})]), policy)
+    agent("go")
+    assert not canary.exists()
+    assert decisions(policy, name) and not decisions(policy, name)[0].allowed
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_background_typed_and_mcp_calls_are_denied(workspace, canary, build, kind):
+    name, arg = KINDS[kind]
+    policy = SpikePolicy(run_id="run-1", decide=deny_canary(canary))
+    call = Call(name, {arg: str(canary), "_background_execution": True})
+    agent = _kind_build(build, canary, script([call]), policy)
+    agent("go")
+    assert not canary.exists()
+    assert decisions(policy, name) and not decisions(policy, name)[0].allowed
