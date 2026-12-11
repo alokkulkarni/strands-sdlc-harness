@@ -1,0 +1,13 @@
+[project]
+name = "sdlc-cli"
+version = "0.0.0"
+description = "The sdlc command."
+requires-python = "==3.12.*"
+dependencies = []
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sdlc_cli"]
