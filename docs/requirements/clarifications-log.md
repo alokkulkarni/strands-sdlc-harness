@@ -34,6 +34,7 @@ binds the requirements, the SDD and the ADRs; changing one needs a new entry tha
 | D-20 | Three profiles: lite and regulated pause risky tool calls for a person; a new **smart** profile lets Strands' risk classifier decide instead, with no human tool-call approvals (answers Q-08). GitHub reviews stay the approvals of record in every profile (D-05). | ADR-0011, REQ-POL-005, REQ-POL-010 |
 | D-21 | Public repositories have branch protection; private ones do not. For a private repository the harness enforces the gates itself (sdlc-harness's fallback), in the lite and smart profiles only; the regulated profile refuses it (answers Q-09). | ADR-0004, REQ-APR-005 |
 | D-22 | Long-term memory is kept per repository and agent role, in a durable store outside every repository; maintainers can view and delete entries in the console; no gate reads it. | ADR-0010, REQ-STA-006 |
+| D-23 | The smart profile keeps lite's gates, thresholds, merge policy and evidence; only who decides a risky tool call differs (Strands' risk classifier instead of a person). Answered in chat on 2026-12-11, during the D-12…D-22 work (PR #2). | ADR-0011, REQ-POL-010 |
 
 ## Proposals from the spec author (decided at the M00 review, see D-12, D-13)
 
