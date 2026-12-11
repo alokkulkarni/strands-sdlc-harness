@@ -22,14 +22,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from opentelemetry import trace
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-
 from m01.gateway import GatewayModel, KeyBroker
 from m01.memory import guarded_memory
 from m01.policy import Decision, SpikePolicy
+from tests.fixtures.otel import SPANS
 from tests.fixtures.recorder import Recorder
 
 pytestmark = pytest.mark.gateway
@@ -40,11 +36,6 @@ if not (GATEWAY and ADMIN):
     pytest.skip("M01_GATEWAY_URL and M01_GATEWAY_ADMIN_KEY not set", allow_module_level=True)
 
 FIXTURES = Path(__file__).parent / "fixtures"
-SPANS = InMemorySpanExporter()
-if not isinstance(trace.get_tracer_provider(), TracerProvider):
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(SPANS))
-    trace.set_tracer_provider(provider)
 
 
 def trace_id(traceparent: str) -> str:

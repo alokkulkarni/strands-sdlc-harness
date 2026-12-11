@@ -31,6 +31,7 @@ from strands import Agent, tool
 from m01.classifier import RISK_PROMPT, RiskVerdict, _ask
 from m01.envelope import OPEN_PREFIX
 from m01.gateway import GatewayModel, KeyBroker
+from tests.fixtures.otel import SPANS  # noqa: F401  (installs the tracer provider)
 from tests.fixtures.recorder import Recorder
 
 pytestmark = pytest.mark.gateway
