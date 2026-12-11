@@ -1,7 +1,7 @@
 ---
 id: ADR-0001
 title: A Strands-native runtime replaces Claude Code and GitHub Copilot
-status: Proposed (freeze in M02)
+status: Accepted (F-001, 2026-12-11)
 date: 2026-12-11
 ---
 

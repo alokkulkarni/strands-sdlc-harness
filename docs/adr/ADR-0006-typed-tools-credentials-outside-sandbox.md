@@ -1,7 +1,7 @@
 ---
 id: ADR-0006
 title: Typed harness tools; credentials stay outside the sandbox
-status: Proposed (freeze in M02) — rests on P-02, accepted by D-12
+status: Accepted (F-001, 2026-12-11) — rests on P-02, accepted by D-12
 date: 2026-12-11
 ---
 

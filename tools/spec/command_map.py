@@ -135,7 +135,7 @@ def main() -> None:
     out = [
         "---",
         "title: Command map — sdlc-harness agent shell commands and their replacements",
-        "status: Draft v0.1 — not frozen (freeze in M02)",
+        "status: v1.0 — frozen (F-001, M02, D-40)",
         f"source: sdlc-harness definitions/agents at commit {commit[:7]} (`bashAllow`)",
         "generator: tools/spec/command_map.py",
         "---",

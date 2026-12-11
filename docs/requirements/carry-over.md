@@ -1,6 +1,6 @@
 ---
 title: Requirements carried from sdlc-harness
-status: Draft v0.1 — not frozen (freeze in M02)
+status: v1.0 — frozen (F-001, M02, D-40)
 source: sdlc-harness docs/requirements/requirements.md at commit 21adf8c
 generator: tools/spec/carry_over.py (edit the dispositions there, then regenerate)
 ---

@@ -1,6 +1,6 @@
 ---
 title: Clarifications log
-status: Draft v0.1 — not frozen
+status: v1.0 — frozen (F-001, M02, D-40)
 ---
 
 # Clarifications log
@@ -38,7 +38,7 @@ binds the requirements, the SDD and the ADRs; changing one needs a new entry tha
 
 ## Decisions during the M01 spike (2026-12-11; D-24…D-36)
 
-D-23 is logged by PR #3 (`feature/spec-d23`), which is not merged yet; this table continues after it. The owner's
+D-23 is logged above (PR #3); this table continues after it. The owner's
 words are the decision. Where the author chose details (marked *author's choice*), the owner can change them.
 
 | ID | Decision | Supersedes or excepts | Binds |
@@ -56,6 +56,17 @@ words are the decision. Where the author chose details (marked *author's choice*
 | D-34 | S-01's SSH half and S-12 (the delivery sandbox), not run on the owner's machine, become entry spikes of M07 and M10. Until S-12 passes, the delivery check runs only in the product's own CI. | Amends M01's exit for those two questions | plan/build-plan.md, SDD §6.5, §6.9, REQ-RUN-005, REQ-RUN-016 |
 | D-35 | A change to a router task route's rule is proposed and gated by a PR from the repository, like a `models.yaml` change: the bound aliases' evals pass and a platform approver approves. | Extends D-32 | REQ-MDL-004, SDD §12 |
 | D-36 | A submodule is declared in the repository's `.gitmodules`. CLAUDE.md rule 17 stands unchanged: pins (`harness/pin/<model>`) are aliases. The edits the validator review applied for D-26 and D-32…D-34 are confirmed. | Completes D-26 | REQ-ORC-009, SDD §6.6 |
+
+## Decisions for M02 (2026-12-11; D-37…D-40)
+
+The owner's answers of 2026-12-11. Where the author chose details (marked *author's choice*), the owner can change them.
+
+| ID | Decision | Supersedes or excepts | Binds |
+|----|----------|-----------------------|-------|
+| D-37 | Branch protection on this repository's `main`: a PR is required, the CI gates and `proposer-not-approver` must pass, and the rules apply to admins (*author's choice:* no force-push or deletion). No approving review is required while the owner is the only maintainer, except that REQ-POL-008 stays strict: a PR that changes `definitions/` or `governance/`, and a config-App PR, needs an approving review from someone other than its proposer, which `proposer-not-approver` enforces. The required review rises to one on every PR when a second maintainer joins. | Excepts a required approving review on this repository's other PRs while it has one maintainer | plan/build-plan.md (M02), SDD §11.3, REQ-POL-008 |
+| D-38 | The owner creates the config App from a checklist (*author's choice:* installed on this repository only, checklist written in M02, its private key stored only when M07 needs it). | — | SDD §11.3, plan/build-plan.md (M02, M07) |
+| D-39 | M02 enforces the import rule "`strands` only in `sdlc_runtime`" with import-linter. "`.harness/` writes only in `sdlc_state`" is enforced in M04 and "credentials only in `sdlc_worker` and `sdlc_api`" in M07, each when its code exists. | — | SDD §5, plan/build-plan.md (M02, M04, M07) |
+| D-40 | The first freeze record (F-001) freezes `requirements.md`, `carry-over.md`, `clarifications-log.md`, `SDD.md`, `command-map.md`, `docs/sdd/carried/` and every ADR, carried ones included; the ADRs become Accepted. `plan/build-plan.md` and the diagrams stay editable. | — | `docs/requirements/spec-freeze.json`, CLAUDE.md rule 5 |
 
 ## Proposals from the spec author (decided at the M00 review, see D-12, D-13)
 

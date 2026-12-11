@@ -1,7 +1,7 @@
 ---
 id: ADR-0009
 title: Model aliases through the central gateway
-status: Proposed (freeze in M02)
+status: Accepted (F-001, 2026-12-11)
 date: 2026-12-11
 supersedes: sdlc-harness ADR-0004 (carried, reduced to one binding)
 ---

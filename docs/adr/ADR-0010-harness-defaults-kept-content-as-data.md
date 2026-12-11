@@ -1,7 +1,7 @@
 ---
 id: ADR-0010
 title: The Strands harness defaults stay on; web content and memory are data
-status: Proposed (freeze in M02)
+status: Accepted (F-001, 2026-12-11)
 date: 2026-12-11
 ---
 

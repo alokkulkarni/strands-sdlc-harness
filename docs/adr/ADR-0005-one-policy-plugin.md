@@ -1,7 +1,7 @@
 ---
 id: ADR-0005
 title: One policy plugin — Cedar for static permissions, Python rules for stateful ones
-status: Proposed (freeze in M02)
+status: Accepted (F-001, 2026-12-11)
 date: 2026-12-11
 ---
 

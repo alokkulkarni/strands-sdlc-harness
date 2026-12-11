@@ -10,7 +10,7 @@
         <mxCell id="title" value="&lt;b&gt;A01 · System context&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=22;fontColor=#222222;" vertex="1" parent="1">
           <mxGeometry x="30" y="20" width="1660" height="34" as="geometry" />
         </mxCell>
-        <mxCell id="subtitle" value="strands-sdlc-harness · design draft v0.1 · 2026-12-11 · C4 level 1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=13;fontColor=#555555;" vertex="1" parent="1">
+        <mxCell id="subtitle" value="strands-sdlc-harness · spec v1.0, frozen (F-001) · 2026-12-11 · C4 level 1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Helvetica;fontSize=13;fontColor=#555555;" vertex="1" parent="1">
           <mxGeometry x="30" y="56" width="1660" height="24" as="geometry" />
         </mxCell>
         <mxCell id="req" value="&lt;b&gt;Requester / developer&lt;/b&gt;&lt;br&gt;starts changes, answers questions" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFF2CC;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">

@@ -160,7 +160,7 @@ def main() -> None:
     out = [
         "---",
         "title: Requirements carried from sdlc-harness",
-        "status: Draft v0.1 — not frozen (freeze in M02)",
+        "status: v1.0 — frozen (F-001, M02, D-40)",
         f"source: sdlc-harness docs/requirements/requirements.md at commit {commit[:7]}",
         "generator: tools/spec/carry_over.py (edit the dispositions there, then regenerate)",
         "---",

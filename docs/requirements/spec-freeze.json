@@ -1,6 +1,55 @@
 {
   "version": 1,
-  "status": "not frozen",
-  "note": "The first freeze record is written in M02 after the owner approves the M00 spec and the M01 spike corrections.",
-  "records": []
+  "status": "frozen",
+  "note": "Files listed in the latest record are frozen (CLAUDE.md rule 5). A change needs a new record that supersedes the latest, approved in its PR.",
+  "records": [
+    {
+      "id": "F-001",
+      "date": "2026-12-11",
+      "milestone": "M02",
+      "decision": "D-40",
+      "supersedes": null,
+      "approval": "The owner's merge of the PR that adds this record",
+      "files": {
+        "docs/requirements/requirements.md": "d182261c14549db60c77fcdde29678a3c1a445a8eed6a39aeefc01dfb6663334",
+        "docs/requirements/carry-over.md": "51e86d1ac3acbff88696c03f2a46077879905045be02dcc00c5195f9a23766a5",
+        "docs/requirements/clarifications-log.md": "32171a8ec641a627cec9c70f04670e25e09b0eb61db4da92b129496112804022",
+        "docs/sdd/SDD.md": "f73ab99ae65955290262ff4c6b00fc2eba1c9a94ce25fdd7dc901df4ab3dfa96",
+        "docs/sdd/command-map.md": "8e4fe24e4dc7a0af7e4e3d939877d18dcf6b0c5252006f1ee1af85e944970d30",
+        "docs/sdd/carried/SH-01-agents-catalogue.md": "9f252e92cc154f9f29cc1e730f4539c1d7337288239dc5116a8ea3faa4516e54",
+        "docs/sdd/carried/SH-02-orchestration-and-state.md": "e27abf7b80e60d17a798928ea4851f3cd118480994bb9c9a29a539bb718bd4e6",
+        "docs/sdd/carried/SH-04-model-routing-and-gateway.md": "64b90d3b48e58dec237a75a976732f1d00dd7617d440bce4c14fc81518e5fa5e",
+        "docs/sdd/carried/SH-05-reverse-engineering.md": "a7469fe1703d57006f7c1249c932529c54d96767fd954d4a71216e4a995c91c6",
+        "docs/sdd/carried/SH-06-modernisation.md": "21399aea0bef877a28a41a8aa2a66c33363d4405f11cb9049a9c5b8732a5f6b3",
+        "docs/sdd/carried/SH-07-documentation-okf.md": "c36783a28768546ed4ba1e3db54bb4c273acceb462c58f471c005dfa5207d45e",
+        "docs/sdd/carried/SH-08-runtime-docker-ci.md": "cd61d9f69eb40d54692c80a17fa5a52a3192da638f31cb76e319ab651d8f4cc9",
+        "docs/sdd/carried/SH-10-governance-and-security.md": "6fc0fae7a7e275150a4283e8429f45af6ac9163ce1f07fd6145773fd48523e89",
+        "docs/sdd/carried/SH-11-testing-strategy.md": "d752572ed51b719675dfaf654cd8ab5dd6cb29c7854ab10d4eb805fcb7bb081d",
+        "docs/sdd/carried/SH-12-squads-and-features.md": "08010b6e314d70031676bc026af9b14f9b314e2b7a0f97666ddd1c24b82ee959",
+        "docs/sdd/carried/SH-13-mcp-registry-and-access.md": "7c54a4a05ed5678456fe2000fc462e507c0a74d997cdf87a3dc4b777abbf20ef",
+        "docs/adr/ADR-0001-strands-native-runtime.md": "625045d3910167cd671f20fbffd99de77b8db7e2d1d1ce7b7f4c062599536989",
+        "docs/adr/ADR-0002-python-backend-typescript-console.md": "df60d0e13a160de890368f32e1a430ca0a3e4b831a9411d691dfd9fd281adc7d",
+        "docs/adr/ADR-0003-files-as-state-run-local-state.md": "78944a6d84d316fd09b907fd3e74277d4d3e90d9b0db821cb84bc69d2d99ffaf",
+        "docs/adr/ADR-0004-github-reviews-are-approvals-of-record.md": "8cf54b7cc7f87dca94052faafafc57d92668254a880d26c6a769817c02ecf5a0",
+        "docs/adr/ADR-0005-one-policy-plugin.md": "3c4875b7fad3668d75f5fdd14f78bc9669044f4bd5dc0dcc04ed6d56cde869aa",
+        "docs/adr/ADR-0006-typed-tools-credentials-outside-sandbox.md": "8c8c195fe56c2b8412c58cd5a19c480be655a9f09997355faa12bd192509ea8b",
+        "docs/adr/ADR-0007-one-container-per-run.md": "49c3a28c3a088515021ef2b0204d79bf5cb86c70d4d8d430e9fb9232cb97bbb2",
+        "docs/adr/ADR-0008-definitions-at-runtime-edits-as-prs.md": "453fadf11f83116e45e835079ad5a8c8911e4eaf28fff240150257fac28adb52",
+        "docs/adr/ADR-0009-model-aliases-through-gateway.md": "1027295448b6a622d5d750c0d56775fc9b16a75cbfb8aa7eb083d9381bd63c9b",
+        "docs/adr/ADR-0010-harness-defaults-kept-content-as-data.md": "1dfadd1f6b921ee1774cda5f63c3b030025edf639c13047cb15ffefb44b2545f",
+        "docs/adr/ADR-0011-lite-regulated-and-smart-profiles.md": "2559de745aedc4ad593c0d3d54be6f38fe00c85a85a4b420e5cccc59d2f4de8c",
+        "docs/adr/carried/SH-ADR-0005-critic-as-gate.md": "d9358c0416ed75c450818d8e03b98ea998c8340a369c828b65d9eeebd0e61643",
+        "docs/adr/carried/SH-ADR-0007-okf-documentation.md": "ddcebba5f9f7fd1a8647e38cdc84b9a3e5d681ade332bb9a0fac25bd692b165c",
+        "docs/adr/carried/SH-ADR-0008-deterministic-first-reverse-engineering.md": "d9cad08186cb209c9ab47d740bd5033bf4a50f09ffe82251745a334ec3c77982",
+        "docs/adr/carried/SH-ADR-0009-migrate-through-intent.md": "f95857ee258cb5a81fd4129d33952f41c20999b1a85451dc7219acf6ae3db851",
+        "docs/adr/carried/SH-ADR-0010-docker-single-runner-image.md": "b5e96be5db814d75b734efbbf40e1edbe865eb926e4c64daac427707b9ae50df",
+        "docs/adr/carried/SH-ADR-0011-lite-and-regulated-profiles.md": "6e4bf5be1575ec228294fb7c579e9cbac1155485a8726ecdbdfce95edf2b6050",
+        "docs/adr/carried/SH-ADR-0013-all-agent-squads-and-jira-features.md": "4604be6b56cbe539c3639ff7cf4b6af9dd2b6c1558afd3a6ac6bcdc77bad46ec",
+        "docs/adr/carried/SH-ADR-0014-mcp-registry-and-gateway-access.md": "519177aba9b6374c321d65c0cdac9577262c3e412edd08a2bfacaf62faedf3d4",
+        "docs/adr/carried/SH-ADR-0015-artifact-chain-and-conformance-register.md": "6c2421f54ea818ab5ae6ee2b3d3054284636964ad84d356f973a4508886f9142",
+        "docs/adr/carried/SH-ADR-0017-one-trace-per-change-and-content-policy.md": "ed2cc1908b555c3744483d5e19adc4382606307d31aa12b6b8d623eda19048c3",
+        "docs/adr/carried/SH-ADR-0018-three-level-branching.md": "5a889634e119bc9159cc64a24fe7bda3afdc12ce40c63cd1ca401ff30180d5ae"
+      }
+    }
+  ]
 }

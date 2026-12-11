@@ -18,7 +18,7 @@ drawio.PALETTE.update({
 })
 drawio.GROUP_FILL.update({"strands": "#FEF9F3", "console": "#FAF5FC"})
 
-SUB = "strands-sdlc-harness · design draft v0.1 · 2026-12-11"
+SUB = "strands-sdlc-harness · spec v1.0, frozen (F-001) · 2026-12-11"
 
 
 def a01_system_context() -> Diagram:

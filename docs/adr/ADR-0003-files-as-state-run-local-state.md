@@ -1,7 +1,7 @@
 ---
 id: ADR-0003
 title: Files under .harness/ stay the change state; run-local state lives on the run volume; memory has its own store
-status: Proposed (freeze in M02)
+status: Accepted (F-001, 2026-12-11)
 date: 2026-12-11
 supersedes: sdlc-harness ADR-0003 (carried with this addition)
 ---

@@ -1,6 +1,6 @@
 ---
 title: SDD 11 — Testing strategy for the harness itself
-status: Carried from sdlc-harness, where it was frozen; here a draft until the M02 freeze
+status: Carried from sdlc-harness, where it was frozen; frozen here by F-001 (M02, D-40)
 ---
 
 > **Carried from sdlc-harness** (commit `21adf8c`). Binding here as adapted by `docs/requirements/carry-over.md` and `docs/sdd/SDD.md`. Parts that depend on Claude Code, GitHub Copilot, plugins, generated files or hooks are superseded by SDD §6–§9 and ADR-0001, ADR-0005, ADR-0006; `harness <command>` reads `sdlc <command>`. Links to diagrams and other files in the text point into sdlc-harness.
