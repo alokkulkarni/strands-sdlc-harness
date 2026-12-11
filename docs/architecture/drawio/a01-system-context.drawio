@@ -46,7 +46,7 @@
         <mxCell id="fig" value="&lt;b&gt;Figma&lt;/b&gt;&lt;br&gt;design context and frames" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="1360" y="550" width="320" height="68" as="geometry" />
         </mxCell>
-        <mxCell id="mac" value="&lt;b&gt;macOS build host&lt;/b&gt;&lt;br&gt;Swift and iOS builds (later)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="mac" value="&lt;b&gt;macOS build host&lt;/b&gt;&lt;br&gt;Swift and iOS builds (v1)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="1360" y="650" width="320" height="68" as="geometry" />
         </mxCell>
         <mxCell id="gw" value="&lt;b&gt;Gateway&lt;/b&gt; (LiteLLM) — models and MCP&lt;br&gt;keys · budgets · audit · region pinning · kill switch" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#D4F1F4;strokeColor=#0E7C86;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">

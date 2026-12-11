@@ -1,7 +1,7 @@
 ---
 id: ADR-0006
 title: Typed harness tools; credentials stay outside the sandbox
-status: Proposed (freeze in M02) — rests on P-02 (proposed)
+status: Proposed (freeze in M02) — rests on P-02, accepted by D-12
 date: 2026-12-11
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-11
 ## Context
 In sdlc-harness, agents ran `git`, `gh` and `harness` through the shell with the person's or the runner's
 credentials, and the hooks parsed command lines to police them (with documented residual risk from wrappers,
-aliases and scripts). With our own runtime, those operations can be tools.
+aliases and scripts). With our own runtime, those operations can be tools. The owner accepted this as P-02 (D-12).
 
 ## Decision
 - Plan, gate, git-write, pull-request, release and dispatch operations are typed tools (`sdlc_tools`) that the
@@ -24,8 +24,12 @@ aliases and scripts). With our own runtime, those operations can be tools.
 - Typed tools that change something outside the run carry an operation key, so a resumed run never repeats them
   (REQ-RUN-015).
 - Jira and other services are MCP servers reached through the gateway, which holds their credentials.
+- The same boundary holds on the macOS build host (SDD §6.5): the worker holds the SSH key, and the host gets a
+  worktree copy and a read-only git directory copy, never a credential.
+- In a multi-repository change (SDD §6.10) the typed tools take the node's repository from the plan; no new tool is
+  needed.
 
 ## Consequences
 - No credential can be printed, copied or misused from inside a run (REQ-RUN-007).
-- Policy reads typed arguments (branch, paths, PR number) instead of parsing shell lines.
+- Policy reads typed arguments (branch, paths, PR number, repository) instead of parsing shell lines.
 - Each typed tool needs its own tests and schema; the tool set is small and versioned.
