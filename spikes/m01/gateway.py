@@ -5,6 +5,12 @@
 from the span current at that moment (Strands makes the model-invoke span current), and the run and agent ids
 become spend tags through the gateway's ``extra_spend_tag_headers``.
 
+Each call's response headers reach the model through LiteLLM's success logging, so ``served`` says which model
+served it (S-19: the signer's ``x-harness-served-model``; else LiteLLM's deployment). LiteLLM's per-call
+``callbacks`` argument is not per call (it joins a process-wide list, capped at 30, never removed), so one logger is
+registered once and routes each event by the call's ``x-harness-call-id`` header. Logging runs after Strands'
+``AfterModelCallEvent``: callers wait for it (``wait_served``) and never assume it has arrived.
+
 ``KeyBroker`` is the M01 stand-in for SDD §12's key broker: it holds the gateway's admin key and mints and
 revokes per-run keys with models, MCP tools and a budget (LiteLLM's ``/key/*`` and ``/v1/mcp/server`` APIs).
 """
@@ -12,13 +18,64 @@ revokes per-run keys with models, MCP tools and a budget (LiteLLM's ``/key/*`` a
 from __future__ import annotations
 
 import json
+import threading
 import urllib.error
 import urllib.request
 import uuid
+import weakref
+from dataclasses import dataclass
 from typing import Any
 
+import litellm
+from litellm.integrations.custom_logger import CustomLogger
 from opentelemetry import propagate
 from strands.models.litellm import LiteLLMModel
+
+_HEADER = "llm_provider-"  # LiteLLM's prefix for the gateway's response headers
+
+
+@dataclass(frozen=True)
+class Served:
+    alias: str | None  # the model group the agent named
+    model: str | None  # the model that answered
+    provider: str | None  # bedrock | anthropic on the router path; None elsewhere
+
+
+class _ServedRouter(CustomLogger):
+    """The one process-wide logger: hands each call's served model to the GatewayModel that made the call."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._waiting: weakref.WeakValueDictionary[str, GatewayModel] = weakref.WeakValueDictionary()
+        self._lock = threading.Lock()
+
+    def expect(self, call_id: str, model: GatewayModel) -> None:
+        with self._lock:
+            self._waiting[call_id] = model
+
+    async def async_log_success_event(self, kwargs: Any, response_obj: Any, start_time: Any, end_time: Any) -> None:
+        sent = (kwargs.get("additional_args") or {}).get("headers") or {}
+        with self._lock:
+            model = self._waiting.pop(sent.get("x-harness-call-id", ""), None)
+        if model is None:
+            return
+        headers = (getattr(response_obj, "_hidden_params", None) or {}).get("additional_headers") or {}
+        model._record_served(Served(
+            alias=headers.get(f"{_HEADER}x-litellm-model-group"),
+            model=headers.get(f"{_HEADER}x-harness-served-model") or headers.get(f"{_HEADER}x-litellm-model-name"),
+            provider=headers.get(f"{_HEADER}x-harness-served-provider"),
+        ))  # fmt: skip
+
+
+_ROUTER: _ServedRouter | None = None
+
+
+def _router() -> _ServedRouter:
+    global _ROUTER
+    if _ROUTER is None:
+        _ROUTER = _ServedRouter()
+        litellm.logging_callback_manager.add_litellm_async_success_callback(_ROUTER)
+    return _ROUTER
 
 
 class GatewayModel(LiteLLMModel):
@@ -26,6 +83,9 @@ class GatewayModel(LiteLLMModel):
         self, alias: str, *, base_url: str, key: str, run_id: str, agent_id: str, max_tokens: int = 400
     ) -> None:
         self._tags = {"x-harness-run-id": run_id, "x-harness-agent-id": agent_id}
+        self.served: Served | None = None
+        self._served_event = threading.Event()
+        self._router = _router()
         super().__init__(
             client_args={"api_base": base_url, "api_key": key, "use_litellm_proxy": True},
             model_id=alias,
@@ -35,13 +95,25 @@ class GatewayModel(LiteLLMModel):
     @property  # type: ignore[override]
     def client_args(self) -> dict[str, Any]:
         """Read by every ``litellm.acompletion`` call, so the headers belong to that call's context."""
-        headers = dict(self._tags)
+        headers = {**self._tags, "x-harness-call-id": uuid.uuid4().hex}
         propagate.inject(headers)
+        self._served_event.clear()
+        self._router.expect(headers["x-harness-call-id"], self)
         return {**self._client_args, "extra_headers": headers}
 
     @client_args.setter
     def client_args(self, value: dict[str, Any]) -> None:
         self._client_args = dict(value)
+
+
+    def _record_served(self, served: Served) -> None:
+        self.served = served
+        self._served_event.set()
+
+    def wait_served(self, timeout: float) -> Served | None:
+        """The last call's ``Served``, waiting up to ``timeout`` seconds for its logging to run."""
+        self._served_event.wait(timeout)
+        return self.served
 
 
 class KeyBroker:
