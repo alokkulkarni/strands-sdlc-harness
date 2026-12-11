@@ -16,8 +16,13 @@ again (``git add -- sub``, or ``add -A``) makes git spawn ``git status`` inside 
 ``GIT_DIR=.git``; that child reads the planted config and runs its clean filter, whatever ``-c``
 settings the worker passes (``diff.ignoreSubmodules=all`` covers status, diff and commit, not add).
 ``run_git`` therefore refuses to run while the index (in the worker's git dir, read-only to the
-sandbox, so no race) holds a gitlink, and refuses ``add`` of a path holding a nested ``.git``. Cost: a
-repository with submodules cannot be worked on (owner's call).
+sandbox, so no race) holds an undeclared gitlink, and refuses ``add`` of a path holding a nested ``.git``.
+
+Submodules (D-26, the owner allows them in v1): a submodule declared by the trusted base is registered by
+the worker, which keeps its git directory under the worker's own (``modules/<path>``) and marks its
+gitlink ``skip-worktree`` in the index, so the parent's git never enters the folder. A change inside it is
+committed by the worker through the same boundary (its own git dir, the folder as the work tree), and the
+parent's gitlink is moved by plumbing. A nested ``.git`` that appears during the run is still refused.
 """
 
 from __future__ import annotations
@@ -36,7 +41,9 @@ from m01.gitboundary import (
     GitBoundaryError,
     init_git_dir,
     invocation,
+    commit_submodule,
     nested_git,
+    register_submodule,
     run_git,
 )
 
@@ -532,7 +539,7 @@ def test_run_git_refuses_to_stage_an_embedded_repository(lab: Lab) -> None:
 
 
 def test_run_git_refuses_once_a_gitlink_is_in_the_index(lab: Lab) -> None:
-    """A gitlink staged by a race with the add check, or carried by a clone with submodules."""
+    """An undeclared gitlink: staged by a race with the add check (declared submodules: D-26 tests)."""
     plant_embedded_repo(lab)
     with tempfile.TemporaryDirectory() as scratch:
         command, env = invocation(["add", "--", "sub"], git_dir=lab.git_dir, work_tree=lab.work_tree,
@@ -568,3 +575,86 @@ def test_nested_git_check_ignores_the_root_and_catches_any_case(tmp_path: Path) 
     assert nested_git(tmp_path) == [tmp_path / "a" / "b" / ".GIT"]
     assert nested_git(tmp_path, tmp_path / "a" / "b") == [tmp_path / "a" / "b" / ".GIT"]
     assert nested_git(tmp_path, tmp_path / "a" / "b" / ".GIT") == [tmp_path / "a" / "b" / ".GIT"]
+
+
+# ---------------------------------------------------------------------------------------------
+# D-26: declared submodules work, and git still never runs anything from the worktree.
+# ---------------------------------------------------------------------------------------------
+
+
+def declared_submodule(lab: Lab) -> Path:
+    """A submodule the trusted base declares (its source is outside the worktree, as the worker would
+    fetch it), registered by the worker; then the agent plants a repository with a clean filter in its
+    folder, exactly as ``plant_embedded_repo`` does for an undeclared one."""
+    source = lab.root / "sub-source"
+    source.mkdir()
+    lab.plant_repo(source)
+    (source / "f").write_text("s\n")
+    assert lab.plain("add", "f", cwd=source).returncode == 0
+    assert lab.plain("commit", "-qm", "s", cwd=source).returncode == 0
+    register_submodule(lab.git_dir, lab.work_tree, "sub", source=source / ".git")
+    lab.ok("commit", "-q", "-m", "add submodule sub")
+    sub = lab.work_tree / "sub"
+    assert (sub / "f").read_text() == "s\n"
+    os.utime(sub / "f", (FUTURE, FUTURE))
+    planted = lab.plant_repo(sub)  # the agent's own repo in the submodule's folder
+    assert lab.plain("add", "f", cwd=sub).returncode == 0
+    assert lab.plain("commit", "-qm", "s", cwd=sub).returncode == 0
+    lab.plant_config(planted, ("filter.ev.clean", str(lab.evil("submodule-clean", "cat"))))
+    (sub / ".gitattributes").write_text("f filter=ev\n")
+    return sub
+
+
+def gitlink(lab: Lab, path: str) -> str:
+    entries = [e for e in lab.ok("ls-files", "--stage", "-z").split("\0") if e.endswith(f"\t{path}")]
+    assert entries and entries[0].startswith("160000 ")
+    return entries[0].split()[1]
+
+
+def test_a_declared_submodule_keeps_git_out_of_its_folder(lab: Lab) -> None:
+    """The control is test_embedded_repository_below_the_root_runs_its_filter_despite_the_settings:
+    the same plant and the same re-staging fire the filter when the gitlink is not declared."""
+    declared_submodule(lab)
+    before = gitlink(lab, "sub")
+    with tempfile.TemporaryDirectory() as scratch:
+        for _ in range(2):  # the control's re-staging, straight through git with the worker's settings
+            command, env = invocation(["add", "--", "sub"], git_dir=lab.git_dir, work_tree=lab.work_tree,
+                                      empty_dir=Path(scratch))
+            subprocess.run(command, env=env, cwd=lab.work_tree, capture_output=True, check=False)
+    with pytest.raises(GitBoundaryError, match="declared submodule"):
+        lab.git("add", "--", "sub")
+    (lab.work_tree / "README.md").write_text("# product, changed\n")
+    lab.ok("add", "-A")
+    lab.ok("status")
+    lab.ok("diff", "HEAD")
+    lab.ok("commit", "-q", "-m", "parent change")
+    assert gitlink(lab, "sub") == before
+    assert lab.fired() == []
+
+
+def test_a_change_inside_a_declared_submodule_is_committed_by_the_worker(lab: Lab) -> None:
+    sub = declared_submodule(lab)
+    before = gitlink(lab, "sub")
+    (sub / "f").write_text("changed by the agent\n")
+    (sub / "g").write_text("new file\n")
+    commit_submodule(lab.git_dir, lab.work_tree, "sub", message="change in sub")
+    after = gitlink(lab, "sub")
+    assert after != before
+    lab.ok("commit", "-q", "-m", "move sub")
+    modules = lab.git_dir / "modules" / "sub"
+    shown = lab.plain(f"--git-dir={modules}", "show", "--name-only", "--format=%s", after).stdout
+    assert "change in sub" in shown and "g" in shown.split()
+    assert lab.ok("ls-tree", "HEAD", "sub").split()[2] == after
+    assert lab.fired() == []
+    assert no_commits(lab, sub / ".git") is False  # the agent's planted repo is untouched, not used
+    assert "change in sub" not in lab.plain("log", "--format=%s", cwd=sub).stdout
+
+
+def test_a_nested_repository_inside_a_declared_submodule_is_still_refused(lab: Lab) -> None:
+    sub = declared_submodule(lab)
+    inner = sub / "inner"
+    inner.mkdir()
+    lab.plant_repo(inner)
+    with pytest.raises(GitBoundaryError, match="nested git repository"):
+        commit_submodule(lab.git_dir, lab.work_tree, "sub", message="x")
+    assert lab.fired() == []
