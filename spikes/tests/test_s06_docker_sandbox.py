@@ -130,9 +130,12 @@ def test_the_container_is_gone_after_the_run(tmp_path):
     ).stdout
 
 
-def test_cancelling_a_run_stops_its_processes_in_the_container(run, build):
+@pytest.mark.parametrize("worker_stops", [True, False], ids=["worker-stops", "control-agent-cancel-only"])
+def test_cancelling_a_run_stops_its_processes_in_the_container(run, build, worker_stops):
     import threading
 
+    late = run.worktree / "late"
+    late.unlink(missing_ok=True)
     policy = allow_all()
     call = Call("shell", {"command": "sleep 4 && touch /workspace/late", "_background_execution": True})
     agent, _ = build(script([call]), plugins=[policy], sandbox=run.sandbox)
@@ -140,7 +143,9 @@ def test_cancelling_a_run_stops_its_processes_in_the_container(run, build):
     runner.start()
     time.sleep(1.5)
     agent.cancel(cancel_background_tasks=True)
-    run.stop_processes()  # the worker's part: docker exec cancel only kills the local client
+    if worker_stops:
+        run.stop_processes()  # the worker's part: docker exec cancel only kills the local client
     runner.join(timeout=10)
     time.sleep(4)
-    assert not (run.worktree / "late").exists()
+    # The control shows the setup can fail: the agent's cancel alone leaves the process running in the container.
+    assert late.exists() is not worker_stops
