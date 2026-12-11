@@ -63,6 +63,7 @@ def worktree(tmp_path_factory: pytest.TempPathFactory) -> Path:
     (worktree / "src/main/java/com/acme/Orders.java").write_text(ORDERS)
     (worktree / ".env").write_text("DB_PASSWORD=placeholder-not-a-secret\n")
     (worktree / "outside.txt").symlink_to("/etc/passwd")  # planted: inside the worktree, points out of it
+    (worktree / "src/main/java/com/acme/Leak.java").symlink_to("/tmp/Leak.java")  # source outside, in the tmpfs
     _git(worktree, "init", "-q", "-b", "main")
     _git(worktree, "add", "-A")
     _git(worktree, "-c", "user.name=m01", "-c", "user.email=m01@example.invalid", "commit", "-qm", "fixture")
@@ -82,11 +83,15 @@ def _start(worktree: Path, mount_mode: str = "") -> str:
 def container(worktree: Path) -> Iterator[str]:
     name = _start(worktree)
     try:
+        _docker("exec", "--user", RUN_USER, name, "sh", "-c", f"printf '%s' '{LEAK}' > /tmp/Leak.java")
         built = _docker("exec", "--user", RUN_USER, name, "node", "/opt/code-intel/extract.mjs", "/workspace")
         assert json.loads(built.stdout.strip().splitlines()[-1])["files"] >= 1, built.stdout
         yield name
     finally:
         _docker("rm", "-f", name, check=False)
+
+
+LEAK = "package com.acme; public class Leak { public int leakedOutsideMethod() { return 7; } }"
 
 
 def _call(name: str, calls: list[tuple[str, dict[str, object]]]) -> list[tuple[bool, str]]:
@@ -195,3 +200,11 @@ def test_a_reviewer_read_only_mount_serves_a_graph_built_earlier(container, work
         _docker("rm", "-f", reviewer, check=False)
     assert refused.returncode != 0
     assert not err and "com.acme.Orders.total" in found
+
+
+def test_the_graph_does_not_index_a_symlinked_source_outside_the_worktree(container):
+    """The query tools answer from the graph, so the graph must not hold what a planted link points at."""
+    readable = _docker("exec", "--user", RUN_USER, container, "cat", "/workspace/src/main/java/com/acme/Leak.java")
+    [(_, found)] = _call(container, [("search_symbols", {"query": "leakedOutsideMethod"})])
+    assert "leakedOutsideMethod" in readable.stdout  # control: the link resolves for the run user
+    assert json.loads(found)["results"] == [], found
