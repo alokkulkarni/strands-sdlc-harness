@@ -1,20 +1,38 @@
 # Aliases the agents name (harness/<alias>, CLAUDE.md rule 17). Smallest model, Bedrock eu-west-2.
 model_list:
+  # D-27: task aliases go to the AgentCore model router, whose rules pick the model (Anthropic Messages
+  # dialect; the router translates to Bedrock InvokeModel). Prices are SPIKE PLACEHOLDERS so budgets bite;
+  # the model register (M06) supplies real ones. LiteLLM cannot price an alias it does not know.
   - model_name: harness/fast
+    litellm_params: &router
+      model: anthropic/harness-fast
+      api_base: http://agentcore-signer:8080/inference
+      api_key: signer-replaces-this
+      max_tokens: 400
+      input_cost_per_token: 0.000001
+      output_cost_per_token: 0.000005
+  - model_name: harness/policy-classifier
+    litellm_params:
+      <<: *router
+      model: anthropic/harness-policy-classifier
+      max_tokens: 300
+  - model_name: harness/reasoning
+    litellm_params:
+      <<: *router
+      model: anthropic/harness-reasoning
+      input_cost_per_token: 0.000003
+      output_cost_per_token: 0.000015
+  # D-28: pins address one model on the router's target directly (no routing rule applies).
+  - model_name: harness/pin/claude-haiku-5-5
+    litellm_params:
+      <<: *router
+      model: anthropic/bedrock/eu.anthropic.claude-haiku-5-5
+  # Direct Bedrock route, for comparison only (S-05 provider check without the router).
+  - model_name: harness/direct-fast
     litellm_params:
       model: bedrock/eu.anthropic.claude-haiku-5-5
       aws_region_name: eu-west-2
       max_tokens: 400
-  - model_name: harness/policy-classifier
-    litellm_params:
-      model: bedrock/eu.anthropic.claude-haiku-5-5
-      aws_region_name: eu-west-2
-      max_tokens: 300
-  - model_name: harness/other
-    litellm_params:
-      model: bedrock/eu.anthropic.claude-haiku-5-5
-      aws_region_name: eu-west-2
-      max_tokens: 50
   # Offline routes: LiteLLM answers itself (mock_response), no provider call, a set price so budgets bite.
   - model_name: harness/mock
     litellm_params:

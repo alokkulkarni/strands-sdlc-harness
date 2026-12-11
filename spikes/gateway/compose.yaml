@@ -21,13 +21,31 @@ services:
       OTEL_SERVICE_NAME: m01-gateway
     ports: ["127.0.0.1:4000:4000"]
     extra_hosts: ["host.docker.internal:host-gateway"]
-    networks: [outbound, db]
+    networks: [outbound, db, router]
     depends_on:
       gateway-db: { condition: service_healthy }
+      agentcore-signer: { condition: service_started }
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=5)"]
       interval: 5s
       retries: 60
+
+  # D-27: SigV4 hop to the Bedrock AgentCore Gateway (model router). Same pinned image (it has botocore);
+  # reachable only from the gateway on the internal `router` network.
+  agentcore-signer:
+    image: ghcr.io/berriai/litellm:v1.104.3@sha256:c1909418aea76c798222f701ccd27a1b963d8cf713f797fa072fd222a6a774a4
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["python3", "-u", "/app/signer.py"]
+    volumes:
+      - ./agentcore_signer.py:/app/signer.py:ro
+      - ${M01_AWS_CREDENTIALS_FILE:?}:/aws/credentials:ro
+    environment:
+      AGENTCORE_GATEWAY_URL: ${M01_AGENTCORE_GATEWAY_URL:?}
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      AWS_PROFILE: sdlc-harness-dev
+      AWS_REGION: eu-west-2
+    networks: [outbound, router]
 
   gateway-db:
     image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
@@ -44,4 +62,6 @@ services:
 networks:
   outbound: {}
   db:
+    internal: true
+  router:
     internal: true

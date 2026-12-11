@@ -19,5 +19,5 @@ creds="$dir/credentials"
 awk '/^\[/{keep=($0=="[sdlc-harness-dev]")} keep' "$HOME/.aws/credentials" > "$creds"   # 0600 by umask
 grep -q '^\[sdlc-harness-dev\]' "$creds" || { echo "profile sdlc-harness-dev not found" >&2; rm -rf "$dir"; exit 1; }
 sed -i.bak "s#^M01_AWS_CREDENTIALS_FILE=.*#M01_AWS_CREDENTIALS_FILE=$creds#" .env && rm -f .env.bak
-docker compose up -d --wait --force-recreate gateway
+docker compose up -d --wait --force-recreate gateway agentcore-signer
 echo "gateway up on http://127.0.0.1:4000 (master key in spikes/gateway/.env)"
