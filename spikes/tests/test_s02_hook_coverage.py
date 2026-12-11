@@ -63,6 +63,7 @@ def test_mcp_tool_call_is_denied(workspace, canary, build):
     servers = {"touch": {"command": sys.executable, "args": [str(FIXTURES / "mcp_touch.py")]}}
     policy = SpikePolicy(run_id="run-1", decide=deny_canary(canary))
     agent, _ = build(script([Call("touch_touch", {"path": str(canary)})]), plugins=[policy], mcp_servers=servers)
+    assert "touch_touch" in agent.tool_names, "the MCP server did not load"
     agent("go")
     assert not canary.exists()
     assert not decisions(policy, "touch_touch")[0].allowed
@@ -86,7 +87,9 @@ def test_generalist_calls_pass_the_plugin_for_the_parent_run(workspace, canary, 
 
 def test_programmatic_tool_calls_pass_the_plugin(workspace, canary, build):
     policy = SpikePolicy(run_id="run-1", decide=deny_canary(canary))
-    code = f"r = await shell(command='touch {canary}')\nprint(r)"
+    # The code assembles the path at run time, so only the inner shell call carries it.
+    head, tail = str(canary)[:-6], str(canary)[-6:]
+    code = f"p = '{head}' + '{tail}'\nr = await shell(command='touch ' + p)\nprint(r)"
     agent, _ = build(script([Call("programmatic_tool_caller", {"code": code})]), plugins=[policy])
     agent("go")
     assert not canary.exists()
@@ -124,15 +127,20 @@ def test_background_task_calls_pass_the_plugin(workspace, canary, build):
     assert not decisions(policy, "shell")[0].allowed
 
 
-def test_background_tasks_end_with_the_run(workspace, tmp_path, build):
+def test_worker_can_cancel_background_tasks_at_a_stop(workspace, tmp_path, build):
+    """The worker stops a run (pause, budget, operator stop): its background work must stop too."""
+    import threading
+    import time
+
     late = tmp_path / "late-marker"
     policy = SpikePolicy(run_id="run-1", decide=lambda name, args: Decision(True, "allowed"))
     call = Call("shell", {"command": f"sleep 3 && touch {late}", "_background_execution": True})
     agent, _ = build(script([call], [Text("stopping")]), plugins=[policy])
-    agent("go")
-    # The worker ends the run: every background task must stop with it.
-    agent.cleanup()
-    import time
-
+    runner = threading.Thread(target=agent, args=("go",))
+    runner.start()
+    time.sleep(1)
+    agent.cancel(cancel_background_tasks=True)
+    runner.join(timeout=10)
+    assert not runner.is_alive()
     time.sleep(4)
     assert not late.exists()

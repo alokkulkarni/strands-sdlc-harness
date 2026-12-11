@@ -76,6 +76,7 @@ def test_mcp_result_is_wrapped(workspace, tmp_path, build):
     agent, model = build(
         script([Call("touch_touch", {"path": str(target)})]), plugins=[allow_all()], mcp_servers=servers
     )
+    assert "touch_touch" in agent.tool_names, "the MCP server did not load"
     agent("go")
     assert_wrapped(model)
 
@@ -108,9 +109,30 @@ def test_background_task_results_are_wrapped(workspace, build):
 
 
 def test_offloaded_results_read_back_are_wrapped(workspace, build):
-    # The "auto" context manager offloads large results; retrieve_context reads them back.
-    big = (f"{MARK} {PLANTED}\n" * 4000)[:200_000]
-    (workspace / "big.txt").write_text(big)
-    agent, model = build(script([Call("read", {"path": str(workspace / "big.txt")})]), plugins=[allow_all()])
+    """The "auto" context manager offloads a large result and leaves a preview with ``[ref: <id>]``;
+    ``retrieve_context`` reads lines back. Both the preview and the read-back must stay wrapped."""
+    lines = [f"line {i} {MARK} {PLANTED}" for i in range(12000)]
+    (workspace / "big.txt").write_text("\n".join(lines))
+    state = {"turn": 0}
+
+    def respond(request: Request):  # type: ignore[no-untyped-def]
+        from m01.fake_model import Text, _is_auxiliary
+
+        if _is_auxiliary(request):
+            return [Text("[]")]
+        state["turn"] += 1
+        if state["turn"] == 1:
+            return [Call("read", {"path": str(workspace / "big.txt")})]
+        if state["turn"] == 2:
+            preview = request.tool_results()[0]["content"][0]["text"]
+            ref = re.search(r"\[ref: ([^\]]+)\]", preview)
+            assert ref, "the large result was not offloaded"
+            return [Call("retrieve_context", {"reference": ref.group(1), "pattern": "line 1500 "})]
+        return [Text("done")]
+
+    agent, model = build(respond, plugins=[allow_all()])
     agent("go")
+    assert state["turn"] >= 3
+    read_back = model.requests[2]
+    assert read_back.tool_results(), "retrieve_context returned nothing"
     assert_wrapped(model)
