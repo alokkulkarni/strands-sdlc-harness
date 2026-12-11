@@ -8,8 +8,11 @@ become spend tags through the gateway's ``extra_spend_tag_headers``.
 Each call's response headers reach the model through LiteLLM's success logging, so ``served`` says which model
 served it (S-19: the signer's ``x-harness-served-model``; else LiteLLM's deployment). LiteLLM's per-call
 ``callbacks`` argument is not per call (it joins a process-wide list, capped at 30, never removed), so one logger is
-registered once and routes each event by the call's ``x-harness-call-id`` header. Logging runs after Strands'
-``AfterModelCallEvent``: callers wait for it (``wait_served``) and never assume it has arrived.
+registered once and routes each event by the call's ``x-harness-call-id`` header. That id is minted once per model
+request (``stream``, ``structured_output``) and carried in a context variable, because Strands reads ``client_args``
+several times per request and one model can serve concurrent calls. Logging runs after Strands'
+``AfterModelCallEvent``: callers wait for it (``wait_served``) and never assume it has arrived; a failed call
+records nothing, so it never reads back an earlier call's model.
 
 ``KeyBroker`` is the M01 stand-in for SDD §12's key broker: it holds the gateway's admin key and mints and
 revokes per-run keys with models, MCP tools and a budget (LiteLLM's ``/key/*`` and ``/v1/mcp/server`` APIs).
@@ -17,12 +20,14 @@ revokes per-run keys with models, MCP tools and a budget (LiteLLM's ``/key/*`` a
 
 from __future__ import annotations
 
+import contextvars
 import json
 import threading
 import urllib.error
 import urllib.request
 import uuid
 import weakref
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,6 +37,7 @@ from opentelemetry import propagate
 from strands.models.litellm import LiteLLMModel
 
 _HEADER = "llm_provider-"  # LiteLLM's prefix for the gateway's response headers
+_CALL: contextvars.ContextVar[str | None] = contextvars.ContextVar("harness_call_id", default=None)
 
 
 @dataclass(frozen=True)
@@ -53,14 +59,25 @@ class _ServedRouter(CustomLogger):
         with self._lock:
             self._waiting[call_id] = model
 
-    async def async_log_success_event(self, kwargs: Any, response_obj: Any, start_time: Any, end_time: Any) -> None:
-        sent = (kwargs.get("additional_args") or {}).get("headers") or {}
+    def forget(self, call_id: str) -> None:
         with self._lock:
-            model = self._waiting.pop(sent.get("x-harness-call-id", ""), None)
+            self._waiting.pop(call_id, None)
+
+    @staticmethod
+    def _call_id(kwargs: Any) -> str:
+        return str(((kwargs.get("additional_args") or {}).get("headers") or {}).get("x-harness-call-id", ""))
+
+    async def async_log_failure_event(self, kwargs: Any, response_obj: Any, start_time: Any, end_time: Any) -> None:
+        self.forget(self._call_id(kwargs))
+
+    async def async_log_success_event(self, kwargs: Any, response_obj: Any, start_time: Any, end_time: Any) -> None:
+        call_id = self._call_id(kwargs)
+        with self._lock:
+            model = self._waiting.pop(call_id, None)
         if model is None:
             return
         headers = (getattr(response_obj, "_hidden_params", None) or {}).get("additional_headers") or {}
-        model._record_served(Served(
+        model._record_served(call_id, Served(
             alias=headers.get(f"{_HEADER}x-litellm-model-group"),
             model=headers.get(f"{_HEADER}x-harness-served-model") or headers.get(f"{_HEADER}x-litellm-model-name"),
             provider=headers.get(f"{_HEADER}x-harness-served-provider"),
@@ -75,6 +92,7 @@ def _router() -> _ServedRouter:
     if _ROUTER is None:
         _ROUTER = _ServedRouter()
         litellm.logging_callback_manager.add_litellm_async_success_callback(_ROUTER)
+        litellm.logging_callback_manager.add_litellm_async_failure_callback(_ROUTER)
     return _ROUTER
 
 
@@ -83,8 +101,9 @@ class GatewayModel(LiteLLMModel):
         self, alias: str, *, base_url: str, key: str, run_id: str, agent_id: str, max_tokens: int = 400
     ) -> None:
         self._tags = {"x-harness-run-id": run_id, "x-harness-agent-id": agent_id}
-        self.served: Served | None = None
-        self._served_event = threading.Event()
+        self.served_calls: dict[str, Served] = {}  # call id -> what served it
+        self._last_call: str | None = None
+        self._served_cond = threading.Condition()
         self._router = _router()
         super().__init__(
             client_args={"api_base": base_url, "api_key": key, "use_litellm_proxy": True},
@@ -95,10 +114,10 @@ class GatewayModel(LiteLLMModel):
     @property  # type: ignore[override]
     def client_args(self) -> dict[str, Any]:
         """Read by every ``litellm.acompletion`` call, so the headers belong to that call's context."""
-        headers = {**self._tags, "x-harness-call-id": uuid.uuid4().hex}
+        headers = dict(self._tags)
+        if (call_id := _CALL.get()) is not None:
+            headers["x-harness-call-id"] = call_id
         propagate.inject(headers)
-        self._served_event.clear()
-        self._router.expect(headers["x-harness-call-id"], self)
         return {**self._client_args, "extra_headers": headers}
 
     @client_args.setter
@@ -106,14 +125,52 @@ class GatewayModel(LiteLLMModel):
         self._client_args = dict(value)
 
 
-    def _record_served(self, served: Served) -> None:
-        self.served = served
-        self._served_event.set()
+    def _begin(self) -> tuple[str, contextvars.Token[str | None]]:
+        call_id = uuid.uuid4().hex
+        with self._served_cond:
+            self._last_call = call_id
+        self._router.expect(call_id, self)
+        return call_id, _CALL.set(call_id)
+
+    async def stream(self, *args: Any, **kwargs: Any) -> AsyncGenerator[Any, None]:  # type: ignore[override]
+        call_id, token = self._begin()
+        try:
+            async for event in super().stream(*args, **kwargs):
+                yield event
+        except BaseException:
+            self._router.forget(call_id)
+            raise
+        finally:
+            _CALL.reset(token)
+
+    async def structured_output(self, *args: Any, **kwargs: Any) -> AsyncGenerator[Any, None]:  # type: ignore[override]
+        call_id, token = self._begin()
+        try:
+            async for event in super().structured_output(*args, **kwargs):
+                yield event
+        except BaseException:
+            self._router.forget(call_id)
+            raise
+        finally:
+            _CALL.reset(token)
+
+    def _record_served(self, call_id: str, served: Served) -> None:
+        with self._served_cond:
+            self.served_calls[call_id] = served
+            self._served_cond.notify_all()
+
+    @property
+    def served(self) -> Served | None:
+        """What served the last call this model started, if its logging has run."""
+        with self._served_cond:
+            return self.served_calls.get(self._last_call or "")
 
     def wait_served(self, timeout: float) -> Served | None:
-        """The last call's ``Served``, waiting up to ``timeout`` seconds for its logging to run."""
-        self._served_event.wait(timeout)
-        return self.served
+        """The last call's ``Served``, waiting up to ``timeout`` seconds for its logging; ``None`` if it never came."""
+        with self._served_cond:
+            call = self._last_call
+            self._served_cond.wait_for(lambda: call in self.served_calls, timeout)
+            return self.served_calls.get(call or "")
 
 
 class KeyBroker:
