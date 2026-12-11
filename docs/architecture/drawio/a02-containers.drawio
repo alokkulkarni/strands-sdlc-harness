@@ -64,7 +64,7 @@
         <mxCell id="jmcp" value="&lt;b&gt;Jira, GitHub, Figma&lt;/b&gt;&lt;br&gt;MCP servers" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F8CECC;strokeColor=#B85450;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="1160" y="470" width="160" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="ds" value="&lt;b&gt;Delivery sandbox&lt;/b&gt; — rootless, one per check (P-06)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#D5E8D4;strokeColor=#82B366;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
+        <mxCell id="ds" value="&lt;b&gt;Delivery sandbox&lt;/b&gt; — one per check; gVisor, microVM or host (P-06)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#D5E8D4;strokeColor=#82B366;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="980" y="575" width="340" height="55" as="geometry" />
         </mxCell>
         <mxCell id="eg" value="&lt;b&gt;Egress proxy&lt;/b&gt;&lt;br&gt;allowlist" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#F5F5F5;strokeColor=#7F7F7F;fontFamily=Helvetica;fontSize=12;" vertex="1" parent="1">

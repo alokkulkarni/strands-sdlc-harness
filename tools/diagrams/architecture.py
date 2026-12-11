@@ -96,7 +96,7 @@ def a02_containers() -> Diagram:
     d.node("gw", "<b>Gateway</b> (LiteLLM)<br>models + MCP · keys · budgets · audit", 980, 300, 340, 80, kind="gateway")
     d.node("mt", "<b>model-tasks</b> MCP<br>(carried)", 980, 470, 160, 70, kind="reverse")
     d.node("jmcp", "<b>Jira, GitHub, Figma</b><br>MCP servers", 1160, 470, 160, 70, kind="reverse")
-    d.node("ds", "<b>Delivery sandbox</b> — rootless, one per check (P-06)", 980, 575, 340, 55, kind="coder", size=11)
+    d.node("ds", "<b>Delivery sandbox</b> — one per check; gVisor, microVM or host (P-06)", 980, 575, 340, 55, kind="coder", size=11)
     d.node("eg", "<b>Egress proxy</b><br>allowlist", 980, 670, 160, 70, kind="external")
     d.node("ot", "<b>OTel collector</b><br>traces from worker, runtime, gateway", 1160, 670, 160, 70, kind="docs", size=11)
 
@@ -169,7 +169,7 @@ def a03_node_run() -> Diagram:
                  "(ADR-0004). The orchestrator's <code>merge_request</code> merges only when they are recorded and checks are green.",
            40, 730, 560, 90)
     d.note("n2", "<b>Credentials never enter the sandbox</b> (ADR-0006): commit, push and PRs are typed tools the worker runs "
-                 "with the squad GitHub App; models and MCP go through the gateway with the squad key.",
+                 "with the squad GitHub App; models and MCP go through the gateway with the run's own key.",
            640, 730, 560, 90)
     return d
 

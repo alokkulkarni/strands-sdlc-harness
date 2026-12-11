@@ -42,7 +42,7 @@ Layer 11 M15 Kubernetes (needs M14)
 | M06 | `sdlc_runtime` and `sdlc_tools`: agent builder, adapters, gateway model, hardened run sandbox, git boundary, sessions, typed tools, budgets; prompts rewritten to the command map | One node (spec-author on `sample-java-service`) runs end to end in local mode (`sdlc run --node --local`), through the gateway, in a hardened container, with an audit chain; sandbox and git-boundary tests green | interactive |
 | M07 | `sdlc_worker` and `sdlc_api`: run slots, derived queue, container lifecycle, per-run gateway keys, secret store, idempotent typed tools, resume, events, OIDC with Dex, CLI device flow, role matrix, REST; identity ADR (replaces sdlc-harness ADR-0016); warm-pool decision | Kill-and-resume tests (no repeated push, PR or merge); role matrix test covers every route; out-of-grant gateway call refused | unattended |
 | M08 | Console I: changes, change, run (live and replay), inbox, clarifications, repositories, start change | Playwright journeys for each page; axe clean; WCAG 2.2 AA keyboard pass | unattended |
-| M09 | Console II: registry views and editors for agents, skills, MCP, models, permissions, profiles → PRs; CI for configuration PRs | A skill, an agent and a permission change each go from editor to merged PR to first use | interactive |
+| M09 | Console II: registry views and editors for agents, skills, MCP grants and registry, models, permissions, profiles and the squad file → PRs; CI for configuration PRs | A skill, an agent and a permission change each go from editor to merged PR to first use | interactive |
 | M10 | Eval runner on Strands (runs, pass rate, two-thirds rule, budgets, trace graders); carried cases; delivery sandbox; greenfield end-to-end on `sample-java-service` and `sample-react-web`; nightly | Every rewritten agent meets its carried threshold; a full greenfield change, delivery check included, merges on the fixture repo | interactive |
 | M11 | Brownfield: reverse engineering with `code-intel`, as-is docs, rules register, characterisation, migration and upgrade on the legacy fixtures | Carried RE and MIG acceptance on `sample-java-service-legacy`, `sample-monolith-dotnet`, `sample-legacy-cobol` | unattended |
 | M12 | Regulated profile: attestation, evidence pack, audit shipping, model-risk checks, trace view | Regulated change cannot merge without approvals; tampered audit detected | unattended |
@@ -69,7 +69,8 @@ Layer 11 M15 Kubernetes (needs M14)
 | REQ-APR-001…004 | M02 (branch protection), M04 (merge rules), M05 (no agent approval), M07 (identity), M08 (inbox) |
 | REQ-SEC-007, 008 | M07 |
 | REQ-CON-001 | M07 |
-| REQ-CON-002…006, 011 | M08 |
+| REQ-CON-002, 003, 005, 006, 011 | M08 |
+| REQ-CON-004 | M08 (onboard, start from a request or feature, steer runs), M13 (intents, assignment) |
 | REQ-CON-007…009 | M09 |
 | REQ-CON-010 | M12 (trace), M13 (squad) |
 | NFR-012 | M01, every Strands upgrade |

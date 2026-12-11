@@ -85,7 +85,7 @@
         <mxCell id="n1" value="&lt;b&gt;Gates of record are not here.&lt;/b&gt; Spec freeze, PR merges and releases are GitHub reviews (ADR-0004). The orchestrator's &lt;code&gt;merge_request&lt;/code&gt; merges only when they are recorded and checks are green." style="shape=note;whiteSpace=wrap;html=1;size=14;align=left;spacingLeft=8;spacingRight=6;fillColor=#FFFBE6;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="40" y="730" width="560" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="n2" value="&lt;b&gt;Credentials never enter the sandbox&lt;/b&gt; (ADR-0006): commit, push and PRs are typed tools the worker runs with the squad GitHub App; models and MCP go through the gateway with the squad key." style="shape=note;whiteSpace=wrap;html=1;size=14;align=left;spacingLeft=8;spacingRight=6;fillColor=#FFFBE6;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
+        <mxCell id="n2" value="&lt;b&gt;Credentials never enter the sandbox&lt;/b&gt; (ADR-0006): commit, push and PRs are typed tools the worker runs with the squad GitHub App; models and MCP go through the gateway with the run's own key." style="shape=note;whiteSpace=wrap;html=1;size=14;align=left;spacingLeft=8;spacingRight=6;fillColor=#FFFBE6;strokeColor=#D6B656;fontFamily=Helvetica;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="640" y="730" width="560" height="90" as="geometry" />
         </mxCell>
       </root>
