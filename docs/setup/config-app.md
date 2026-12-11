@@ -14,7 +14,7 @@ On GitHub: **Settings → Developer settings → GitHub Apps → New GitHub App*
 | Homepage URL | this repository's URL |
 | Webhook | **Active: off** (the API calls GitHub; GitHub never calls the App) |
 | Repository permissions | **Contents: Read and write** · **Pull requests: Read and write** · Metadata: Read (set by GitHub) |
-| Every other permission | No access (no Workflows, Administration or Actions access) |
+| Every other permission | No access. Without **Workflows** the App cannot change `.github/workflows/`, so it cannot rewrite the `proposer-not-approver` gate; no Administration or Actions access either |
 | Subscribe to events | none |
 | Where can this App be installed | **Only on this account** |
 
