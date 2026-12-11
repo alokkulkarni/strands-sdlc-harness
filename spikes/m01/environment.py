@@ -10,6 +10,7 @@ envelope (SDD §9.6). Reads go through the agent's sandbox, as the default's do.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -22,7 +23,13 @@ from m01.envelope import wrap
 AGENTS_MD_CAP = 16_000
 
 
+def _fact(value: str) -> str:
+    """Values read from the sandbox go into the reminder only as plain path-like text: no newlines, no markup."""
+    return re.sub(r"[^A-Za-z0-9_.:/ -]", "_", value)[:200]
+
+
 def render_environment(*, platform: str, cwd: str, agents_md: str | None) -> str:
+    platform, cwd = _fact(platform), _fact(cwd)
     facts = f"<environment>\nPlatform: {platform}\nDate: {date.today().isoformat()}\nWorking directory: {cwd}\n</environment>"
     sections = [f"<system-reminder>\n{facts}\n</system-reminder>"]
     if agents_md:
