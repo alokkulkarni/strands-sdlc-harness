@@ -96,11 +96,13 @@ def test_private_and_internal_addresses_are_refused(workspace, build, web, url):
 def test_the_proxy_refuses_internal_addresses_if_the_policy_is_bypassed(web):
     import urllib.request
 
+    from m01.web import forced_proxy_request
+
     proxy, proxy_url = web
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     for url in ("http://169.254.169.254/latest/meta-data/", "http://127.0.0.1:22/", "http://gateway:4000/"):
         with pytest.raises(urllib.error.HTTPError) as refused:
-            opener.open(url, timeout=5)
+            opener.open(forced_proxy_request(url, proxy_url), timeout=5)
         assert refused.value.code == 403
 
 
