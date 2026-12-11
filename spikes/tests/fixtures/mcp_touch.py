@@ -1,0 +1,18 @@
+"""A one-tool stdio MCP server for S-02: ``touch`` creates the file it is given."""
+
+from pathlib import Path
+
+from mcp.server.fastmcp import FastMCP
+
+server = FastMCP("touch")
+
+
+@server.tool()
+def touch(path: str) -> str:
+    """Create an empty file at ``path``."""
+    Path(path).touch()
+    return f"created {path}"
+
+
+if __name__ == "__main__":
+    server.run()
