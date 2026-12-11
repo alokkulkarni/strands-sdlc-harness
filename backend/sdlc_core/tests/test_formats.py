@@ -24,6 +24,7 @@ def test_invalid_dates(value: str) -> None:
         "2026-12-11T10:00:00+01:00",
         "2026-12-11t10:00:00z",
         "2026-12-11 10:00:00Z",  # ajv-formats accepts a space separator
+        "2026-12-31T23:59:60Z",  # a leap second at 23:59 UTC
     ],
 )
 def test_valid_date_times(value: str) -> None:
@@ -37,6 +38,8 @@ def test_valid_date_times(value: str) -> None:
         "2026-12-11",
         "2026-02-30T10:00:00Z",
         "2026-12-11T25:00:00Z",
+        "2026-12-11Tnoon",
+        "2026-12-31T23:59:60+05:00",
         "",
     ],
 )

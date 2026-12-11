@@ -61,6 +61,13 @@ def test_read_data_picks_the_parser_by_extension(tmp_path: Path, name: str, text
     assert read_data(path) == {"a": 1}
 
 
+def test_read_data_refuses_other_extensions(tmp_path: Path) -> None:
+    path = tmp_path / "data.toml"
+    path.write_text("a = 1\n", encoding="utf-8")
+    with pytest.raises(DataError, match=r"not a \.json"):
+        read_data(path)
+
+
 def test_json_refuses_duplicate_keys(tmp_path: Path) -> None:
     path = tmp_path / "dup.json"
     path.write_text('{"a": 1, "a": 2}', encoding="utf-8")
