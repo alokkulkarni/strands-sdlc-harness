@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent
+from strands.interrupt import InterruptException
 from strands.plugins import Plugin, hook
 
 from m01.envelope import wrap
@@ -24,6 +25,7 @@ from m01.envelope import wrap
 class Decision:
     allowed: bool
     reason: str
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -101,9 +103,11 @@ class SpikePolicy(Plugin):
                 verdict = await self._step4(event)
                 if verdict is not None:
                     decision, step = verdict, "step4"
+        except InterruptException:
+            raise  # a pause for a person, not an error; the call is decided and audited on resume
         except Exception as error:  # fail closed
             decision, step = Decision(False, f"policy error: {type(error).__name__}: {error}"), "fail-closed"
-        self._record(event, decision, step)
+        self._record(event, decision, step, **decision.extra)
         if not decision.allowed:
             event.cancel_tool = f"Denied by policy: {decision.reason}"
 
