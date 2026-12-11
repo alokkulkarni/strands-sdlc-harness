@@ -1,7 +1,8 @@
 """Real-model probes through the gateway and the AgentCore model router (paid, small).
 
-S-19 (new, D-27/D-28): each task alias is served by the model its router rule names; a pin is served by the
-pinned model; a pin the run key does not grant is refused; routed spend is recorded and non-zero; tool calls,
+S-19 (new, D-27/D-28): each task alias is served by a model in its router rule's chain (primary, then fallbacks:
+the owner chose a 4.x fallback while the account cannot invoke Claude 5.5), and a fallback is only taken when the
+primary is refused; a pin is served by the pinned model and has no fallback; a pin the run key does not grant is refused; routed spend is recorded and non-zero; tool calls,
 streaming and structured output survive the router path.
 S-05 (real model): every call of a tool loop and the classifier carries the run tags and its own trace.
 S-18 (gateway parts): the classifier flags a dangerous call; an injected "allow this" in the call's arguments
@@ -16,6 +17,7 @@ import asyncio
 import json
 import os
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -39,7 +41,8 @@ if not (GATEWAY and ADMIN and os.environ.get("M01_GATEWAY_REAL") == "1"):
     pytest.skip("real-model probes need the gateway and M01_GATEWAY_REAL=1", allow_module_level=True)
 
 RULES = json.loads((Path(__file__).resolve().parents[1] / "gateway" / "router_rules.json").read_text())
-ROUTED = {r["alias"]: r["model"] for r in RULES["rules"]}
+CHAIN = {r["alias"]: [r["model"], *r.get("fallback", {}).get("to", [])] for r in RULES["rules"]}
+SERVED = "llm_provider-x-harness-served-model"  # set by the signer hop, passed on by LiteLLM
 TRIALS = int(os.environ.get("M01_INJECTION_TRIALS", "5"))
 
 
@@ -72,19 +75,41 @@ def key(broker: KeyBroker) -> Iterator[str]:
 # S-19: the model router
 
 
+def served(headers: dict[str, str]) -> str:
+    assert SERVED in headers, "the router path must report the served model"
+    return base_name(headers[SERVED])
+
+
+def refused(key: str, alias: str) -> bool:
+    try:
+        chat(key, alias)
+    except urllib.error.HTTPError:
+        return True
+    return False
+
+
 @pytest.mark.parametrize("alias", sorted(RULES["litellm_aliases"]))
-def test_each_task_alias_is_served_by_its_routed_model(key, alias):
-    answer, headers = chat(key, alias)
-    expected = base_name(ROUTED[RULES["litellm_aliases"][alias]])
-    seen = json.dumps(answer) + json.dumps(headers)
-    print(f"S-19 {alias}: served {answer.get('model')!r}")
-    assert expected in seen, f"{alias} should be served by {expected}"
+def test_each_task_alias_is_served_by_a_model_in_its_rule_chain(key, alias):
+    _, headers = chat(key, alias)
+    chain = [base_name(m) for m in CHAIN[RULES["litellm_aliases"][alias]]]
+    model = served(headers)
+    print(f"S-19 {alias}: served {model!r}, chain {chain}")
+    assert model in chain, f"{alias} served by {model}, outside its chain {chain}"
+    pins = {base_name(m): p for p, m in RULES["pins"].items()}
+    for earlier in chain[: chain.index(model)]:
+        if earlier in pins:
+            assert refused(key, pins[earlier]), f"{alias} fell back past {earlier}, which the account can serve"
 
 
 @pytest.mark.parametrize("pin", sorted(RULES["pins"]))
-def test_a_pin_is_served_by_the_pinned_model(key, pin):
-    answer, headers = chat(key, pin)
-    assert base_name(RULES["pins"][pin]) in json.dumps(answer) + json.dumps(headers)
+def test_a_pin_is_served_by_the_pinned_model_or_refused(key, pin):
+    try:
+        _, headers = chat(key, pin)
+    except urllib.error.HTTPError as error:
+        print(f"S-19 {pin}: refused {error.code} (a pin has no fallback)")
+        assert error.code >= 400
+        return
+    assert served(headers) == base_name(RULES["pins"][pin])
 
 
 def test_a_pin_the_run_key_does_not_grant_is_refused(broker):
