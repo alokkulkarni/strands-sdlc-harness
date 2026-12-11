@@ -264,7 +264,7 @@ The sandbox can write the worktree, so anything in it is untrusted. The worker:
   to run if its own config holds any of those keys (M01 S-13);
 - refuses while the index holds a gitlink that is not a declared submodule, and refuses `add` of a path that holds a
   nested `.git`: re-staging a gitlink makes git run `status` inside it with that repository's own config (M01 S-13);
-- clones each declared submodule (D-26) into its own git directory, sets its gitlink by plumbing and marks it
+- clones each submodule declared in `.gitmodules` (D-26, D-36) into its own git directory, sets its gitlink by plumbing and marks it
   skip-worktree, so git never enters the folder;
 - stages only the paths the `commit` call names, after policy has checked them, and scans the staged diff for
   secrets before committing;
@@ -707,6 +707,8 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
   fallback is mispriced at the gateway. Each route therefore carries its chain's dearest price, so the key's hard
   stop is conservative, and the runtime's own tally prices each call at the served model (§6.7). Exact pricing at
   the gateway is not proven.
+- **Changes (D-32, D-35).** A task route's rule changes by PR from the repository, gated like a `models.yaml`
+  change: the evals of every alias bound to that route pass and a platform approver approves (REQ-MDL-004).
 - **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile except Fable 5.2, which Bedrock offers only
   as a global profile (D-30). `router_rules.json` in the spike, checked by an offline test, lists each exception with
   its decision.
