@@ -1,9 +1,11 @@
 # Required check (REQ-POL-008, SDD §11.3, D-37): re-run on every push and every review, so the result follows the
-# latest head and reviews. Reads only; uses no code from the PR's branch beyond the checked-in script.
+# latest head and reviews. pull_request_target takes this file from the base branch, so a PR cannot rewrite its own
+# gate; the job reads only and never checks out the PR's code. Reviews have no base-branch event, so a review re-runs
+# the PR's copy of this file: the config App cannot change it (no Workflows permission, docs/setup/config-app.md).
 name: proposer-not-approver
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
   pull_request_review:
     types: [submitted, edited, dismissed]
