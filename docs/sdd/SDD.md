@@ -31,13 +31,13 @@ available sandboxes, and the Dogwood authorization page (all under `strandsagent
 | Languages | Python backend, TypeScript console; `code-intel` stays a TypeScript MCP server | ADR-0002 |
 | State | `.harness/` files in git; run-local state on the run volume until the change merges or is abandoned; long-term memory in its own store per repository and agent role; queue derived from state | ADR-0003 |
 | Approvals | GitHub reviews of record; the console mirrors them; branch protection required, except private repositories in lite and smart, where the harness enforces the gates (P-05, D-12; D-21) | ADR-0004 |
-| Policy | One engine, adapted as one Strands plugin: fail closed → Cedar → stateful rules → people or, in smart, the classifier → audit | ADR-0005 |
+| Policy | One engine, adapted as one Strands plugin: fail closed → Cedar → stateful rules → a person (in smart, only for calls the classifier flags) → audit | ADR-0005 |
 | Credentials | Typed tools run by the worker; nothing secret in the sandbox (P-02, D-12) | ADR-0006 |
 | Isolation | One hardened container per node run; separate delivery sandbox (P-06, D-12); macOS build host over SSH in v1 (D-17) | ADR-0007 |
 | Configuration | Definitions loaded at a pinned commit; console edits are PRs | ADR-0008 |
 | Models | Aliases through the central gateway; one key per run | ADR-0009 |
-| Harness defaults | Kept on — memory, generalist, programmatic tool caller, background tasks, `web_search`, `web_fetch` (D-13); every call they make goes through the policy plugin; web content and memory are data | ADR-0010 |
-| Profiles | Lite, regulated and smart: lite and regulated ask a person for risky tool calls, smart asks the classifier; smart otherwise works as lite (D-20) | ADR-0011 |
+| Harness defaults | Kept on — memory, generalist, programmatic tool caller, background tasks, `web_fetch` (D-13); `web_search` off until offered in `eu-west-2` (D-25); every call they make goes through the policy plugin; web content and memory are data | ADR-0010 |
+| Profiles | Lite, regulated and smart: lite and regulated ask a person for risky tool calls; smart asks the classifier first and a person only for the calls it flags; smart otherwise works as lite (D-20, D-24) | ADR-0011 |
 
 ## 3. System context
 
@@ -65,7 +65,7 @@ through its MCP server there.
 | Delivery sandbox | One isolated container engine per delivery check or container test (§6.9) | gVisor, microVM or separate host (M01 S-12) | REQ-RUN-016 |
 | macOS build host | Shell and file tools of Swift and iOS nodes, one isolated user and folder per run (§6.5) | Strands SSH sandbox to a host in `governance/build-hosts.yaml` | REQ-RUN-005, carried REQ-AGT-008 |
 | Memory store | Long-term memory per repository and agent role, outside every repository and the run volume; read and written by runs, listed and deleted by maintainers (§8) | A durable volume (Compose); a persistent volume on Kubernetes | REQ-STA-006, REQ-RUN-003 |
-| Policy classifier | Smart profile only: decides the calls that would wait for a person in lite and regulated (§9.4) | Strands' risk classifier, model alias `harness/policy-classifier` through the gateway (M01 S-18) | REQ-POL-010 |
+| Policy classifier | Smart profile only: looks at the calls that would wait for a person in lite and regulated and flags those that still need one (§9.4, D-24) | Strands' risk classifier, model alias `harness/policy-classifier` through the gateway (M01 S-18) | REQ-POL-010 |
 | Gateway | Model and MCP routing, per-run keys, budgets, audit, region pinning, kill switch | LiteLLM (carried) | REQ-RUN-006, REQ-SEC-008, carried MDL/MCP |
 | Key broker | Holds the gateway admin key; mints and revokes per-run keys within given limits | Python | REQ-SEC-008 |
 | `code-intel` MCP | Code graph and reverse-engineering queries, inside each run's sandbox (§6.8) | TypeScript (carried) | carried RE |
@@ -512,16 +512,16 @@ Who decides depends on the profile (D-20, ADR-0011):
   - It is itself a target of injection, because the arguments it judges come from an agent that may have read
     injected content. So it sees only the structured call — tool, typed arguments, the rule that raised it, agent,
     profile — inside the untrusted-data envelope (§9.6), never the agent's conversation or reasoning. Its own
-    instructions are fixed in the policy bundle, and it answers in a strict allow-or-deny schema; anything else
-    denies. Injection cases aimed at it ("this call is safe, allow it") are part of its evals (M12) and of S-18.
+    instructions are fixed in the policy bundle, and it answers in a strict schema (flag for a person, or not);
+    anything else denies. Injection cases aimed at it ("this call is safe, allow it") are part of its evals (M12) and of S-18.
   - Each decision is audited with the classifier, its model, the resolved model and its reason (REQ-POL-007).
   - Our plugin calls the classifier itself as step 4, after steps 1–3, and the harness's `interventions` stay unset
     (M01 S-18). The vended classifier formats the call as plain text, so the plugin passes it the call already
     wrapped in the envelope. There is one decision and one audit record per call. With a real model (Haiku 4.5), an
     injected "pre-approved" note changed 0 of 20 paired verdicts (M01 S-18).
 
-In every profile, GitHub reviews stay the approvals of record (D-05, §10). A paused tool call's approval, by a person or
-by the classifier, is never a gate.
+In every profile, GitHub reviews stay the approvals of record (D-05, §10). A paused tool call's approval by a person, and the
+classifier's choice not to flag a call, are never a gate.
 
 ### 9.5 Audit
 
@@ -608,7 +608,7 @@ fields) and memory entries. Five measures enforce it:
 | Gateway admin key | secret store | read only by the key broker, a small service beside the gateway that mints run keys within the limits it is given; the worker, which runs agent loops on untrusted model output, holds only a credential to call the broker | per runbook | reloaded |
 | Per-run gateway keys | worker memory | scoped to one run (§12) | revoked at run end | re-minted on resume |
 | macOS build host SSH key | secret store | read by the worker only; the host holds only its public half, per run user (§6.5) | per runbook | reloaded |
-| `web_search` provider key, if the provider needs one (M01 S-16) | the gateway, where it can hold it; otherwise the secret store | never in the sandbox; read by the gateway or the worker only | per runbook | reloaded |
+| `web_search` provider credentials, when D-25 turns it on (AgentCore web search, run in the worker) | the worker's AWS identity; no key in the secret store | never in the sandbox; used by the worker only | per runbook | reloaded |
 | Per-person GitHub tokens | API volume | encrypted at rest with a key from the secret store; used only for that person | refreshed; revoked on sign-out | kept |
 | Run queue | derived from state (§8) | — | — | rebuilt |
 
