@@ -37,6 +37,7 @@ A change in any of these needs a look even when the tests pass.
 | `AfterInvocationEvent.resume` | stop rules | S-04 |
 | `agent.cancel(cancel_background_tasks=True)`; the event loop's cancel path | worker pause and stop | S-02, S-06 |
 | `LiteLLMModel` spreads `client_args` into every `acompletion` call (our `GatewayModel` makes `client_args` a property to build headers per call) | per-call tags and `traceparent` | S-05 |
+| LiteLLM's success logging passes the request's headers (`additional_args.headers`) and the gateway's response headers (`_hidden_params.additional_headers`) to a registered `CustomLogger`, after `AfterModelCallEvent` (LiteLLM, not Strands; it moves with `strands-agents[litellm]`) | served model per call (`GatewayModel.served`) | S-19 (`test_s05_s14_gateway.py`, `test_real_models.py`) |
 | The model-invoke span is current when the model is called | `traceparent` | S-05 |
 | `MemoryManager`, `ModelExtractor`, `MemoryEntry`; recall injected as a `<memory>` block | guarded memory store | S-15 |
 | `Skill.from_content`; the `skills` tool result | skills from the worker | S-08 |
