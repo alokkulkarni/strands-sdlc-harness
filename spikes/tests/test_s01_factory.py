@@ -14,7 +14,7 @@ keeps the facts (platform, folder, date) and wraps ``AGENTS.md`` as data.
 from __future__ import annotations
 
 import pytest
-from strands.sandbox import NotASandboxLocalEnvironment
+from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 from strands.session import SnapshotSessionManager
 
 from m01.environment import DataEnvironment
@@ -55,13 +55,14 @@ def test_every_default_is_on_and_listed(workspace, build):
 
 
 def test_our_settings_pass_through_unchanged(workspace, worker_dir, build):
-    sandbox = NotASandboxLocalEnvironment(working_dir=str(workspace))
+    sandbox = NotASandboxLocalEnvironment()
     policy = allow_all()
     agent, _ = build(script(), plugins=[policy], sandbox=sandbox)
     assert agent.sandbox is sandbox
     assert policy in agent._plugin_registry._plugins.values()
     assert isinstance(agent._session_manager, SnapshotSessionManager)
-    assert str(worker_dir / "sessions") in str(agent._session_manager.__dict__)
+    agent("hello")
+    assert any(p.is_file() for p in (worker_dir / "sessions").rglob("*"))  # the session lives where we said
 
 
 def test_no_agent_folder_appears_in_the_worktree(workspace, build):
