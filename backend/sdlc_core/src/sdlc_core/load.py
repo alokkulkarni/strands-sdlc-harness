@@ -3,8 +3,10 @@
 Ported from sdlc-harness `packages/core/src/load.ts` (21adf8c), which reads YAML with `yaml` 2.9.1
 (`YAML.parse`: YAML 1.2 core schema, keys made strings, at most 100 weighted aliases). Where that
 parser would keep going with something no schema can mean, this one refuses instead: a duplicate
-JSON key, keys that become the same string, a collection as a key, a tag other than the core
-schema's, a non-finite JSON number, and a file that is not `.json`, `.yaml` or `.yml`.
+JSON key, keys that become the same string, a collection as a key, a tag outside the core schema or
+one its text does not fit, an alias inside its own anchor, aliases of empty collections past the
+limit (an empty collection weighs 1 here, 0 in `yaml`), and a file that is not `.json`, `.yaml` or
+`.yml`.
 """
 
 import json
@@ -150,11 +152,15 @@ def _key(value: Any) -> str:
     raise DataError("invalid YAML: a mapping key must be a scalar")
 
 
-def _same_scalar(a: Any, b: Any) -> bool:
-    """`yaml`'s duplicate test: equal values of one JavaScript type (1 and 1.0 are, 1 and true are not)."""
-    if isinstance(a, bool) or isinstance(b, bool) or a is None or b is None:
-        return type(a) is type(b) and a == b
-    return isinstance(a, int | float) == isinstance(b, int | float) and a == b
+def _identity(value: Any) -> tuple[str, Any]:
+    """A key's identity for `yaml`'s duplicate test: equal values of one JavaScript type are the same
+    key (1 and 1.0 are; 1 and true are not, which the type keeps apart where Python would not)."""
+    kind = (
+        "null"
+        if value is None
+        else "boolean" if isinstance(value, bool) else "number" if isinstance(value, int | float) else "string"
+    )
+    return kind, value
 
 
 class _Builder:
@@ -175,8 +181,10 @@ class _Builder:
     def build(self, node: _Node) -> Any:
         if node.kind == "alias":
             anchor = self.anchors.get(node.value)
-            if anchor is None or not anchor.done:
+            if anchor is None:
                 raise DataError(f"invalid YAML: alias *{node.value} has no anchor before it")
+            if not anchor.done:
+                raise DataError(f"invalid YAML: alias *{node.value} is inside its own anchor")
             node.target = anchor
             anchor.count += 1
             if anchor.weight == 0:
@@ -196,13 +204,13 @@ class _Builder:
         if node.kind == "seq":
             return [self.build(item) for item in node.items]
         result: dict[str, Any] = {}
-        keys: list[Any] = []
+        seen: set[tuple[str, Any]] = set()
         for key_node, value_node in zip(node.items[::2], node.items[1::2], strict=True):
             key = self.build(key_node)
             name = _key(key)
-            if any(_same_scalar(key, seen) for seen in keys) or name in result:
+            if _identity(key) in seen or name in result:
                 raise DataError(f"duplicate key: {name!r}")
-            keys.append(key)
+            seen.add(_identity(key))
             result[name] = self.build(value_node)
         return result
 
