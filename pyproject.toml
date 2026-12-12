@@ -17,9 +17,11 @@ dependencies = [
 [dependency-groups]
 dev = [
     "import-linter==2.17",
+    "jsonschema==4.26.0",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
+    "referencing==0.37.0",
     "ruff==0.17.7",
 ]
 
@@ -43,7 +45,7 @@ sdlc-cli = { workspace = true }
 line-length = 120
 target-version = "py312"
 # The M01 spike is its own project, kept as evidence; tools/diagrams and tools/spec are the M00 doc generators.
-extend-exclude = ["spikes", "tools/diagrams", "tools/spec"]
+extend-exclude = ["spikes", "tools/diagrams", "tools/spec", "fixtures"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "RUF"]
@@ -56,6 +58,11 @@ strict = true
 python_version = "3.12"
 files = ["backend", "tools/ci"]
 exclude = ["spikes/"]
+
+# jsonschema has no type information; it is only the reference validator of sdlc_core's schema tests.
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["backend", "tools/ci"]

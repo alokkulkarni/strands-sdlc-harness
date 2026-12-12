@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/run-record.schema.json",
+  "title": "Node run record (.harness/changes/<id>/runs/<run-id>.json) — source of cost and model data for evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "changeId",
+    "node",
+    "agent",
+    "executor",
+    "squadSessionId",
+    "agentRunId",
+    "startedAt",
+    "status",
+    "model",
+    "usage",
+    "identity"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "runId": {
+      "type": "string"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^CHG-[0-9]{4,}$"
+    },
+    "profile": {
+      "enum": [
+        "lite",
+        "regulated"
+      ],
+      "description": "Copied from .harness/config.yaml, the only source of the profile"
+    },
+    "node": {
+      "type": "string"
+    },
+    "agent": {
+      "type": "string"
+    },
+    "executor": {
+      "enum": [
+        "claude-code",
+        "claude-code-headless",
+        "copilot-ide",
+        "copilot-cli",
+        "copilot-cloud",
+        "macos-host"
+      ]
+    },
+    "squadSessionId": {
+      "type": "string",
+      "pattern": "^SQS-[a-z][a-z0-9-]*-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Squad session (D-27), minted by harness run or harness login --squad; HARNESS_SQUAD_SESSION_ID. When unset, the agent-session hook (or harness gate record if no hook ran) mints SQS-<squad or default>-<ULID> and reuses it from .harness/tmp/sessions/current; harness plan dispatch --executor copilot-cloud mints one per dispatched node"
+    },
+    "agentRunId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The payload's agent_id (both CLIs; a main session named by the launcher or --agent: its session_id); recorded under .harness/tmp/sessions/ by the agent-session hook (D-38)"
+    },
+    "parentAgentRunId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "agentRunId of the invoking agent (orchestrator or coder)"
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "endedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "enum": [
+        "running",
+        "succeeded",
+        "failed",
+        "aborted",
+        "paused-budget"
+      ]
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alias",
+        "binding",
+        "provider",
+        "model"
+      ],
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "binding": {
+          "enum": [
+            "claude-code",
+            "copilot-ide",
+            "copilot-cli",
+            "copilot-cloud",
+            "model-tasks"
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "routedViaGateway": {
+          "type": "boolean"
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputTokens",
+        "outputTokens",
+        "costUsd"
+      ],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cacheReadTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "costUsd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "source": {
+          "enum": [
+            "gateway",
+            "client-report",
+            "estimate"
+          ]
+        }
+      }
+    },
+    "commits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "pr": {
+      "type": "integer",
+      "description": "Node PR (Copilot cloud agent dispatch)"
+    },
+    "squad": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "requestedBy",
+        "actingIdentity"
+      ],
+      "description": "Who asked and whose identity external calls used (REQ-MCP-005)",
+      "properties": {
+        "mode": {
+          "enum": [
+            "person",
+            "service"
+          ]
+        },
+        "requestedBy": {
+          "type": "string"
+        },
+        "actingIdentity": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

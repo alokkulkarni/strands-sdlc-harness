@@ -1,0 +1,16 @@
+{
+  "session_id": "7f2c4718-8fc8-435d-b27e-0e2fe1704e43",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "4c846313-6fba-4ffa-a00d-fa3389a250ba",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "/work/repo/edit-me.txt",
+    "old_string": "x = 1",
+    "new_string": "x = 2",
+    "replace_all": false
+  },
+  "tool_use_id": "toolu_bdrk_01NyjWuuBoc4vXWFpRo7EPdg"
+}

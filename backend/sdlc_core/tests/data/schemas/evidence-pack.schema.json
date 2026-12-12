@@ -1,0 +1,652 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/evidence-pack.schema.json",
+  "title": "Evidence pack (.harness/changes/<change-id>/evidence/evidence.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "profile",
+    "enforcement",
+    "pr",
+    "specFreeze",
+    "plan",
+    "verdicts",
+    "tests",
+    "security",
+    "models",
+    "versions",
+    "approvals"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^CHG-[0-9]{4,}$"
+    },
+    "profile": {
+      "enum": [
+        "lite",
+        "regulated"
+      ],
+      "description": "Copied from .harness/config.yaml, the only source of the profile"
+    },
+    "enforcement": {
+      "enum": [
+        "github",
+        "harness-fallback"
+      ],
+      "description": "Gate enforcement detected at harness init (config github.enforcement, REQ-GOV-008, SDD 10 §8)"
+    },
+    "checks": {
+      "enum": [
+        "none-configured"
+      ],
+      "description": "Set when the base branch's config declares github.checks: none (D-54): the repository runs no PR checks, so none ran on this change"
+    },
+    "requestedBy": {
+      "type": "string",
+      "description": "Who requested the change (approvers must differ in regulated)"
+    },
+    "modelAccess": {
+      "enum": [
+        "gateway",
+        "bedrock-oidc",
+        "anthropic-api",
+        "claude-subscription",
+        "bedrock"
+      ],
+      "description": "config models.access; anthropic-api and claude-subscription (D-29) and bedrock (D-42) bypass the gateway and its audit (lite profile only)"
+    },
+    "pr": {
+      "type": "object",
+      "required": [
+        "repo",
+        "branch",
+        "baseBranch"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "description": "Added by `harness evidence build --pr <n>` after the PR is opened"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "baseBranch": {
+          "type": "string"
+        },
+        "linked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Linked PRs in multi-repo changes"
+        }
+      }
+    },
+    "specFreeze": {
+      "description": "Spec freeze record. null only for docs-only (as-is) plans, which have no phase-2 node, and nightly reverse-engineering docs PRs; every other plan, smoke included, has a freeze. harness evidence build checks this against the plan.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "files",
+            "approvedBy",
+            "approvedAt"
+          ],
+          "properties": {
+            "files": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "approvedBy": {
+              "type": "string"
+            },
+            "approvedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "plan": {
+      "type": "object",
+      "required": [
+        "nodes"
+      ],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "agent",
+              "executor",
+              "attempts",
+              "status"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "agent": {
+                "type": "string"
+              },
+              "executor": {
+                "enum": [
+                  "claude-code",
+                  "claude-code-headless",
+                  "copilot-ide",
+                  "copilot-cli",
+                  "copilot-cloud",
+                  "macos-host"
+                ]
+              },
+              "attempts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "ready",
+                  "running",
+                  "awaiting-gates",
+                  "complete",
+                  "failed",
+                  "blocked",
+                  "paused-budget"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "tddCommits": {
+      "type": "array",
+      "description": "Red and green commits with their test results per acceptance criterion (REQ-AGT-007)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ac",
+          "red",
+          "green"
+        ],
+        "properties": {
+          "ac": {
+            "type": "string",
+            "description": "Acceptance criterion, e.g. REQ-STM-003/AC-3"
+          },
+          "red": {
+            "$ref": "#/$defs/tddResult"
+          },
+          "green": {
+            "$ref": "#/$defs/tddResult"
+          }
+        }
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "description": "Files attached with harness evidence attach --kind <kind> <path>, which copies each file into .harness/changes/<change-id>/evidence/<kind>/ and records it here; release-manager attaches deploy-record files on its phase-7 node. Kind solution-architecture is the solution architecture's PDF and DOCX, written only by harness docs render (solution-<12 hex>.pdf and .docx), which evidence attach refuses. Kind delivery-report is the delivery node's report and its build-only records, written only by harness delivery verify (<node-id>.json, <node-id>.build-<n>.json), which evidence attach refuses",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "path"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "recipe-log",
+              "equivalence-diff",
+              "parallel-run-plan",
+              "scan-report",
+              "sbom",
+              "test-report",
+              "deploy-record",
+              "solution-architecture",
+              "delivery-report",
+              "other"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the copy: .harness/changes/<change-id>/evidence/<kind>/<file>"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "verdicts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "description": "Paths to verdict files"
+      }
+    },
+    "tests": {
+      "type": "object",
+      "required": [
+        "suites"
+      ],
+      "properties": {
+        "suites": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "kind",
+              "passed",
+              "failed"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "unit",
+                  "integration",
+                  "contract",
+                  "e2e",
+                  "ui",
+                  "characterisation",
+                  "equivalence",
+                  "performance"
+                ]
+              },
+              "passed": {
+                "type": "integer"
+              },
+              "failed": {
+                "type": "integer"
+              },
+              "skipped": {
+                "type": "integer"
+              },
+              "report": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "required": [
+        "scans",
+        "sbom"
+      ],
+      "properties": {
+        "scans": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "tool",
+              "kind",
+              "blocking",
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "sast",
+                  "sca",
+                  "secrets",
+                  "iac",
+                  "container",
+                  "dast"
+                ]
+              },
+              "blocking": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Findings at the severities in security.blockOn"
+              },
+              "critical": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "high": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "medium": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "low": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "report": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "sbom": {
+          "type": "string",
+          "description": "Path to CycloneDX JSON"
+        }
+      }
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "node",
+          "alias",
+          "binding",
+          "provider",
+          "model",
+          "inputTokens",
+          "outputTokens",
+          "costUsd"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "binding": {
+            "enum": [
+              "claude-code",
+              "copilot-ide",
+              "copilot-cli",
+              "copilot-cloud",
+              "model-tasks"
+            ]
+          },
+          "provider": {
+            "enum": [
+              "anthropic",
+              "bedrock",
+              "copilot",
+              "vertex",
+              "foundry"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "inputTokens": {
+            "type": "integer"
+          },
+          "outputTokens": {
+            "type": "integer"
+          },
+          "costUsd": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "versions": {
+      "type": "object",
+      "required": [
+        "harness",
+        "plugins"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "plugins": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "runnerImage": {
+          "type": "string"
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "gate",
+          "by",
+          "at"
+        ],
+        "properties": {
+          "gate": {
+            "$ref": "https://sdlc-harness.dev/schemas/agent-definition.schema.json#/$defs/gateId"
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reference": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "costUsd": {
+      "type": "number"
+    },
+    "auditRefs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Audit record IDs / object keys (regulated)"
+    },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "squad"
+      ],
+      "properties": {
+        "jiraKey": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+        },
+        "squad": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]+$"
+        },
+        "platform": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]+$"
+        }
+      }
+    },
+    "mcp": {
+      "type": "array",
+      "description": "MCP servers used by this change (REQ-MCP-007)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "pin",
+          "calls"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,40}$"
+          },
+          "pin": {
+            "type": "string"
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "identities": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "person",
+                "service"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "conformance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "registerSha256",
+        "acceptedBy"
+      ],
+      "description": "conformance-accepted (SDD 02 §13): the register's hash and the approving reviews on the change PR (empty when every row is met)",
+      "properties": {
+        "registerSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "acceptedBy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "login",
+              "role",
+              "ref",
+              "commit"
+            ],
+            "properties": {
+              "login": {
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "product-owner",
+                  "tech-lead"
+                ]
+              },
+              "ref": {
+                "type": "string"
+              },
+              "commit": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{40}$"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "const": "regulated"
+          }
+        },
+        "required": [
+          "profile"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "auditRefs",
+          "tddCommits",
+          "enforcement",
+          "approvals"
+        ],
+        "properties": {
+          "auditRefs": true,
+          "tddCommits": true,
+          "enforcement": true,
+          "approvals": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "tddResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commit",
+        "failed",
+        "passed"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,40}$"
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "report": {
+          "type": "string",
+          "description": "Path to the test report at this commit"
+        }
+      }
+    }
+  }
+}

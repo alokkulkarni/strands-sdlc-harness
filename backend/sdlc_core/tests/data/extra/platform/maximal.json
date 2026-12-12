@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "id": "example-platform",
+  "name": "Example platform",
+  "profile": "regulated",
+  "repos": [
+    {
+      "name": "example-api",
+      "url": "https://git.example.invalid/example/example-api.git",
+      "defaultBranch": "trunk",
+      "stacks": ["java", "kotlin"],
+      "provides": ["contracts/example-v1.openapi.yaml", "contracts/events-v1.asyncapi.yaml"],
+      "consumes": ["contracts/ledger-v1.openapi.yaml", "contracts/fx-v1.openapi.yaml"],
+      "shared": ["contracts/**", "build.gradle.kts"]
+    },
+    {
+      "name": "example-web",
+      "url": "https://git.example.invalid/example/example-web.git",
+      "defaultBranch": "main",
+      "stacks": ["react", "other"],
+      "provides": [],
+      "consumes": ["contracts/example-v1.openapi.yaml"],
+      "shared": ["package.json"]
+    }
+  ],
+  "squads": ["squads/alpha.yaml", "squads/beta.yaml"],
+  "sharedTeams": {
+    "release": {
+      "agents": ["release-manager", "release-checker"],
+      "instances": 5,
+      "approvers": ["@alice-example", "@example-org/release-approvers"],
+      "train": { "cron": "0 9 * * 2", "onAcceptance": true }
+    }
+  },
+  "environments": [
+    { "name": "dev", "tier": "dev", "awsAccount": "000000000001", "azureSubscription": "00000000-0000-0000-0000-000000000001" },
+    { "name": "sit", "tier": "test", "azureSubscription": "00000000-0000-0000-0000-000000000002" },
+    { "name": "staging", "tier": "staging", "awsAccount": "000000000003" },
+    { "name": "prod", "tier": "prod", "awsAccount": "000000000004" }
+  ],
+  "concurrency": { "maxRunningNodes": 200, "maxActiveFeatures": 6 },
+  "stateBranch": "harness-state",
+  "jira": { "site": "example.atlassian.invalid", "intakeCron": "*/15 * * * *" },
+  "coordinationRepo": "example-platform",
+  "releaseOwners": ["@bob-example", "@carol-example"]
+}

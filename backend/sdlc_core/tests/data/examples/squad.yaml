@@ -1,0 +1,43 @@
+# Example squad — squads/accounts.yaml in the platform repo (SDD 12 §2). All agents; people only own gates.
+id: accounts
+platform: payments
+name: Accounts squad
+mission: Account views, statements and limits across web and API
+stacks: [java, react]
+roster:                                   # role → agents + max parallel nodes for the role
+  lead:       { agents: [orchestrator], instances: 2 }
+  analyst:    { agents: [requirements-analyst, spec-author], instances: 1 }
+  designer:   { agents: [ux-designer, drawio-architect], instances: 1 }
+  developer:  { agents: [java-engineer, react-engineer], instances: 2 }
+  tester:     { agents: [backend-qa, web-qa], instances: 2 }
+  documenter: { agents: [okf-documenter], instances: 1 }
+  reviewer:   { agents: [critic, validator, security-reviewer], instances: 2 }   # shared by the three reviewers
+gateOwners:
+  productOwners: ["jira:<accounts-product-owner-account-id>"]
+  techLeads: ["@alokkulkarni"]
+operators: ["@alokkulkarni"]                # may start and steer runs interactively
+owns:
+  - { repo: payments-api, paths: ["src/main/java/**/accounts/**", "src/test/java/**/accounts/**"] }
+  - { repo: payments-web, paths: ["src/accounts/**", "e2e/accounts/**"] }
+jira:
+  projects: [ACC]
+  featureIssueTypes: [Feature, Epic]
+  readyStatus: Ready for squad
+  label: harness
+  statusMap:
+    analysis: In analysis
+    in-progress: In progress
+    in-review: In review
+    ready-for-release: Ready for release
+    released: Released
+    blocked: Blocked
+mcpScope:                                 # narrowing only — never wider than governance/mcp-access.yaml
+  atlassian: { projects: [ACC], confluenceSpaces: [ACCDOCS] }
+  github: { repos: [payments-api, payments-web] }
+  aws: { accounts: ["111111111111", "222222222222"] }
+identities:                               # references only; secrets live in the gateway vault / cloud IAM
+  githubApp: sdlc-harness-accounts
+  awsRoleArn: arn:aws:iam::111111111111:role/squad-accounts-agent-read
+  atlassianServiceAccount: accounts-squad-bot
+wipLimit: 2
+budgets: { monthlyUsd: 1500, perFeatureUsd: 250 }

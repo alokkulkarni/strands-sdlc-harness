@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "paths": {
+      "@modelcontextprotocol/sdk/*": ["./node_modules/@modelcontextprotocol/sdk/dist/esm/*"],
+      "ajv": ["./node_modules/ajv/dist/ajv.d.ts"]
+    }
+  },
+  "include": [
+    "src",
+    "test",
+    "*.config.ts",
+    "../../definitions/templates/mcp-server-ts/src",
+    "../../definitions/templates/mcp-server-ts/test"
+  ]
+}

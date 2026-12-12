@@ -1,0 +1,406 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/harness-config.schema.json",
+  "title": "Product repo harness config (.harness/config.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "profile",
+    "plugins",
+    "executors"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "profile": {
+      "enum": [
+        "lite",
+        "regulated"
+      ],
+      "description": "The only source of the profile; plans, evidence and run records copy it"
+    },
+    "marketplace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "type": "string"
+        },
+        "channel": {
+          "enum": [
+            "stable",
+            "next"
+          ]
+        },
+        "pin": {
+          "type": "string",
+          "description": "Tag or SHA used in CI"
+        }
+      }
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "stacks": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "java",
+          "dotnet",
+          "swift",
+          "kotlin",
+          "react",
+          "react-native",
+          "flutter",
+          "cobol",
+          "vb6",
+          "dotnet-framework",
+          "angularjs",
+          "other"
+        ]
+      }
+    },
+    "executors": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "claude-code",
+          "claude-code-headless",
+          "copilot-ide",
+          "copilot-cli",
+          "copilot-cloud",
+          "macos-host"
+        ]
+      }
+    },
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Product repo branching (D-26); written by harness init",
+      "properties": {
+        "integrationBranch": {
+          "type": "string",
+          "default": "develop",
+          "description": "Feature branches are cut from it; created from main by harness init if missing"
+        },
+        "releaseBranchPrefix": {
+          "type": "string",
+          "default": "release/"
+        },
+        "protectedBranches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "deny-default-branch denies git commit and git push on these (globs). Default is derived: [main, <integrationBranch>, <releaseBranchPrefix>*]; harness init writes the derived list"
+        },
+        "stateBranch": {
+          "type": "string",
+          "default": "harness-state",
+          "description": "Orphan branch for change-ID allocation and the feature index (D-28)"
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Model and MCP gateway (SDD 04 §4, SDD 13 §5)",
+      "properties": {
+        "mode": {
+          "enum": [
+            "direct",
+            "gateway"
+          ],
+          "description": "No default: when absent it inherits the MCP registry's gateway mode. direct = bootstrap/fallback before M15: MCP clients connect to registry URLs directly"
+        },
+        "url": {
+          "type": "string",
+          "description": "Gateway URL; required only when mode is gateway"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "const": "gateway"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "url": true
+            },
+            "required": [
+              "url"
+            ]
+          }
+        }
+      ]
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "access": {
+          "enum": [
+            "gateway",
+            "bedrock-oidc",
+            "anthropic-api",
+            "claude-subscription",
+            "bedrock"
+          ],
+          "default": "gateway",
+          "description": "anthropic-api and claude-subscription (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`; D-29), and bedrock (Claude Code straight to Amazon Bedrock with the person's own AWS credentials, Host mode only; D-42) bypass the gateway and its audit: lite profile only, for personal testing; recorded in evidence as modelAccess"
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "perRunUsd": {
+          "type": "number"
+        },
+        "perPlanUsd": {
+          "type": "number"
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 6
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Plan execution settings",
+      "properties": {
+        "leaseMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 60,
+          "description": "Node claim lease until M16, where a 5-minute heartbeat and a 15-minute TTL take over"
+        },
+        "maxNodeMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 120,
+          "description": "How long harness run renews one node's lease after its claim (M16c): a run that never returns loses its slot after this"
+        }
+      }
+    },
+    "approvers": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Human gate approvers. In single-team mode harness init seeds the default squad's gateOwners and the platform's release approvers in .harness/platform.yaml from these keys (specFreeze → productOwners and techLeads, smeRules/smePlan → smes, prApproval/crossSquad → techLeads, prodRelease → release approvers); after init the platform and squad files are the source",
+      "properties": {
+        "specFreeze": {
+          "$ref": "#/$defs/people"
+        },
+        "smeRules": {
+          "$ref": "#/$defs/people"
+        },
+        "smePlan": {
+          "$ref": "#/$defs/people"
+        },
+        "prApproval": {
+          "$ref": "#/$defs/people"
+        },
+        "prodRelease": {
+          "$ref": "#/$defs/people"
+        },
+        "crossSquad": {
+          "$ref": "#/$defs/people"
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "blockOn": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requiredProjects": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The test projects (Playwright's) a test must pass in for its result to pass (default: every project it ran in); owner decision 133"
+        }
+      }
+    },
+    "reverseEngineering": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "citationSamplePercent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "codeql": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "enforcement"
+      ],
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "User or organisation that owns the repo"
+        },
+        "ownerType": {
+          "enum": [
+            "user",
+            "organization"
+          ]
+        },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "branchProtection": {
+              "type": "boolean"
+            },
+            "environmentReviewers": {
+              "type": "boolean"
+            },
+            "teams": {
+              "type": "boolean"
+            }
+          },
+          "description": "Detected by `harness init` via the GitHub API"
+        },
+        "enforcement": {
+          "enum": [
+            "github",
+            "harness-fallback"
+          ],
+          "description": "github = branch protection + environment reviewers; harness-fallback = REQ-GOV-008"
+        },
+        "checks": {
+          "enum": [
+            "none"
+          ],
+          "description": "none = the repository runs no PR checks (D-54; lite only, the regulated profile refuses it): harness merge then takes a PR with no check reported as nothing to wait for when GitHub shows no workflow and no required status check on the base (a check that reports still has to pass). Changed only on the base branch. Left out, a PR with no check reported is pending"
+        }
+      }
+    },
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name of the platform repo, or 'local' for .harness/platform.yaml"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "default": "platform.yaml"
+        }
+      },
+      "description": "Platform this repo belongs to (SDD 12)"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "const": "regulated"
+          }
+        },
+        "required": [
+          "profile"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "object",
+            "properties": {
+              "access": {
+                "not": {
+                  "enum": [
+                    "anthropic-api",
+                    "claude-subscription",
+                    "bedrock"
+                  ]
+                }
+              }
+            }
+          },
+          "github": {
+            "type": "object",
+            "properties": {
+              "checks": {
+                "not": {
+                  "const": "none"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "people": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "description": "GitHub @user / @org/team, or a Jira account ID prefixed jira:"
+      }
+    }
+  }
+}

@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/feature.schema.json",
+  "title": "Feature record (.harness/changes/<id>/feature.json) and harness-state index entry (features/<change-id>.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "squad",
+    "platform",
+    "status",
+    "footprint"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^CHG-[0-9]{4,}$"
+    },
+    "jiraKey": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "baseBranch": {
+      "type": "string",
+      "description": "Branch the feature branch was cut from (integration branch or release/*); set by harness feature start / plan create (D-26)"
+    },
+    "squad": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "platform": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "rank": {
+      "type": "string",
+      "description": "Jira rank, for intake order"
+    },
+    "status": {
+      "enum": [
+        "queued",
+        "analysis",
+        "in-progress",
+        "in-review",
+        "merged",
+        "ready-for-release",
+        "released",
+        "blocked",
+        "abandoned"
+      ]
+    },
+    "checks": {
+      "enum": [
+        "none-configured"
+      ],
+      "description": "Written by harness merge when it merged with no check configured on GitHub under github.checks: none (D-54)"
+    },
+    "requestedBy": {
+      "type": "string",
+      "description": "Requester: the person who moved the Jira feature to the ready status, or who ran harness feature start (SDD 12 §2)"
+    },
+    "footprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "repo",
+              "paths"
+            ],
+            "properties": {
+              "repo": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]+$"
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "contracts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "schemas": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "source": {
+          "enum": [
+            "plan",
+            "diff"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "Paths, contracts and schemas the change touches, used for overlap detection (M16). May be empty ({}) until M16: harness plan create / feature start --title write footprint {} in M03"
+    },
+    "running": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node",
+          "role",
+          "runId",
+          "holder",
+          "leaseUntil"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "leaseUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "holder": {
+            "type": "string",
+            "description": "Executor and session holding the lease"
+          }
+        }
+      }
+    },
+    "overlaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "with",
+          "kind"
+        ],
+        "properties": {
+          "with": {
+            "type": "string",
+            "pattern": "^CHG-[0-9]{4,}$"
+          },
+          "kind": {
+            "enum": [
+              "potential",
+              "same-squad-paths",
+              "other-squad-paths",
+              "contract",
+              "schema"
+            ]
+          },
+          "resolution": {
+            "enum": [
+              "advisory",
+              "waiting",
+              "released-by-tech-lead",
+              "cross-squad-approval"
+            ]
+          },
+          "holdId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "A hold's own identity (M16c): a tech lead's review releases it by writing unblock <node> <holdId>"
+          }
+        }
+      }
+    },
+    "spentUsd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "descriptionHash",
+        "takenAt"
+      ],
+      "properties": {
+        "descriptionHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "takenAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "Jira description at intake; a later change triggers re-clarification"
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by",
+        "ref",
+        "at"
+      ],
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string",
+          "description": "Jira or GitHub artefact URL not created through the gateway"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "feature-acceptance by a product owner (recorded after merge, in harness-state)"
+    },
+    "holdReleases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node",
+          "by",
+          "ref",
+          "at"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "description": "Overlap holds released by a tech lead (harness feature unblock)"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+# Fixture platform: two squads; account 999999999999 is production (never shown or granted).
+version: 1
+id: payments
+name: Payments
+profile: regulated
+repos:
+  - { name: payments-api, url: https://github.com/example/payments-api, stacks: [java] }
+  - { name: payments-web, url: https://github.com/example/payments-web, stacks: [react] }
+squads: [squads/accounts.yaml, squads/cards.yaml]
+sharedTeams:
+  release: { agents: [release-manager], instances: 1, approvers: ["@release-approver"] }
+environments:
+  - { name: dev, tier: dev, awsAccount: "111111111111" }
+  - { name: test, tier: test, awsAccount: "222222222222" }
+  - { name: cards-dev, tier: dev, awsAccount: "333333333333" }
+  - { name: prod, tier: prod, awsAccount: "999999999999" }

@@ -1,0 +1,11 @@
+{
+  "changeId": "CHG-0042",
+  "verdicts": [
+    "governance/mcp-evidence/model-tasks/security.json",
+    "governance/mcp-evidence/model-tasks/critic-verdict.json"
+  ],
+  "security": {
+    "scans": [],
+    "sbom": "governance/mcp-evidence/model-tasks/sbom.cdx.json"
+  }
+}

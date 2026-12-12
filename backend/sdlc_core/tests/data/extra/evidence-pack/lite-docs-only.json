@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "changeId": "CHG-0043",
+  "profile": "lite",
+  "enforcement": "harness-fallback",
+  "checks": "none-configured",
+  "modelAccess": "claude-subscription",
+  "pr": { "repo": "example-org/example-api", "branch": "docs/CHG-0043", "baseBranch": "develop" },
+  "specFreeze": null,
+  "plan": { "nodes": [] },
+  "verdicts": [],
+  "tests": { "suites": [] },
+  "security": { "scans": [], "sbom": ".harness/changes/CHG-0043/evidence/sbom.cdx.json" },
+  "models": [],
+  "versions": { "harness": "0.0.1", "plugins": {} },
+  "approvals": [
+    { "gate": "pr-approval", "by": "bob-example", "at": "2026-10-24T09:12:00Z" }
+  ],
+  "conformance": {
+    "registerSha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "acceptedBy": []
+  }
+}

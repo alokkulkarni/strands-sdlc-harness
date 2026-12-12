@@ -1,0 +1,40 @@
+{
+  "_comment": "One table for both copies of the OTLP exporter (packages/cli/src/telemetry.ts, packages/hooks-runtime/src/telemetry.ts): each package's tests run it against its own copy, so the copies cannot drift (M07e review).",
+  "tracesUrl": [
+    { "env": {}, "url": null },
+    { "env": { "OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318" }, "url": "http://c:4318/v1/traces" },
+    {
+      "env": { "OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318//" },
+      "url": "http://c:4318/v1/traces"
+    },
+    {
+      "env": {
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://t/x"
+      },
+      "url": "http://t/x"
+    },
+    { "env": { "OTEL_EXPORTER_OTLP_ENDPOINT": "" }, "url": null }
+  ],
+  "headers": [
+    { "raw": null, "headers": {} },
+    { "raw": "", "headers": {} },
+    {
+      "raw": "x-team=web,authorization=Bearer%20t",
+      "headers": { "x-team": "web", "authorization": "Bearer t" }
+    },
+    { "raw": " a = 1 ,broken,=nokey,bad=%zz", "headers": { "a": "1" } }
+  ],
+  "traceparent": [
+    {
+      "value": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
+      "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "spanId": "bbbbbbbbbbbbbbbb"
+    },
+    { "value": "00-00000000000000000000000000000000-bbbbbbbbbbbbbbbb-01", "traceId": null },
+    { "value": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0000000000000000-01", "traceId": null },
+    { "value": "00-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-bbbbbbbbbbbbbbbb-01", "traceId": null },
+    { "value": "garbage", "traceId": null },
+    { "value": null, "traceId": null }
+  ]
+}

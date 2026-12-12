@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/model-register.schema.json",
+  "title": "Model register (governance/models.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "defaults", "aliases"],
+  "properties": {
+    "version": { "const": 1 },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evalThreshold", "allowedRegions"],
+      "properties": {
+        "evalThreshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "allowedRegions": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "gateway": { "type": "string", "format": "uri" },
+        "rateLimits": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Gateway rate limits per key class (SDD 04 §4, M06b): the person class is every key's default, the largest the upper bound",
+          "properties": {
+            "person": { "$ref": "#/$defs/rateLimit" },
+            "squadNode": { "$ref": "#/$defs/rateLimit" },
+            "modelTasks": { "$ref": "#/$defs/rateLimit" }
+          }
+        }
+      }
+    },
+    "aliases": {
+      "type": "object",
+      "propertyNames": { "pattern": "^(harness|tasks)/[a-z][a-z0-9-]+$" },
+      "additionalProperties": { "$ref": "#/$defs/alias" }
+    }
+  },
+  "$defs": {
+    "rateLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rpm": { "type": "integer", "minimum": 1, "description": "Requests per minute per key" },
+        "tpm": { "type": "integer", "minimum": 1, "description": "Tokens per minute per key" }
+      }
+    },
+    "alias": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "bindings", "governance"],
+      "properties": {
+        "role": { "type": "string" },
+        "description": { "type": "string" },
+        "disabled": {
+          "type": "boolean",
+          "description": "Killed alias: gateway-config leaves its gateway model names out, and refuses while another enabled alias still routes one of them (the kill switch works by model name, SDD 04 §4)"
+        },
+        "bindings": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "claude-code": { "$ref": "#/$defs/claudeBinding" },
+            "copilot-ide": { "$ref": "#/$defs/binding" },
+            "copilot-cli": { "$ref": "#/$defs/binding" },
+            "copilot-cloud": { "$ref": "#/$defs/cloudBinding" },
+            "model-tasks": { "$ref": "#/$defs/binding" }
+          }
+        },
+        "governance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["approvedBy", "approvedOn", "reviewBy", "evalScores", "dataClassifications"],
+          "properties": {
+            "approvedBy": { "type": "string" },
+            "approvedOn": { "type": "string", "format": "date" },
+            "evaluatedOn": {
+              "type": "string",
+              "format": "date",
+              "description": "The day the evalScores were last produced by an eval run (models policy, M06d)"
+            },
+            "reviewBy": { "type": "string", "format": "date" },
+            "evalScores": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 } },
+            "dataClassifications": { "type": "array", "items": { "enum": ["public", "internal", "confidential", "restricted"] } },
+            "notes": { "type": "string" }
+          }
+        }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model", "via", "routedViaGateway"],
+      "properties": {
+        "provider": { "enum": ["anthropic", "bedrock", "copilot", "vertex", "foundry"] },
+        "model": { "type": "string", "minLength": 1, "description": "Model name the client sends (or selects in Copilot)" },
+        "backendModel": { "type": "string", "description": "Provider model ID / inference profile the gateway routes to" },
+        "via": { "enum": ["gateway", "copilot-hosted"] },
+        "region": { "type": "string", "description": "Source Region" },
+        "destinationRegions": {
+          "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" },
+          "description": "Regions the inference profile may process in (NFR-008); all must be in the EU (rule 3)"
+        },
+        "routedViaGateway": { "type": "boolean" },
+        "compensatingControls": { "type": "array", "items": { "type": "string" } }
+      },
+      "allOf": [
+        {
+          "if": { "type": "object", "properties": { "via": { "const": "copilot-hosted" } }, "required": ["via"] },
+          "then": { "type": "object", "required": ["compensatingControls"], "properties": { "compensatingControls": true, "routedViaGateway": { "const": false } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "via": { "const": "gateway" } }, "required": ["via"] },
+          "then": { "type": "object", "properties": { "routedViaGateway": { "const": true } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "provider": { "const": "bedrock" } }, "required": ["provider"] },
+          "then": { "type": "object", "required": ["destinationRegions"], "properties": { "destinationRegions": true } }
+        }
+      ]
+    },
+    "claudeBinding": {
+      "description": "Claude Code runs Claude models only (C-01).",
+      "allOf": [
+        { "$ref": "#/$defs/binding" },
+        {
+          "type": "object",
+          "properties": {
+            "provider": { "enum": ["anthropic", "bedrock", "vertex", "foundry"] },
+            "model": { "type": "string", "pattern": "([Cc]laude|[Aa]nthropic|[Oo]pus|[Ss]onnet|[Hh]aiku|[Ff]able)" }
+          }
+        }
+      ]
+    },
+    "cloudBinding": {
+      "description": "Copilot cloud agent: GitHub-hosted models only, never via the gateway (C-02).",
+      "allOf": [
+        { "$ref": "#/$defs/binding" },
+        { "type": "object", "properties": { "provider": { "const": "copilot" }, "via": { "const": "copilot-hosted" } } }
+      ]
+    }
+  }
+}

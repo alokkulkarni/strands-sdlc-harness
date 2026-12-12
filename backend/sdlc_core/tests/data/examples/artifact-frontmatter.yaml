@@ -1,0 +1,13 @@
+# Example chain metadata — the frontmatter of docs/specs/CHG-0001/requirements.md (SDD 02 §13)
+stage: requirements
+changeId: CHG-0001
+authors:
+  - login: "@alokkulkarni"
+  - squadSessionId: SQS-default-01JB8Z6Q4V9K3M2N7P5R8T0W1X
+    changeId: CHG-0001
+    agent: requirements-analyst
+    agentRunId: a7f3c21e
+upstream:
+  - { path: docs/specs/CHG-0001/intent.md, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+dependsOn:
+  - { changeId: CHG-0042, repo: payments-api, path: contracts/payments-v2.openapi.yaml }

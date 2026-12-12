@@ -1,0 +1,76 @@
+{
+  "description": "unknown root property (additionalProperties: false)",
+  "data": {
+    "version": 1,
+    "id": "payments",
+    "name": "Payments platform",
+    "profile": "lite",
+    "repos": [
+      {
+        "name": "payments-api",
+        "url": "git@github.com:alokkulkarni/payments-api.git",
+        "stacks": ["java"],
+        "provides": ["contracts/payments-v2.openapi.yaml"],
+        "shared": ["contracts/**", "build.gradle.kts"]
+      },
+      {
+        "name": "payments-web",
+        "url": "git@github.com:alokkulkarni/payments-web.git",
+        "stacks": ["react"],
+        "consumes": ["contracts/payments-v2.openapi.yaml"]
+      },
+      {
+        "name": "payments-mobile",
+        "url": "git@github.com:alokkulkarni/payments-mobile.git",
+        "stacks": ["flutter"],
+        "consumes": ["contracts/payments-v2.openapi.yaml"]
+      }
+    ],
+    "coordinationRepo": "payments-platform",
+    "squads": ["squads/accounts.yaml", "squads/cards.yaml"],
+    "sharedTeams": {
+      "release": {
+        "agents": ["release-manager"],
+        "instances": 1,
+        "approvers": ["@alokkulkarni"],
+        "train": {
+          "cron": "0 9 * * 2",
+          "onAcceptance": false
+        }
+      }
+    },
+    "environments": [
+      {
+        "name": "dev",
+        "tier": "dev",
+        "awsAccount": "111111111111"
+      },
+      {
+        "name": "sit",
+        "tier": "test",
+        "awsAccount": "222222222222"
+      },
+      {
+        "name": "staging",
+        "tier": "staging",
+        "awsAccount": "444444444444"
+      },
+      {
+        "name": "prod",
+        "tier": "prod",
+        "awsAccount": "333333333333"
+      }
+    ],
+    "releaseOwners": ["@alokkulkarni"],
+    "concurrency": {
+      "maxRunningNodes": 12,
+      "maxActiveFeatures": 6
+    },
+    "stateBranch": "harness-state",
+    "jira": {
+      "site": "<your-site>.atlassian.net",
+      "intakeCron": "*/15 * * * *"
+    },
+    "notInTheSchema": true
+  }
+}

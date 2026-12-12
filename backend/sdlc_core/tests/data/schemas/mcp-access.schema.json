@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/mcp-access.schema.json",
+  "title": "MCP access policy (governance/mcp-access.yaml) — default deny (SDD 13 §3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "default",
+    "grants"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "default": {
+      "const": "deny"
+    },
+    "grants": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "server",
+          "tools",
+          "environments"
+        ],
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "role": true
+            },
+            "required": [
+              "role"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "agent": true
+            },
+            "required": [
+              "agent"
+            ]
+          }
+        ],
+        "properties": {
+          "role": {
+            "enum": [
+              "orchestrator",
+              "analyst",
+              "author",
+              "designer",
+              "coder",
+              "tester",
+              "reviewer",
+              "release",
+              "documenter",
+              "mapper"
+            ]
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]+$"
+          },
+          "server": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,40}$"
+          },
+          "tools": {
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "enum": [
+                  "all-read"
+                ]
+              }
+            ]
+          },
+          "environments": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "enum": [
+                "dev",
+                "test",
+                "staging",
+                "none"
+              ]
+            },
+            "description": "Environment tiers (platform.yaml); never prod; 'none' for servers without environments"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "description": "Tools with risk 'destructive' are never granted in v1 (checked by harness mcp validate)."
+}

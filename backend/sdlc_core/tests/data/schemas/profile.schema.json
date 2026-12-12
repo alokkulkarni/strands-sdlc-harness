@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/profile.schema.json",
+  "title": "Governance profile (definitions/profiles/<profile>.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "requiredGates",
+    "merge",
+    "evidence",
+    "audit",
+    "modelReviewDates",
+    "mcpReviewDates"
+  ],
+  "properties": {
+    "name": {
+      "enum": [
+        "lite",
+        "regulated"
+      ]
+    },
+    "requiredGates": {
+      "type": "array",
+      "items": {
+        "$ref": "https://sdlc-harness.dev/schemas/agent-definition.schema.json#/$defs/gateId"
+      }
+    },
+    "approverMustDifferFromRequester": {
+      "type": "boolean"
+    },
+    "merge": {
+      "enum": [
+        "auto-on-green",
+        "auto-after-human-approval"
+      ]
+    },
+    "evidence": {
+      "enum": [
+        "core",
+        "full"
+      ]
+    },
+    "audit": {
+      "enum": [
+        "local",
+        "shipped-retention-lock"
+      ]
+    },
+    "securityBlockOn": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "critical",
+          "high",
+          "medium",
+          "low"
+        ]
+      }
+    },
+    "modelReviewDates": {
+      "enum": [
+        "advisory",
+        "blocking"
+      ]
+    },
+    "mcpReviewDates": {
+      "enum": [
+        "advisory",
+        "blocking"
+      ],
+      "description": "Whether MCP registry entries past reviewBy warn or fail (REQ-MCP-007)"
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Extra plugins this profile enables (e.g. sdlc-governance)"
+    },
+    "allowedEnforcement": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "github",
+          "harness-fallback"
+        ]
+      },
+      "description": "regulated: [github] only"
+    }
+  }
+}

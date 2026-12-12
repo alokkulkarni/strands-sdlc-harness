@@ -1,0 +1,8 @@
+{
+  "session_id": "1ed8de85-a329-4b1a-b07b-239ad5cffff7",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "448f7a96-baa7-4cf1-94af-e36537fcc777",
+  "hook_event_name": "SessionEnd",
+  "reason": "other"
+}

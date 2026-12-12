@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "gateway": {
+    "url": "https://gateway.example.invalid/mcp",
+    "localUrl": "http://localhost:4000/mcp",
+    "mode": "direct"
+  },
+  "approvers": [
+    "@platform-lead-example",
+    "@platform-second-example"
+  ],
+  "imageSigners": [
+    {
+      "issuer": "https://token.actions.example.invalid",
+      "identity": "https://git.example.invalid/example/mcp-alpha/.github/workflows/release.yml@refs/heads/main"
+    },
+    {
+      "issuer": "https://issuer.example.invalid/oidc",
+      "identity": "release-bot@example.invalid"
+    }
+  ],
+  "servers": {
+    "local-approved": {
+      "description": "Local stdio server with every optional field, approved",
+      "serverJson": {
+        "name": "example.invalid/local-approved",
+        "version": "1.0.0",
+        "remotes": [
+          {
+            "type": "sse",
+            "url": "https://sse.example.invalid/mcp"
+          },
+          {
+            "type": "streamable-http",
+            "url": "https://http.example.invalid/mcp"
+          }
+        ],
+        "packages": [
+          {
+            "registryType": "npm",
+            "identifier": "@example/local-approved",
+            "version": "1.0.0",
+            "transport": {
+              "type": "stdio"
+            }
+          },
+          {
+            "registryType": "pypi",
+            "identifier": "example-local-approved",
+            "version": "1.0.0",
+            "transport": {
+              "type": "sse"
+            }
+          }
+        ]
+      },
+      "source": "internal",
+      "hosting": "local-stdio",
+      "localException": "Reads files in the sandbox only",
+      "command": [
+        "example-local-mcp",
+        "--stdio"
+      ],
+      "pin": "1.0.0",
+      "tools": [
+        {
+          "name": "read_thing",
+          "risk": "read"
+        },
+        {
+          "name": "delete_thing",
+          "risk": "destructive"
+        }
+      ],
+      "identity": {
+        "interactive": "person-token",
+        "headless": "org-service-token"
+      },
+      "env": {
+        "EXAMPLE_TOKEN": "EXAMPLE_TOKEN_SECRET_NAME",
+        "EXAMPLE_URL": "EXAMPLE_URL_VAR"
+      },
+      "dataClassifications": [
+        "public",
+        "restricted"
+      ],
+      "residency": "eu-example-1",
+      "environments": [
+        "dev",
+        "test",
+        "staging",
+        "prod"
+      ],
+      "cloudAgent": {
+        "supported": false,
+        "secretPrefix": "COPILOT_MCP_"
+      },
+      "owner": "@owner-example",
+      "status": "approved",
+      "requestedBy": "@requester-example",
+      "evidence": "governance/mcp-evidence/local-approved/evidence.json",
+      "approvedBy": "@platform-lead-example",
+      "approvedAt": "2026-11-01",
+      "reviewBy": "2027-05-01",
+      "definitionsFile": "governance/mcp-tools/local-approved.json",
+      "definitionsHash": "sha256:abababababababababababababababababababababababababababababababab",
+      "scopeDimensions": [
+        "projects",
+        "confluenceSpaces",
+        "repos",
+        "accounts",
+        "subscriptions"
+      ]
+    },
+    "snapshot-proposed": {
+      "description": "Example server whose description is exactly at the two-hundred character limit, so that one more character is too long; it exists only to exercise the registry schema's maxLength on descriptions....xx",
+      "serverJson": {
+        "name": "example.invalid/snapshot-proposed",
+        "version": "2.0.0",
+        "remotes": [
+          {
+            "type": "streamable-http",
+            "url": "https://saas.example.invalid/mcp"
+          }
+        ]
+      },
+      "source": "published",
+      "hosting": "remote-via-gateway",
+      "pin": "snapshot",
+      "tools": [
+        {
+          "name": "get_item",
+          "risk": "read"
+        },
+        {
+          "name": "put_item",
+          "risk": "write"
+        }
+      ],
+      "identity": {
+        "interactive": "person-obo",
+        "headless": "squad-workload-identity"
+      },
+      "dataClassifications": [
+        "internal",
+        "confidential"
+      ],
+      "owner": "@owner-example",
+      "status": "proposed",
+      "definitionsFile": "governance/mcp-tools/snapshot-proposed.json",
+      "definitionsHash": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    },
+    "hosted-env": {
+      "description": "Gateway-hosted server with credentials, which needs no local exception",
+      "serverJson": {
+        "name": "example.invalid/hosted-env",
+        "version": "3.0.0",
+        "packages": [
+          {
+            "registryType": "oci",
+            "identifier": "registry.example.invalid/mcp-hosted-env",
+            "version": "3.0.0"
+          }
+        ]
+      },
+      "source": "harness",
+      "hosting": "gateway-hosted",
+      "env": {
+        "HOSTED_TOKEN": "HOSTED_TOKEN_SECRET_NAME"
+      },
+      "pin": "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+      "tools": [
+        {
+          "name": "list_things",
+          "risk": "read"
+        }
+      ],
+      "identity": {
+        "interactive": "none",
+        "headless": "not-used"
+      },
+      "dataClassifications": [
+        "internal"
+      ],
+      "owner": "@owner-example",
+      "status": "deprecated"
+    }
+  }
+}

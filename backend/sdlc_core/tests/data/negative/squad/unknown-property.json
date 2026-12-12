@@ -1,0 +1,92 @@
+{
+  "description": "unknown root property (additionalProperties: false)",
+  "data": {
+    "id": "accounts",
+    "platform": "payments",
+    "name": "Accounts squad",
+    "mission": "Account views, statements and limits across web and API",
+    "stacks": ["java", "react"],
+    "roster": {
+      "lead": {
+        "agents": ["orchestrator"],
+        "instances": 2
+      },
+      "analyst": {
+        "agents": ["requirements-analyst", "spec-author"],
+        "instances": 1
+      },
+      "designer": {
+        "agents": ["ux-designer", "drawio-architect"],
+        "instances": 1
+      },
+      "developer": {
+        "agents": ["java-engineer", "react-engineer"],
+        "instances": 2
+      },
+      "tester": {
+        "agents": ["backend-qa", "web-qa"],
+        "instances": 2
+      },
+      "documenter": {
+        "agents": ["okf-documenter"],
+        "instances": 1
+      },
+      "reviewer": {
+        "agents": ["critic", "validator", "security-reviewer"],
+        "instances": 2
+      }
+    },
+    "gateOwners": {
+      "productOwners": ["jira:<accounts-product-owner-account-id>"],
+      "techLeads": ["@alokkulkarni"]
+    },
+    "operators": ["@alokkulkarni"],
+    "owns": [
+      {
+        "repo": "payments-api",
+        "paths": ["src/main/java/**/accounts/**", "src/test/java/**/accounts/**"]
+      },
+      {
+        "repo": "payments-web",
+        "paths": ["src/accounts/**", "e2e/accounts/**"]
+      }
+    ],
+    "jira": {
+      "projects": ["ACC"],
+      "featureIssueTypes": ["Feature", "Epic"],
+      "readyStatus": "Ready for squad",
+      "label": "harness",
+      "statusMap": {
+        "analysis": "In analysis",
+        "in-progress": "In progress",
+        "in-review": "In review",
+        "ready-for-release": "Ready for release",
+        "released": "Released",
+        "blocked": "Blocked"
+      }
+    },
+    "mcpScope": {
+      "atlassian": {
+        "projects": ["ACC"],
+        "confluenceSpaces": ["ACCDOCS"]
+      },
+      "github": {
+        "repos": ["payments-api", "payments-web"]
+      },
+      "aws": {
+        "accounts": ["111111111111", "222222222222"]
+      }
+    },
+    "identities": {
+      "githubApp": "sdlc-harness-accounts",
+      "awsRoleArn": "arn:aws:iam::111111111111:role/squad-accounts-agent-read",
+      "atlassianServiceAccount": "accounts-squad-bot"
+    },
+    "wipLimit": 2,
+    "budgets": {
+      "monthlyUsd": 1500,
+      "perFeatureUsd": 250
+    },
+    "notInTheSchema": true
+  }
+}

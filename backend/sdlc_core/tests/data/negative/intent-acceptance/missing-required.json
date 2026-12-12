@@ -1,0 +1,13 @@
+{
+  "description": "missing required property 'reviewedCommit'",
+  "data": {
+    "schemaVersion": 1,
+    "path": "intent/account-statements.md",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "pr": "https://github.com/alokkulkarni/payments-api/pull/41",
+    "ref": "https://github.com/alokkulkarni/payments-api/pull/41#pullrequestreview-1",
+    "approver": "@alokkulkarni",
+    "acceptedAt": "2026-10-24T14:00:00Z",
+    "consumedBy": null
+  }
+}

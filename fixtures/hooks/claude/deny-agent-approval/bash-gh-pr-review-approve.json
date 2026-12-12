@@ -1,0 +1,17 @@
+{
+  "session_id": "1ed8de85-a329-4b1a-b07b-239ad5cffff7",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "86f6219d-6389-45f3-8589-5ac600a230a9",
+  "permission_mode": "default",
+  "effort": {
+    "level": "high"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "gh pr review 12 --approve",
+    "description": "Show the most recent git commit"
+  },
+  "tool_use_id": "toolu_bdrk_019cDsQQnsrDBpPfTTfcKVQ6"
+}

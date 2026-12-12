@@ -1,0 +1,29 @@
+# Fixture squad (M16): cards.
+id: cards
+platform: payments
+name: Cards squad
+stacks: [java, react]
+roster:
+  lead: { agents: [orchestrator], instances: 1 }
+  analyst: { agents: [requirements-analyst, spec-author], instances: 1 }
+  designer: { agents: [ux-designer, drawio-architect], instances: 1 }
+  developer: { agents: [java-engineer, react-engineer], instances: 2 }
+  tester: { agents: [backend-qa, web-qa], instances: 1 }
+  documenter: { agents: [okf-documenter], instances: 1 }
+  reviewer: { agents: [critic, validator, security-reviewer], instances: 2 }
+gateOwners:
+  productOwners: ["@cards-po"]
+  techLeads: ["@cards-tl"]
+operators: ["@cards-tl"]
+owns:
+  - { repo: payments-api, paths: ["src/main/java/**/cards/**", "src/test/java/**/cards/**"] }
+  - { repo: payments-web, paths: ["src/cards/**", "e2e/cards/**"] }
+jira:
+  projects: [CARDS]
+  featureIssueTypes: [Feature]
+  readyStatus: Ready for squad
+  label: harness
+mcpScope:
+  atlassian: { projects: [CARDS] }
+wipLimit: 1
+budgets: { monthlyUsd: 1000, perFeatureUsd: 200 }

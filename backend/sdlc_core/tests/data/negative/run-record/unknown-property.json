@@ -1,0 +1,39 @@
+{
+  "description": "unknown root property (additionalProperties: false)",
+  "data": {
+    "schemaVersion": 1,
+    "runId": "run-7f3a",
+    "changeId": "CHG-0001",
+    "profile": "lite",
+    "node": "N06-design-ux",
+    "agent": "ux-designer",
+    "executor": "claude-code",
+    "squadSessionId": "SQS-accounts-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+    "agentRunId": "a7f3c21e",
+    "parentAgentRunId": "a00c41b2",
+    "startedAt": "2026-10-23T15:30:00Z",
+    "status": "running",
+    "attempt": 1,
+    "model": {
+      "alias": "harness/designer",
+      "binding": "claude-code",
+      "provider": "bedrock",
+      "model": "claude-sonnet-5-5",
+      "routedViaGateway": true
+    },
+    "usage": {
+      "inputTokens": 48210,
+      "outputTokens": 6120,
+      "cacheReadTokens": 30100,
+      "costUsd": 0.41,
+      "source": "gateway"
+    },
+    "squad": "accounts",
+    "identity": {
+      "mode": "person",
+      "requestedBy": "@alokkulkarni",
+      "actingIdentity": "@alokkulkarni"
+    },
+    "notInTheSchema": true
+  }
+}

@@ -1,0 +1,316 @@
+"""The differential oracle: the carried JSON Schemas as the reference, and a corpus of variants.
+
+The Pydantic models must accept exactly what the reference accepts. The reference is jsonschema
+over `data/schemas/`, made to behave as sdlc-harness's Ajv does (JS regex semantics, ajv-formats),
+with the deviations below applied in memory. Each deviation names the decision behind it.
+"""
+
+import copy
+import json
+import math
+import re
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError, validators
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
+from sdlc_core.formats import is_date, is_date_time, is_uri
+from sdlc_core.load import read_data
+
+DATA = Path(__file__).parent / "data"
+REPO = Path(__file__).parents[3]
+
+# Example file (specs/examples) → schema, as sdlc-harness's schemas.test.ts maps them.
+EXAMPLES: dict[str, str] = {
+    "artifact-frontmatter.yaml": "artifact-frontmatter",
+    "config.yaml": "harness-config",
+    "conformance.json": "conformance-register",
+    "evidence.json": "evidence-pack",
+    "feature.json": "feature",
+    "harness.workspace.yaml": "workspace-manifest",
+    "intent-acceptance.json": "intent-acceptance",
+    "mcp-access.yaml": "mcp-access",
+    "mcp-registry.yaml": "mcp-registry",
+    "models.yaml": "model-register",
+    "plan.json": "harness-plan",
+    "platform.yaml": "platform",
+    "plugin-sdlc-core.yaml": "plugin-definition",
+    "profile-regulated.yaml": "profile",
+    "release.json": "release-record",
+    "rule-register.json": "rule-register",
+    "run.json": "run-record",
+    "spec-freeze.json": "spec-freeze",
+    "squad.yaml": "squad",
+    "state-lock.json": "state-lock",
+    "traceability.json": "traceability",
+    "verdict.json": "gate-verdict",
+}
+
+# Carried fixture files that validate against a schema.
+FIXTURES: dict[str, str] = {
+    "fixtures/sample-platform/.harness/config.yaml": "harness-config",
+    "fixtures/sample-legacy-cobol/.harness/re/rules/register.json": "rule-register",
+    "fixtures/mcp-gateway/governance/mcp-registry.yaml": "mcp-registry",
+    "fixtures/mcp-gateway/governance/mcp-access.yaml": "mcp-access",
+    "fixtures/mcp-gateway/platform.yaml": "platform",
+    "fixtures/sample-platform/platform.yaml": "platform",
+    "fixtures/mcp-gateway/squads/accounts.yaml": "squad",
+    "fixtures/mcp-gateway/squads/cards.yaml": "squad",
+    "fixtures/sample-platform/squads/accounts.yaml": "squad",
+    "fixtures/sample-platform/squads/cards.yaml": "squad",
+}
+
+# Not ported: plugin-definition (plugins are not carried, SDD §16).
+NOT_PORTED = {"plugin-definition"}
+
+# Documents written here for schemas that changed (D-45): the register at version 2.
+NEW_EXAMPLES: dict[str, str] = {"governance/models.yaml": "model-register"}
+
+
+def _add_smart_profile(node: Any) -> None:
+    """ADR-0011 and D-45: the `smart` profile is an addition to the profile enum."""
+    if isinstance(node, dict):
+        if node.get("enum") == ["lite", "regulated"]:
+            node["enum"] = ["lite", "regulated", "smart"]
+        for value in node.values():
+            _add_smart_profile(value)
+    elif isinstance(node, list):
+        for value in node:
+            _add_smart_profile(value)
+
+
+ROUTES = ["harness/fast", "harness/policy-classifier", "harness/reasoning", "harness/coding", "harness/bounded"]
+
+
+def _register_version_2(schema: Any) -> None:
+    """D-41, D-45: the register becomes version 2; each alias's bindings are one `strands` binding that
+    names a task route (SDD §12). `defaults` and `governance` stay as in version 1."""
+    if schema.get("$id", "").endswith("/model-register.schema.json"):
+        schema["properties"]["version"] = {"const": 2}
+        schema["$defs"]["alias"]["properties"]["bindings"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["strands"],
+            "properties": {
+                "strands": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["route"],
+                    "properties": {"route": {"enum": ROUTES}},
+                }
+            },
+        }
+        for name in ("binding", "claudeBinding", "cloudBinding"):
+            del schema["$defs"][name]
+
+
+DEVIATIONS: list[Callable[[Any], None]] = [_add_smart_profile, _register_version_2]
+
+
+def reference_schemas() -> dict[str, dict[str, Any]]:
+    """The carried schemas by name, with the deviations applied."""
+    schemas: dict[str, dict[str, Any]] = {}
+    for path in sorted((DATA / "schemas").glob("*.schema.json")):
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        for deviate in DEVIATIONS:
+            deviate(schema)
+        schemas[path.name.removesuffix(".schema.json")] = schema
+    return schemas
+
+
+_JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+# Outside a class: ECMAScript's meaning of each part in Python. Inside a class, only the escapes.
+_JS_TOKENS = {"$": r"(?!(?s:.))", ".": "[^\n\r\u2028\u2029]"}
+_JS_ESCAPES = {r"\d": "0-9", r"\s": _JS_SPACE}
+_JS_NEGATED = {r"\D": "0-9", r"\S": _JS_SPACE}
+
+
+def js_regex(pattern: str) -> re.Pattern[str]:
+    """Compiles an ECMAScript pattern (no flags) with the same meaning in Python.
+
+    The carried patterns use `$`, `.`, `\\d`, `\\s` and `\\S`, which differ: Python's `$` matches before
+    a final newline, its `.` matches `\\r`, and its whitespace is not ECMAScript's.
+    """
+    out: list[str] = []
+    in_class, index = False, 0
+    while index < len(pattern):
+        part = pattern[index : index + 2] if pattern[index] == "\\" else pattern[index]
+        index += len(part)
+        if part in _JS_ESCAPES:
+            out.append(_JS_ESCAPES[part] if in_class else f"[{_JS_ESCAPES[part]}]")
+        elif part in _JS_NEGATED:
+            assert not in_class, f"negated class escape inside a class: {pattern}"
+            out.append(f"[^{_JS_NEGATED[part]}]")
+        elif not in_class and part in _JS_TOKENS:
+            out.append(_JS_TOKENS[part])
+        else:
+            in_class = (in_class or part == "[") and part != "]"
+            out.append(part)
+    return re.compile("".join(out))
+
+
+def _js_pattern(validator: Any, pattern: str, instance: Any, schema: Any) -> Iterator[ValidationError]:
+    if validator.is_type(instance, "string") and not js_regex(pattern).search(instance):
+        yield ValidationError(f"{instance!r} does not match {pattern!r}")
+
+
+_FORMATS = FormatChecker(formats=())
+for _name, _check in (("date", is_date), ("date-time", is_date_time), ("uri", is_uri)):
+    # A format applies to strings only (JSON Schema 2020-12 §7.1).
+    _FORMATS.checks(_name)(lambda value, check=_check: not isinstance(value, str) or check(value))
+
+def _finite_number(checker: Any, instance: Any) -> bool:
+    # Ajv in strict mode (strictNumbers) refuses NaN and the infinities as numbers.
+    return Draft202012Validator.TYPE_CHECKER.is_type(instance, "number") and math.isfinite(instance)
+
+
+_Reference = validators.extend(
+    Draft202012Validator,
+    {"pattern": _js_pattern},
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine("number", _finite_number),
+)
+
+
+def reference_validators() -> dict[str, Any]:
+    """A validator per schema; the schemas `$ref` each other by `$id`."""
+    schemas = reference_schemas()
+    registry: Registry[Any] = Registry().with_resources(
+        (schema["$id"], Resource.from_contents(schema, default_specification=DRAFT202012))
+        for schema in schemas.values()
+    )
+    return {
+        name: _Reference(schema, registry=registry, format_checker=_FORMATS)
+        for name, schema in schemas.items()
+    }
+
+
+def _enum_groups(schema: Any) -> list[list[Any]]:
+    """The enums of a schema, including those it reaches by `$ref` into another schema (gate IDs)."""
+    by_id = {other["$id"]: other for other in reference_schemas().values()}
+    groups: list[list[Any]] = []
+
+    def walk(node: Any, seen: frozenset[str]) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("enum"), list):
+                groups.append(node["enum"])
+            ref = node.get("$ref")
+            if isinstance(ref, str) and not ref.startswith("#") and ref not in seen:
+                document, _, pointer = ref.partition("#")
+                target = by_id[document]
+                for step in filter(None, pointer.split("/")):
+                    target = target[step]
+                walk(target, seen | {ref})
+            for value in node.values():
+                walk(value, seen)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value, seen)
+
+    walk(schema, frozenset())
+    return groups
+
+
+def _nodes(doc: Any, path: tuple[Any, ...] = ()) -> Iterator[tuple[tuple[Any, ...], Any]]:
+    yield path, doc
+    if isinstance(doc, dict):
+        for key, value in doc.items():
+            yield from _nodes(value, (*path, key))
+    elif isinstance(doc, list):
+        for index, value in enumerate(doc):
+            yield from _nodes(value, (*path, index))
+
+
+def _replace(doc: Any, path: tuple[Any, ...], value: Any) -> Any:
+    if not path:
+        return value
+    result = copy.deepcopy(doc)
+    parent = result
+    for step in path[:-1]:
+        parent = parent[step]
+    parent[path[-1]] = value
+    return result
+
+
+def _drop(doc: Any, path: tuple[Any, ...]) -> Any:
+    result = copy.deepcopy(doc)
+    parent = result
+    for step in path[:-1]:
+        parent = parent[step]
+    del parent[path[-1]]
+    return result
+
+
+_WRONG_VALUES: list[Any] = [None, True, 1, 1.5, -1, 0, math.nan, math.inf, -math.inf, "zz-invalid", "", [], {}]
+# Characters on which ECMAScript, Python and Rust regexes disagree: line terminators and spaces.
+_SUFFIXES = {"newline": "\n", "cr": "\r", "nel": "\u0085", "bom": "\ufeff"}
+
+
+def variants(doc: Any, schema: Any) -> Iterator[tuple[str, Any]]:
+    """The document, then one-change variants of it, each labelled `path:change`."""
+    enums = _enum_groups(schema)
+    yield "original", doc
+    for path, value in _nodes(doc):
+        where = "/" + "/".join(str(step) for step in path)
+        if path and isinstance(_get(doc, path[:-1]), dict):
+            yield f"{where}:drop", _drop(doc, path)
+        for wrong in _WRONG_VALUES:
+            yield f"{where}:={json.dumps(wrong)}", _replace(doc, path, wrong)
+        if isinstance(value, str):
+            for label, suffix in _SUFFIXES.items():
+                yield f"{where}:+{label}", _replace(doc, path, value + suffix)
+            for group in enums:
+                if value in group:
+                    for other in group:
+                        if other != value:
+                            yield f"{where}:={json.dumps(other)}", _replace(doc, path, other)
+        elif isinstance(value, int) and not isinstance(value, bool):
+            yield f"{where}:+1", _replace(doc, path, value + 1)
+            yield f"{where}:=float", _replace(doc, path, float(value))
+        elif isinstance(value, dict):
+            yield f"{where}:+unknown", _replace(doc, path, {**value, "zzUnknown": 1})
+            if value:
+                first = next(iter(value.values()))
+                yield f"{where}:+bad-key", _replace(doc, path, {**value, "Bad Key!": first})
+                yield f"{where}:+copied-key", _replace(doc, path, {**value, "zz-copy": first})
+        elif isinstance(value, list) and value:
+            yield f"{where}:+duplicate", _replace(doc, path, [*value, value[0]])
+            yield f"{where}:first-only", _replace(doc, path, value[:1])
+            if isinstance(value[0], dict):
+                # The first item with the keys of a sibling: what a `oneOf` over exclusive keys refuses.
+                # One variant per new set of keys a sibling brings.
+                seen: set[frozenset[str]] = set()
+                for index, sibling in enumerate(value[1:], start=1):
+                    if isinstance(sibling, dict) and (new := frozenset(sibling) - frozenset(value[0])):
+                        if new not in seen:
+                            seen.add(new)
+                            merged = [{**sibling, **value[0]}, *value[1:]]
+                            yield f"{where}:+merged-{index}", _replace(doc, path, merged)
+
+
+def _get(doc: Any, path: tuple[Any, ...]) -> Any:
+    for step in path:
+        doc = doc[step]
+    return doc
+
+
+def corpus() -> Iterator[tuple[str, str, Any]]:
+    """(schema, source, document) for every document: examples, fixtures, extras, negatives.
+
+    The extras are written here, not carried: documents that reach the parts of a schema the carried
+    ones do not (branches, conditionals, optional properties), so that a model leaving out one of
+    those constraints disagrees with the reference on some variant.
+    """
+    for file, schema in EXAMPLES.items():
+        yield schema, f"examples/{file}", read_data(DATA / "examples" / file)
+    for file, schema in FIXTURES.items():
+        yield schema, file, read_data(REPO / file)
+    for file, schema in NEW_EXAMPLES.items():
+        yield schema, file, read_data(DATA / file)
+    for directory in sorted((DATA / "extra").iterdir()):
+        for case in sorted(directory.iterdir()):
+            yield directory.name, f"extra/{directory.name}/{case.name}", read_data(case)
+    for directory in sorted((DATA / "negative").iterdir()):
+        for case in sorted(directory.iterdir()):
+            yield directory.name, f"negative/{directory.name}/{case.name}", read_data(case)["data"]

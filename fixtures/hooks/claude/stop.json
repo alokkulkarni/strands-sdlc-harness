@@ -1,0 +1,23 @@
+{
+  "session_id": "1ed8de85-a329-4b1a-b07b-239ad5cffff7",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "86f6219d-6389-45f3-8589-5ac600a230a9",
+  "permission_mode": "default",
+  "effort": {
+    "level": "high"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "The recorder-sub subagent is running in the background. I'll wait for it to complete before stopping.\n\n`★ Insight ─────────────────────────────────────`\n- The three steps here illustrate three different execution contexts: shell commands (Bash), file I/O (Write), and subagent delegation — each suited to different kinds of work.\n- Running the git log and file write in parallel is safe because they have no data dependency on each other.\n- The recorder-sub subagent is launched asynchronously; the main agent waits for a completion notification rather than polling.\n`─────────────────────────────────────────────────`",
+  "background_tasks": [
+    {
+      "id": "ab61691cc07a50e93",
+      "type": "subagent",
+      "status": "running",
+      "description": "recorder-sub subagent",
+      "agent_type": "recorder-sub"
+    }
+  ],
+  "session_crons": []
+}

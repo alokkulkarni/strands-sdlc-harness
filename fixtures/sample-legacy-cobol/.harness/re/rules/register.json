@@ -1,0 +1,264 @@
+{
+  "schemaVersion": 1,
+  "repo": "sample-legacy-cobol",
+  "extractedAt": "2026-11-02T00:00:00Z",
+  "rules": [
+    {
+      "id": "BR-INT-001",
+      "name": "No interest on a zero or negative balance",
+      "domain": "interest",
+      "condition": "the balance is zero or negative",
+      "action": "no interest, no tax; status NI (unless BR-INT-005)",
+      "inputs": [
+        "ACCT-REC"
+      ],
+      "outputs": [
+        "INT-REC"
+      ],
+      "sources": [
+        "legacy/src/INTCALC.cbl:L84-L90"
+      ],
+      "confidence": "high",
+      "status": "reviewed",
+      "gherkin": "tests/characterisation/src/test/resources/features/interest.feature",
+      "examples": [
+        {
+          "given": {
+            "balance": "-10.00"
+          },
+          "expect": {
+            "interest": "0.00",
+            "status": "NI"
+          }
+        }
+      ],
+      "numericSemantics": "ACCT-BALANCE is S9(9)V99 COMP-3 (exact)"
+    },
+    {
+      "id": "BR-INT-002",
+      "name": "Daily simple interest, rounded half away from zero",
+      "domain": "interest",
+      "condition": "the balance is positive",
+      "action": "interest = balance \u00d7 rate (basis points) \u00d7 days / 3,650,000, rounded half away from zero to cents (COMPUTE \u2026 ROUNDED)",
+      "inputs": [
+        "ACCT-REC"
+      ],
+      "outputs": [
+        "INT-REC"
+      ],
+      "sources": [
+        "legacy/src/INTCALC.cbl:L96-L98"
+      ],
+      "confidence": "high",
+      "status": "reviewed",
+      "gherkin": "tests/characterisation/src/test/resources/features/interest.feature",
+      "examples": [
+        {
+          "given": {
+            "balance": "1234.56",
+            "rateBp": 250,
+            "days": 30
+          },
+          "expect": {
+            "interest": "2.54"
+          }
+        }
+      ],
+      "numericSemantics": "ROUNDED is half away from zero; 0.005 rounds to 0.01; the division is exact before the rounding"
+    },
+    {
+      "id": "BR-INT-003",
+      "name": "Savings withhold 20% tax, truncated",
+      "domain": "interest",
+      "condition": "the account is a savings account (type S) with interest",
+      "action": "tax = 20% of the interest, truncated to cents (COMPUTE without ROUNDED)",
+      "inputs": [
+        "ACCT-REC"
+      ],
+      "outputs": [
+        "INT-REC"
+      ],
+      "sources": [
+        "legacy/src/INTCALC.cbl:L99-L102",
+        "legacy/src/INTCALC.cbl:L43"
+      ],
+      "confidence": "high",
+      "status": "reviewed",
+      "gherkin": "tests/characterisation/src/test/resources/features/interest.feature",
+      "examples": [
+        {
+          "given": {
+            "type": "S",
+            "interest": "2.54"
+          },
+          "expect": {
+            "tax": "0.50"
+          }
+        }
+      ],
+      "numericSemantics": "truncation, not rounding: 0.508 becomes 0.50"
+    },
+    {
+      "id": "BR-INT-004",
+      "name": "Tier bonus above 100,000.00",
+      "domain": "interest",
+      "condition": "the balance is above 100,000.00",
+      "action": "25 basis points are added to the rate",
+      "inputs": [
+        "ACCT-REC"
+      ],
+      "outputs": [
+        "INT-REC"
+      ],
+      "sources": [
+        "legacy/src/INTCALC.cbl:L93-L95",
+        "legacy/src/INTCALC.cbl:L35-L37"
+      ],
+      "confidence": "high",
+      "status": "reviewed",
+      "gherkin": "tests/characterisation/src/test/resources/features/interest.feature",
+      "examples": [
+        {
+          "given": {
+            "balance": "100000.01",
+            "rateBp": 200,
+            "days": 30
+          },
+          "expect": {
+            "interest": "184.93"
+          }
+        }
+      ],
+      "numericSemantics": "strictly above: 100,000.00 earns no bonus"
+    },
+    {
+      "id": "BR-INT-005",
+      "name": "Overdrawn beyond the limit is flagged",
+      "domain": "interest",
+      "condition": "the balance is below -5,000.00",
+      "action": "status OD, no interest",
+      "inputs": [
+        "ACCT-REC"
+      ],
+      "outputs": [
+        "INT-REC"
+      ],
+      "sources": [
+        "legacy/src/INTCALC.cbl:L85-L86",
+        "legacy/src/INTCALC.cbl:L38-L39"
+      ],
+      "confidence": "high",
+      "status": "reviewed",
+      "gherkin": "tests/characterisation/src/test/resources/features/interest.feature",
+      "examples": [
+        {
+          "given": {
+            "balance": "-5000.01"
+          },
+          "expect": {
+            "status": "OD"
+          }
+        }
+      ],
+      "numericSemantics": "strictly below: -5,000.00 is NI"
+    },
+    {
+      "id": "BR-INT-006",
+      "name": "Business fee below 1,000.00",
+      "domain": "interest",
+      "condition": "the account is a business account (type B) with a balance below 1,000.00",
+      "action": "a flat fee of 2.50",
+      "inputs": [
+        "ACCT-REC"
+      ],
+      "outputs": [
+        "INT-REC"
+      ],
+      "sources": [
+        "legacy/src/INTCALC.cbl:L107-L110",
+        "legacy/src/INTCALC.cbl:L40-L42"
+      ],
+      "confidence": "high",
+      "status": "reviewed",
+      "gherkin": "tests/characterisation/src/test/resources/features/interest.feature",
+      "examples": [
+        {
+          "given": {
+            "type": "B",
+            "balance": "999.99"
+          },
+          "expect": {
+            "fee": "2.50"
+          }
+        }
+      ],
+      "numericSemantics": "strictly below: 1,000.00 pays no fee"
+    },
+    {
+      "id": "BR-INT-007",
+      "name": "New balance",
+      "domain": "interest",
+      "condition": "always",
+      "action": "new balance = balance + interest - tax - fee, exact",
+      "inputs": [
+        "ACCT-REC"
+      ],
+      "outputs": [
+        "INT-REC"
+      ],
+      "sources": [
+        "legacy/src/INTCALC.cbl:L74-L76"
+      ],
+      "confidence": "high",
+      "status": "reviewed",
+      "gherkin": "tests/characterisation/src/test/resources/features/interest.feature",
+      "examples": [
+        {
+          "given": {
+            "balance": "500.00",
+            "interest": "0.41",
+            "fee": "2.50"
+          },
+          "expect": {
+            "newBalance": "497.91"
+          }
+        }
+      ],
+      "numericSemantics": "every term has two decimals: no rounding"
+    },
+    {
+      "id": "BR-INT-008",
+      "name": "Oversized results keep their low-order digits",
+      "domain": "interest",
+      "condition": "a result is larger than its output field (INT-INTEREST 7 integer digits, INT-NEW-BALANCE 9)",
+      "action": "the high-order digits are dropped silently (no ON SIZE ERROR)",
+      "inputs": [
+        "ACCT-REC"
+      ],
+      "outputs": [
+        "INT-REC"
+      ],
+      "sources": [
+        "legacy/src/INTCALC.cbl:L97-L98",
+        "legacy/src/INTCALC.cbl:L75-L76"
+      ],
+      "confidence": "high",
+      "status": "reviewed",
+      "gherkin": "tests/characterisation/src/test/resources/features/interest.feature",
+      "examples": [
+        {
+          "given": {
+            "balance": "999999999.99",
+            "rateBp": 9999,
+            "days": 366
+          },
+          "expect": {
+            "interest": "5146301.36",
+            "newBalance": "4117041.08"
+          }
+        }
+      ],
+      "numericSemantics": "a finding for the SMEs: preserve or change deliberately in the target spec"
+    }
+  ]
+}

@@ -1,0 +1,798 @@
+{
+  "description": "unknown root property (additionalProperties: false)",
+  "data": {
+    "version": 1,
+    "defaults": {
+      "evalThreshold": 0.8,
+      "allowedRegions": ["eu-west-2"],
+      "gateway": "http://gateway:4000"
+    },
+    "aliases": {
+      "harness/orchestrator": {
+        "role": "orchestration",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-opus-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Opus via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": [
+              "github-audit-log",
+              "copilot-usage-metrics",
+              "required-pr-review",
+              "ci-gates"
+            ]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": [
+              "github-audit-log",
+              "copilot-usage-metrics",
+              "required-pr-review",
+              "ci-gates"
+            ]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "orchestration": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/spec": {
+        "role": "specification",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-opus-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Opus via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "specification": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/critic": {
+        "role": "review",
+        "description": "Strongest model; on Copilot surfaces the regulated profile may pick a different vendor than authors.",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-opus-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Opus via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "GPT-6.1 Sol",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "review": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/validator": {
+        "role": "validation",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-opus-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Opus via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "validation": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/re-rules": {
+        "role": "rule-extraction",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-opus-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Opus via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "rule-extraction": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/migration": {
+        "role": "migration-planning",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-opus-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Opus via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Opus 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "migration-planning": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/analyst": {
+        "role": "analysis",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-sonnet-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Sonnet via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "analysis": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/designer": {
+        "role": "design",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-sonnet-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Sonnet via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "design": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/coder": {
+        "role": "implementation",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-sonnet-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Sonnet via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "implementation": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/tester": {
+        "role": "testing",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-sonnet-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Sonnet via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "testing": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/security": {
+        "role": "security-review",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-sonnet-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Sonnet via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "security-review": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/release": {
+        "role": "release",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-sonnet-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Sonnet via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Sonnet 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "release": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "harness/re-mapper": {
+        "role": "mapping",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-haiku-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Haiku via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "bedrock",
+            "model": "<gateway-model-name-for-bedrock-open-weight-coder>",
+            "backendModel": "<bedrock-model-id>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": ["eu-west-2"],
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Haiku 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Haiku 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "mapping": 0.0
+          },
+          "dataClassifications": ["internal"]
+        }
+      },
+      "harness/documenter": {
+        "role": "documentation",
+        "bindings": {
+          "claude-code": {
+            "provider": "bedrock",
+            "model": "claude-haiku-5-5",
+            "backendModel": "<eu.anthropic EU profile for Claude Haiku via eu-west-2>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": [
+              "eu-west-1",
+              "eu-west-3",
+              "eu-central-1",
+              "eu-north-1",
+              "eu-south-1",
+              "eu-south-2"
+            ],
+            "routedViaGateway": true
+          },
+          "copilot-cli": {
+            "provider": "anthropic",
+            "model": "claude-haiku-5-5",
+            "via": "gateway",
+            "routedViaGateway": true
+          },
+          "copilot-ide": {
+            "provider": "copilot",
+            "model": "Claude Haiku 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          },
+          "copilot-cloud": {
+            "provider": "copilot",
+            "model": "Claude Haiku 5.5",
+            "via": "copilot-hosted",
+            "routedViaGateway": false,
+            "compensatingControls": ["github-audit-log", "required-pr-review", "ci-gates"]
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "documentation": 0.0
+          },
+          "dataClassifications": ["internal", "confidential"]
+        }
+      },
+      "tasks/bulk-summarise": {
+        "role": "bounded-task",
+        "description": "Used through the model-tasks MCP server by any agent on any platform (REQ-MDL-006).",
+        "bindings": {
+          "model-tasks": {
+            "provider": "bedrock",
+            "model": "<gateway-model-name-for-cheap-bedrock-model>",
+            "backendModel": "<bedrock-model-id>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": ["eu-west-2"],
+            "routedViaGateway": true
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "bounded-task": 0.0
+          },
+          "dataClassifications": ["internal"]
+        }
+      },
+      "tasks/classify": {
+        "role": "bounded-task",
+        "bindings": {
+          "model-tasks": {
+            "provider": "bedrock",
+            "model": "<gateway-model-name-for-cheap-bedrock-model>",
+            "backendModel": "<bedrock-model-id>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": ["eu-west-2"],
+            "routedViaGateway": true
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "bounded-task": 0.0
+          },
+          "dataClassifications": ["internal"]
+        }
+      },
+      "tasks/extract": {
+        "role": "bounded-task",
+        "bindings": {
+          "model-tasks": {
+            "provider": "bedrock",
+            "model": "<gateway-model-name-for-cheap-bedrock-model>",
+            "backendModel": "<bedrock-model-id>",
+            "via": "gateway",
+            "region": "eu-west-2",
+            "destinationRegions": ["eu-west-2"],
+            "routedViaGateway": true
+          }
+        },
+        "governance": {
+          "approvedBy": "platform-team-lead",
+          "approvedOn": "2026-10-23",
+          "reviewBy": "2027-01-31",
+          "evalScores": {
+            "bounded-task": 0.0
+          },
+          "dataClassifications": ["internal"]
+        }
+      }
+    },
+    "notInTheSchema": true
+  }
+}

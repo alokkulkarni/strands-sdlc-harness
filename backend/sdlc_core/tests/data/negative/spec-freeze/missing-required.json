@@ -1,0 +1,17 @@
+{
+  "description": "missing required property 'schemaVersion'",
+  "data": {
+    "changeId": "CHG-0142",
+    "files": {
+      "docs/specs/CHG-0142/requirements.md": "a1a656ffe0413422df15e2797d409d49304bc35b35beecb2b294416d3c640c41",
+      "docs/specs/CHG-0142/sdd.md": "9526b8d1fda3dd7512039564e9eab0f877339237e4bd24d687f1aff4f0d085b6",
+      "docs/specs/CHG-0142/contracts/card-limits.openapi.yaml": "eb6df905ba3bc7770a1b11537307a59fd602684bc41775c29420d2fc851cae17",
+      "docs/specs/CHG-0142/adr/ADR-0001-limit-cache.md": "092a48eb563ef5973df79b584081badde0011c50a7200b8bac64cb13181bf77b"
+    },
+    "requestedBy": "jira:<cards-product-owner-account-id>",
+    "approvedBy": "@alokkulkarni",
+    "approvedAt": "2026-11-03T11:20:00Z",
+    "approvalReference": "https://github.com/alokkulkarni/payments-api/pull/57#pullrequestreview-<id>",
+    "criticVerdict": ".harness/changes/CHG-0142/verdicts/N03-spec.critic-verdict.json"
+  }
+}

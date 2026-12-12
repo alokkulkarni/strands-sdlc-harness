@@ -1,0 +1,22 @@
+{
+  "description": "missing required property 'rows'",
+  "data": {
+    "schemaVersion": 1,
+    "changeId": "CHG-0001",
+    "generatedAt": "2026-10-24T15:00:00Z",
+    "upstream": [
+      {
+        "path": "docs/specs/CHG-0001/requirements.md",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "path": "docs/specs/CHG-0001/plan.md",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "path": ".harness/changes/CHG-0001/traceability.json",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+# Fixture: the platform repository's own config (it is the coordination repository, so it is onboarded).
+version: 1
+profile: lite
+plugins: [sdlc-core, sdlc-release]
+executors: [claude-code, claude-code-headless]
+platform: { repo: example/payments-platform }
+git:
+  integrationBranch: develop
+  releaseBranchPrefix: release/
+  protectedBranches: [main, develop, "release/*"]
+  stateBranch: harness-state

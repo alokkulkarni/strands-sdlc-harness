@@ -1,0 +1,35 @@
+# Example MCP access policy — governance/mcp-access.yaml (default deny, SDD 13 §3)
+# Generated client tools = grant(role or agent) ∩ agent.mcp/mcpOptional. Squad scope narrows values
+# (projects, accounts) via squad identities and the mcp-allowlist hook (SDD 13 §3). Environments are tiers; never prod;
+# `none` for servers whose registry entry declares no environments (e.g. playwright runs inside the sandbox).
+# Tools with risk `destructive` are never granted in v1.
+version: 1
+default: deny
+grants:
+  - { role: orchestrator, server: github, tools: [get_issue, search_issues, get_pull_request, get_file_contents, create_issue, add_issue_comment, create_pull_request], environments: [none] }
+  - { role: orchestrator, server: atlassian, tools: [getJiraIssue, searchJiraIssuesUsingJql, getTransitionsForJiraIssue, addCommentToJiraIssue, transitionJiraIssue], environments: [none] }
+  - { role: orchestrator, server: code-intel, tools: all-read, environments: [none] }
+  - { role: analyst, server: atlassian, tools: [getJiraIssue, searchJiraIssuesUsingJql, getConfluencePage, searchConfluenceUsingCql], environments: [none] }
+  - { role: author, server: code-intel, tools: all-read, environments: [none] }
+  - { role: designer, server: figma, tools: [get_design_context, get_metadata, get_screenshot, get_variable_defs, get_code_connect_map, add_code_connect_map, create_frame, set_variables], environments: [none] }
+  - { role: designer, server: playwright, tools: [browser_navigate, browser_snapshot, browser_take_screenshot, browser_click, browser_type], environments: [none] }   # covers ui-reverse-engineer
+  - { role: designer, server: code-intel, tools: all-read, environments: [none] }
+  - { role: coder, server: code-intel, tools: all-read, environments: [none] }
+  - { role: coder, server: figma, tools: [get_design_context, get_variable_defs, get_code_connect_map], environments: [none], reason: UI coders read designs }
+  - { role: tester, server: code-intel, tools: all-read, environments: [none] }
+  - { agent: web-qa, server: playwright, tools: [browser_navigate, browser_snapshot, browser_take_screenshot, browser_click, browser_type, browser_network_requests], environments: [none] }
+  - { role: reviewer, server: code-intel, tools: all-read, environments: [none] }
+  - { agent: validator, server: atlassian, tools: [getJiraIssue], environments: [none], reason: check requirements against the feature }
+  - { agent: security-reviewer, server: snyk, tools: all-read, environments: [none] }
+  - { role: release, server: github, tools: [get_issue, get_pull_request, get_file_contents, add_issue_comment], environments: [none] }
+  - { role: release, server: atlassian, tools: [getJiraIssue, getTransitionsForJiraIssue, transitionJiraIssue, editJiraIssue], environments: [none] }
+  - { role: release, server: aws, tools: [suggest_aws_commands, call_aws], environments: [dev, test] }
+  - { role: release, server: azure, tools: all-read, environments: [dev, test] }
+  - { role: documenter, server: code-intel, tools: all-read, environments: [none] }
+  - { role: documenter, server: model-tasks, tools: all-read, environments: [none] }
+  - { role: mapper, server: code-intel, tools: all-read, environments: [none] }
+  - { role: mapper, server: model-tasks, tools: all-read, environments: [none] }
+  - { agent: dependency-analyst, server: snyk, tools: [snyk_sca_scan, snyk_sbom_scan], environments: [none] }
+  - { agent: mcp-engineer, server: github, tools: [get_issue, get_file_contents, add_issue_comment, create_pull_request], environments: [none] }
+  - { agent: mcp-engineer, server: atlassian, tools: [getJiraIssue, addCommentToJiraIssue], environments: [none] }
+  - { agent: mcp-engineer, server: code-intel, tools: all-read, environments: [none] }

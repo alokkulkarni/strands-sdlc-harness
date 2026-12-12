@@ -1,0 +1,11 @@
+# Build hosts (SDD §6.5, REQ-RUN-005): macOS hosts for the Strands SSH sandbox, each with its SSH
+# host key pinned. Written here, not carried; host names and keys are placeholders.
+version: 1
+hosts:
+  mac-build-1:
+    address: mac-build-1.example.internal
+    port: 22
+    hostKey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE
+  mac-build-2:
+    address: 192.0.2.10
+    hostKey: ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEXAMPLE=

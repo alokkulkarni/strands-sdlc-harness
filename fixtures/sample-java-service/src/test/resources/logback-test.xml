@@ -1,0 +1,8 @@
+<configuration>
+  <!-- Quiet test output on the console only (no log file): warnings and test results. -->
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+  <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+  <root level="WARN">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

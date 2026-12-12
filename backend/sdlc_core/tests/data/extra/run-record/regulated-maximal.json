@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "runId": "run-0b1c",
+  "changeId": "CHG-0042",
+  "profile": "regulated",
+  "node": "N09-code",
+  "agent": "coder",
+  "executor": "copilot-cloud",
+  "squadSessionId": "SQS-default-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+  "agentRunId": "b0c1d2e3",
+  "parentAgentRunId": "a0b1c2d3",
+  "startedAt": "2026-10-23T15:30:00Z",
+  "endedAt": "2026-10-23T16:05:30Z",
+  "status": "succeeded",
+  "attempt": 2,
+  "model": {
+    "alias": "harness/coding",
+    "binding": "copilot-cloud",
+    "provider": "example-provider",
+    "model": "example-model-1",
+    "routedViaGateway": false
+  },
+  "usage": {
+    "inputTokens": 1200,
+    "outputTokens": 340,
+    "cacheReadTokens": 0,
+    "costUsd": 0,
+    "source": "estimate"
+  },
+  "commits": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  ],
+  "pr": 7,
+  "squad": "payments",
+  "identity": {
+    "mode": "service",
+    "requestedBy": "alice-example",
+    "actingIdentity": "release-bot-example"
+  }
+}

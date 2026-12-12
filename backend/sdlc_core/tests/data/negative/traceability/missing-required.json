@@ -1,0 +1,31 @@
+{
+  "description": "missing required property 'schemaVersion'",
+  "data": {
+    "changeId": "CHG-0001",
+    "base": "a1b2c3d",
+    "head": "e4f5a6b",
+    "requirements": [
+      {
+        "id": "REQ-ORC-004",
+        "inScope": true,
+        "acceptanceCriteria": [
+          {
+            "id": "AC1",
+            "tests": [
+              "packages/cli/test/plan-next.test.ts::does not return node with failing parent gate"
+            ],
+            "code": ["packages/cli/src/plan/next.ts:L12-L48"],
+            "status": "covered"
+          }
+        ]
+      }
+    ],
+    "unmappedHunks": [
+      {
+        "location": "packages/cli/src/util/format.ts:L1-L20",
+        "classification": "refactor",
+        "note": "extracted helper used by next.ts"
+      }
+    ]
+  }
+}

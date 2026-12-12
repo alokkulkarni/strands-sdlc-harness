@@ -1,0 +1,44 @@
+{
+  "description": "unknown status",
+  "data": {
+    "schemaVersion": 1,
+    "changeId": "CHG-0001",
+    "generatedAt": "2026-10-24T15:00:00Z",
+    "upstream": [
+      {
+        "path": "docs/specs/CHG-0001/requirements.md",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "path": "docs/specs/CHG-0001/plan.md",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "path": ".harness/changes/CHG-0001/traceability.json",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "rows": [
+      {
+        "requirement": "REQ-ACC-001",
+        "status": "done",
+        "evidence": [
+          "test:AccountStatementsTest.returnsStatements",
+          "src/main/java/acc/Statements.java:42"
+        ]
+      },
+      {
+        "requirement": "REQ-ACC-002/AC-2",
+        "status": "deferred",
+        "evidence": [],
+        "divergence": "PDF export of statements is not built; the intent asked for it, the frozen requirements kept it as AC-2.",
+        "debt": {
+          "type": "feature",
+          "severity": "medium",
+          "owner": "@alokkulkarni",
+          "due": "2026-12-01"
+        }
+      }
+    ]
+  }
+}

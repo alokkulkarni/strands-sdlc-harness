@@ -1,0 +1,8 @@
+{
+  "session_id": "1f50d1de-1734-4f35-a1d0-015c1bae950a",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "cefcff84-8831-4c98-8447-28c6586578a0",
+  "hook_event_name": "WorktreeCreate",
+  "name": "agent-a1b2c3"
+}

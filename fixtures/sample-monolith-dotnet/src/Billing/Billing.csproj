@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Data/Data.csproj" />
+    <ProjectReference Include="../Orders/Orders.csproj" />
+  </ItemGroup>
+</Project>

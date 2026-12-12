@@ -1,0 +1,14 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "3c9c10bd-033d-4f03-a31a-fb5c2610a96b",
+  "timestamp": "2026-10-26T21:20:45.405Z",
+  "cwd": "/work/repo",
+  "traceparent": "00-4dd4302f5a360151afd5fffa997c36fb-fd932ebc3c79d166-01",
+  "tool_name": "github-create_pending_pull_request_review",
+  "tool_input": {
+    "owner": "o",
+    "repo": "r",
+    "pullNumber": 12,
+    "event": "APPROVE"
+  }
+}

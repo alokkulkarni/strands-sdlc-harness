@@ -1,0 +1,41 @@
+diff --git a/src/main/java/com/example/legacy/ErrorAdvice.java b/src/main/java/com/example/legacy/ErrorAdvice.java
+index 05f6a11..f59e5b2 100644
+--- a/src/main/java/com/example/legacy/ErrorAdvice.java
++++ b/src/main/java/com/example/legacy/ErrorAdvice.java
+@@ -15,8 +15,10 @@ public class ErrorAdvice {
+   public ResponseEntity<Map<String, Object>> invalid(MethodArgumentNotValidException e) {
+     ResponseEntity<Map<String, Object>> base = ResponseEntity.badRequest().build();
+     Map<String, Object> body = new LinkedHashMap<String, Object>();
+-    body.put("status", base.getStatusCodeValue());
+-    body.put("error", base.getStatusCode().getReasonPhrase());
++    // Spring 6: getStatusCode() is an HttpStatusCode (no reason phrase) and getStatusCodeValue() is gone
++    HttpStatus status = HttpStatus.valueOf(base.getStatusCode().value());
++    body.put("status", status.value());
++    body.put("error", status.getReasonPhrase());
+     body.put("fields", e.getBindingResult().getFieldErrorCount());
+     return new ResponseEntity<Map<String, Object>>(body, HttpStatus.BAD_REQUEST);
+   }
+diff --git a/src/main/java/com/example/legacy/TrailingSlash.java b/src/main/java/com/example/legacy/TrailingSlash.java
+new file mode 100644
+index 0000000..0e95ca6
+--- /dev/null
++++ b/src/main/java/com/example/legacy/TrailingSlash.java
+@@ -0,0 +1,18 @@
++package com.example.legacy;
++
++import org.springframework.context.annotation.Configuration;
++import org.springframework.web.servlet.config.annotation.PathMatchConfigurer;
++import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
++
++/**
++ * Spring Boot 3 stopped matching a trailing slash by default; clients call /accounts/, so the API keeps matching it
++ * (a manual fix after the recipe: the recipe does not change routing behaviour).
++ */
++@Configuration
++public class TrailingSlash implements WebMvcConfigurer {
++  @Override
++  @SuppressWarnings("deprecation")
++  public void configurePathMatch(PathMatchConfigurer configurer) {
++    configurer.setUseTrailingSlashMatch(true);
++  }
++}

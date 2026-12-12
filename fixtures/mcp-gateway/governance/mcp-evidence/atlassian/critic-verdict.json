@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "changeId": "CHG-0042",
+  "node": "N08-review",
+  "gate": "critic-verdict",
+  "verdict": "pass",
+  "reviewer": {
+    "kind": "agent",
+    "id": "critic",
+    "session": {
+      "squadSessionId": "SQS-platform-engineering-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+      "changeId": "CHG-0042",
+      "agent": "critic",
+      "agentRunId": "r10d2e7f0"
+    },
+    "modelAlias": "harness/critic",
+    "model": "claude-opus-5-5"
+  },
+  "authors": [
+    {
+      "squadSessionId": "SQS-platform-engineering-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+      "changeId": "CHG-0042",
+      "agent": "mcp-engineer",
+      "agentRunId": "a5b81c3d"
+    }
+  ],
+  "createdAt": "2026-10-29T10:00:00Z",
+  "findings": []
+}

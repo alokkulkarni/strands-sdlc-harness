@@ -1,0 +1,12 @@
+# id|interest|tax|fee|newBalance|status — recorded from the legacy program (GnuCOBOL 3.1.2, runner image).
+# M0000002: the interest (1,005,146,301.36) overflows INT-INTEREST's 7 integer digits and the new balance
+# INT-NEW-BALANCE's 9: COBOL without ON SIZE ERROR keeps the low-order digits (BR-INT-008, a finding for the SMEs).
+H0000001|0.01|0.00|0.00|36.51|OK
+H0000002|0.02|0.00|0.00|109.52|OK
+H0000003|0.00|0.00|0.00|36.49|OK
+T0000001|164.38|32.87|0.00|100131.51|OK
+T0000002|184.93|36.98|0.00|100147.96|OK
+F0000001|0.82|0.00|2.50|998.31|OK
+F0000002|0.82|0.00|0.00|1000.82|OK
+M0000001|2030547.94|0.00|0.00|12030547.93|OK
+M0000002|5146301.36|1029260.27|0.00|4117041.08|OK

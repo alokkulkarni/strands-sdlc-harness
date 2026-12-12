@@ -1,0 +1,29 @@
+{
+  "description": "missing required property 'workspace'",
+  "data": {
+    "coordinationRepo": "payments-api",
+    "repos": [
+      {
+        "name": "payments-api",
+        "url": "git@github.com:alokkulkarni/payments-api.git",
+        "stacks": ["java"],
+        "provides": ["contracts/payments-v2.openapi.yaml"],
+        "profile": "regulated"
+      },
+      {
+        "name": "payments-web",
+        "url": "git@github.com:alokkulkarni/payments-web.git",
+        "stacks": ["react"],
+        "consumes": ["contracts/payments-v2.openapi.yaml"],
+        "profile": "regulated"
+      },
+      {
+        "name": "payments-mobile",
+        "url": "git@github.com:alokkulkarni/payments-mobile.git",
+        "stacks": ["flutter"],
+        "consumes": ["contracts/payments-v2.openapi.yaml"],
+        "profile": "regulated"
+      }
+    ]
+  }
+}

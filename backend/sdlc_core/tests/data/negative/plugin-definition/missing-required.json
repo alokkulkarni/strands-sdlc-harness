@@ -1,0 +1,46 @@
+{
+  "description": "missing required property 'name'",
+  "data": {
+    "version": "0.1.0",
+    "displayName": "SDLC core",
+    "description": "Orchestrator, requirements, specification and gate agents (critic, validator, security) with process and review skills.",
+    "dependencies": [],
+    "skills": [
+      "clarify-requirements",
+      "acceptance-criteria",
+      "spec-freeze",
+      "task-dag",
+      "git-pr-lifecycle",
+      "evidence-pack",
+      "critique-rubric",
+      "spec-traceability",
+      "citation-check",
+      "security-gates",
+      "coding-standards",
+      "tdd-loop",
+      "code-graph-queries",
+      "numeric-semantics",
+      "design-tokens",
+      "wcag-review",
+      "jira-feature-sync",
+      "squad-coordination"
+    ],
+    "hooks": [
+      "deny-default-branch",
+      "bash-allowlist",
+      "deny-secrets",
+      "spec-integrity",
+      "require-verdict",
+      "verdict-written",
+      "audit-log",
+      "cost-guard",
+      "deny-direct-merge",
+      "mcp-allowlist",
+      "agent-session"
+    ],
+    "commands": ["run", "freeze", "status"],
+    "mcpServers": ["github", "atlassian", "code-intel", "snyk"],
+    "profile": "any",
+    "keywords": ["sdlc", "orchestrator", "gates"]
+  }
+}

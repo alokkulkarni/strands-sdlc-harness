@@ -1,0 +1,69 @@
+{
+  "id": "java-engineer",
+  "plugin": "sdlc-backend",
+  "displayName": "Java engineer",
+  "description": "Implements Java/Spring Boot changes to make failing tests pass, following the frozen spec, contracts and repo conventions. Works in its own git worktree.",
+  "role": "coder",
+  "model": "harness/coder",
+  "tools": [
+    "Read",
+    "Grep",
+    "Glob",
+    "Edit",
+    "Write",
+    "Bash",
+    "Task"
+  ],
+  "bashAllow": [
+    "./mvnw ",
+    "mvn ",
+    "./gradlew ",
+    "gradle ",
+    "java ",
+    "git ",
+    "harness plan status",
+    "harness evidence attach"
+  ],
+  "mcp": [
+    "code-intel"
+  ],
+  "skills": [
+    "stack-java-spring",
+    "coding-standards",
+    "tdd-loop",
+    "code-graph-queries",
+    "implementation-plan"
+  ],
+  "invokes": [
+    "backend-qa"
+  ],
+  "isolation": "worktree",
+  "executors": [
+    "claude-code",
+    "claude-code-headless",
+    "copilot-ide",
+    "copilot-cli",
+    "copilot-cloud"
+  ],
+  "modes": [
+    "greenfield",
+    "migration",
+    "upgrade"
+  ],
+  "inputs": [
+    "frozen spec sections for the node (docs/specs/<change-id>/sdd.md)",
+    "contracts (docs/specs/<change-id>/contracts/)",
+    "failing tests from backend-qa"
+  ],
+  "outputs": [
+    "src/main/** for the node's module",
+    "the module's Dockerfile and .dockerignore (when the frozen spec's delivery: line names its directory)",
+    "commits on the node worktree"
+  ],
+  "gates": {
+    "mustPass": [
+      "critic-verdict"
+    ]
+  },
+  "version": "0.1.0"
+}

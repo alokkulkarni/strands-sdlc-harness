@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/conformance-register.schema.json",
+  "title": "Conformance and divergence register",
+  "description": "Per change: every requirement and acceptance criterion with status, evidence, divergence and debt (REQ-GOV-009, SDD 02 §13). Written by harness conformance build from the validator's rows; conformance.md is rendered from it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "generatedAt",
+    "upstream",
+    "rows"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "enum": [
+        1,
+        2,
+        3
+      ],
+      "description": "3 adds change-level divergence rows, CHANGE/<slug> (owner decision 138); 2 adds a diverged row's projects (owner decision 133); 1 and 2 still read"
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^CHG-[0-9]{4,}$"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "upstream": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "description": "requirements.md, intent.md (when present), plan files, traceability.json"
+    },
+    "rows": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/row"
+      }
+    }
+  },
+  "$defs": {
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requirement",
+        "status",
+        "evidence"
+      ],
+      "properties": {
+        "requirement": {
+          "type": "string",
+          "minLength": 1,
+          "description": "REQ-… or acceptance criterion ID from requirements.md; or CHANGE/<slug>, a change-level divergence (owner decision 138, schemaVersion 3)"
+        },
+        "status": {
+          "enum": [
+            "met",
+            "inspected",
+            "partial",
+            "diverged",
+            "deferred",
+            "dropped"
+          ],
+          "description": "met: proven by a passing test; inspected (owner decision 134, D-50): verified by reading code or config where no automated test is possible, accepted by the product owner like a divergence; the others are divergences"
+        },
+        "evidence": {
+          "description": "test IDs from traceability.json, code locations, verdict references; an inspected row: its inspection",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/$defs/inspection"
+            }
+          ]
+        },
+        "divergence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "debt": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "severity",
+            "owner",
+            "due"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "tech",
+                "feature",
+                "test",
+                "doc",
+                "security"
+              ]
+            },
+            "severity": {
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "owner": {
+              "type": "string",
+              "minLength": 1
+            },
+            "due": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        },
+        "projects": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "On a diverged row: the test projects (Playwright's) the change does not count; their failures never fail a met row (schemaVersion 2). harness conformance build writes them on a change-level row (owner decision 138)"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "not": {
+                  "enum": [
+                    "met",
+                    "inspected"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "divergence": true,
+              "debt": true
+            },
+            "required": [
+              "divergence",
+              "debt"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "inspected"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "evidence": {
+                "$ref": "#/$defs/inspection"
+              }
+            }
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "evidence": {
+                "type": "array"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "requirement": {
+                "type": "string",
+                "pattern": "^CHANGE/"
+              }
+            },
+            "required": [
+              "requirement"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "requirement": {
+                "type": "string",
+                "pattern": "^CHANGE/[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              "status": {
+                "const": "diverged"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "inspection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "cite",
+        "reviewer"
+      ],
+      "description": "Owner decision 134 (D-50): the code or config the validator read to verify the row, at HEAD",
+      "properties": {
+        "kind": {
+          "const": "inspection"
+        },
+        "cite": {
+          "type": "string",
+          "pattern": "^[^:/\\\\-][^:\\\\]*:L[1-9][0-9]*-L[1-9][0-9]*$",
+          "description": "<file>:L<a>-L<b>, a file of the repository at HEAD"
+        },
+        "reviewer": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the validator run that built the register (the hooks' record of the call), or the person's @login"
+        }
+      }
+    }
+  }
+}

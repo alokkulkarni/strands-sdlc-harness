@@ -1,0 +1,317 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/agent-definition.schema.json",
+  "title": "Canonical agent definition (frontmatter of definitions/agents/<plugin>/<agent>.md)",
+  "description": "The markdown body after the frontmatter is the agent's system prompt. Platform files are generated from this; see SDD 03.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "plugin",
+    "displayName",
+    "description",
+    "role",
+    "model",
+    "tools",
+    "inputs",
+    "outputs",
+    "version"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{2,40}$"
+    },
+    "plugin": {
+      "enum": [
+        "sdlc-core",
+        "sdlc-design",
+        "sdlc-backend",
+        "sdlc-web",
+        "sdlc-mobile",
+        "sdlc-quality",
+        "sdlc-release",
+        "sdlc-docs",
+        "sdlc-reverse",
+        "sdlc-modernise",
+        "sdlc-platform"
+      ]
+    },
+    "displayName": {
+      "type": "string",
+      "maxLength": 60
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "Routing description shown to the model. Max 300 chars (NFR-006)."
+    },
+    "role": {
+      "enum": [
+        "orchestrator",
+        "analyst",
+        "author",
+        "designer",
+        "coder",
+        "tester",
+        "reviewer",
+        "release",
+        "documenter",
+        "mapper"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^harness/[a-z][a-z0-9-]+$",
+      "description": "Logical alias resolved from governance/models.yaml. Never a provider model ID (REQ-MDL-001)."
+    },
+    "tools": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "Read",
+          "Grep",
+          "Glob",
+          "Edit",
+          "Write",
+          "Bash",
+          "WebFetch",
+          "WebSearch",
+          "Task",
+          "TodoWrite"
+        ]
+      }
+    },
+    "bashAllow": {
+      "type": "array",
+      "description": "Command prefixes allowed when tools includes Bash; enforced by the bash-allowlist hook.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "mcp": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Registry IDs from governance/mcp-registry.yaml (existence checked by the loader). Tools come from the access policy (SDD 13 §3).",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{1,40}$"
+      }
+    },
+    "mcpOptional": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{1,40}$"
+      },
+      "description": "Registry IDs from governance/mcp-registry.yaml (existence checked by the loader). Tools come from the access policy (SDD 13 §3)."
+    },
+    "skills": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]+$"
+      }
+    },
+    "invokes": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Agent IDs this agent may call via Task (a non-empty list requires Task in tools). Only orchestrator, repo-cartographer and coders (their QA agent).",
+      "items": {
+        "type": "string"
+      }
+    },
+    "isolation": {
+      "enum": [
+        "none",
+        "worktree"
+      ],
+      "default": "none"
+    },
+    "executors": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "claude-code",
+          "claude-code-headless",
+          "copilot-ide",
+          "copilot-cli",
+          "copilot-cloud",
+          "macos-host"
+        ]
+      }
+    },
+    "modes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "greenfield",
+          "brownfield",
+          "as-is",
+          "migration",
+          "upgrade"
+        ]
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "produces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gateId"
+          }
+        },
+        "mustPass": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gateId"
+          }
+        }
+      },
+      "description": "produces: verdicts this agent records. mustPass: gates checked on this agent's own output before its node completes (post-conditions). Preconditions come only from plan dependsOn (SDD 02 §3)."
+    },
+    "readOnly": {
+      "type": "boolean",
+      "default": false
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "readOnly": {
+            "const": true
+          }
+        },
+        "required": [
+          "readOnly"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "tools": {
+            "type": "array",
+            "not": {
+              "type": "array",
+              "contains": {
+                "enum": [
+                  "Edit",
+                  "Write"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "tools": {
+            "type": "array",
+            "contains": {
+              "const": "Bash"
+            }
+          }
+        },
+        "required": [
+          "tools"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "bashAllow": true
+        },
+        "required": [
+          "bashAllow"
+        ]
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "invokes": {
+            "type": "array",
+            "minItems": 1
+          }
+        },
+        "required": [
+          "invokes"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "tools": {
+            "type": "array",
+            "contains": {
+              "const": "Task"
+            }
+          }
+        },
+        "required": [
+          "tools"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "gateId": {
+      "enum": [
+        "clarified",
+        "spec-integrity",
+        "spec-freeze-approval",
+        "tests-red-first",
+        "critic-verdict",
+        "validator",
+        "security",
+        "citations",
+        "sme-rule-confirmation",
+        "sme-plan-approval",
+        "pr-approval",
+        "equivalence",
+        "prod-release-approval",
+        "evidence-complete",
+        "model-register",
+        "docs-valid",
+        "cross-squad-approval",
+        "feature-acceptance",
+        "characterisation-green",
+        "parallel-run-approval",
+        "intent-accepted",
+        "conformance-accepted",
+        "delivery-valid"
+      ],
+      "description": "The single gate ID list. harness-plan, gate-verdict, profile and evidence-pack $ref this definition by its absolute $id."
+    }
+  }
+}

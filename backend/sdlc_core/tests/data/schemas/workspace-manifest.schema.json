@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/workspace-manifest.schema.json",
+  "title": "Workspace manifest (harness.workspace.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["workspace", "repos"],
+  "properties": {
+    "workspace": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+    "coordinationRepo": { "type": "string" },
+    "repos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "url", "stacks"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+          "url": { "type": "string" },
+          "defaultBranch": { "type": "string", "default": "main" },
+          "stacks": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "enum": ["java", "dotnet", "swift", "kotlin", "react", "react-native", "flutter", "cobol", "vb6", "dotnet-framework", "angularjs", "other"] }
+          },
+          "path": { "type": "string", "description": "Local checkout path relative to the workspace root" },
+          "provides": { "type": "array", "items": { "type": "string" }, "description": "Contract files this repo owns" },
+          "consumes": { "type": "array", "items": { "type": "string" } },
+          "profile": { "enum": ["lite", "regulated"], "description": "Default copied into that repo's .harness/config.yaml by harness init; after init config is the only source" }
+        }
+      }
+    }
+  }
+}

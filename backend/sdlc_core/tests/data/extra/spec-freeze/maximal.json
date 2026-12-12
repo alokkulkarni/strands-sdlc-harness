@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "changeId": "HARNESS-SPEC-001",
+  "files": {
+    "docs/requirements/requirements.md": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "docs/sdd/SDD.md": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "requestedBy": "example-requester",
+  "approvedBy": "alice-example",
+  "approvedAt": "2026-01-02T03:04:05Z",
+  "approvalReference": "https://example.invalid/pr/1#review-1",
+  "criticVerdict": ".harness/changes/CHG-0001/verdicts/N01-spec.critic-verdict.json",
+  "supersedes": "docs/requirements/spec-freeze.previous.json",
+  "inputs": [
+    {
+      "changeId": "CHG-0001",
+      "repo": "example-api",
+      "path": "contracts/example.openapi.yaml",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "changeId": "CHG-0002",
+      "repo": "example-web",
+      "path": "contracts/example-events.yaml",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ]
+}

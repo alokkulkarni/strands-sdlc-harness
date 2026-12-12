@@ -1,0 +1,46 @@
+# Example product-repo config — .harness/config.yaml (written by `harness init`)
+version: 1
+profile: lite
+marketplace:
+  repo: alokkulkarni/sdlc-harness
+  channel: stable
+  pin: v1.0.0
+github:
+  owner: alokkulkarni
+  ownerType: user
+  capabilities: { branchProtection: false, environmentReviewers: false, teams: false }   # Free plan, private repo
+  enforcement: harness-fallback
+platform: { repo: alokkulkarni/payments-platform, ref: main }   # or { repo: local } for single-team mode
+plugins: [sdlc-core, sdlc-quality, sdlc-docs, sdlc-backend, sdlc-release]
+stacks: [java]
+executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
+git:                                     # D-26; feature branches are cut from the integration branch
+  integrationBranch: develop
+  releaseBranchPrefix: release/
+  protectedBranches: [main, develop, "release/*"]   # derived [main, <integrationBranch>, <releaseBranchPrefix>*]; deny-default-branch blocks commit/push here
+  stateBranch: harness-state             # change-ID counter and feature index (D-28)
+gateway:
+  mode: gateway                          # no default: absent = the registry's mode; direct = bootstrap before M15 (SDD 13 §5)
+  url: http://localhost:4000             # required only when mode is gateway
+models:
+  access: gateway                        # anthropic-api / claude-subscription (D-29), bedrock (D-42): lite only, bypass the gateway
+budgets:
+  perRunUsd: 25
+  perPlanUsd: 150
+  concurrency: 6
+plan:
+  leaseMinutes: 60                       # node claim lease until M16 (then heartbeat 5 min, TTL 15 min)
+approvers:                               # single-team: harness init seeds .harness/platform.yaml (squad default) from these; then that file is the source
+  specFreeze: ["@<owner>"]
+  smeRules: ["@<sme>"]
+  smePlan: ["@<sme>"]
+  prApproval: ["@<owner>"]
+  prodRelease: ["@alokkulkarni"]   # users on personal accounts; teams (e.g. @org/release-approvers) in orgs
+  crossSquad: ["@<owner>"]
+security:
+  blockOn: [critical, high]
+tests:
+  requiredProjects: [chromium, webkit]   # optional: the test projects a test must pass in (default: every project it ran in)
+reverseEngineering:
+  citationSamplePercent: 20
+  codeql: false

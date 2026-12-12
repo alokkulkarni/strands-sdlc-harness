@@ -1,0 +1,61 @@
+{
+  "description": "unknown root property (additionalProperties: false)",
+  "data": {
+    "schemaVersion": 1,
+    "changeId": "CHG-0001",
+    "jiraKey": "ACC-123",
+    "title": "Add account statements endpoint and web view",
+    "baseBranch": "develop",
+    "squad": "accounts",
+    "platform": "payments",
+    "rank": "0|i0007f:",
+    "status": "in-progress",
+    "requestedBy": "jira:<accounts-product-owner-account-id>",
+    "snapshot": {
+      "descriptionHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "takenAt": "2026-10-23T14:02:00Z"
+    },
+    "footprint": {
+      "repos": [
+        {
+          "repo": "payments-api",
+          "paths": ["src/main/java/**/accounts/statements/**"],
+          "contracts": ["contracts/payments-v2.openapi.yaml"]
+        },
+        {
+          "repo": "payments-web",
+          "paths": ["src/accounts/statements/**"]
+        }
+      ],
+      "source": "plan",
+      "updatedAt": "2026-10-23T15:20:00Z"
+    },
+    "running": [
+      {
+        "node": "N06-design-ux",
+        "role": "designer",
+        "runId": "run-7f3a",
+        "holder": "claude-code:SQS-accounts-01JB8Z6Q4V9K3M2N7P5R8T0W1X/CHG-0001/ux-designer/a7f3c21e",
+        "leaseUntil": "2026-10-23T16:30:00Z"
+      }
+    ],
+    "overlaps": [
+      {
+        "with": "CHG-0002",
+        "kind": "contract",
+        "resolution": "cross-squad-approval"
+      },
+      {
+        "with": "CHG-0003",
+        "kind": "potential",
+        "resolution": "advisory"
+      }
+    ],
+    "spentUsd": 41.2,
+    "links": {
+      "jira": "https://<your-site>.atlassian.net/browse/ACC-123",
+      "branch": "feature/ACC-123-account-statements"
+    },
+    "notInTheSchema": true
+  }
+}

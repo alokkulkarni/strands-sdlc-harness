@@ -1,0 +1,12 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "5b0cb61b-c732-4c45-a7ec-60fdf6544f01",
+  "timestamp": "2026-10-26T15:26:22.499Z",
+  "cwd": "/work/repo",
+  "traceparent": "00-77ee26d4343f395aa27651d3f6f18f5f-394fd718bd6f1ef9-01",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "gh api repos/o/r/pulls/12/reviews -f event=APPROVE",
+    "description": "Get the latest commit hash and message"
+  }
+}

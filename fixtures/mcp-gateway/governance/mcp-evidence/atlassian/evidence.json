@@ -1,0 +1,11 @@
+{
+  "changeId": "CHG-0042",
+  "verdicts": [
+    "governance/mcp-evidence/atlassian/security.json",
+    "governance/mcp-evidence/atlassian/critic-verdict.json"
+  ],
+  "security": {
+    "scans": [],
+    "sbom": "governance/mcp-evidence/atlassian/sbom.cdx.json"
+  }
+}

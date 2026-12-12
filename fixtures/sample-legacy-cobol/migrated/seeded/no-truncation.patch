@@ -1,0 +1,12 @@
+diff --git a/src/main/java/com/example/interest/Rules.java b/src/main/java/com/example/interest/Rules.java
+index 6b28dac..6c6c51d 100644
+--- a/src/main/java/com/example/interest/Rules.java
++++ b/src/main/java/com/example/interest/Rules.java
+@@ -42,6 +42,6 @@ final class Rules {
+ 
+   /** A value stored in a field of {@code digits} integer digits without ON SIZE ERROR: its high-order digits drop. */
+   static BigDecimal fit(BigDecimal value, int digits) {
+-    return value.remainder(BigDecimal.TEN.pow(digits));
++    return value; // "fixed": no truncation of an oversized result (BR-INT-008 changed without the SMEs)
+   }
+ }

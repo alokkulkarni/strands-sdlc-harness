@@ -1,0 +1,209 @@
+{
+ "version": 1,
+ "gateway": {
+  "url": "https://gateway.example.invalid/mcp"
+ },
+ "imageSigners": [
+  {
+   "issuer": "https://issuer00.example.invalid",
+   "identity": "signer-00@example.invalid"
+  },
+  {
+   "issuer": "https://issuer01.example.invalid",
+   "identity": "signer-01@example.invalid"
+  },
+  {
+   "issuer": "https://issuer02.example.invalid",
+   "identity": "signer-02@example.invalid"
+  },
+  {
+   "issuer": "https://issuer03.example.invalid",
+   "identity": "signer-03@example.invalid"
+  },
+  {
+   "issuer": "https://issuer04.example.invalid",
+   "identity": "signer-04@example.invalid"
+  },
+  {
+   "issuer": "https://issuer05.example.invalid",
+   "identity": "signer-05@example.invalid"
+  },
+  {
+   "issuer": "https://issuer06.example.invalid",
+   "identity": "signer-06@example.invalid"
+  },
+  {
+   "issuer": "https://issuer07.example.invalid",
+   "identity": "signer-07@example.invalid"
+  },
+  {
+   "issuer": "https://issuer08.example.invalid",
+   "identity": "signer-08@example.invalid"
+  },
+  {
+   "issuer": "https://issuer09.example.invalid",
+   "identity": "signer-09@example.invalid"
+  },
+  {
+   "issuer": "https://issuer10.example.invalid",
+   "identity": "signer-10@example.invalid"
+  },
+  {
+   "issuer": "https://issuer11.example.invalid",
+   "identity": "signer-11@example.invalid"
+  },
+  {
+   "issuer": "https://issuer12.example.invalid",
+   "identity": "signer-12@example.invalid"
+  },
+  {
+   "issuer": "https://issuer13.example.invalid",
+   "identity": "signer-13@example.invalid"
+  },
+  {
+   "issuer": "https://issuer14.example.invalid",
+   "identity": "signer-14@example.invalid"
+  },
+  {
+   "issuer": "https://issuer15.example.invalid",
+   "identity": "signer-15@example.invalid"
+  },
+  {
+   "issuer": "https://issuer16.example.invalid",
+   "identity": "signer-16@example.invalid"
+  },
+  {
+   "issuer": "https://issuer17.example.invalid",
+   "identity": "signer-17@example.invalid"
+  },
+  {
+   "issuer": "https://issuer18.example.invalid",
+   "identity": "signer-18@example.invalid"
+  },
+  {
+   "issuer": "https://issuer19.example.invalid",
+   "identity": "signer-19@example.invalid"
+  },
+  {
+   "issuer": "https://issuer20.example.invalid",
+   "identity": "signer-20@example.invalid"
+  },
+  {
+   "issuer": "https://issuer21.example.invalid",
+   "identity": "signer-21@example.invalid"
+  },
+  {
+   "issuer": "https://issuer22.example.invalid",
+   "identity": "signer-22@example.invalid"
+  },
+  {
+   "issuer": "https://issuer23.example.invalid",
+   "identity": "signer-23@example.invalid"
+  },
+  {
+   "issuer": "https://issuer24.example.invalid",
+   "identity": "signer-24@example.invalid"
+  },
+  {
+   "issuer": "https://issuer25.example.invalid",
+   "identity": "signer-25@example.invalid"
+  },
+  {
+   "issuer": "https://issuer26.example.invalid",
+   "identity": "signer-26@example.invalid"
+  },
+  {
+   "issuer": "https://issuer27.example.invalid",
+   "identity": "signer-27@example.invalid"
+  },
+  {
+   "issuer": "https://issuer28.example.invalid",
+   "identity": "signer-28@example.invalid"
+  },
+  {
+   "issuer": "https://issuer29.example.invalid",
+   "identity": "signer-29@example.invalid"
+  },
+  {
+   "issuer": "https://issuer30.example.invalid",
+   "identity": "signer-30@example.invalid"
+  },
+  {
+   "issuer": "https://issuer31.example.invalid",
+   "identity": "signer-31@example.invalid"
+  },
+  {
+   "issuer": "https://issuer32.example.invalid",
+   "identity": "signer-32@example.invalid"
+  },
+  {
+   "issuer": "https://issuer33.example.invalid",
+   "identity": "signer-33@example.invalid"
+  },
+  {
+   "issuer": "https://issuer34.example.invalid",
+   "identity": "signer-34@example.invalid"
+  },
+  {
+   "issuer": "https://issuer35.example.invalid",
+   "identity": "signer-35@example.invalid"
+  },
+  {
+   "issuer": "https://issuer36.example.invalid",
+   "identity": "signer-36@example.invalid"
+  },
+  {
+   "issuer": "https://issuer37.example.invalid",
+   "identity": "signer-37@example.invalid"
+  },
+  {
+   "issuer": "https://issuer38.example.invalid",
+   "identity": "signer-38@example.invalid"
+  },
+  {
+   "issuer": "https://issuer39.example.invalid",
+   "identity": "signer-39@example.invalid"
+  },
+  {
+   "issuer": "https://issuer40.example.invalid",
+   "identity": "signer-40@example.invalid"
+  },
+  {
+   "issuer": "https://issuer41.example.invalid",
+   "identity": "signer-41@example.invalid"
+  },
+  {
+   "issuer": "https://issuer42.example.invalid",
+   "identity": "signer-42@example.invalid"
+  },
+  {
+   "issuer": "https://issuer43.example.invalid",
+   "identity": "signer-43@example.invalid"
+  },
+  {
+   "issuer": "https://issuer44.example.invalid",
+   "identity": "signer-44@example.invalid"
+  },
+  {
+   "issuer": "https://issuer45.example.invalid",
+   "identity": "signer-45@example.invalid"
+  },
+  {
+   "issuer": "https://issuer46.example.invalid",
+   "identity": "signer-46@example.invalid"
+  },
+  {
+   "issuer": "https://issuer47.example.invalid",
+   "identity": "signer-47@example.invalid"
+  },
+  {
+   "issuer": "https://issuer48.example.invalid",
+   "identity": "signer-48@example.invalid"
+  },
+  {
+   "issuer": "https://issuer49.example.invalid",
+   "identity": "signer-49@example.invalid"
+  }
+ ],
+ "servers": {}
+}

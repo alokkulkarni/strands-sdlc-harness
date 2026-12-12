@@ -1,0 +1,27 @@
+{
+  "stage": "intent",
+  "changeId": null,
+  "title": "Example intent",
+  "squad": "accounts",
+  "authors": [
+    {
+      "agent": "intent-drafter"
+    },
+    {
+      "login": "alice-example"
+    }
+  ],
+  "upstream": [],
+  "dependsOn": [
+    {
+      "changeId": "CHG-0042",
+      "repo": "payments-api",
+      "path": "contracts/a.yaml"
+    },
+    {
+      "changeId": "CHG-0043",
+      "repo": "payments-web",
+      "path": "contracts/b.yaml"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "releaseId": "REL-2026-10-27-1",
+  "platform": "payments",
+  "trigger": "schedule",
+  "requestedBy": "payments-release-bot",
+  "status": "awaiting-approval",
+  "features": [
+    {
+      "changeId": "CHG-0001",
+      "jiraKey": "ACC-123",
+      "squad": "accounts",
+      "acceptance": {
+        "by": "jira:<accounts-product-owner-account-id>",
+        "ref": "https://<your-site>.atlassian.net/browse/ACC-123",
+        "at": "2026-10-26T10:15:00Z"
+      },
+      "evidence": "https://github.com/alokkulkarni/payments-api/pull/42"
+    },
+    {
+      "changeId": "CHG-0002",
+      "jiraKey": "CRD-88",
+      "squad": "cards",
+      "acceptance": {
+        "by": "jira:<cards-product-owner-account-id>",
+        "ref": "https://<your-site>.atlassian.net/browse/CRD-88",
+        "at": "2026-10-26T15:40:00Z"
+      },
+      "evidence": "https://github.com/alokkulkarni/payments-api/pull/45"
+    }
+  ],
+  "repos": [
+    {
+      "repo": "payments-api",
+      "version": "2.14.0",
+      "order": 1,
+      "deployments": [
+        {
+          "tier": "dev",
+          "run": "https://github.com/alokkulkarni/payments-api/actions/runs/1",
+          "status": "succeeded"
+        },
+        {
+          "tier": "test",
+          "run": "https://github.com/alokkulkarni/payments-api/actions/runs/2",
+          "status": "succeeded"
+        },
+        {
+          "tier": "staging",
+          "run": "https://github.com/alokkulkarni/payments-api/actions/runs/5",
+          "status": "succeeded"
+        },
+        {
+          "tier": "prod",
+          "run": "https://github.com/alokkulkarni/payments-api/actions/runs/3",
+          "status": "waiting"
+        }
+      ]
+    },
+    {
+      "repo": "payments-web",
+      "version": "5.3.0",
+      "order": 2,
+      "deployments": [
+        {
+          "tier": "dev",
+          "run": "https://github.com/alokkulkarni/payments-web/actions/runs/4",
+          "status": "succeeded"
+        }
+      ]
+    },
+    {
+      "repo": "payments-mobile",
+      "version": "3.8.0",
+      "order": 2
+    }
+  ],
+  "approvals": [],
+  "jiraFixVersion": "payments-2026.10.27"
+}

@@ -1,0 +1,309 @@
+{
+  "server": "mock-jira-mcp",
+  "version": "0.1.0",
+  "observedAt": "2026-11-02",
+  "tools": [
+    {
+      "name": "getJiraIssue",
+      "description": "Return a Jira issue by key: summary, description, status, fix versions and comments.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "issueIdOrKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$"
+          }
+        },
+        "required": [
+          "issueIdOrKey"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "searchJiraIssuesUsingJql",
+      "description": "Search Jira issues with JQL (project and status filters), one page at a time.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "jql": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "maxResults": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "nextPageToken": {
+            "type": "string",
+            "maxLength": 9
+          }
+        },
+        "required": [
+          "jql"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "getTransitionsForJiraIssue",
+      "description": "List the transitions available from a Jira issue's current status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "issueIdOrKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$"
+          }
+        },
+        "required": [
+          "issueIdOrKey"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "getJiraIssueRemoteIssueLinks",
+      "description": "List the remote links of a Jira issue.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "issueIdOrKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$"
+          }
+        },
+        "required": [
+          "issueIdOrKey"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "getConfluencePage",
+      "description": "Return a Confluence page by ID: title, space and body.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "pageId": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$"
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "searchConfluenceUsingCql",
+      "description": "Search Confluence pages by space key (CQL space = KEY).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "cql": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "cql"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "addCommentToJiraIssue",
+      "description": "Add a comment to a Jira issue as the acting identity.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "issueIdOrKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$"
+          },
+          "commentBody": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          }
+        },
+        "required": [
+          "issueIdOrKey",
+          "commentBody"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "transitionJiraIssue",
+      "description": "Move a Jira issue through one of its available transitions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "issueIdOrKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$"
+          },
+          "transition": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9]{1,6}$"
+              }
+            }
+          }
+        },
+        "required": [
+          "issueIdOrKey",
+          "transition"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "editJiraIssue",
+      "description": "Set a Jira issue's summary, description, labels or fix versions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "issueIdOrKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}$"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 8000
+              },
+              "labels": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s]{1,255}$"
+                }
+              },
+              "fixVersions": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "issueIdOrKey",
+          "fields"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "createJiraIssue",
+      "description": "Create a Jira issue in a project.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cloudId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "projectKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}$"
+          },
+          "issueTypeName": {
+            "enum": [
+              "Feature",
+              "Epic",
+              "Story",
+              "Bug",
+              "Task"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 8000
+          }
+        },
+        "required": [
+          "projectKey",
+          "issueTypeName",
+          "summary"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

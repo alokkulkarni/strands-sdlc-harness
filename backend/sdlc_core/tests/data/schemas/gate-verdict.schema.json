@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/gate-verdict.schema.json",
+  "title": "Gate verdict (.harness/verdicts/<node>.<gate>.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "changeId",
+    "node",
+    "gate",
+    "verdict",
+    "reviewer",
+    "createdAt",
+    "findings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "changeId": {
+      "type": "string",
+      "pattern": "^CHG-[0-9]{4,}$"
+    },
+    "node": {
+      "type": "string"
+    },
+    "gate": {
+      "$ref": "https://sdlc-harness.dev/schemas/agent-definition.schema.json#/$defs/gateId"
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "changes-required",
+        "fail"
+      ]
+    },
+    "reviewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "agent",
+            "human",
+            "tool"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "session": {
+          "$ref": "#/$defs/agentSession",
+          "description": "Agent session of the reviewer (D-27): required for kind agent; optional for kind tool (attestations, where the recording agent's session is kept for audit only). For kind agent, agent and agentRunId must differ from every entry in authors (REQ-GOV-006)"
+        },
+        "modelAlias": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string",
+          "description": "URL of the GitHub (review, environment approval, comment) or Jira (comment, transition) artefact for human verdicts"
+        }
+      },
+      "description": "kind agent = a review of other nodes' output (critic-verdict always; validator, security or citations recorded about authors' nodes); it carries authors. kind tool = an attestation: a gate in the node agent's own gates.produces recorded on that agent's own node (clarified, tests-red-first, characterisation-green, docs-valid, equivalence, security, validator), with the check's report attached where there is one; harness gate verify re-checks it mechanically (e.g. the red commit fails, clarifications are answered or waived), not by comparing sessions (D-27). kind human = a person's approval."
+    },
+    "authors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/agentSession"
+      },
+      "description": "Review (reviewer.kind agent, D-27): the agent sessions of every run record whose commits fall in the reviewed range (or of the dependsOn nodes). harness gate verify requires the same changeId and a reviewer agent and agentRunId that differ from every author (REQ-GOV-006). Not used for attestations."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "specFreezeHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "SHA-256 of the change's spec-freeze.json at review time"
+    },
+    "reviewedCommit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$",
+      "description": "Commit the review covered; a later head makes the verdict stale (SDD 12 §5)"
+    },
+    "diffHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "SHA-256 of the reviewed diff"
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "blocker",
+              "major",
+              "minor",
+              "info"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requirement": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string",
+            "description": "path:Lstart-Lend"
+          },
+          "suggestion": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "const": "pass"
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "findings": {
+            "type": "array",
+            "not": {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "severity": {
+                    "const": "blocker"
+                  }
+                },
+                "required": [
+                  "severity"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": [
+          "reviewer"
+        ],
+        "properties": {
+          "reviewer": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "agent"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "authors"
+        ],
+        "properties": {
+          "authors": true,
+          "reviewer": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id",
+              "session",
+              "modelAlias"
+            ],
+            "properties": {
+              "kind": true,
+              "id": true,
+              "session": true,
+              "modelAlias": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": [
+          "reviewer"
+        ],
+        "properties": {
+          "reviewer": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "human"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "reviewer": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id",
+              "reference"
+            ],
+            "properties": {
+              "kind": true,
+              "id": true,
+              "reference": true
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "agentSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "squadSessionId",
+        "changeId",
+        "agent",
+        "agentRunId"
+      ],
+      "description": "Composite agent session (D-27), written <squadSessionId>/<changeId>/<agent>/<agentRunId>",
+      "properties": {
+        "squadSessionId": {
+          "type": "string",
+          "pattern": "^SQS-[a-z][a-z0-9-]*-[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "SQS-<squad>-<ULID>; squad default in single-team mode or when no session was minted"
+        },
+        "changeId": {
+          "type": "string",
+          "pattern": "^CHG-[0-9]{4,}$"
+        },
+        "agent": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{2,40}$"
+        },
+        "agentRunId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The payload's agent_id (both CLIs; a main session named by the launcher or --agent: its session_id); recorded under .harness/tmp/sessions/ by the agent-session hook (D-38)"
+        }
+      }
+    }
+  }
+}

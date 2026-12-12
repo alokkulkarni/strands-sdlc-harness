@@ -1,0 +1,23 @@
+{
+  "session_id": "1f50d1de-1734-4f35-a1d0-015c1bae950a",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "cefcff84-8831-4c98-8447-28c6586578a0",
+  "permission_mode": "default",
+  "effort": {
+    "level": "high"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "mcp__plugin_sdlc-core_github__submit_pending_pull_request_review",
+  "tool_input": {
+    "owner": "o",
+    "repo": "r",
+    "pullNumber": 12,
+    "event": "APPROVE"
+  },
+  "tool_use_id": "toolu_bdrk_01Mb8x5HjGCe4bcpcDS7u3tH",
+  "mcp_server": {
+    "name": "plugin:hprobe:probe",
+    "source": "plugin"
+  }
+}

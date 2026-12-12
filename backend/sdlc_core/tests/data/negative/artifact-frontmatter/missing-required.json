@@ -1,0 +1,12 @@
+{
+  "description": "missing required property 'upstream'",
+  "data": {
+    "stage": "requirements",
+    "changeId": "CHG-0001",
+    "authors": [
+      {
+        "login": "@alokkulkarni"
+      }
+    ]
+  }
+}

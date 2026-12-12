@@ -1,0 +1,477 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/mcp-registry.schema.json",
+  "title": "MCP registry (governance/mcp-registry.yaml) — platform team (SDD 13)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "gateway",
+    "servers"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "localUrl": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "gateway",
+            "direct"
+          ],
+          "default": "gateway",
+          "description": "direct = bootstrap/fallback: clients connect to remote servers directly, allowlisted by URL (SDD 13 §5)"
+        }
+      }
+    },
+    "approvers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^@[A-Za-z0-9][A-Za-z0-9-]*$"
+      },
+      "description": "Platform approvers who may move an entry to approved (REQ-MCP-006); never the entry's requester (checked by harness mcp validate)"
+    },
+    "imageSigners": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["issuer", "identity"],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "pattern": "^https://\\S+$",
+            "description": "The OIDC issuer of the signing certificate, e.g. https://token.actions.githubusercontent.com"
+          },
+          "identity": {
+            "type": "string",
+            "pattern": "^\\S+$",
+            "description": "The certificate identity, matched exactly, e.g. https://github.com/<org>/mcp-<name>/.github/workflows/harness-release.yml@refs/heads/main"
+          }
+        }
+      },
+      "description": "Who may sign a gateway-hosted server's image, keyless (D-43, SDD 13 §2): {issuer, identity} pairs matched exactly by harness mcp validate --verify (cosign, Sigstore's public-good instance), read from the base like approvers"
+    },
+    "servers": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{1,40}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/server"
+      }
+    }
+  },
+  "$defs": {
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "description",
+        "serverJson",
+        "source",
+        "hosting",
+        "pin",
+        "tools",
+        "identity",
+        "dataClassifications",
+        "owner",
+        "status"
+      ],
+      "properties": {
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "serverJson": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "version"
+          ],
+          "description": "Fields aligned with the MCP server.json format",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "remotes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "url"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "streamable-http",
+                      "sse"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "packages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "registryType",
+                  "identifier",
+                  "version"
+                ],
+                "properties": {
+                  "registryType": {
+                    "enum": [
+                      "npm",
+                      "pypi",
+                      "oci",
+                      "nuget",
+                      "mcpb"
+                    ]
+                  },
+                  "identifier": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "transport": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "stdio",
+                          "streamable-http",
+                          "sse"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "source": {
+          "enum": [
+            "published",
+            "internal",
+            "harness"
+          ]
+        },
+        "hosting": {
+          "enum": [
+            "gateway-hosted",
+            "remote-via-gateway",
+            "local-stdio"
+          ]
+        },
+        "localException": {
+          "type": "string",
+          "description": "Why a server with credentials (env) runs locally; required for local-stdio servers with env (ADR-0014)"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Exact command for local-stdio servers (rendered into serverCommand allowlists)"
+        },
+        "pin": {
+          "type": "string",
+          "description": "Exact version or image digest (sha256:…). The literal `snapshot` only for remote-via-gateway SaaS servers that cannot be version-pinned: the tool snapshot (definitionsHash) is the pin (SDD 13 §2)"
+        },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "risk"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "risk": {
+                "enum": [
+                  "read",
+                  "write",
+                  "destructive"
+                ]
+              }
+            }
+          }
+        },
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "interactive",
+            "headless"
+          ],
+          "properties": {
+            "interactive": {
+              "enum": [
+                "person-oauth",
+                "person-obo",
+                "person-source-identity",
+                "none",
+                "person-token"
+              ]
+            },
+            "headless": {
+              "enum": [
+                "squad-service-account",
+                "squad-oidc-role",
+                "squad-workload-identity",
+                "github-app",
+                "org-service-token",
+                "none",
+                "not-used"
+              ]
+            }
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "description": "Name of a secret/env var, never a value"
+          }
+        },
+        "dataClassifications": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "restricted"
+            ]
+          }
+        },
+        "residency": {
+          "type": "string"
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "dev",
+              "test",
+              "staging",
+              "prod"
+            ]
+          }
+        },
+        "cloudAgent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            },
+            "secretPrefix": {
+              "const": "COPILOT_MCP_"
+            }
+          }
+        },
+        "owner": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "proposed",
+            "approved",
+            "deprecated",
+            "blocked"
+          ]
+        },
+        "requestedBy": {
+          "type": "string",
+          "description": "Who requested the entry; the approver must differ (REQ-MCP-006)"
+        },
+        "evidence": {
+          "type": "string",
+          "description": "Evidence pack or review record (PR URL or path) behind the approval: critic and security verdicts (REQ-MCP-006)"
+        },
+        "approvedBy": {
+          "type": "string"
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date"
+        },
+        "reviewBy": {
+          "type": "string",
+          "format": "date"
+        },
+        "definitionsFile": {
+          "type": "string",
+          "description": "Snapshot of full tool definitions (name, description, input schema) as observed from the pinned server, e.g. governance/mcp-tools/<id>.json"
+        },
+        "definitionsHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "scopeDimensions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "projects",
+              "confluenceSpaces",
+              "repos",
+              "accounts",
+              "subscriptions"
+            ]
+          },
+          "description": "Dimensions a squad's mcpScope may narrow"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "approved"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "approvedBy",
+              "approvedAt",
+              "reviewBy",
+              "definitionsFile",
+              "definitionsHash",
+              "requestedBy",
+              "evidence"
+            ],
+            "properties": {
+              "approvedBy": true,
+              "approvedAt": true,
+              "reviewBy": true,
+              "definitionsFile": true,
+              "definitionsHash": true,
+              "requestedBy": true,
+              "evidence": true
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "hosting": {
+                "const": "local-stdio"
+              }
+            },
+            "required": [
+              "hosting"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "command": true
+            },
+            "required": [
+              "command"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "hosting": {
+                "const": "local-stdio"
+              },
+              "env": true
+            },
+            "required": [
+              "hosting",
+              "env"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "localException": true
+            },
+            "required": [
+              "localException"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "pin": {
+                "const": "snapshot"
+              }
+            },
+            "required": [
+              "pin"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "hosting": {
+                "const": "remote-via-gateway"
+              },
+              "definitionsFile": true,
+              "definitionsHash": true
+            },
+            "required": [
+              "definitionsFile",
+              "definitionsHash"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

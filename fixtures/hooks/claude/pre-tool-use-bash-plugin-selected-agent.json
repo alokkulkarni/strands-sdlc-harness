@@ -1,0 +1,18 @@
+{
+  "session_id": "c4c6d436-ca7e-45b5-9b2c-dac6ffa02b99",
+  "transcript_path": "/work/transcript.jsonl",
+  "cwd": "/work/repo",
+  "prompt_id": "0f518e37-288b-44d0-a4df-92a1d451067a",
+  "permission_mode": "default",
+  "agent_type": "hprobe:probe-agent",
+  "effort": {
+    "level": "high"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git status --short",
+    "description": "Show git status in short format"
+  },
+  "tool_use_id": "toolu_bdrk_01Fg27kvASNFQ58kY1sNzK7d"
+}

@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/release-record.schema.json",
+  "title": "Release record (harness-state branch: releases/<release-id>.json) — shared release team (SDD 12 §6)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "releaseId",
+    "platform",
+    "requestedBy",
+    "status",
+    "features",
+    "repos"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "releaseId": {
+      "type": "string",
+      "pattern": "^REL-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]+$"
+    },
+    "platform": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "trigger": {
+      "enum": [
+        "schedule",
+        "on-acceptance",
+        "manual"
+      ]
+    },
+    "requestedBy": {
+      "type": "string",
+      "description": "Person, or the release-team service identity for scheduled trains"
+    },
+    "status": {
+      "enum": [
+        "assembling",
+        "non-prod",
+        "awaiting-approval",
+        "released",
+        "rolled-back",
+        "failed"
+      ]
+    },
+    "features": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changeId",
+          "squad",
+          "acceptance",
+          "evidence"
+        ],
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "pattern": "^CHG-[0-9]{4,}$"
+          },
+          "jiraKey": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+          },
+          "squad": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]+$"
+          },
+          "acceptance": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "by",
+              "ref",
+              "at"
+            ],
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Jira or GitHub artefact URL not created through the gateway"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "evidence": {
+            "type": "string",
+            "description": "Link to the change's evidence pack"
+          }
+        }
+      }
+    },
+    "repos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repo",
+          "version",
+          "order"
+        ],
+        "properties": {
+          "repo": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]+$"
+          },
+          "version": {
+            "type": "string"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "deployments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tier",
+                "run",
+                "status"
+              ],
+              "properties": {
+                "tier": {
+                  "enum": [
+                    "dev",
+                    "test",
+                    "staging",
+                    "prod"
+                  ]
+                },
+                "run": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "waiting"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gate",
+          "by",
+          "ref",
+          "at"
+        ],
+        "properties": {
+          "gate": {
+            "const": "prod-release-approval"
+          },
+          "by": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "jiraFixVersion": {
+      "type": "string"
+    },
+    "changeRecord": {
+      "type": "string",
+      "description": "Regulated: change management reference"
+    }
+  }
+}

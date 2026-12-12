@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "profile": "regulated",
+  "marketplace": { "repo": "example-org/example-marketplace", "channel": "next", "pin": "v0.0.1" },
+  "plugins": ["sdlc-core", "sdlc-quality"],
+  "stacks": ["java", "react"],
+  "executors": ["claude-code", "copilot-cli"],
+  "git": {
+    "integrationBranch": "develop",
+    "releaseBranchPrefix": "release/",
+    "protectedBranches": ["main", "develop"],
+    "stateBranch": "harness-state"
+  },
+  "gateway": { "mode": "gateway", "url": "http://localhost:4000" },
+  "models": { "access": "gateway" },
+  "budgets": { "perRunUsd": 25.5, "perPlanUsd": 150, "concurrency": 20 },
+  "plan": { "leaseMinutes": 60, "maxNodeMinutes": 120 },
+  "approvers": {
+    "specFreeze": ["alice-example", "bob-example"],
+    "smeRules": ["carol-example", "dave-example"],
+    "smePlan": ["carol-example", "erin-example"],
+    "prApproval": ["alice-example", "frank-example"],
+    "prodRelease": ["grace-example", "heidi-example"],
+    "crossSquad": ["alice-example", "ivan-example"]
+  },
+  "security": { "blockOn": ["critical", "high"] },
+  "tests": { "requiredProjects": ["chromium", "webkit"] },
+  "reverseEngineering": { "citationSamplePercent": 100, "codeql": true },
+  "github": {
+    "owner": "example-org",
+    "ownerType": "organization",
+    "capabilities": { "branchProtection": true, "environmentReviewers": true, "teams": true },
+    "enforcement": "github"
+  },
+  "platform": { "repo": "example-org/example-platform", "ref": "main", "path": "platform.yaml" }
+}
