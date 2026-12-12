@@ -75,7 +75,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build # tests start dist/bin.js and import dist/index.js
+      # One test file at a time, as sdlc-harness ran them (vitest uses CPUs - 1 workers; its private-repo runners
+      # have 2 CPUs): the carried timing cases, such as adversarial.test.ts's whole-pipeline extract, time one run
+      # and are not built for heavy test files running beside them.
       - run: pnpm coverage
+        env:
+          VITEST_MAX_WORKERS: "1"
 
   compose:
     name: compose (config)
