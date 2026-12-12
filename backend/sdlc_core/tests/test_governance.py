@@ -188,8 +188,8 @@ def test_an_agent_listing_an_mcp_server_that_is_not_in_the_registry_fails() -> N
 
 
 def test_an_agent_with_null_mcp_lists_no_servers() -> None:
-    ghost = {**AGENTS[0], "mcp": None, "mcpOptional": None}
-    assert validate_mcp_access(ACCESS, registry=REGISTRY, agents=[ghost]).issues == []
+    agents = [{**AGENTS[0], "mcp": None, "mcpOptional": None}, *AGENTS[1:]]
+    assert validate_mcp_access(ACCESS, registry=REGISTRY, agents=agents).issues == []
 
 
 def test_a_grant_to_an_agent_that_does_not_exist_fails() -> None:

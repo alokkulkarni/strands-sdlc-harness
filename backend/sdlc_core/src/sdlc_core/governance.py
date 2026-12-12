@@ -24,7 +24,7 @@ DEFAULT_THRESHOLD = 0.8
 PLACEHOLDER = re.compile(r"<[^<>]+>")
 
 # Exact pins (REQ-MCP-001): a version or an image digest. `snapshot` is the schema's pin for remote SaaS servers.
-EXACT_VERSION = re.compile(r"v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?")
+EXACT_VERSION = re.compile(r"v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?", re.ASCII)
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -83,13 +83,14 @@ def validate_model_register(
                     f"{name}: {alias['role']} score {'missing' if score is None else score} is below {threshold}",
                 )
             )
-    for agent in agents or []:
-        if agent["model"] not in aliases:
+    for agent in agents or []:  # loaders hand over unvalidated definitions
+        model = agent.get("model")
+        if not isinstance(model, str) or model not in aliases:
             issues.append(
                 Issue(
                     "alias",
-                    f"/aliases/{ptr(agent['model'])}",
-                    f"{agent['id']} uses alias {agent['model']}, which is not in the register",
+                    f"/aliases/{ptr(str(model))}",
+                    f"{agent.get('id')} uses alias {model}, which is not in the register",
                 )
             )
     if strict:
@@ -227,7 +228,7 @@ def validate_mcp_access(
                     )
                 )
     for agent in agents:
-        for server_id in [*agent.get("mcp", []), *agent.get("mcpOptional", [])]:
+        for server_id in [*(agent.get("mcp") or []), *(agent.get("mcpOptional") or [])]:
             if server_id not in servers:
                 issues.append(
                     Issue(
