@@ -13,4 +13,3 @@ securityBlockOn: [critical, high]
 modelReviewDates: advisory
 mcpReviewDates: advisory
 allowedEnforcement: [github, harness-fallback]
-plugins: []

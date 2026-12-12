@@ -13,4 +13,3 @@ securityBlockOn: [critical, high, medium]
 modelReviewDates: blocking
 mcpReviewDates: blocking
 allowedEnforcement: [github]
-plugins: [sdlc-governance]

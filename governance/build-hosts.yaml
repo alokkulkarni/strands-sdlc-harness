@@ -1,0 +1,5 @@
+# Build hosts (SDD §6.5, REQ-RUN-005): the macOS hosts the Strands SSH sandbox may use, each with its SSH host key
+# pinned (`address`, optional `port`, `hostKey`). No credential belongs here: the worker holds the admin login and
+# key (SDD §10.1). The platform team registers hosts by PR; none yet.
+version: 1
+hosts: {}
