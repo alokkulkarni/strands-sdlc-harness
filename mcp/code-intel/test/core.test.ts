@@ -1,7 +1,17 @@
 // The vendored core helpers (D-43): the delivery finder and the Compose builds cases of sdlc-harness
 // packages/core/test/delivery.test.ts (21adf8c), lines 92-294 verbatim; only the import names the vendored module.
+// Then the cases of packages/core/test/schemas.test.ts that apply to the one vendored schema, rule-register, with its
+// example (specs/examples/rule-register.json) and negative fixtures copied verbatim to test/fixtures/rule-register.
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { composeBuilds, deliveryKind, findDelivery, isRootCompose } from "../src/core.js";
+import {
+  SCHEMA_NAMES,
+  composeBuilds,
+  deliveryKind,
+  findDelivery,
+  isRootCompose,
+  validateSchema,
+} from "../src/core.js";
 
 describe("the delivery finder", () => {
   it("names each kind of delivery file by its path", () => {
@@ -204,5 +214,39 @@ describe("the builds of a Compose file", () => {
     ).toEqual(['compose.yaml is not valid YAML (Map keys must be unique ("a"))']);
     // no services at all is a Compose file with nothing to build
     expect(composeBuilds("name: x\n", "compose.yaml")).toEqual({ builds: [], problems: [] });
+  });
+});
+
+const RULE_REGISTER = new URL("./fixtures/rule-register/", import.meta.url);
+const readJson = (rel: string): unknown => JSON.parse(readFileSync(new URL(rel, RULE_REGISTER), "utf8"));
+
+describe("schemas", () => {
+  it("knows the one vendored schema (exactly the files in schemas/) and it compiles", () => {
+    expect([...SCHEMA_NAMES]).toEqual(
+      readdirSync(new URL("../schemas/", import.meta.url)).map((f) => f.replace(/\.schema\.json$/, "")),
+    );
+    for (const name of SCHEMA_NAMES) expect(() => validateSchema(name, {})).not.toThrow();
+  });
+
+  it("example rule-register.json validates against rule-register", () => {
+    const r = validateSchema("rule-register", readJson("example.json"));
+    expect(r.issues).toEqual([]);
+    expect(r.ok).toBe(true);
+  });
+
+  it("rule-register rejects at least two negative fixtures", () => {
+    const cases = readdirSync(new URL("negative/", RULE_REGISTER));
+    expect(cases.length).toBeGreaterThanOrEqual(2);
+    for (const c of cases) {
+      const { data } = readJson(`negative/${c}`) as { data: unknown };
+      const r = validateSchema("rule-register", data);
+      expect(r.ok, `rule-register/${c} should fail`).toBe(false);
+      expect(r.issues.length).toBeGreaterThan(0);
+      expect(r.issues[0]).toMatchObject({ rule: "schema" });
+    }
+  });
+
+  it("rejects an unknown schema name", () => {
+    expect(() => validateSchema("nope" as never, {})).toThrow(/unknown schema/);
   });
 });

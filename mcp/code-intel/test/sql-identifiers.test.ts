@@ -1,5 +1,6 @@
-// Quoted SQL identifiers that never close (security review of the M03 carry): an unbounded "…", `…` or […] form
-// made each `,`, `from` or `with` scan to the end of the file, quadratic up to the 1 MB cap (minutes on one file).
+// Quoted SQL identifiers that never close (security review of the M03 carry): the unbounded […] form made each `,`,
+// `from` or `with` scan to the end of the file, quadratic up to the 1 MB cap (minutes on one file); "…" and `…` were
+// already linear and stay covered here.
 // Identifiers are at most 128 characters in the dialects code-intel reads, so a bounded form on one line loses none.
 import { describe, expect, it } from "vitest";
 import { scanDdl, scanSql } from "../src/extract/sql.js";
