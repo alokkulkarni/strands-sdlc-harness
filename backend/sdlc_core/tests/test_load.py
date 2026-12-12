@@ -1,6 +1,7 @@
 """Data loading: YAML 1.2 as sdlc-harness parses it, JSON, and markdown frontmatter."""
 
 import math
+import time
 from pathlib import Path
 
 import pytest
@@ -301,3 +302,12 @@ def test_yaml_writes_large_whole_float_keys_as_javascript_does() -> None:
 def test_json_refuses_integers_javascript_cannot_hold_exactly(text: str) -> None:
     with pytest.raises(DataError, match="integer"):
         parse_json(text)
+
+
+def test_yaml_checks_duplicate_keys_in_linear_time() -> None:
+    # Comparing each key with every earlier one took 69 s for 30,000 keys (critic round 2, F-9);
+    # 50,000 keys take about a second when the check is linear, and minutes when it is not.
+    text = "".join(f"k{i}: {i}\n" for i in range(50_000))
+    started = time.perf_counter()
+    assert len(parse_yaml(text)) == 50_000
+    assert time.perf_counter() - started < 10
