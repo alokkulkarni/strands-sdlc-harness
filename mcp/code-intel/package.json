@@ -1,0 +1,35 @@
+{
+  "name": "@sdlc-harness/code-intel-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "grammars"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "grammars": "node scripts/build-grammars.mjs",
+    "grammars:check": "node scripts/build-grammars.mjs --check"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "@sdlc-harness/core": "workspace:*",
+    "@vscode/tree-sitter-wasm": "0.3.1",
+    "ajv": "8.20.0",
+    "web-tree-sitter": "0.27.1",
+    "yaml": "2.9.1"
+  },
+  "bin": {
+    "harness-code-intel-mcp": "./dist/bin.js"
+  }
+}
