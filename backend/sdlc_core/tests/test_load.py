@@ -195,3 +195,25 @@ def test_yaml_refuses_nesting_too_deep_to_read() -> None:
 def test_json_refuses_non_finite_numbers(text: str) -> None:
     with pytest.raises(DataError, match="not JSON"):
         parse_json(text)
+
+
+def test_yaml_writes_a_nan_key_as_javascript_does() -> None:
+    assert parse_yaml(".nan: a\n") == {"NaN": "a"}
+
+
+@pytest.mark.parametrize("text", ["v: !!float abc\n", "v: !!int 1_000\n", "v: !!bool yes\n"])
+def test_yaml_refuses_a_core_tag_its_text_does_not_fit(text: str) -> None:
+    # sdlc-harness warns (TAG_RESOLVE_FAILED) and keeps the text; a tag that cannot hold is refused here.
+    with pytest.raises(DataError, match="tag"):
+        parse_yaml(text)
+
+
+def test_yaml_refuses_an_alias_inside_its_own_anchor() -> None:
+    # sdlc-harness builds a circular list, which no schema and no JSON can hold.
+    with pytest.raises(DataError, match="alias"):
+        parse_yaml("a: &a [*a]\n")
+
+
+def test_json_refuses_nesting_too_deep_to_read() -> None:
+    with pytest.raises(DataError, match="nested"):
+        parse_json("[" * 100_000 + "]" * 100_000)
