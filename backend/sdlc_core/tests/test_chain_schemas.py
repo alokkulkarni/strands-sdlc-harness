@@ -1,4 +1,6 @@
-"""The artifact chain's schema cases (sdlc-harness D-30 and D-44), ported from its `chain-schemas.test.ts`.
+"""The artifact chain's schema cases (sdlc-harness D-30 and D-44), ported from its `chain-schemas.test.ts`, and
+the schema cases of its `delivery.test.ts` (D-57). The phase filter (`plan.ts`) and the finder (`delivery.ts`) are
+ported with their modules, in M04 and M10.
 
 The two profile cases ("the lite and regulated profiles require both new gates") read
 `definitions/profiles`, which arrives with the M03 content PR, and are ported there.
@@ -6,6 +8,7 @@ The two profile cases ("the lite and regulated profiles require both new gates")
 
 import copy
 import json
+import re
 from typing import Any, get_args
 
 import pytest
@@ -145,3 +148,29 @@ def test_an_evidence_attachment_may_be_of_kind_solution_architecture() -> None:
     attachments = [{"kind": "solution-architecture", "path": path}]
     assert ok("evidence-pack", {**example("evidence.json"), "attachments": attachments})
     assert "harness docs render" in carried_schema("evidence-pack")["properties"]["attachments"]["description"]
+
+
+# ---- delivery.test.ts (D-57) ------------------------------------------------------------------------------------
+
+
+def test_the_regulated_profile_example_lists_delivery_valid() -> None:
+    assert "delivery-valid" in example("profile-regulated.yaml")["requiredGates"]
+
+
+def test_a_plan_node_may_carry_delivery_valid() -> None:
+    plan = example("plan.json")
+    plan["nodes"][0]["gates"].append("delivery-valid")
+    assert ok("harness-plan", plan)
+
+
+def test_delivery_report_is_an_attachment_kind_written_only_by_the_cli() -> None:
+    path = ".harness/changes/CHG-0001/evidence/delivery-report/N09-delivery.json"
+    pack = {**example("evidence.json"), "attachments": [{"kind": "delivery-report", "path": path}]}
+    assert validate_schema("evidence-pack", pack).issues == []
+    description = carried_schema("evidence-pack")["properties"]["attachments"]["description"]
+    assert re.search(r"delivery-report[^.]*written only by harness delivery verify", description)
+
+
+def test_an_unknown_attachment_kind_is_still_refused() -> None:
+    pack = {**example("evidence.json"), "attachments": [{"kind": "delivery-reports", "path": "x"}]}
+    assert not ok("evidence-pack", pack)

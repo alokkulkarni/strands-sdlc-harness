@@ -1,0 +1,107 @@
+# Model register, version 2 — owned by the platform team (D-10, carried SH-04 §2). Agents reference aliases only
+# (REQ-MDL-001). Each alias has one `strands` binding naming the task route that serves it (D-41, D-45, SDD §12);
+# the route's model chain, its fallbacks and its Region rule live in the model router, not here. The carried
+# per-tool bindings (claude-code, copilot-*, model-tasks) are gone, and with them carried rules 1, 2 and 6.
+# Changes go through a PR: the register validator (rule 4 review dates; rule 5 eval scores under --strict) and the
+# evals of every alias bound to a changed alias or route (REQ-MDL-004).
+# Roles and governance are carried from sdlc-harness 21adf8c unchanged (approved by the owner on 2026-10-31);
+# the route assignment is D-41 (2026-12-11). evalScores are 0.0 until the first eval run, so --strict fails until
+# then. The platform team renews reviewBy dates before they pass, or the register check fails (rule 4).
+version: 2
+defaults:
+  evalThreshold: 0.8
+  allowedRegions: [eu-west-2]
+  gateway: http://gateway:4000
+
+aliases:
+  harness/orchestrator:
+    role: orchestration
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { orchestration: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/spec:
+    role: specification
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { specification: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/critic:
+    role: review
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { review: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/validator:
+    role: validation
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { validation: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/re-rules:
+    role: rule-extraction
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { rule-extraction: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/migration:
+    role: migration-planning
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { migration-planning: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/analyst:
+    role: analysis
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { analysis: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/designer:
+    role: design
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { design: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/coder:
+    role: implementation
+    bindings: { strands: { route: harness/coding } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { implementation: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/tester:
+    role: testing
+    bindings: { strands: { route: harness/coding } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { testing: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/security:
+    role: security-review
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { security-review: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/release:
+    role: release
+    bindings: { strands: { route: harness/reasoning } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { release: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/re-mapper:
+    role: mapping
+    bindings: { strands: { route: harness/fast } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { mapping: 0.0 }, dataClassifications: [internal] }
+
+  harness/documenter:
+    role: documentation
+    bindings: { strands: { route: harness/fast } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { documentation: 0.0 }, dataClassifications: [internal, confidential] }
+
+  # The smart profile's classifier (SDD §9.4, §12; ADR-0011). New in this repository; its route is D-41's.
+  harness/policy-classifier:
+    role: policy
+    bindings: { strands: { route: harness/policy-classifier } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-12-11", reviewBy: "2027-03-11", evalScores: { policy: 0.0 }, dataClassifications: [internal, confidential] }
+
+  tasks/bulk-summarise:
+    role: bounded-task
+    description: Used through the model-tasks MCP server by any agent on any platform (REQ-MDL-006).
+    bindings: { strands: { route: harness/bounded } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { bounded-task: 0.0 }, dataClassifications: [internal, confidential] }
+
+  tasks/classify:
+    role: bounded-task
+    bindings: { strands: { route: harness/bounded } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { bounded-task: 0.0 }, dataClassifications: [internal, confidential] }
+
+  tasks/extract:
+    role: bounded-task
+    bindings: { strands: { route: harness/bounded } }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { bounded-task: 0.0 }, dataClassifications: [internal, confidential] }

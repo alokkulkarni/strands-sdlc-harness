@@ -1,0 +1,16 @@
+# Smart profile — ADR-0011 (D-20, D-24, D-21): lite's gates, thresholds, evidence, merge policy and enforcement.
+# It differs only in who decides the step-4 tool calls: the classifier, `harness/policy-classifier`, which hands a
+# call it flags to a person (SDD §9.4). That is the policy engine's setting, not this file's. Schema: profile.
+name: smart
+requiredGates: [clarified, spec-integrity, spec-freeze-approval, tests-red-first, critic-verdict, validator,
+                security, citations, characterisation-green, equivalence, parallel-run-approval,
+                prod-release-approval, docs-valid, model-register, cross-squad-approval, feature-acceptance,
+                intent-accepted, conformance-accepted, delivery-valid]
+approverMustDifferFromRequester: false
+merge: auto-on-green
+evidence: core
+audit: local
+securityBlockOn: [critical, high]
+modelReviewDates: advisory
+mcpReviewDates: advisory
+allowedEnforcement: [github, harness-fallback]

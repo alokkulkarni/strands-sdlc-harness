@@ -43,4 +43,4 @@ aliases:
     role: bounded-task
     bindings:
       strands: { route: harness/bounded }
-    governance: { approvedBy: platform-team-lead, approvedOn: "2026-12-11", reviewBy: "2027-03-31", evalScores: { classify: 0.0 }, dataClassifications: [internal] }
+    governance: { approvedBy: platform-team-lead, approvedOn: "2026-12-11", reviewBy: "2027-03-31", evalScores: { bounded-task: 0.0 }, dataClassifications: [internal] }

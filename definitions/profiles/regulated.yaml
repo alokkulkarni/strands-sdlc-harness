@@ -1,0 +1,15 @@
+# Regulated profile (factory) — SDD 10 §1, gate matrix SDD 01 §4. Schema: profile.
+name: regulated
+requiredGates: [clarified, spec-integrity, spec-freeze-approval, tests-red-first, critic-verdict, validator,
+                security, citations, sme-rule-confirmation, sme-plan-approval, pr-approval, equivalence,
+                prod-release-approval, evidence-complete, model-register, docs-valid,
+                cross-squad-approval, feature-acceptance, characterisation-green, parallel-run-approval,
+                intent-accepted, conformance-accepted, delivery-valid]
+approverMustDifferFromRequester: true
+merge: auto-after-human-approval
+evidence: full
+audit: shipped-retention-lock
+securityBlockOn: [critical, high, medium]
+modelReviewDates: blocking
+mcpReviewDates: blocking
+allowedEnforcement: [github]
