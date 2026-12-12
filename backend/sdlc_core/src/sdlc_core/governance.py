@@ -212,11 +212,13 @@ def validate_mcp_access(
             continue
         if not isinstance(grant["tools"], list):  # "all-read": every read tool of the server
             continue
-        risks = {tool["name"]: tool["risk"] for tool in server["tools"]}
+        names = {tool["name"] for tool in server["tools"]}
+        # A name listed twice is destructive if either entry is: fail closed.
+        destructive = {tool["name"] for tool in server["tools"] if tool["risk"] == "destructive"}
         for name in grant["tools"]:
-            if name not in risks:
+            if name not in names:
                 issues.append(Issue("unknown-tool", f"{path}/tools", f"{grant['server']} has no tool {name}"))
-            elif risks[name] == "destructive":
+            elif name in destructive:
                 issues.append(
                     Issue(
                         "destructive-grant",
