@@ -59,8 +59,18 @@ def _pointer(detail: ErrorDetails, data: Any) -> str:
     return "/" + "/".join(steps)
 
 
+# Model-level conditionals that Ajv reports at the property its `then` branch constrains.
+_THEN_AT = {"read_only_writes": "tools", "invokes_without_task": "tools"}
+
+
 def issues_from(error: ValidationError, data: Any) -> list[Issue]:
-    return [Issue("schema", _pointer(detail, data), detail["msg"]) for detail in error.errors()]
+    issues = []
+    for detail in error.errors():
+        path = _pointer(detail, data)
+        if detail["type"] in _THEN_AT:
+            path = path.rstrip("/") + "/" + _THEN_AT[detail["type"]]
+        issues.append(Issue("schema", path, detail["msg"]))
+    return issues
 
 
 def validate_schema(name: str, data: Any) -> Result:

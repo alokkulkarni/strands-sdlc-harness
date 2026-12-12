@@ -71,6 +71,13 @@ def test_rejects_read_only_with_edit() -> None:
     assert any(i.path.startswith("/tools") for i in result.issues)
 
 
+def test_rejects_invokes_without_task_at_tools() -> None:
+    orchestrator = agent("orchestrator")
+    tools = [t for t in orchestrator.definition["tools"] if t != "Task"]
+    result = validate_agent(with_definition(orchestrator, tools=tools))
+    assert [(i.rule, i.path) for i in result.issues] == [("schema", "/tools")]
+
+
 def test_rejects_bash_without_bash_allow() -> None:
     definition = copy.deepcopy(CRITIC.definition)
     del definition["bashAllow"]

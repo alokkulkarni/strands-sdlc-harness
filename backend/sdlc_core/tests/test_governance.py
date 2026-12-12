@@ -111,7 +111,7 @@ def test_an_agent_naming_an_alias_that_is_not_in_the_register_fails() -> None:
 
 
 def test_object_attribute_names_are_not_aliases() -> None:
-    ghost = {**AGENTS[0], "model": "__class__"}
+    ghost = {**AGENTS[0], "model": "constructor"}
     assert rules(GOVERNED, agents=[ghost]) == ["alias"]
 
 
@@ -253,9 +253,9 @@ def test_a_snapshot_symlinked_to_a_file_outside_the_repository_is_not_read(tmp_p
 
 def test_object_attribute_names_are_not_registered_servers() -> None:
     access = copy.deepcopy(ACCESS)
-    access["grants"] += [grant(server="__class__", tools="all-read"), grant(server="__class__", tools=["x"])]
+    access["grants"] += [grant(server="constructor", tools="all-read"), grant(server="constructor", tools=["x"])]
     assert access_rules(access).count("unknown-server") == 2
-    ghost = {**AGENTS[0], "mcp": ["__class__"]}
+    ghost = {**AGENTS[0], "mcp": ["constructor"]}
     issues = validate_mcp_access(ACCESS, registry=REGISTRY, agents=[ghost]).issues
     assert "agent-mcp" in [i.rule for i in issues]
 
@@ -288,11 +288,15 @@ def test_exact_versions_and_digests_are_pins(good: str) -> None:
 
 
 def test_snapshot_is_a_pin_only_in_pin() -> None:
-    registry = copy.deepcopy(REGISTRY)
-    registry["servers"]["code-intel"]["pin"] = "snapshot"
-    assert "unpinned" not in registry_rules(registry)
-    registry["servers"]["code-intel"]["serverJson"]["version"] = "snapshot"
-    assert "unpinned" in registry_rules(registry)
+    registry = copy.deepcopy(REGISTRY)  # the schema allows a snapshot pin with a snapshot file only
+    registry["servers"]["github"] |= {
+        "pin": "snapshot",
+        "definitionsFile": "governance/mcp-tools/github.json",
+        "definitionsHash": f"sha256:{'0' * 64}",
+    }
+    assert registry_rules(registry) == []
+    registry["servers"]["github"]["serverJson"]["version"] = "snapshot"
+    assert registry_rules(registry) == ["unpinned"]
 
 
 def test_placeholders_are_not_judged_as_pins() -> None:
