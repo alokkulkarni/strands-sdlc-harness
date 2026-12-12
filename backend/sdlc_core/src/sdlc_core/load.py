@@ -178,17 +178,6 @@ def _key(value: Any) -> str:
     raise DataError("invalid YAML: a mapping key must be a scalar")
 
 
-def _identity(value: Any) -> tuple[str, Any]:
-    """A key's identity for `yaml`'s duplicate test: equal values of one JavaScript type are the same
-    key (1 and 1.0 are; 1 and true are not, which the type keeps apart where Python would not)."""
-    kind = (
-        "null"
-        if value is None
-        else "boolean" if isinstance(value, bool) else "number" if isinstance(value, int | float) else "string"
-    )
-    return kind, value
-
-
 class _Builder:
     """Turns the tree into data as `yaml`'s toJS does, counting aliases as it does."""
 
@@ -230,13 +219,13 @@ class _Builder:
         if node.kind == "seq":
             return [self.build(item) for item in node.items]
         result: dict[str, Any] = {}
-        seen: set[tuple[str, Any]] = set()
         for key_node, value_node in zip(node.items[::2], node.items[1::2], strict=True):
             key = self.build(key_node)
             name = _key(key)
-            if _identity(key) in seen or name in result:
+            # Keys `yaml` finds equal (1 and 1.0, null and ~) become the same string, as integers
+            # beyond JavaScript's safe range are refused; so do keys that only collide as strings.
+            if name in result:
                 raise DataError(f"duplicate key: {name!r}")
-            seen.add(_identity(key))
             result[name] = self.build(value_node)
         return result
 
@@ -271,7 +260,8 @@ def _refuse_constant(name: str) -> Any:
 
 
 def parse_json(text: str) -> Any:
-    """Parses JSON, refusing a duplicate key and the non-standard NaN and Infinity."""
+    """Parses JSON, refusing a duplicate key, the non-standard NaN and Infinity, and an integer beyond
+    JavaScript's safe range."""
     try:
         return json.loads(
             text,
