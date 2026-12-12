@@ -210,7 +210,7 @@ def test_yaml_refuses_a_core_tag_its_text_does_not_fit(text: str) -> None:
 
 def test_yaml_refuses_an_alias_inside_its_own_anchor() -> None:
     # sdlc-harness builds a circular list, which no schema and no JSON can hold.
-    with pytest.raises(DataError, match="alias"):
+    with pytest.raises(DataError, match="inside its own anchor"):
         parse_yaml("a: &a [*a]\n")
 
 
