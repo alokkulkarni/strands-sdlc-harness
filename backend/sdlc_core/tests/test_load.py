@@ -217,3 +217,21 @@ def test_yaml_refuses_an_alias_inside_its_own_anchor() -> None:
 def test_json_refuses_nesting_too_deep_to_read() -> None:
     with pytest.raises(DataError, match="nested"):
         parse_json("[" * 100_000 + "]" * 100_000)
+
+
+def test_yaml_counts_aliases_against_the_anchor_they_name_when_read() -> None:
+    # `y` holds 99 aliases of the first `x`; redefining `x` afterwards must not make `y` light.
+    # sdlc-harness refuses this document too.
+    text = "a0: &x [s]\na1: &y [" + ", ".join(["*x"] * 99) + "]\nr1: &x [s]\nb1: [*y, *y, *y]\n"
+    with pytest.raises(DataError, match="alias"):
+        parse_yaml(text)
+
+
+def test_yaml_counts_aliases_of_empty_collections() -> None:
+    # sdlc-harness weighs an empty collection 0, so these aliases are never counted, and anything
+    # that walks the result visits 9**5 lists; here an empty collection weighs 1.
+    text = "a: &a [[], [], [], [], [], [], [], [], []]\n" + "".join(
+        f"{chr(98 + i)}: &{chr(98 + i)} [{', '.join(['*' + chr(97 + i)] * 9)}]\n" for i in range(5)
+    )
+    with pytest.raises(DataError, match="alias"):
+        parse_yaml(text)
