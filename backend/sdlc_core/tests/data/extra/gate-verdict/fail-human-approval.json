@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "changeId": "CHG-0007",
+  "node": "N05-spec-freeze",
+  "gate": "spec-freeze-approval",
+  "verdict": "fail",
+  "reviewer": {
+    "kind": "human",
+    "id": "alice-example",
+    "session": {
+      "squadSessionId": "SQS-accounts-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+      "changeId": "CHG-0007",
+      "agent": "critic",
+      "agentRunId": "d00dfeed"
+    },
+    "modelAlias": "harness/critic",
+    "model": "example-model",
+    "reference": "https://example.invalid/org/repo/pull/7#pullrequestreview-1"
+  },
+  "authors": [
+    {
+      "squadSessionId": "SQS-accounts-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+      "changeId": "CHG-0007",
+      "agent": "spec-author",
+      "agentRunId": "a1a1a1a1"
+    },
+    {
+      "squadSessionId": "SQS-accounts-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+      "changeId": "CHG-0007",
+      "agent": "drawio-architect",
+      "agentRunId": "b2b2b2b2"
+    }
+  ],
+  "createdAt": "2026-11-02T10:00:00Z",
+  "specFreezeHash": "2222222222222222222222222222222222222222222222222222222222222222",
+  "reviewedCommit": "89abcdef0123456789abcdef0123456789abcdef",
+  "diffHash": "3333333333333333333333333333333333333333333333333333333333333333",
+  "summary": "Rejected: acceptance criteria incomplete.",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "blocker",
+      "message": "AC-2 has no measurable outcome.",
+      "requirement": "REQ-EX-002"
+    },
+    {
+      "id": "F2",
+      "severity": "minor",
+      "message": "Typo in glossary.",
+      "location": "docs/specs/CHG-0007/sdd.md:L3-L3",
+      "suggestion": "Fix spelling."
+    }
+  ]
+}

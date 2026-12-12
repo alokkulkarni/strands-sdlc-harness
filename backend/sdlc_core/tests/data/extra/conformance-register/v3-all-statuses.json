@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 3,
+  "changeId": "CHG-0042",
+  "generatedAt": "2026-11-02T10:30:00Z",
+  "upstream": [
+    { "path": "docs/specs/CHG-0042/requirements.md", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" },
+    { "path": ".harness/changes/CHG-0042/traceability.json", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+  ],
+  "rows": [
+    {
+      "requirement": "REQ-EXA-001",
+      "status": "met",
+      "evidence": ["test:ExampleTest.passes", "src/main/java/example/Example.java:42"]
+    },
+    {
+      "requirement": "REQ-EXA-002",
+      "status": "inspected",
+      "evidence": { "kind": "inspection", "cite": "src/main/resources/application.yaml:L10-L24", "reviewer": "@alice-example" }
+    },
+    {
+      "requirement": "REQ-EXA-003/AC-1",
+      "status": "diverged",
+      "evidence": ["test:ExampleE2E.partial"],
+      "divergence": "Mobile project is not covered by this change.",
+      "debt": { "type": "test", "severity": "high", "owner": "@bob-example", "due": "2027-01-15" },
+      "projects": ["mobile-chrome", "mobile-safari"]
+    },
+    {
+      "requirement": "CHANGE/drop-legacy-export",
+      "status": "diverged",
+      "evidence": [],
+      "divergence": "The change drops the legacy CSV export.",
+      "debt": { "type": "feature", "severity": "low", "owner": "@carol-example", "due": "2027-02-01" },
+      "projects": ["desktop-firefox", "desktop-webkit"]
+    }
+  ]
+}

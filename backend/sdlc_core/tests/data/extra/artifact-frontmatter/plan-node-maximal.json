@@ -1,0 +1,42 @@
+{
+  "stage": "plan-node",
+  "changeId": "CHG-0007",
+  "title": "N04 tests for the API",
+  "squad": "accounts",
+  "authors": [
+    {
+      "login": "alice-example"
+    },
+    {
+      "squadSessionId": "SQS-accounts-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+      "changeId": "CHG-0007",
+      "agent": "planner",
+      "agentRunId": "c0ffee01"
+    },
+    {
+      "agent": "plan-writer"
+    }
+  ],
+  "upstream": [
+    {
+      "path": "docs/specs/CHG-0007/sdd.md",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "path": "docs/specs/CHG-0007/plan.md",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ],
+  "dependsOn": [
+    {
+      "changeId": "CHG-0042",
+      "repo": "payments-api",
+      "path": "contracts/a.yaml"
+    },
+    {
+      "changeId": "CHG-0043",
+      "repo": "payments-web",
+      "path": "contracts/b.yaml"
+    }
+  ]
+}

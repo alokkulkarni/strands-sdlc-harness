@@ -59,6 +59,15 @@ def test_example_round_trips(file: str, schema: str) -> None:
     assert model.model_dump(by_alias=True, exclude_unset=True) == data
 
 
+def test_extras_are_valid_and_name_a_schema() -> None:
+    validators = reference_validators()
+    extras = [(name, source, doc) for name, source, doc in corpus() if source.startswith("extra/")]
+    assert extras
+    for name, source, doc in extras:
+        assert name in validators, source
+        assert validators[name].is_valid(doc), source
+
+
 def test_issue_paths_are_json_pointers() -> None:
     issues = validate_schema("state-lock", {"zz/odd~key": 1}).issues
     assert all(isinstance(issue, Issue) and issue.path.startswith("/") for issue in issues)

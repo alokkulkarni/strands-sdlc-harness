@@ -92,13 +92,35 @@ def reference_schemas() -> dict[str, dict[str, Any]]:
     return schemas
 
 
-_UNESCAPED_DOLLAR = re.compile(r"(?<!\\)\$")
+_JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+# Outside a class: ECMAScript's meaning of each part in Python. Inside a class, only the escapes.
+_JS_TOKENS = {"$": r"(?!(?s:.))", ".": "[^\n\r\u2028\u2029]"}
+_JS_ESCAPES = {r"\d": "0-9", r"\s": _JS_SPACE}
+_JS_NEGATED = {r"\D": "0-9", r"\S": _JS_SPACE}
 
 
 def js_regex(pattern: str) -> re.Pattern[str]:
-    """Compiles an ECMAScript pattern (no flags) with the same meaning in Python."""
-    translated = _UNESCAPED_DOLLAR.sub(r"(?!(?s:.))", pattern).replace(r"\d", "[0-9]")
-    return re.compile(translated)
+    """Compiles an ECMAScript pattern (no flags) with the same meaning in Python.
+
+    The carried patterns use `$`, `.`, `\\d`, `\\s` and `\\S`, which differ: Python's `$` matches before
+    a final newline, its `.` matches `\\r`, and its whitespace is not ECMAScript's.
+    """
+    out: list[str] = []
+    in_class, index = False, 0
+    while index < len(pattern):
+        part = pattern[index : index + 2] if pattern[index] == "\\" else pattern[index]
+        index += len(part)
+        if part in _JS_ESCAPES:
+            out.append(_JS_ESCAPES[part] if in_class else f"[{_JS_ESCAPES[part]}]")
+        elif part in _JS_NEGATED:
+            assert not in_class, f"negated class escape inside a class: {pattern}"
+            out.append(f"[^{_JS_NEGATED[part]}]")
+        elif not in_class and part in _JS_TOKENS:
+            out.append(_JS_TOKENS[part])
+        else:
+            in_class = (in_class or part == "[") and part != "]"
+            out.append(part)
+    return re.compile("".join(out))
 
 
 def _js_pattern(validator: Any, pattern: str, instance: Any, schema: Any) -> Iterator[ValidationError]:
@@ -128,19 +150,28 @@ def reference_validators() -> dict[str, Any]:
 
 
 def _enum_groups(schema: Any) -> list[list[Any]]:
+    """The enums of a schema, including those it reaches by `$ref` into another schema (gate IDs)."""
+    by_id = {other["$id"]: other for other in reference_schemas().values()}
     groups: list[list[Any]] = []
 
-    def walk(node: Any) -> None:
+    def walk(node: Any, seen: frozenset[str]) -> None:
         if isinstance(node, dict):
             if isinstance(node.get("enum"), list):
                 groups.append(node["enum"])
+            ref = node.get("$ref")
+            if isinstance(ref, str) and not ref.startswith("#") and ref not in seen:
+                document, _, pointer = ref.partition("#")
+                target = by_id[document]
+                for step in filter(None, pointer.split("/")):
+                    target = target[step]
+                walk(target, seen | {ref})
             for value in node.values():
-                walk(value)
+                walk(value, seen)
         elif isinstance(node, list):
             for value in node:
-                walk(value)
+                walk(value, seen)
 
-    walk(schema)
+    walk(schema, frozenset())
     return groups
 
 
@@ -175,6 +206,8 @@ def _drop(doc: Any, path: tuple[Any, ...]) -> Any:
 
 
 _WRONG_VALUES: list[Any] = [None, True, 1, 1.5, -1, 0, "zz-invalid", "", [], {}]
+# Characters on which ECMAScript, Python and Rust regexes disagree: line terminators and spaces.
+_SUFFIXES = {"newline": "\n", "cr": "\r", "nel": "\u0085", "bom": "\ufeff"}
 
 
 def variants(doc: Any, schema: Any) -> Iterator[tuple[str, Any]]:
@@ -183,13 +216,13 @@ def variants(doc: Any, schema: Any) -> Iterator[tuple[str, Any]]:
     yield "original", doc
     for path, value in _nodes(doc):
         where = "/" + "/".join(str(step) for step in path)
-        if path:
-            if isinstance(_get(doc, path[:-1]), dict):
-                yield f"{where}:drop", _drop(doc, path)
-            for wrong in _WRONG_VALUES:
-                yield f"{where}:={json.dumps(wrong)}", _replace(doc, path, wrong)
+        if path and isinstance(_get(doc, path[:-1]), dict):
+            yield f"{where}:drop", _drop(doc, path)
+        for wrong in _WRONG_VALUES:
+            yield f"{where}:={json.dumps(wrong)}", _replace(doc, path, wrong)
         if isinstance(value, str):
-            yield f"{where}:+newline", _replace(doc, path, value + "\n")
+            for label, suffix in _SUFFIXES.items():
+                yield f"{where}:+{label}", _replace(doc, path, value + suffix)
             for group in enums:
                 if value in group:
                     for other in group:
@@ -207,6 +240,16 @@ def variants(doc: Any, schema: Any) -> Iterator[tuple[str, Any]]:
         elif isinstance(value, list) and value:
             yield f"{where}:+duplicate", _replace(doc, path, [*value, value[0]])
             yield f"{where}:first-only", _replace(doc, path, value[:1])
+            if isinstance(value[0], dict):
+                # The first item with the keys of a sibling: what a `oneOf` over exclusive keys refuses.
+                # One variant per new set of keys a sibling brings.
+                seen: set[frozenset[str]] = set()
+                for index, sibling in enumerate(value[1:], start=1):
+                    if isinstance(sibling, dict) and (new := frozenset(sibling) - frozenset(value[0])):
+                        if new not in seen:
+                            seen.add(new)
+                            merged = [{**sibling, **value[0]}, *value[1:]]
+                            yield f"{where}:+merged-{index}", _replace(doc, path, merged)
 
 
 def _get(doc: Any, path: tuple[Any, ...]) -> Any:
@@ -216,11 +259,19 @@ def _get(doc: Any, path: tuple[Any, ...]) -> Any:
 
 
 def corpus() -> Iterator[tuple[str, str, Any]]:
-    """(schema, source, document) for every carried document: examples, fixtures, negatives."""
+    """(schema, source, document) for every document: examples, fixtures, extras, negatives.
+
+    The extras are written here, not carried: documents that reach the parts of a schema the carried
+    ones do not (branches, conditionals, optional properties), so that a model leaving out one of
+    those constraints disagrees with the reference on some variant.
+    """
     for file, schema in EXAMPLES.items():
         yield schema, f"examples/{file}", read_data(DATA / "examples" / file)
     for file, schema in FIXTURES.items():
         yield schema, file, read_data(REPO / file)
+    for directory in sorted((DATA / "extra").iterdir()):
+        for case in sorted(directory.iterdir()):
+            yield directory.name, f"extra/{directory.name}/{case.name}", read_data(case)
     for directory in sorted((DATA / "negative").iterdir()):
         for case in sorted(directory.iterdir()):
             yield directory.name, f"negative/{directory.name}/{case.name}", read_data(case)["data"]

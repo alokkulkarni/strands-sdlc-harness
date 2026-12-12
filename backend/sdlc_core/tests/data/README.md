@@ -9,3 +9,6 @@ Copied verbatim from sdlc-harness at commit `21adf8c` (SDD §16, REQ-STA-004):
 | `negative/` | `packages/core/test/fixtures/negative/` (invalid files, at least two per schema) |
 
 Changes to these files are deliberate deviations, each named by a decision in its commit.
+
+`extra/` is not carried: documents written here, one folder per schema, that reach the parts of a
+schema the carried files do not, so the oracle in `core_oracle.py` sees every constraint.

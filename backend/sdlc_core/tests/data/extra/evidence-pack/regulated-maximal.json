@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "changeId": "CHG-0042",
+  "profile": "regulated",
+  "enforcement": "github",
+  "requestedBy": "alice-example",
+  "modelAccess": "bedrock-oidc",
+  "pr": {
+    "repo": "example-org/example-api",
+    "number": 7,
+    "branch": "feature/CHG-0042-example",
+    "baseBranch": "develop",
+    "linked": ["example-org/example-web#3", "example-org/example-mobile#4"]
+  },
+  "specFreeze": {
+    "files": {
+      "docs/specs/CHG-0042/requirements.md": "1111111111111111111111111111111111111111111111111111111111111111",
+      "docs/specs/CHG-0042/sdd.md": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "approvedBy": "bob-example",
+    "approvedAt": "2026-10-23T15:05:00Z"
+  },
+  "plan": {
+    "nodes": [
+      { "id": "N01-clarify", "agent": "orchestrator", "executor": "claude-code", "attempts": 1, "status": "complete" },
+      { "id": "N09-code", "agent": "coder", "executor": "macos-host", "attempts": 0, "status": "paused-budget" }
+    ]
+  },
+  "tddCommits": [
+    {
+      "ac": "REQ-EX-001/AC-1",
+      "red": { "commit": "aaaaaaa", "failed": 1, "passed": 10, "report": "reports/red-aaaaaaa.xml" },
+      "green": { "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "failed": 0, "passed": 11, "report": "reports/green-bbbbbbb.xml" }
+    },
+    {
+      "ac": "REQ-EX-001/AC-2",
+      "red": { "commit": "ccccccc", "failed": 2, "passed": 11 },
+      "green": { "commit": "ddddddd", "failed": 0, "passed": 13 }
+    }
+  ],
+  "attachments": [
+    { "kind": "deploy-record", "path": ".harness/changes/CHG-0042/evidence/deploy-record/deploy.json", "description": "Example deploy record" },
+    { "kind": "other", "path": ".harness/changes/CHG-0042/evidence/other/notes.txt" }
+  ],
+  "verdicts": [
+    ".harness/changes/CHG-0042/verdicts/N09-code.critic-verdict.json",
+    ".harness/changes/CHG-0042/verdicts/N12-validate.validator.json"
+  ],
+  "tests": {
+    "suites": [
+      { "name": "example unit", "kind": "unit", "passed": 10, "failed": 0, "skipped": 1, "report": "reports/unit.xml" },
+      { "name": "example perf", "kind": "performance", "passed": 2, "failed": 1 }
+    ],
+    "coverage": { "lines": 0.9, "branches": 0.86 }
+  },
+  "security": {
+    "scans": [
+      { "tool": "example-sast", "kind": "sast", "blocking": 0, "critical": 0, "high": 0, "medium": 1, "low": 2, "report": "reports/sast.sarif" },
+      { "tool": "example-dast", "kind": "dast", "blocking": 1, "critical": 1, "high": 0, "medium": 0, "low": 0 }
+    ],
+    "sbom": ".harness/changes/CHG-0042/evidence/sbom.cdx.json"
+  },
+  "models": [
+    { "node": "N01-clarify", "alias": "harness/planner", "binding": "model-tasks", "provider": "vertex", "model": "example-model-1", "inputTokens": 100, "outputTokens": 20, "costUsd": 0.01 },
+    { "node": "N09-code", "alias": "harness/coding", "binding": "copilot-cloud", "provider": "foundry", "model": "example-model-2", "inputTokens": 200, "outputTokens": 40, "costUsd": 0.02 }
+  ],
+  "versions": {
+    "harness": "0.0.1",
+    "plugins": { "sdlc-core": "0.0.1", "sdlc-quality": "0.0.2" },
+    "runnerImage": "example-runner@sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "tools": { "example-sast": "1.0.0", "example-dast": "2.0.0" }
+  },
+  "approvals": [
+    { "gate": "spec-freeze-approval", "by": "bob-example", "at": "2026-10-23T15:05:00Z", "reference": "https://example.invalid/review/1" },
+    { "gate": "conformance-accepted", "by": "carol-example", "at": "2026-10-24T09:12:00Z" }
+  ],
+  "costUsd": 0.03,
+  "auditRefs": ["audit-0001", "audit-0002"],
+  "feature": { "jiraKey": "EX-1", "squad": "payments", "platform": "example-platform" },
+  "mcp": [
+    { "id": "code-intel", "pin": "0.0.1", "calls": 3, "identities": ["person", "service"] },
+    { "id": "example-mcp", "pin": "0.0.2", "calls": 0 }
+  ],
+  "conformance": {
+    "registerSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+    "acceptedBy": [
+      { "login": "dave-example", "role": "product-owner", "ref": "https://example.invalid/review/2", "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" },
+      { "login": "erin-example", "role": "tech-lead", "ref": "https://example.invalid/review/3", "commit": "ffffffffffffffffffffffffffffffffffffffff" }
+    ]
+  }
+}

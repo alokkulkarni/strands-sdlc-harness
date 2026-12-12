@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "changeId": "CHG-12345",
+  "generatedAt": "2026-11-03T08:00:00.123+01:00",
+  "upstream": [
+    { "path": "docs/specs/CHG-12345/requirements.md", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }
+  ],
+  "rows": [
+    {
+      "requirement": "REQ-EXB-001",
+      "status": "partial",
+      "evidence": ["test:ExbTest.half"],
+      "divergence": "Only the read path is built.",
+      "debt": { "type": "tech", "severity": "critical", "owner": "@dave-example", "due": "2027-03-01" }
+    },
+    {
+      "requirement": "REQ-EXB-002",
+      "status": "dropped",
+      "evidence": [],
+      "divergence": "Dropped by the product owner.",
+      "debt": { "type": "doc", "severity": "medium", "owner": "jira:000000:example-po", "due": "2027-03-02" }
+    },
+    {
+      "requirement": "REQ-EXB-003",
+      "status": "deferred",
+      "evidence": ["docs/adr/0001-example.md"],
+      "divergence": "Deferred to the next release.",
+      "debt": { "type": "security", "severity": "low", "owner": "@erin-example", "due": "2027-03-03" }
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "changeId": "CHG-0007",
+  "jiraKey": "ACC-7",
+  "title": "Example feature",
+  "baseBranch": "develop",
+  "squad": "accounts",
+  "platform": "payments",
+  "rank": "0|i0001a:",
+  "status": "merged",
+  "checks": "none-configured",
+  "requestedBy": "alice-example",
+  "footprint": {
+    "repos": [
+      {
+        "repo": "payments-api",
+        "paths": [
+          "src/a/**",
+          "src/b/**"
+        ],
+        "contracts": [
+          "contracts/a.yaml",
+          "contracts/b.yaml"
+        ],
+        "schemas": [
+          "schemas/a.json",
+          "schemas/b.json"
+        ]
+      },
+      {
+        "repo": "payments-web",
+        "paths": [
+          "web/a/**"
+        ]
+      }
+    ],
+    "source": "diff",
+    "updatedAt": "2026-11-02T09:00:00Z"
+  },
+  "running": [
+    {
+      "node": "N04-tests-api",
+      "role": "backend-qa",
+      "runId": "run-0001",
+      "holder": "claude-code:example-holder-1",
+      "leaseUntil": "2026-11-02T10:00:00Z"
+    },
+    {
+      "node": "N05-tests-web",
+      "role": "web-qa",
+      "runId": "run-0002",
+      "holder": "claude-code:example-holder-2",
+      "leaseUntil": "2026-11-02T10:30:00Z"
+    }
+  ],
+  "overlaps": [
+    {
+      "with": "CHG-0008",
+      "kind": "other-squad-paths",
+      "resolution": "released-by-tech-lead",
+      "holdId": "01234567-89ab-cdef-0123-456789abcdef"
+    },
+    {
+      "with": "CHG-0009",
+      "kind": "schema",
+      "resolution": "waiting",
+      "holdId": "fedcba98-7654-3210-fedc-ba9876543210"
+    }
+  ],
+  "spentUsd": 12.5,
+  "links": {
+    "jira": "https://example.invalid/browse/ACC-7",
+    "branch": "feature/ACC-7-example"
+  },
+  "snapshot": {
+    "descriptionHash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "takenAt": "2026-11-01T08:00:00Z"
+  },
+  "acceptance": {
+    "by": "bob-example",
+    "ref": "https://example.invalid/browse/ACC-7?comment=1",
+    "at": "2026-11-03T12:00:00Z"
+  },
+  "holdReleases": [
+    {
+      "node": "N04-tests-api",
+      "by": "carol-example",
+      "ref": "https://example.invalid/review/1",
+      "at": "2026-11-02T11:00:00Z"
+    },
+    {
+      "node": "N05-tests-web",
+      "by": "carol-example",
+      "ref": "https://example.invalid/review/2",
+      "at": "2026-11-02T11:30:00Z"
+    }
+  ]
+}

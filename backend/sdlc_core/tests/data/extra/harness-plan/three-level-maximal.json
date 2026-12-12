@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "changeId": "CHG-0007",
+  "title": "Example three-level change",
+  "mode": "greenfield",
+  "template": "smoke",
+  "profile": "regulated",
+  "specFreeze": ".harness/changes/CHG-0007/spec-freeze.json",
+  "budgetUsd": 100,
+  "pausedReason": "plan",
+  "spentUsd": 25.5,
+  "status": "paused-budget",
+  "branch": "feature/ACC-7-example",
+  "baseBranch": "develop",
+  "branching": "three-level",
+  "phases": [
+    {
+      "phase": "1",
+      "branch": "feature/ACC-7-example-p1",
+      "status": "merged",
+      "pr": {
+        "number": 11,
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "review": "https://example.invalid/org/repo/pull/11#pullrequestreview-11"
+      }
+    },
+    {
+      "phase": "B5",
+      "branch": "feature/ACC-7-example-pB5",
+      "status": "open"
+    }
+  ],
+  "pr": {
+    "number": 10,
+    "head": "ffffffffffffffffffffffffffffffffffffffff",
+    "review": "https://example.invalid/org/repo/pull/10#pullrequestreview-10"
+  },
+  "squad": "accounts",
+  "jiraKey": "ACC-7",
+  "intent": {
+    "path": "docs/specs/CHG-0007/intent.md",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "acceptanceRef": "https://example.invalid/org/repo/pull/5#pullrequestreview-5"
+  },
+  "nodes": [
+    {
+      "id": "N01-impl-api",
+      "kind": "agent",
+      "agent": "java-engineer",
+      "phase": "5",
+      "repo": "payments-api",
+      "description": "Implement the endpoint.",
+      "inputs": [
+        "service/src/test/",
+        "docs/specs/CHG-0007/sdd.md"
+      ],
+      "outputs": [
+        "service/src/main/",
+        "service/README.md"
+      ],
+      "dependsOn": [
+        "N02-approve"
+      ],
+      "gates": [
+        "critic-verdict",
+        "validator"
+      ],
+      "executor": "claude-code",
+      "isolation": "worktree",
+      "branch": "feature/ACC-7-example-p5-n01",
+      "pr": {
+        "number": 12,
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "review": "https://example.invalid/org/repo/pull/12#pullrequestreview-12"
+      },
+      "history": [
+        {
+          "branch": "feature/ACC-7-example-p5-n01-r1",
+          "pr": {
+            "number": 13,
+            "head": "cccccccccccccccccccccccccccccccccccccccc",
+            "review": "https://example.invalid/org/repo/pull/13#pullrequestreview-13"
+          }
+        },
+        {
+          "branch": "feature/ACC-7-example-p5-n01-r2",
+          "pr": {
+            "number": 14
+          }
+        }
+      ],
+      "status": "blocked",
+      "attempts": 1,
+      "maxAttempts": 1,
+      "budgetUsd": 0,
+      "claim": {
+        "runId": "run-0001",
+        "executor": "copilot-cloud",
+        "leaseUntil": "2026-11-02T10:00:00Z",
+        "claimedAt": "2026-11-02T09:00:00Z"
+      },
+      "dispatch": {
+        "issue": 41,
+        "pr": 42
+      },
+      "approvers": [
+        "alice-example",
+        "org/team-example"
+      ],
+      "blockedReason": "attempts-exhausted"
+    },
+    {
+      "id": "N02-approve",
+      "kind": "human-gate",
+      "phase": "B2",
+      "inputs": [],
+      "outputs": [],
+      "dependsOn": [],
+      "gates": [
+        "spec-freeze-approval"
+      ],
+      "repo": "payments-api",
+      "description": "Freeze approval by the product owner.",
+      "executor": "any",
+      "isolation": "none",
+      "branch": "feature/ACC-7-example-pB2-n02",
+      "pr": {
+        "number": 15,
+        "head": "dddddddddddddddddddddddddddddddddddddddd",
+        "review": "https://example.invalid/org/repo/pull/15#pullrequestreview-15"
+      },
+      "attempts": 0,
+      "maxAttempts": 2,
+      "budgetUsd": 5,
+      "approvers": [
+        "bob-example",
+        "carol-example"
+      ],
+      "status": "awaiting-merge"
+    }
+  ]
+}

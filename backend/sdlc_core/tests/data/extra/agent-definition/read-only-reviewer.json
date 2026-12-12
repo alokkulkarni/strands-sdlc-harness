@@ -1,0 +1,40 @@
+{
+  "id": "example-reviewer",
+  "plugin": "sdlc-quality",
+  "displayName": "Example read-only reviewer",
+  "description": "Read-only reviewer: readOnly is true, so tools may not contain Edit or Write; Bash is present, so bashAllow is required.",
+  "role": "reviewer",
+  "model": "harness/critic",
+  "tools": [
+    "Read",
+    "Grep",
+    "Glob",
+    "Bash"
+  ],
+  "bashAllow": [
+    "git diff",
+    "git show"
+  ],
+  "isolation": "none",
+  "executors": [
+    "claude-code-headless",
+    "macos-host"
+  ],
+  "modes": [
+    "brownfield",
+    "migration"
+  ],
+  "inputs": [
+    "node outputs"
+  ],
+  "outputs": [
+    ".harness/verdicts/example.json"
+  ],
+  "gates": {
+    "produces": [
+      "citations"
+    ]
+  },
+  "readOnly": true,
+  "version": "0.0.1"
+}

@@ -1,0 +1,63 @@
+{
+  "id": "example-maximal-agent-aaaaaaaaaaaaaaaaaaa",
+  "plugin": "sdlc-reverse",
+  "displayName": "Example maximal agent dddddddddddddddddddddddddddddddddddddd",
+  "description": "Synthetic maximal agent definition for the differential oracle: every optional property is present, every array has two entries, and this text is exactly the maximum length so that one more character breaks it. zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+  "role": "mapper",
+  "model": "harness/example-alias",
+  "tools": [
+    "Read",
+    "Edit",
+    "Bash",
+    "Task"
+  ],
+  "bashAllow": [
+    "git log",
+    "harness plan status"
+  ],
+  "mcp": [
+    "code-intel",
+    "example-server"
+  ],
+  "mcpOptional": [
+    "atlassian",
+    "example-optional"
+  ],
+  "skills": [
+    "example-skill-one",
+    "example-skill-two"
+  ],
+  "invokes": [
+    "example-qa",
+    "critic"
+  ],
+  "isolation": "worktree",
+  "executors": [
+    "claude-code",
+    "copilot-cli"
+  ],
+  "modes": [
+    "greenfield",
+    "as-is"
+  ],
+  "inputs": [
+    "example input one",
+    "example input two"
+  ],
+  "outputs": [
+    "example/output-one.md",
+    "example/output-two.json"
+  ],
+  "gates": {
+    "produces": [
+      "critic-verdict",
+      "validator"
+    ],
+    "mustPass": [
+      "security",
+      "pr-approval"
+    ]
+  },
+  "readOnly": false,
+  "version": "1.2.3"
+}

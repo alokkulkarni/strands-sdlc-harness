@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "repo": "example-legacy",
+  "commit": "cccccccccccccccccccccccccccccccccccccccc",
+  "extractedAt": "2026-11-05T08:40:00Z",
+  "rules": [
+    {
+      "id": "BR-EX1-001",
+      "name": "Example rule one",
+      "domain": "example domain",
+      "description": "An example rule.",
+      "condition": "When the example condition holds",
+      "action": "Do the example action",
+      "inputs": ["IN-A", "IN-B"],
+      "outputs": ["OUT-A", "OUT-B"],
+      "sources": ["src/a.cbl:L1-L9", "src/b.cbl:L12"],
+      "confidence": "high",
+      "status": "sme-confirmed",
+      "confirmedBy": "alice-example",
+      "confirmedAt": "2026-11-06T10:05:00Z",
+      "via": "lite-author-approval",
+      "duplicates": ["BR-EX1-002", "BR-EX1-003"],
+      "inconsistency": {
+        "with": ["BR-EX1-002", "BR-EX1-003"],
+        "difference": "Example difference"
+      },
+      "decisionTable": "docs/rules/BR-EX1-001.md",
+      "gherkin": "docs/rules/BR-EX1-001.feature",
+      "examples": [
+        { "given": { "a": 1 }, "expect": { "b": 2 } },
+        { "given": { "a": 3 }, "expect": { "b": 4 } }
+      ],
+      "numericSemantics": "Rounded half-up to 2 decimals"
+    },
+    {
+      "id": "BR-EX1-002",
+      "name": "Example rule two",
+      "domain": "example domain",
+      "condition": "Otherwise",
+      "action": "Do nothing",
+      "sources": ["src/c.cbl:L5"],
+      "confidence": "low",
+      "status": "superseded"
+    }
+  ]
+}

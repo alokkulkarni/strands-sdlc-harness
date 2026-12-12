@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "changeId": "CHG-0007",
+  "node": "N04-tests-api",
+  "gate": "tests-red-first",
+  "verdict": "pass",
+  "reviewer": {
+    "kind": "tool",
+    "id": "harness-gate-verify",
+    "session": {
+      "squadSessionId": "SQS-accounts-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
+      "changeId": "CHG-0007",
+      "agent": "backend-qa",
+      "agentRunId": "b1c2d3e4"
+    },
+    "model": "example-model"
+  },
+  "createdAt": "2026-11-02T09:15:00Z",
+  "specFreezeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "reviewedCommit": "0123abc",
+  "diffHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "summary": "Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewed head. Attestation recorded by the harness after the check ran green on the reviewe",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "message": "One red test fails for an unrelated reason.",
+      "requirement": "REQ-EX-001",
+      "location": "service/src/test/ExampleTest.java:L10-L20",
+      "suggestion": "Make it fail on the assertion."
+    },
+    {
+      "id": "F2",
+      "severity": "info",
+      "message": "Red commit found."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "profile": "lite",
+  "plugins": ["sdlc-core"],
+  "executors": ["claude-code"],
+  "gateway": { "mode": "direct" },
+  "models": { "access": "gateway" },
+  "github": {
+    "owner": "alice-example",
+    "ownerType": "user",
+    "enforcement": "harness-fallback",
+    "checks": "none"
+  },
+  "platform": { "repo": "local" }
+}

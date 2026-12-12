@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "profile": "lite",
+  "plugins": ["sdlc-core"],
+  "executors": ["macos-host"],
+  "models": { "access": "anthropic-api" },
+  "github": { "owner": "alice-example", "enforcement": "harness-fallback" }
+}

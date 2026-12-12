@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "releaseId": "REL-2026-11-02-3",
+  "platform": "payments",
+  "trigger": "manual",
+  "requestedBy": "alice-example",
+  "status": "released",
+  "features": [
+    {
+      "changeId": "CHG-0101",
+      "jiraKey": "PAY-12",
+      "squad": "payments",
+      "acceptance": {
+        "by": "jira:po-example",
+        "ref": "https://example.invalid/browse/PAY-12",
+        "at": "2026-11-01T09:00:00Z"
+      },
+      "evidence": "https://example.invalid/evidence/CHG-0101"
+    },
+    {
+      "changeId": "CHG-0102",
+      "squad": "cards",
+      "acceptance": {
+        "by": "jira:po-example-2",
+        "ref": "https://example.invalid/browse/CRD-7",
+        "at": "2026-11-01T10:00:00Z"
+      },
+      "evidence": "https://example.invalid/evidence/CHG-0102"
+    }
+  ],
+  "repos": [
+    {
+      "repo": "payments-api",
+      "version": "1.2.0",
+      "order": 1,
+      "deployments": [
+        { "tier": "staging", "run": "run-staging-1", "status": "succeeded" },
+        { "tier": "prod", "run": "run-prod-1", "status": "failed" }
+      ]
+    },
+    {
+      "repo": "payments-web",
+      "version": "0.9.1",
+      "order": 2,
+      "deployments": []
+    }
+  ],
+  "approvals": [
+    {
+      "gate": "prod-release-approval",
+      "by": "bob-example",
+      "ref": "https://example.invalid/approvals/1",
+      "at": "2026-11-02T08:00:00Z"
+    },
+    {
+      "gate": "prod-release-approval",
+      "by": "carol-example",
+      "ref": "https://example.invalid/approvals/2",
+      "at": "2026-11-02T08:30:00Z"
+    }
+  ],
+  "jiraFixVersion": "payments-2026.11.02",
+  "changeRecord": "CR-0001-example"
+}

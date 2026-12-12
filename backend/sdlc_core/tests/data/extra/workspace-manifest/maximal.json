@@ -1,0 +1,41 @@
+{
+  "workspace": "example-ws",
+  "coordinationRepo": "example-api",
+  "repos": [
+    {
+      "name": "example-api",
+      "url": "git@example.invalid:example/example-api.git",
+      "defaultBranch": "trunk",
+      "stacks": [
+        "java",
+        "other"
+      ],
+      "path": "repos/example-api",
+      "provides": [
+        "contracts/a.yaml",
+        "contracts/b.yaml"
+      ],
+      "consumes": [
+        "contracts/c.yaml",
+        "contracts/d.yaml"
+      ],
+      "profile": "lite"
+    },
+    {
+      "name": "example-web",
+      "url": "https://example.invalid/example/example-web.git",
+      "defaultBranch": "main",
+      "stacks": [
+        "react"
+      ],
+      "path": "repos/example-web",
+      "provides": [
+        "contracts/c.yaml"
+      ],
+      "consumes": [
+        "contracts/a.yaml"
+      ],
+      "profile": "regulated"
+    }
+  ]
+}

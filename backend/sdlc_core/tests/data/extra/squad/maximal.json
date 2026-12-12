@@ -1,0 +1,57 @@
+{
+  "id": "example-squad",
+  "platform": "example-platform",
+  "name": "Example squad",
+  "mission": "Exercise every optional field of a squad file",
+  "stacks": ["java", "react", "cobol"],
+  "roster": {
+    "lead": { "agents": ["orchestrator"], "instances": 1 },
+    "analyst": { "agents": ["requirements-analyst", "spec-author"], "instances": 2 },
+    "designer": { "agents": ["ux-designer"], "instances": 1 },
+    "developer": { "agents": ["java-engineer", "react-engineer"], "instances": 10 },
+    "tester": { "agents": ["backend-qa"], "instances": 3 },
+    "documenter": { "agents": ["okf-documenter"], "instances": 1 },
+    "reviewer": { "agents": ["critic", "validator"], "instances": 2 },
+    "brownfield": { "agents": ["legacy-analyst", "rule-miner"], "instances": 4 }
+  },
+  "gateOwners": {
+    "productOwners": ["@alice-example", "jira:000000:example-po"],
+    "techLeads": ["@bob-example", "@example-org/tech-leads"],
+    "smes": ["@carol-example", "@dave-example"]
+  },
+  "owns": [
+    { "repo": "example-api", "paths": ["src/main/**", "src/test/**"] },
+    { "repo": "example-web", "paths": ["src/**", "e2e/**"] }
+  ],
+  "jira": {
+    "site": "example.atlassian.invalid",
+    "projects": ["EXA", "EXB"],
+    "featureIssueTypes": ["Feature", "Epic"],
+    "readyStatus": "Ready for squad",
+    "label": "harness",
+    "statusMap": {
+      "analysis": "In analysis",
+      "in-progress": "In progress",
+      "in-review": "In review",
+      "ready-for-release": "Ready for release",
+      "released": "Released",
+      "blocked": "Blocked"
+    }
+  },
+  "mcpScope": {
+    "atlassian": { "projects": ["EXA", "EXB"], "confluenceSpaces": ["EXDOCS", "EXOPS"] },
+    "github": { "repos": ["example-api", "example-web"] },
+    "aws": { "accounts": ["000000000001", "000000000002"] },
+    "azure": { "subscriptions": ["00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"] }
+  },
+  "identities": {
+    "githubApp": "example-squad-app",
+    "awsRoleArn": "arn:aws:iam::000000000001:role/example-squad-read",
+    "azureClientId": "00000000-0000-0000-0000-0000000000aa",
+    "atlassianServiceAccount": "example-squad-bot"
+  },
+  "wipLimit": 20,
+  "budgets": { "monthlyUsd": 1000, "perFeatureUsd": 12.5 },
+  "profile": "lite",
+  "operators": ["@alice-example", "@bob-example"]
+}
