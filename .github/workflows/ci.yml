@@ -51,7 +51,7 @@ jobs:
       - run: pnpm build
 
   mcp:
-    # D-43: both carried MCP servers build and pass their carried tests (code-intel's vitest config gates 85%).
+    # D-43: both carried MCP servers build and pass their carried tests (each server's vitest config gates 85%).
     name: mcp ${{ matrix.server }} (types, build, tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// Coverage targets 85% here but does not gate (SDD 11 §1); gated packages set thresholds.
+// Carried from sdlc-harness without a gate; the owner gated it at 85% here, as code-intel is (M03, #12).
 export default defineConfig({
   test: {
     // The run and each test file work in temp roots of their own, removed when they end (tools/test/tmp-root.mjs).
@@ -10,6 +10,7 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**"],
       reporter: ["text", "json-summary"],
+      thresholds: { lines: 85, branches: 85, functions: 85, statements: 85 },
     },
   },
 });
