@@ -50,6 +50,33 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  mcp:
+    # D-43: both carried MCP servers build and pass their carried tests (code-intel's vitest config gates 85%).
+    name: mcp ${{ matrix.server }} (types, build, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [code-intel, model-tasks]
+    defaults:
+      run:
+        working-directory: mcp/${{ matrix.server }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: mcp/${{ matrix.server }}/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: mcp/${{ matrix.server }}/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build # tests start dist/bin.js and import dist/index.js
+      - run: pnpm coverage
+
   compose:
     name: compose (config)
     runs-on: ubuntu-24.04
