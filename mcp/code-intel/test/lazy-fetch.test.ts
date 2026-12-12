@@ -27,13 +27,14 @@ describe("a hostile promisor remote", () => {
     rmSync(join(dir, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
     const head = git(dir, "rev-parse", "HEAD");
     put(dir, "src/new.ts", "export const x = 1;\n");
-    for (const step of [
+    const steps: (() => unknown)[] = [
       () => listPaths(dir),
       () => cite(dir, { file: "package.json", start: 1, end: 1 }),
       () => extract(dir),
       () => extract(dir, { since: head }),
       () => history(dir, { present: new Set(["package.json"]) }),
-    ])
+    ];
+    for (const step of steps)
       await Promise.resolve()
         .then(step)
         .catch(() => undefined); // a refusal is fine; running the program is not

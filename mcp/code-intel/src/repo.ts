@@ -35,12 +35,16 @@ export const SAFE_GIT = [
   "core.attributesFile=/dev/null",
 ];
 
-/** The environment for git on a scanned repository: no system config or attributes, no pager. */
+/** The environment for git on a scanned repository: no system config or attributes, no pager, and no transport,
+ * which a promisor remote in the repository's own config would start (ext:: runs a program): GIT_NO_LAZY_FETCH from
+ * git 2.44, and an empty GIT_ALLOW_PROTOCOL, which overrides any protocol.*.allow, for older git. */
 export const gitEnv = (): NodeJS.ProcessEnv => ({
   ...process.env,
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_ATTR_NOSYSTEM: "1",
   GIT_PAGER: "cat",
+  GIT_NO_LAZY_FETCH: "1",
+  GIT_ALLOW_PROTOCOL: "",
 });
 
 export const MAX_BYTES = 1024 * 1024;
