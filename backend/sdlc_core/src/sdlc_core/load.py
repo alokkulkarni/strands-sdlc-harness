@@ -15,13 +15,14 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.events import (
     AliasEvent,
     CollectionEndEvent,
+    CollectionStartEvent,
     DocumentStartEvent,
     MappingStartEvent,
     NodeEvent,
@@ -40,6 +41,9 @@ _INFINITY = re.compile(r"[-+]?\.(?:inf|Inf|INF)\Z")
 _NAN = re.compile(r"\.(?:nan|NaN|NAN)\Z")
 _CORE = "tag:yaml.org,2002:"
 _MAX_ALIASES = 100
+_MAX_SAFE_INTEGER = 2**53 - 1  # JavaScript's Number.MAX_SAFE_INTEGER
+# Line breaks to this parser, as in YAML 1.1, and ordinary characters to `yaml`, as in YAML 1.2.
+_OLD_LINE_BREAKS = re.compile("[\x85\u2028\u2029]")
 
 
 class DataError(ValueError):
@@ -81,15 +85,29 @@ def _construct(tag: str, text: str) -> Any:
         return text.lower() == "true"
     if tag == _CORE + "int" and _INT.match(text):
         base = {"0o": 8, "0x": 16}.get(text[:2])
-        return int(text[2:], base) if base else int(text)
+        return _safe_integer(int(text[2:], base) if base else _decimal_integer(text), text)
     if tag == _CORE + "float":
         if _NAN.match(text):
             return math.nan
         if _INFINITY.match(text):
             return -math.inf if text.startswith("-") else math.inf
-        if _FLOAT.match(text):
+        if _resolve(text) == _CORE + "float":  # `yaml`'s float has a point or an exponent
             return float(text)
     raise DataError(f"invalid YAML: unsupported tag {tag} for {text!r}")
+
+
+def _decimal_integer(text: str) -> int:
+    """A decimal integer, refused before conversion when it has more digits than a safe one can."""
+    if len(text.lstrip("+-").lstrip("0")) > len(str(_MAX_SAFE_INTEGER)):
+        raise DataError(f"integer {text[:20]}... is beyond JavaScript's safe integers")
+    return int(text)
+
+
+def _safe_integer(value: int, text: str) -> int:
+    """sdlc-harness reads an integer as a JavaScript number, which rounds one beyond 2^53 - 1."""
+    if abs(value) > _MAX_SAFE_INTEGER:
+        raise DataError(f"integer {text[:20]} is beyond JavaScript's safe integers")
+    return value
 
 
 def _scalar(event: ScalarEvent) -> Any:
@@ -110,6 +128,8 @@ def _tree(text: str) -> _Node | None:
             documents += 1
             if documents > 1:
                 raise DataError("invalid YAML: more than one document")
+            if event.version not in (None, (1, 2)):
+                raise DataError(f"invalid YAML: version {event.version} (only 1.2 is read)")
         if isinstance(event, CollectionEndEvent):
             stack.pop()
         if not isinstance(event, NodeEvent):
@@ -118,8 +138,12 @@ def _tree(text: str) -> _Node | None:
             node = _Node("alias", event.anchor)
         elif isinstance(event, ScalarEvent):
             node = _Node("scalar", _scalar(event), anchor=event.anchor)
-        else:  # a sequence or mapping start
-            node = _Node("map" if isinstance(event, MappingStartEvent) else "seq", anchor=event.anchor)
+        else:  # the only other node events start a sequence or a mapping
+            start = cast(CollectionStartEvent, event)
+            kind = "map" if isinstance(start, MappingStartEvent) else "seq"
+            if start.tag not in (None, "!", _CORE + kind):
+                raise DataError(f"invalid YAML: unsupported tag {start.tag} on a {kind}")
+            node = _Node(kind, anchor=start.anchor)
         stack[-1].append(node)
         if node.kind in ("map", "seq"):
             stack.append(node.items)
@@ -132,10 +156,11 @@ def _js_number(value: float) -> str:
         return "NaN"
     if math.isinf(value):
         return "Infinity" if value > 0 else "-Infinity"
-    if value.is_integer() and abs(value) < 1e21:
+    if value.is_integer() and abs(value) <= _MAX_SAFE_INTEGER:
         return str(int(value))
-    if 1e-6 <= abs(value) < 1e21:
-        return format(Decimal(repr(value)), "f")
+    if 1e-6 <= abs(value) < 1e21:  # the shortest digits that round-trip, written out positionally
+        digits = format(Decimal(repr(value)), "f")
+        return digits.rstrip("0").rstrip(".") if "." in digits else digits
     mantissa, exponent = repr(value).split("e")
     return f"{mantissa}e{'-' if exponent.startswith('-') else '+'}{exponent.lstrip('+-').lstrip('0')}"
 
@@ -218,11 +243,15 @@ class _Builder:
 def parse_yaml(text: str) -> Any:
     """Parses YAML 1.2 as sdlc-harness does: `on`, `yes` and `1_000` stay strings, `010` is 10, `<<` is
     a key like any other, keys become strings, and a duplicate key is refused."""
+    if _OLD_LINE_BREAKS.search(text):
+        raise DataError("invalid YAML: U+0085, U+2028 and U+2029 are line breaks to this reader only")
     try:
         tree = _tree(text)
         return None if tree is None else _Builder().build(tree)
     except YAMLError as error:
         raise DataError(f"invalid YAML: {getattr(error, 'problem', None) or error}") from error
+    except AssertionError as error:  # ruamel asserts on a directive it cannot read, such as %YAML 1.3
+        raise DataError(f"invalid YAML: {error}") from error
     except RecursionError as error:
         raise DataError("invalid YAML: nested too deeply") from error
 
@@ -243,7 +272,12 @@ def _refuse_constant(name: str) -> Any:
 def parse_json(text: str) -> Any:
     """Parses JSON, refusing a duplicate key and the non-standard NaN and Infinity."""
     try:
-        return json.loads(text, object_pairs_hook=_refuse_duplicates, parse_constant=_refuse_constant)
+        return json.loads(
+            text,
+            object_pairs_hook=_refuse_duplicates,
+            parse_constant=_refuse_constant,
+            parse_int=lambda digits: _safe_integer(_decimal_integer(digits), digits),
+        )
     except json.JSONDecodeError as error:
         raise DataError(f"invalid JSON: {error}") from error
     except RecursionError as error:
