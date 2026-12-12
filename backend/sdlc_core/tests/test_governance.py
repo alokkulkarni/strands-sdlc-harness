@@ -153,6 +153,16 @@ def test_any_destructive_grant_fails() -> None:
     assert "destructive-grant" in access_rules(access)
 
 
+def test_a_tool_listed_twice_is_destructive_if_either_entry_is() -> None:
+    # The carried lookup takes the first entry of a name; a later read entry must not hide a destructive one.
+    registry = copy.deepcopy(REGISTRY)
+    tools = registry["servers"]["github"]["tools"]
+    tools.append({**next(t for t in tools if t["name"] == "merge_pull_request"), "risk": "read"})
+    access = copy.deepcopy(ACCESS)
+    access["grants"].append(grant(server="github", tools=["merge_pull_request"]))
+    assert "destructive-grant" in access_rules(access, registry)
+
+
 def test_a_grant_naming_a_tool_the_server_does_not_have_fails() -> None:
     access = copy.deepcopy(ACCESS)
     access["grants"][0]["tools"] = ["get_issue", "no_such_tool"]
