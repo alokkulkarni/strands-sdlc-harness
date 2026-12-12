@@ -115,6 +115,12 @@ def test_object_attribute_names_are_not_aliases() -> None:
     assert rules(GOVERNED, agents=[ghost]) == ["alias"]
 
 
+def test_an_agent_without_a_model_is_an_alias_issue_not_a_crash() -> None:
+    # Loaders hand over unvalidated definitions; the carried own(aliases, undefined) reports the alias.
+    ghost = {k: v for k, v in AGENTS[0].items() if k != "model"}
+    assert rules(GOVERNED, agents=[ghost]) == ["alias"]
+
+
 def test_schema_errors_are_reported_before_rules() -> None:
     found = rules({"version": 1})
     assert found and set(found) == {"schema"}
@@ -179,6 +185,11 @@ def test_an_agent_listing_an_mcp_server_that_is_not_in_the_registry_fails() -> N
     registry = copy.deepcopy(REGISTRY)
     del registry["servers"]["snyk"]
     assert "agent-mcp" in access_rules(ACCESS, registry)
+
+
+def test_an_agent_with_null_mcp_lists_no_servers() -> None:
+    ghost = {**AGENTS[0], "mcp": None, "mcpOptional": None}
+    assert validate_mcp_access(ACCESS, registry=REGISTRY, agents=[ghost]).issues == []
 
 
 def test_a_grant_to_an_agent_that_does_not_exist_fails() -> None:
@@ -277,7 +288,9 @@ def registry_rules(registry: object) -> list[str]:
     return [i.rule for i in validate_mcp_registry(registry).issues]
 
 
-@pytest.mark.parametrize("bad", ["latest", "^1.2.3", "~1.2", "1.x", "*", ">=1.0.0", "1.2"])
+@pytest.mark.parametrize(
+    "bad", ["latest", "^1.2.3", "~1.2", "1.x", "*", ">=1.0.0", "1.2", "\uff11.\uff12.\uff13", "\u0661.\u0662.\u0663"]
+)
 def test_an_unpinned_version_is_rejected_in_pin_server_json_and_packages(bad: str) -> None:
     pin = copy.deepcopy(REGISTRY)
     pin["servers"]["code-intel"]["pin"] = bad
