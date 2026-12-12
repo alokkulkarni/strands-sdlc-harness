@@ -1,4 +1,4 @@
-"""The artifact chain's schema cases (D-30, D-44), ported from sdlc-harness `chain-schemas.test.ts`.
+"""The artifact chain's schema cases (sdlc-harness D-30 and D-44), ported from its `chain-schemas.test.ts`.
 
 The two profile cases ("the lite and regulated profiles require both new gates") read
 `definitions/profiles`, which arrives with the M03 content PR, and are ported there.

@@ -235,3 +235,69 @@ def test_yaml_counts_aliases_of_empty_collections() -> None:
     )
     with pytest.raises(DataError, match="alias"):
         parse_yaml(text)
+
+
+def test_yaml_refuses_an_alias_with_no_anchor() -> None:
+    with pytest.raises(DataError, match="no anchor before it"):
+        parse_yaml("a: *x\n")
+
+
+@pytest.mark.parametrize("text", ["%YAML 1.1\n---\non: yes\n", "%YAML 1.3\n---\na: 1\n"])
+def test_yaml_refuses_a_version_other_than_1_2(text: str) -> None:
+    # sdlc-harness reads a `%YAML 1.1` document by YAML 1.1 rules (`on: yes` is {"true": true});
+    # this reader knows only 1.2, so it refuses rather than read the file differently.
+    with pytest.raises(DataError, match="version"):
+        parse_yaml(text)
+
+
+def test_yaml_reads_a_1_2_directive() -> None:
+    assert parse_yaml("%YAML 1.2\n---\non: yes\n") == {"on": "yes"}
+
+
+@pytest.mark.parametrize("text", ["a: x\x85b\n", "a: x\u2028b\n", "a: x\u2029b\n"])
+def test_yaml_refuses_characters_read_as_line_breaks_only_here(text: str) -> None:
+    # The parser here breaks lines at U+0085, U+2028 and U+2029, as YAML 1.1 does; sdlc-harness keeps them.
+    with pytest.raises(DataError, match="line break"):
+        parse_yaml(text)
+
+
+@pytest.mark.parametrize("text", ["v: !!set {a, b}\n", "v: !!omap [a: 1]\n", "v: !foo {a: 1}\n", "v: !!map [a]\n"])
+def test_yaml_refuses_a_collection_tag_outside_the_core_schema(text: str) -> None:
+    with pytest.raises(DataError, match="tag"):
+        parse_yaml(text)
+
+
+def test_yaml_reads_core_collection_tags() -> None:
+    assert parse_yaml("v: !!map {a: !!seq [1]}\n") == {"v": {"a": [1]}}
+
+
+def test_yaml_refuses_an_explicit_float_tag_on_an_integer() -> None:
+    # sdlc-harness's float needs a point or an exponent; it warns and keeps "1".
+    with pytest.raises(DataError, match="tag"):
+        parse_yaml("v: !!float 1\n")
+
+
+@pytest.mark.parametrize(
+    "text", ["v: 9007199254740992\n", "v: -9007199254740992\n", "123456789012345678901: a\n", "v: " + "9" * 5000 + "\n"]
+)
+def test_yaml_refuses_integers_javascript_cannot_hold_exactly(text: str) -> None:
+    # sdlc-harness rounds them to the nearest double; a value read differently is refused here.
+    with pytest.raises(DataError, match="integer"):
+        parse_yaml(text)
+
+
+def test_yaml_reads_the_largest_safe_integers() -> None:
+    assert parse_yaml("a: 9007199254740991\nb: -9007199254740991\n") == {"a": 2**53 - 1, "b": -(2**53 - 1)}
+
+
+def test_yaml_writes_large_whole_float_keys_as_javascript_does() -> None:
+    assert parse_yaml("1.2345678901234568e20: a\n9007199254740992.0: b\n") == {
+        "123456789012345680000": "a",
+        "9007199254740992": "b",
+    }
+
+
+@pytest.mark.parametrize("text", ['{"v": 9007199254740992}', '{"v": ' + "9" * 5000 + "}"])
+def test_json_refuses_integers_javascript_cannot_hold_exactly(text: str) -> None:
+    with pytest.raises(DataError, match="integer"):
+        parse_json(text)
