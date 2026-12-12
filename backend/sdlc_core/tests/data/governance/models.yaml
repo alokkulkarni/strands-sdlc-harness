@@ -1,0 +1,46 @@
+# Model register version 2 (D-41, D-45; SDD §12): each alias has one `strands` binding naming its
+# task route. Written here, not carried: one alias per route, and the optional fields.
+version: 2
+defaults:
+  evalThreshold: 0.8
+  allowedRegions: [eu-west-2]
+  gateway: http://gateway:4000
+  rateLimits:
+    person: { rpm: 60, tpm: 200000 }
+    squadNode: { rpm: 120 }
+    modelTasks: { tpm: 100000 }
+aliases:
+  harness/orchestrator:
+    role: orchestration
+    bindings:
+      strands: { route: harness/reasoning }
+    governance:
+      approvedBy: platform-team-lead
+      approvedOn: "2026-12-11"
+      evaluatedOn: "2026-12-11"
+      reviewBy: "2027-03-31"
+      evalScores: { orchestration: 0.0 }
+      dataClassifications: [internal, confidential]
+      notes: Placeholder scores until the first eval run.
+  harness/coder:
+    role: implementation
+    description: Writes code and tests.
+    bindings:
+      strands: { route: harness/coding }
+    governance: { approvedBy: platform-team-lead, approvedOn: "2026-12-11", reviewBy: "2027-03-31", evalScores: { implementation: 0.0 }, dataClassifications: [internal] }
+  harness/documenter:
+    role: documentation
+    disabled: true
+    bindings:
+      strands: { route: harness/fast }
+    governance: { approvedBy: platform-team-lead, approvedOn: "2026-12-11", reviewBy: "2027-03-31", evalScores: {}, dataClassifications: [public, internal] }
+  harness/policy-classifier:
+    role: policy
+    bindings:
+      strands: { route: harness/policy-classifier }
+    governance: { approvedBy: platform-team-lead, approvedOn: "2026-12-11", reviewBy: "2027-03-31", evalScores: { policy: 0.0 }, dataClassifications: [internal, confidential, restricted] }
+  tasks/classify:
+    role: bounded-task
+    bindings:
+      strands: { route: harness/bounded }
+    governance: { approvedBy: platform-team-lead, approvedOn: "2026-12-11", reviewBy: "2027-03-31", evalScores: { classify: 0.0 }, dataClassifications: [internal] }

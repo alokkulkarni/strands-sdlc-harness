@@ -12,3 +12,6 @@ Changes to these files are deliberate deviations, each named by a decision in it
 
 `extra/` is not carried: documents written here, one folder per schema, that reach the parts of a
 schema the carried files do not, so the oracle in `core_oracle.py` sees every constraint.
+
+`governance/` is not carried either: examples of the schemas that are new here, model register
+version 2 (D-41, D-45) and build hosts (SDD §6.5).

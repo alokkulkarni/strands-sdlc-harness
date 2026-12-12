@@ -13,11 +13,14 @@ from sdlc_core.issues import Issue
 from sdlc_core.schemas import SCHEMA_NAMES, model_for, validate_schema
 
 PORTED = sorted(name for name in reference_schemas() if name not in NOT_PORTED)
+# Schemas that are new here, tested in test_governance_schemas.py: register version 2 replaces the
+# carried version 1 under the same name (D-45), build hosts is new (SDD §6.5).
+NEW = ["build-hosts", "model-register"]
 PORTED_EXAMPLES = {file: schema for file, schema in EXAMPLES.items() if schema not in NOT_PORTED}
 
 
 def test_knows_every_ported_schema() -> None:
-    assert sorted(SCHEMA_NAMES) == PORTED
+    assert sorted(SCHEMA_NAMES) == sorted(PORTED + NEW)
 
 
 def test_rejects_an_unknown_schema_name() -> None:
