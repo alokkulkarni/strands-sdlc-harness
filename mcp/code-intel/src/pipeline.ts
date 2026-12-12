@@ -76,13 +76,23 @@ function changedSince(root: string, since: string): Set<string> {
   ]);
 }
 
+/** Whether a path is a link, dangling or not; a path that does not exist is none. */
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
+}
+
 /** Opens the graph (creating .harness/re/ and its .gitignore); with `fresh`, starts from an empty graph. */
 export function openGraph(root: string, fresh = false): GraphStore {
   // A committed link at .harness/re (or inside it) would send the graph's writes anywhere: refused.
   const dir = safeDir(root, RE_DIR);
-  for (const f of [".gitignore", "graph.sqlite", "graph.jsonl"])
-    if (existsSync(join(dir, f)) && lstatSync(join(dir, f)).isSymbolicLink())
-      throw new ProductError(`refused: ${RE_DIR}/${f} is a symlink`);
+  // lstat, not existsSync first: existsSync follows a link, so a dangling one would pass and be written through.
+  for (const f of [".gitignore", "graph.sqlite", "graph.sqlite-journal", "graph.jsonl"])
+    if (isLink(join(dir, f))) throw new ProductError(`refused: ${RE_DIR}/${f} is a symlink`);
   const ignore = join(dir, ".gitignore");
   if (!existsSync(ignore) || readFileSync(ignore, "utf8") !== GITIGNORE)
     writeFileSync(ignore, GITIGNORE);
