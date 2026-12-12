@@ -549,6 +549,7 @@ dev = [
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "referencing" },
     { name = "ruff" },
 ]
 
@@ -571,6 +572,7 @@ dev = [
     { name = "mypy", specifier = "==2.4.1" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-cov", specifier = "==7.1.0" },
+    { name = "referencing", specifier = "==0.37.0" },
     { name = "ruff", specifier = "==0.17.7" },
 ]
 
