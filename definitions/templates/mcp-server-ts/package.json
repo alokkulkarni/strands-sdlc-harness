@@ -1,0 +1,28 @@
+{
+  "name": "mcp-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "An MCP server built from the sdlc-harness mcp-server-ts template (SDD 13 §7)",
+  "bin": {
+    "mcp-example": "./dist/bin.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "snapshot": "node dist/bin.js --snapshot"
+  },
+  "engines": {
+    "node": ">=22.12 <23"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "ajv": "8.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3",
+    "vitest": "5.0.5"
+  }
+}

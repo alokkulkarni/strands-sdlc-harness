@@ -1,0 +1,16 @@
+# Lite profile (single team) — SDD 10 §1, gate matrix SDD 01 §4 (lite column). Schema: profile.
+# Not required in lite: sme-rule-confirmation and sme-plan-approval (optional), pr-approval, evidence-complete.
+name: lite
+requiredGates: [clarified, spec-integrity, spec-freeze-approval, tests-red-first, critic-verdict, validator,
+                security, citations, characterisation-green, equivalence, parallel-run-approval,
+                prod-release-approval, docs-valid, model-register, cross-squad-approval, feature-acceptance,
+                intent-accepted, conformance-accepted, delivery-valid]
+approverMustDifferFromRequester: false
+merge: auto-on-green
+evidence: core
+audit: local
+securityBlockOn: [critical, high]
+modelReviewDates: advisory
+mcpReviewDates: advisory
+allowedEnforcement: [github, harness-fallback]
+plugins: []

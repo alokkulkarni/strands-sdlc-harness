@@ -1,0 +1,202 @@
+# Model register — owned by the platform team (D-10, SDD 04 §2). Agents reference aliases only (REQ-MDL-001).
+# Changes go through a PR: `harness models validate` (CI step model-register) and the evals of every agent bound
+# to a changed alias (REQ-MDL-004, SDD 04 §6).
+# Bedrock facts from the M06 spike (docs/spikes/M06.md, 2026-10-31): the EU geographic profiles from eu-west-2 process
+# in the Regions of &eu-destinations; the bounded-task models are in-Region in eu-west-2 and were invoked. The Claude
+# bindings name the 5.5 EU profiles (SDD 04 §3 tiering): they are listed for the development account but NOT
+# invocable on it (only Opus 4.6, Sonnet 4.6 and Haiku 4.5 are), so they are not exercised there. An account in that
+# position binds `backendModel` to the EU profiles it can invoke; agents keep naming the same models.
+# Initial register approved by the owner on 2026-10-31 (standing approval). evalScores are 0.0 until the first eval
+# run: rule 5 is checked only by `harness models validate --strict`, which therefore fails until the evals fill
+# them. reviewBy dates: the platform team renews them before they pass, or CI step model-register fails (rule 4).
+version: 1
+defaults:
+  evalThreshold: 0.8
+  allowedRegions: [eu-west-2]   # source Region (D-19); Bedrock bindings use EU geographic profiles
+  gateway: http://gateway:4000
+
+aliases:
+  # ---- Claude Opus tier -------------------------------------------------------------------------
+  harness/orchestrator:
+    role: orchestration
+    bindings:
+      claude-code:
+        provider: bedrock
+        model: claude-opus-5-5
+        backendModel: eu.anthropic.claude-opus-5-5
+        via: gateway
+        region: eu-west-2
+        destinationRegions: &eu-destinations [eu-central-1, eu-north-1, eu-south-1, eu-south-2, eu-west-1, eu-west-2, eu-west-3]
+        routedViaGateway: true
+      copilot-cli:
+        provider: anthropic
+        model: claude-opus-5-5
+        via: gateway
+        routedViaGateway: true
+      copilot-ide:
+        provider: copilot
+        model: Claude Opus 5.5
+        via: copilot-hosted
+        routedViaGateway: false
+        compensatingControls: [github-audit-log, copilot-usage-metrics, required-pr-review, ci-gates]
+      copilot-cloud:
+        provider: copilot
+        model: Claude Opus 5.5
+        via: copilot-hosted
+        routedViaGateway: false
+        compensatingControls: [github-audit-log, copilot-usage-metrics, required-pr-review, ci-gates]
+    governance:
+      approvedBy: alokkulkarni
+      approvedOn: "2026-10-31"
+      reviewBy: "2027-01-31"
+      evalScores: { orchestration: 0.0 }   # filled by the first eval run
+      dataClassifications: [internal, confidential]
+
+  harness/spec:
+    role: specification
+    bindings:
+      claude-code: { provider: bedrock, model: claude-opus-5-5, backendModel: eu.anthropic.claude-opus-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-opus-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { specification: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/critic:
+    role: review
+    description: Strongest model; on Copilot surfaces the regulated profile may pick a different vendor than authors.
+    bindings:
+      claude-code: { provider: bedrock, model: claude-opus-5-5, backendModel: eu.anthropic.claude-opus-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-opus-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: GPT-6.1 Sol, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { review: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/validator:
+    role: validation
+    bindings:
+      claude-code: { provider: bedrock, model: claude-opus-5-5, backendModel: eu.anthropic.claude-opus-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-opus-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { validation: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/re-rules:
+    role: rule-extraction
+    bindings:
+      claude-code: { provider: bedrock, model: claude-opus-5-5, backendModel: eu.anthropic.claude-opus-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-opus-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { rule-extraction: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/migration:
+    role: migration-planning
+    bindings:
+      claude-code: { provider: bedrock, model: claude-opus-5-5, backendModel: eu.anthropic.claude-opus-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-opus-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Opus 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { migration-planning: 0.0 }, dataClassifications: [internal, confidential] }
+
+  # ---- Claude Sonnet tier -----------------------------------------------------------------------
+  harness/analyst:
+    role: analysis
+    bindings:
+      claude-code: { provider: bedrock, model: claude-sonnet-5-5, backendModel: eu.anthropic.claude-sonnet-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-sonnet-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { analysis: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/designer:
+    role: design
+    bindings:
+      claude-code: { provider: bedrock, model: claude-sonnet-5-5, backendModel: eu.anthropic.claude-sonnet-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-sonnet-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { design: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/coder:
+    role: implementation
+    bindings:
+      claude-code: { provider: bedrock, model: claude-sonnet-5-5, backendModel: eu.anthropic.claude-sonnet-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-sonnet-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { implementation: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/tester:
+    role: testing
+    bindings:
+      claude-code: { provider: bedrock, model: claude-sonnet-5-5, backendModel: eu.anthropic.claude-sonnet-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-sonnet-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { testing: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/security:
+    role: security-review
+    bindings:
+      claude-code: { provider: bedrock, model: claude-sonnet-5-5, backendModel: eu.anthropic.claude-sonnet-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-sonnet-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { security-review: 0.0 }, dataClassifications: [internal, confidential] }
+
+  harness/release:
+    role: release
+    bindings:
+      claude-code: { provider: bedrock, model: claude-sonnet-5-5, backendModel: eu.anthropic.claude-sonnet-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-sonnet-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Sonnet 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { release: 0.0 }, dataClassifications: [internal, confidential] }
+
+  # ---- Claude Haiku tier ------------------------------------------------------------------------
+  harness/re-mapper:
+    role: mapping
+    bindings:
+      claude-code: { provider: bedrock, model: claude-haiku-5-5, backendModel: eu.anthropic.claude-haiku-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      # Claude, like every Copilot CLI binding: a session has one BYOK provider type (M06 review); non-Claude
+      # bulk work goes through the model-tasks aliases below (SDD 05)
+      copilot-cli: { provider: anthropic, model: claude-haiku-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Haiku 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Haiku 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { mapping: 0.0 }, dataClassifications: [internal] }
+
+  harness/documenter:
+    role: documentation
+    bindings:
+      claude-code: { provider: bedrock, model: claude-haiku-5-5, backendModel: eu.anthropic.claude-haiku-5-5, via: gateway, region: eu-west-2, destinationRegions: *eu-destinations, routedViaGateway: true }
+      copilot-cli: { provider: anthropic, model: claude-haiku-5-5, via: gateway, routedViaGateway: true }
+      copilot-ide: { provider: copilot, model: Claude Haiku 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+      copilot-cloud: { provider: copilot, model: Claude Haiku 5.5, via: copilot-hosted, routedViaGateway: false, compensatingControls: [github-audit-log, required-pr-review, ci-gates] }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { documentation: 0.0 }, dataClassifications: [internal, confidential] }
+
+  # ---- Bounded tasks through the model-tasks MCP server (REQ-MDL-006) ---------------------------
+  tasks/bulk-summarise:
+    role: bounded-task
+    description: Used through the model-tasks MCP server by any agent on any platform (REQ-MDL-006).
+    bindings:
+      model-tasks:
+        provider: bedrock
+        model: tasks-nova-pro
+        backendModel: amazon.nova-pro-v1:0
+        via: gateway
+        region: eu-west-2
+        destinationRegions: [eu-west-2]   # in-Region model (M06 spike)
+        routedViaGateway: true
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { bounded-task: 0.0 }, dataClassifications: [internal, confidential] }
+
+  tasks/classify:
+    role: bounded-task
+    bindings:
+      model-tasks: { provider: bedrock, model: tasks-nova-pro, backendModel: amazon.nova-pro-v1:0, via: gateway, region: eu-west-2, destinationRegions: [eu-west-2], routedViaGateway: true }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { bounded-task: 0.0 }, dataClassifications: [internal, confidential] }
+
+  tasks/extract:
+    role: bounded-task
+    bindings:
+      model-tasks: { provider: bedrock, model: tasks-qwen3-coder, backendModel: qwen.qwen3-coder-480b-a35b-v1:0, via: gateway, region: eu-west-2, destinationRegions: [eu-west-2], routedViaGateway: true }
+    governance: { approvedBy: alokkulkarni, approvedOn: "2026-10-31", reviewBy: "2027-01-31", evalScores: { bounded-task: 0.0 }, dataClassifications: [internal, confidential] }
