@@ -1,9 +1,10 @@
 """Data loading: YAML 1.2 as sdlc-harness parses it, JSON, and markdown frontmatter."""
 
+import math
 from pathlib import Path
 
 import pytest
-from sdlc_core.load import DataError, parse_frontmatter, parse_yaml, read_data
+from sdlc_core.load import DataError, parse_frontmatter, parse_json, parse_yaml, read_data
 
 
 def test_yaml_follows_yaml_1_2_like_the_carried_parser() -> None:
@@ -100,3 +101,97 @@ def test_frontmatter_allows_an_empty_body() -> None:
 def test_frontmatter_is_required() -> None:
     with pytest.raises(DataError, match="frontmatter"):
         parse_frontmatter("# No frontmatter\n")
+
+
+# Parity with sdlc-harness's `yaml` package (2.x, `YAML.parse`, YAML 1.2 core schema), each case as
+# that parser reads it.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("a: &x {p: 1}\nb:\n  <<: *x\n  q: 2\n", {"a": {"p": 1}, "b": {"<<": {"p": 1}, "q": 2}}),
+        ("v: 1_000\nw: 0b11\nx: 1:30\n", {"v": "1_000", "w": "0b11", "x": "1:30"}),
+        ("v: 0o17\nw: 0x1F\nx: 012\ny: +12\n", {"v": 15, "w": 31, "x": 12, "y": 12}),
+        ("v: .5\nw: 1e3\nx: 1.\n", {"v": 0.5, "w": 1000.0, "x": 1.0}),
+        ("v: yes\nw: on\nx: y\n", {"v": "yes", "w": "on", "x": "y"}),
+        ("v: Null\nw: NULL\nx:\ny: ~\n", {"v": None, "w": None, "x": None, "y": None}),
+        ("v: TRUE\nw: False\n", {"v": True, "w": False}),
+        ("v: !!str 12\n", {"v": "12"}),
+        ("1: a\n", {"1": "a"}),
+        ("true: a\n", {"true": "a"}),
+        ("null: a\n", {"": "a"}),
+        ("1: a\ntrue: b\n", {"1": "a", "true": "b"}),
+        (
+            "1e3: a\n0.1: b\n1e-7: c\n-0.0: d\n0x1F: e\n.inf: f\n1.0: g\n0.000001: h\n1.5e300: i\n",
+            {
+                "1000": "a",
+                "0.1": "b",
+                "1e-7": "c",
+                "0": "d",
+                "31": "e",
+                "Infinity": "f",
+                "1": "g",
+                "0.000001": "h",
+                "1.5e+300": "i",
+            },
+        ),
+        ("a: &a [1]\nb: [*a, *a]\n", {"a": [1], "b": [[1], [1]]}),
+        ("", None),
+    ],
+)
+def test_yaml_reads_as_the_carried_parser_does(text: str, expected: object) -> None:
+    assert parse_yaml(text) == expected
+
+
+def test_yaml_reads_non_finite_floats() -> None:
+    data = parse_yaml("v: .inf\nw: -.Inf\nx: .nan\n")
+    assert data["v"] == math.inf and data["w"] == -math.inf and math.isnan(data["x"])
+
+
+@pytest.mark.parametrize("text", ["null: a\n~: b\n", "1: a\n1.0: b\n"])
+def test_yaml_refuses_keys_the_carried_parser_finds_equal(text: str) -> None:
+    with pytest.raises(DataError, match="duplicate"):
+        parse_yaml(text)
+
+
+def test_yaml_refuses_keys_that_collide_as_strings() -> None:
+    # sdlc-harness keeps the last of `1` and `"1"`; refusing is the safer reading of a duplicate.
+    with pytest.raises(DataError, match="duplicate"):
+        parse_yaml('1: a\n"1": b\n')
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        ("[1, 2]: a\n", "key"),
+        ("v: !foo 12\n", "tag"),
+        ("v: !!binary aGVsbG8=\n", "tag"),
+        ("a: 1\n---\nb: 2\n", "invalid YAML"),
+    ],
+)
+def test_yaml_refuses_what_has_no_plain_data_reading(text: str, match: str) -> None:
+    with pytest.raises(DataError, match=match):
+        parse_yaml(text)
+
+
+def test_yaml_refuses_excessive_aliases() -> None:
+    # sdlc-harness's parser (yaml 2.9.1, maxAliasCount 100) counts each anchor once plus its aliases,
+    # weighted by the aliases inside it, against entity expansion.
+    laughs = "a: &a [x, x, x, x, x, x, x, x, x]\n" + "".join(
+        f"{chr(98 + i)}: &{chr(98 + i)} [{', '.join(['*' + chr(97 + i)] * 9)}]\n" for i in range(5)
+    )
+    with pytest.raises(DataError, match="alias"):
+        parse_yaml(laughs)
+    assert parse_yaml("a: &a 1\nb: [" + ", ".join(["*a"] * 99) + "]\n")["b"] == [1] * 99
+    with pytest.raises(DataError, match="alias"):
+        parse_yaml("a: &a 1\nb: [" + ", ".join(["*a"] * 100) + "]\n")
+
+
+def test_yaml_refuses_nesting_too_deep_to_read() -> None:
+    with pytest.raises(DataError):
+        parse_yaml("[" * 5000 + "]" * 5000)
+
+
+@pytest.mark.parametrize("text", ['{"v": NaN}', '{"v": Infinity}', '{"v": -Infinity}'])
+def test_json_refuses_non_finite_numbers(text: str) -> None:
+    with pytest.raises(DataError, match="not JSON"):
+        parse_json(text)

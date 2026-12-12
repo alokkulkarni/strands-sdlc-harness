@@ -15,3 +15,8 @@ schema the carried files do not, so the oracle in `core_oracle.py` sees every co
 
 `governance/` is not carried either: examples of the schemas that are new here, model register
 version 2 (D-41, D-45) and build hosts (SDD §6.5).
+
+`golden/ajv-formats.json` is recorded, not carried: 5,584 strings and, for each of the `date`,
+`date-time` and `uri` formats, whether ajv-formats 3.0.1 (as installed in sdlc-harness `21adf8c`)
+accepts each one. `test_formats.py` checks `sdlc_core.formats` against it, so the formats the oracle
+uses are tied to Ajv's rather than to themselves.

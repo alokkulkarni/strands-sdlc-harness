@@ -23,10 +23,14 @@ from sdlc_core.issues import Issue
 from sdlc_core.schemas import SCHEMA_NAMES, model_for, validate_schema
 
 PORTED = sorted(name for name in reference_schemas() if name not in NOT_PORTED)
-# Schemas that are new here, tested in test_governance_schemas.py: register version 2 replaces the
-# carried version 1 under the same name (D-45), build hosts is new (SDD §6.5).
-NEW = ["build-hosts", "model-register"]
-PORTED_EXAMPLES = {file: schema for file, schema in EXAMPLES.items() if schema not in NOT_PORTED}
+# New here, tested in test_governance_schemas.py: build hosts (SDD §6.5). The register keeps its name
+# at version 2 (D-45); the oracle derives its reference from version 1.
+NEW = ["build-hosts"]
+# Carried examples that the port refuses by decision: the version 1 register (D-45).
+SUPERSEDED = {"models.yaml"}
+PORTED_EXAMPLES = {
+    file: schema for file, schema in EXAMPLES.items() if schema not in NOT_PORTED and file not in SUPERSEDED
+}
 
 
 def test_knows_every_ported_schema() -> None:
@@ -85,6 +89,45 @@ def test_every_fixture_harness_file_validates(file: str) -> None:
     assert file in FIXTURES, f"{file} is not mapped to a schema in core_oracle.FIXTURES"
     result = validate_schema(FIXTURES[file], read_data(REPO / file))
     assert result.issues == []
+
+
+# M03 exit criterion (REQ-STA-004, ADR-0011): the schemas whose profile enum gains `smart`.
+SMART = [
+    "evidence-pack",
+    "harness-config",
+    "harness-plan",
+    "platform",
+    "profile",
+    "run-record",
+    "squad",
+    "workspace-manifest",
+]
+
+
+def _has_smart(node: Any) -> bool:
+    if isinstance(node, dict):
+        return node.get("enum") == ["lite", "regulated", "smart"] or any(map(_has_smart, node.values()))
+    return isinstance(node, list) and any(map(_has_smart, node))
+
+
+def test_smart_is_added_in_exactly_the_planned_schemas() -> None:
+    assert sorted(name for name, schema in reference_schemas().items() if _has_smart(schema)) == SMART
+
+
+@pytest.mark.parametrize("schema", SMART)
+def test_smart_validates(schema: str) -> None:
+    """Some document of each schema validates with `smart` where it had `lite` or `regulated`."""
+    validators = reference_validators()
+    swapped = [
+        variant
+        for name, source, doc in corpus()
+        if name == schema and not source.startswith("negative/")
+        for label, variant in variants(doc, reference_schemas()[schema])
+        if label.endswith(':="smart"')
+    ]
+    accepted = [variant for variant in swapped if validators[schema].is_valid(variant)]
+    assert accepted
+    assert all(validate_schema(schema, variant).ok for variant in accepted)
 
 
 def test_extras_are_valid_and_name_a_schema() -> None:

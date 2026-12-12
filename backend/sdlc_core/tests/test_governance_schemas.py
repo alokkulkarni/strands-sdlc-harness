@@ -101,6 +101,7 @@ HOST = ("hosts", "mac-build-1")
         ("no address", _without(HOSTS, (*HOST, "address"))),
         ("address with a scheme", _with(HOSTS, (*HOST, "address"), "ssh://mac-build-1")),
         ("address with a space", _with(HOSTS, (*HOST, "address"), "mac build")),
+        ("address with a 64-character label", _with(HOSTS, (*HOST, "address"), "a" * 64 + ".example")),
         ("no host key", _without(HOSTS, (*HOST, "hostKey"))),
         ("host key without a type", _with(HOSTS, (*HOST, "hostKey"), "AAAAC3NzaC1lZDI1NTE5")),
         ("host key of an unknown type", _with(HOSTS, (*HOST, "hostKey"), "ssh-dss AAAAB3NzaC1kc3M=")),

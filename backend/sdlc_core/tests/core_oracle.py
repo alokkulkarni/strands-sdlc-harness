@@ -7,6 +7,7 @@ with the deviations below applied in memory. Each deviation names the decision b
 
 import copy
 import json
+import math
 import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -61,9 +62,11 @@ FIXTURES: dict[str, str] = {
     "fixtures/sample-platform/squads/cards.yaml": "squad",
 }
 
-# Not ported: plugin-definition (plugins are not carried, SDD §16); model-register is replaced by
-# version 2 (D-41, D-45), which has its own tests.
-NOT_PORTED = {"plugin-definition", "model-register"}
+# Not ported: plugin-definition (plugins are not carried, SDD §16).
+NOT_PORTED = {"plugin-definition"}
+
+# Documents written here for schemas that changed (D-45): the register at version 2.
+NEW_EXAMPLES: dict[str, str] = {"governance/models.yaml": "model-register"}
 
 
 def _add_smart_profile(node: Any) -> None:
@@ -78,7 +81,32 @@ def _add_smart_profile(node: Any) -> None:
             _add_smart_profile(value)
 
 
-DEVIATIONS: list[Callable[[Any], None]] = [_add_smart_profile]
+ROUTES = ["harness/fast", "harness/policy-classifier", "harness/reasoning", "harness/coding", "harness/bounded"]
+
+
+def _register_version_2(schema: Any) -> None:
+    """D-41, D-45: the register becomes version 2; each alias's bindings are one `strands` binding that
+    names a task route (SDD §12). `defaults` and `governance` stay as in version 1."""
+    if schema.get("$id", "").endswith("/model-register.schema.json"):
+        schema["properties"]["version"] = {"const": 2}
+        schema["$defs"]["alias"]["properties"]["bindings"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["strands"],
+            "properties": {
+                "strands": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["route"],
+                    "properties": {"route": {"enum": ROUTES}},
+                }
+            },
+        }
+        for name in ("binding", "claudeBinding", "cloudBinding"):
+            del schema["$defs"][name]
+
+
+DEVIATIONS: list[Callable[[Any], None]] = [_add_smart_profile, _register_version_2]
 
 
 def reference_schemas() -> dict[str, dict[str, Any]]:
@@ -133,7 +161,16 @@ for _name, _check in (("date", is_date), ("date-time", is_date_time), ("uri", is
     # A format applies to strings only (JSON Schema 2020-12 §7.1).
     _FORMATS.checks(_name)(lambda value, check=_check: not isinstance(value, str) or check(value))
 
-_Reference = validators.extend(Draft202012Validator, {"pattern": _js_pattern})
+def _finite_number(checker: Any, instance: Any) -> bool:
+    # Ajv in strict mode (strictNumbers) refuses NaN and the infinities as numbers.
+    return Draft202012Validator.TYPE_CHECKER.is_type(instance, "number") and math.isfinite(instance)
+
+
+_Reference = validators.extend(
+    Draft202012Validator,
+    {"pattern": _js_pattern},
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine("number", _finite_number),
+)
 
 
 def reference_validators() -> dict[str, Any]:
@@ -205,7 +242,7 @@ def _drop(doc: Any, path: tuple[Any, ...]) -> Any:
     return result
 
 
-_WRONG_VALUES: list[Any] = [None, True, 1, 1.5, -1, 0, "zz-invalid", "", [], {}]
+_WRONG_VALUES: list[Any] = [None, True, 1, 1.5, -1, 0, math.nan, math.inf, -math.inf, "zz-invalid", "", [], {}]
 # Characters on which ECMAScript, Python and Rust regexes disagree: line terminators and spaces.
 _SUFFIXES = {"newline": "\n", "cr": "\r", "nel": "\u0085", "bom": "\ufeff"}
 
@@ -269,6 +306,8 @@ def corpus() -> Iterator[tuple[str, str, Any]]:
         yield schema, f"examples/{file}", read_data(DATA / "examples" / file)
     for file, schema in FIXTURES.items():
         yield schema, file, read_data(REPO / file)
+    for file, schema in NEW_EXAMPLES.items():
+        yield schema, file, read_data(DATA / file)
     for directory in sorted((DATA / "extra").iterdir()):
         for case in sorted(directory.iterdir()):
             yield directory.name, f"extra/{directory.name}/{case.name}", read_data(case)

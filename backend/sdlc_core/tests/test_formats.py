@@ -1,5 +1,8 @@
 """The JSON Schema formats the carried schemas use, with ajv-formats semantics."""
 
+import json
+from pathlib import Path
+
 import pytest
 from sdlc_core.formats import is_date, is_date_time, is_uri
 
@@ -59,3 +62,13 @@ def test_valid_uris(value: str) -> None:
 )
 def test_invalid_uris(value: str) -> None:
     assert not is_uri(value)
+
+
+def test_formats_agree_with_ajv_formats() -> None:
+    """Every string of the golden file, as ajv-formats 3.0.1 judged it (fuzzed, plus every space as
+    the date-time separator)."""
+    golden = json.loads((Path(__file__).parent / "data" / "golden" / "ajv-formats.json").read_text(encoding="utf-8"))
+    checks = {"date": is_date, "date-time": is_date_time, "uri": is_uri}
+    for name, check in checks.items():
+        wrong = [s for s, bit in zip(golden["strings"], golden[name], strict=True) if check(s) != (bit == "1")]
+        assert wrong == [], name
