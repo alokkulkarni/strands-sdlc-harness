@@ -1,6 +1,6 @@
 ---
 name: migration-strategy
-description: Deciding how each part of a legacy system moves — retire, rehost, replatform, refactor or rewrite — and in what order: the strangler-fig sequence, cutover criteria and rollback per step, data-ownership moves apart from code moves, numeric-semantics risks, what the characterisation suite must cover first, and the language-neutral target-spec inputs. Use as migration-planner.
+description: "Deciding how each part of a legacy system moves — retire, rehost, replatform, refactor or rewrite — and in what order: the strangler-fig sequence, cutover criteria and rollback per step, data-ownership moves apart from code moves, numeric-semantics risks, what the characterisation suite must cover first, and the language-neutral target-spec inputs. Use as migration-planner."
 ---
 
 # Migration strategy
