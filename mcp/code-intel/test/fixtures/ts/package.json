@@ -1,0 +1,6 @@
+{
+  "name": "orders-web",
+  "private": true,
+  "dependencies": { "express": "4.19.2" },
+  "devDependencies": { "vitest": "2.0.0" }
+}
