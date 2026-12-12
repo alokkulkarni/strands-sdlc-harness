@@ -24,7 +24,9 @@ const START = /^\s*(select|insert|update|delete|merge|with|replace|truncate|crea
 export const looksLikeSql = (s: string): boolean =>
   START.test(s) && /\b(from|into|update|table|set|values|join)\b/i.test(s);
 
-const IDENT = String.raw`(?:"[^"]+"|\x60[^\x60]+\x60|\[[^\]]+\]|[A-Za-z_][\w$]*)`;
+// A [bracketed] name is bounded to one line of 128 characters (the longest identifier the dialects allow): unbounded,
+// an unclosed [ made every scan position run to the end of the file.
+const IDENT = String.raw`(?:"[^"]+"|\x60[^\x60]+\x60|\[[^\]\n]{1,128}\]|[A-Za-z_][\w$]*)`;
 const NAME = new RegExp(String.raw`^${IDENT}(?:\s*\.\s*${IDENT})*`);
 /** NAME at a position (sticky), without copying the text's tail for every match. */
 const NAME_AT = new RegExp(String.raw`\s*(${IDENT}(?:\s*\.\s*${IDENT})*)`, "y");
