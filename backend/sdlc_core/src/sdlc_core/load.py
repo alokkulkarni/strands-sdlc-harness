@@ -5,8 +5,9 @@ Ported from sdlc-harness `packages/core/src/load.ts` (21adf8c), which reads YAML
 parser would keep going with something no schema can mean, this one refuses instead: a duplicate
 JSON key, keys that become the same string, a collection as a key, a tag outside the core schema or
 one its text does not fit, an alias inside its own anchor, aliases of empty collections past the
-limit (an empty collection weighs 1 here, 0 in `yaml`), and a file that is not `.json`, `.yaml` or
-`.yml`.
+limit (an empty collection weighs 1 here, 0 in `yaml`), an integer beyond JavaScript's safe range,
+and a file that is not `.json`, `.yaml` or `.yml`. It also refuses what it would read differently
+from `yaml`: a `%YAML` version other than 1.2, and U+0085, U+2028 or U+2029, which it breaks lines at.
 """
 
 import json
