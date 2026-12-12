@@ -8,7 +8,17 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from core_oracle import DATA, EXAMPLES, NOT_PORTED, corpus, reference_schemas, reference_validators, variants
+from core_oracle import (
+    DATA,
+    EXAMPLES,
+    FIXTURES,
+    NOT_PORTED,
+    REPO,
+    corpus,
+    reference_schemas,
+    reference_validators,
+    variants,
+)
 from sdlc_core.issues import Issue
 from sdlc_core.schemas import SCHEMA_NAMES, model_for, validate_schema
 
@@ -60,6 +70,21 @@ def test_example_round_trips(file: str, schema: str) -> None:
     data = read_data(DATA / "examples" / file)
     model = model_for(schema).model_validate(data)
     assert model.model_dump(by_alias=True, exclude_unset=True) == data
+
+
+HARNESS_FILES = sorted(
+    str(path.relative_to(REPO)) for path in (REPO / "fixtures").glob("*/.harness/**/*") if path.is_file()
+)
+
+
+@pytest.mark.parametrize("file", HARNESS_FILES)
+def test_every_fixture_harness_file_validates(file: str) -> None:
+    """M03 exit criterion: every carried fixture's `.harness/` files validate."""
+    from sdlc_core.load import read_data
+
+    assert file in FIXTURES, f"{file} is not mapped to a schema in core_oracle.FIXTURES"
+    result = validate_schema(FIXTURES[file], read_data(REPO / file))
+    assert result.issues == []
 
 
 def test_extras_are_valid_and_name_a_schema() -> None:
