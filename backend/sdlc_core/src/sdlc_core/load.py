@@ -50,6 +50,7 @@ class _Node:
     value: Any = None  # a scalar's value or an alias's anchor name
     items: list["_Node"] = field(default_factory=list)  # a map's keys and values, alternating
     anchor: str | None = None
+    target: "_Anchor | None" = None  # the anchor an alias named where it stands, once read
 
 
 @dataclass
@@ -163,11 +164,12 @@ class _Builder:
         self.anchors: dict[str, _Anchor] = {}
 
     def weight(self, node: _Node) -> int:
-        if node.kind == "alias":
-            anchor = self.anchors.get(node.value)
-            return anchor.count * anchor.weight if anchor else 0
+        """How much an alias of this node expands, as `yaml` counts it; an empty collection weighs 1
+        here (0 in `yaml`, which leaves aliases of empty collections uncounted)."""
+        if node.target is not None:
+            return node.target.count * node.target.weight
         if node.kind in ("seq", "map"):
-            return max((self.weight(item) for item in node.items), default=0)
+            return max((self.weight(item) for item in node.items), default=1)
         return 1
 
     def build(self, node: _Node) -> Any:
@@ -175,6 +177,7 @@ class _Builder:
             anchor = self.anchors.get(node.value)
             if anchor is None or not anchor.done:
                 raise DataError(f"invalid YAML: alias *{node.value} has no anchor before it")
+            node.target = anchor
             anchor.count += 1
             if anchor.weight == 0:
                 anchor.weight = self.weight(anchor.node)
