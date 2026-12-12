@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 from pydantic.alias_generators import to_camel
 from pydantic_core import PydanticCustomError
 
-from sdlc_core.formats import is_date, is_date_time, is_uri
+from sdlc_core.formats import JS_SPACE, is_date, is_date_time, is_uri
 
 T = TypeVar("T")
 
@@ -33,6 +33,7 @@ class Strict(BaseModel):
         validate_by_alias=True,
         validate_by_name=False,
         serialize_by_alias=True,
+        allow_inf_nan=False,
     )
 
 
@@ -96,9 +97,7 @@ def _not_bool(value: Any) -> Any:
 NotBool = BeforeValidator(_not_bool)
 One = Annotated[Literal[1], NotBool]
 
-# ECMAScript's `\s` and `\S`, and `.`, which matches no line terminator. Rust's classes differ
-# (U+0085 is a space to Rust and not to JavaScript, U+FEFF the other way round).
-JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+# ECMAScript's `\S`, and `.`, which matches no line terminator (JS_SPACE is ECMAScript's `\s`).
 JS_NON_SPACE = f"[^{JS_SPACE}]"
 JS_DOT = "[^\n\r\u2028\u2029]"
 

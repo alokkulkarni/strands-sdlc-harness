@@ -1,48 +1,219 @@
 """Reads YAML (1.2, as sdlc-harness's `yaml` parser reads it), JSON and markdown frontmatter.
 
-Ported from sdlc-harness `packages/core/src/load.ts` (21adf8c). Two deliberate differences:
-JSON with a duplicate key is refused (as YAML already is), and an unknown extension is an error.
+Ported from sdlc-harness `packages/core/src/load.ts` (21adf8c), which reads YAML with `yaml` 2.9.1
+(`YAML.parse`: YAML 1.2 core schema, keys made strings, at most 100 weighted aliases). Where that
+parser would keep going with something no schema can mean, this one refuses instead: a duplicate
+JSON key, keys that become the same string, a collection as a key, a tag other than the core
+schema's, a non-finite JSON number, and a file that is not `.json`, `.yaml` or `.yml`.
 """
 
 import json
+import math
 import re
+from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML
-from ruamel.yaml.constructor import SafeConstructor
 from ruamel.yaml.error import YAMLError
-from ruamel.yaml.nodes import ScalarNode
+from ruamel.yaml.events import (
+    AliasEvent,
+    CollectionEndEvent,
+    DocumentStartEvent,
+    MappingStartEvent,
+    NodeEvent,
+    ScalarEvent,
+)
 
 _FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", re.DOTALL)
 _LEADING_BLANK_LINES = re.compile(r"\A\s*\n")
+
+# The YAML 1.2 core schema's plain scalars, as `yaml` resolves them; everything else is a string.
+_NULL = re.compile(r"(?:~|[Nn]ull|NULL)?\Z")
+_BOOL = re.compile(r"(?:[Tt]rue|TRUE|[Ff]alse|FALSE)\Z")
+_INT = re.compile(r"[-+]?[0-9]+\Z|0o[0-7]+\Z|0x[0-9a-fA-F]+\Z")
+_FLOAT = re.compile(r"[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?\Z")
+_INFINITY = re.compile(r"[-+]?\.(?:inf|Inf|INF)\Z")
+_NAN = re.compile(r"\.(?:nan|NaN|NAN)\Z")
+_CORE = "tag:yaml.org,2002:"
+_MAX_ALIASES = 100
 
 
 class DataError(ValueError):
     """A data file that cannot be read as YAML, JSON or frontmatter."""
 
 
-class _Constructor(SafeConstructor):
-    """Keeps timestamps as the strings they are written as; the JSON Schema formats check them."""
+@dataclass
+class _Node:
+    kind: str  # "scalar", "seq", "map" or "alias"
+    value: Any = None  # a scalar's value or an alias's anchor name
+    items: list["_Node"] = field(default_factory=list)  # a map's keys and values, alternating
+    anchor: str | None = None
 
-    def construct_yaml_timestamp(self, node: ScalarNode, values: Any = None) -> str:
-        return str(self.construct_scalar(node))
+
+@dataclass
+class _Anchor:
+    node: _Node
+    count: int = 1
+    weight: int = 0
+    value: Any = None
+    done: bool = False
 
 
-_Constructor.add_constructor("tag:yaml.org,2002:timestamp", _Constructor.construct_yaml_timestamp)
+def _resolve(text: str) -> str:
+    """The core schema tag a plain scalar resolves to."""
+    for name, pattern in (("null", _NULL), ("bool", _BOOL), ("int", _INT), ("float", _FLOAT)):
+        if pattern.match(text):
+            return _CORE + name
+    return _CORE + ("float" if _INFINITY.match(text) or _NAN.match(text) else "str")
+
+
+def _construct(tag: str, text: str) -> Any:
+    if tag == _CORE + "str":
+        return text
+    if tag == _CORE + "null" and _NULL.match(text):
+        return None
+    if tag == _CORE + "bool" and _BOOL.match(text):
+        return text.lower() == "true"
+    if tag == _CORE + "int" and _INT.match(text):
+        base = {"0o": 8, "0x": 16}.get(text[:2])
+        return int(text[2:], base) if base else int(text)
+    if tag == _CORE + "float":
+        if _NAN.match(text):
+            return math.nan
+        if _INFINITY.match(text):
+            return -math.inf if text.startswith("-") else math.inf
+        if _FLOAT.match(text):
+            return float(text)
+    raise DataError(f"invalid YAML: unsupported tag {tag} for {text!r}")
+
+
+def _scalar(event: ScalarEvent) -> Any:
+    """A scalar's value: quoted and `!`-tagged scalars are strings, plain ones resolve as the core schema says."""
+    tag = None if event.tag is None else str(event.tag)
+    if tag == "!" or (tag is None and not event.implicit[0]):
+        return event.value
+    return _construct(tag or _resolve(event.value), event.value)
+
+
+def _tree(text: str) -> _Node | None:
+    """The document's node tree, with aliases kept as aliases (built from events, without recursion)."""
+    root: list[_Node] = []
+    stack: list[list[_Node]] = [root]
+    documents = 0
+    for event in YAML(typ="safe", pure=True).parse(text):
+        if isinstance(event, DocumentStartEvent):
+            documents += 1
+            if documents > 1:
+                raise DataError("invalid YAML: more than one document")
+        if isinstance(event, CollectionEndEvent):
+            stack.pop()
+        if not isinstance(event, NodeEvent):
+            continue
+        if isinstance(event, AliasEvent):
+            node = _Node("alias", event.anchor)
+        elif isinstance(event, ScalarEvent):
+            node = _Node("scalar", _scalar(event), anchor=event.anchor)
+        else:  # a sequence or mapping start
+            node = _Node("map" if isinstance(event, MappingStartEvent) else "seq", anchor=event.anchor)
+        stack[-1].append(node)
+        if node.kind in ("map", "seq"):
+            stack.append(node.items)
+    return root[0] if root else None
+
+
+def _js_number(value: float) -> str:
+    """A number as JavaScript's String() writes it, which is how `yaml` makes a number key a string."""
+    if math.isnan(value):
+        return "NaN"
+    if math.isinf(value):
+        return "Infinity" if value > 0 else "-Infinity"
+    if value.is_integer() and abs(value) < 1e21:
+        return str(int(value))
+    if 1e-6 <= abs(value) < 1e21:
+        return format(Decimal(repr(value)), "f")
+    mantissa, exponent = repr(value).split("e")
+    return f"{mantissa}e{'-' if exponent.startswith('-') else '+'}{exponent.lstrip('+-').lstrip('0')}"
+
+
+def _key(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return _js_number(float(value)) if isinstance(value, float) else str(value)
+    if isinstance(value, str):
+        return value
+    raise DataError("invalid YAML: a mapping key must be a scalar")
+
+
+def _same_scalar(a: Any, b: Any) -> bool:
+    """`yaml`'s duplicate test: equal values of one JavaScript type (1 and 1.0 are, 1 and true are not)."""
+    if isinstance(a, bool) or isinstance(b, bool) or a is None or b is None:
+        return type(a) is type(b) and a == b
+    return isinstance(a, int | float) == isinstance(b, int | float) and a == b
+
+
+class _Builder:
+    """Turns the tree into data as `yaml`'s toJS does, counting aliases as it does."""
+
+    def __init__(self) -> None:
+        self.anchors: dict[str, _Anchor] = {}
+
+    def weight(self, node: _Node) -> int:
+        if node.kind == "alias":
+            anchor = self.anchors.get(node.value)
+            return anchor.count * anchor.weight if anchor else 0
+        if node.kind in ("seq", "map"):
+            return max((self.weight(item) for item in node.items), default=0)
+        return 1
+
+    def build(self, node: _Node) -> Any:
+        if node.kind == "alias":
+            anchor = self.anchors.get(node.value)
+            if anchor is None or not anchor.done:
+                raise DataError(f"invalid YAML: alias *{node.value} has no anchor before it")
+            anchor.count += 1
+            if anchor.weight == 0:
+                anchor.weight = self.weight(anchor.node)
+            if anchor.count * anchor.weight > _MAX_ALIASES:
+                raise DataError("invalid YAML: excessive alias count")
+            return anchor.value
+        anchor = None
+        if node.anchor is not None:
+            anchor = self.anchors[node.anchor] = _Anchor(node)
+        value = self.collection(node) if node.kind in ("seq", "map") else node.value
+        if anchor is not None:
+            anchor.value, anchor.done = value, True
+        return value
+
+    def collection(self, node: _Node) -> Any:
+        if node.kind == "seq":
+            return [self.build(item) for item in node.items]
+        result: dict[str, Any] = {}
+        keys: list[Any] = []
+        for key_node, value_node in zip(node.items[::2], node.items[1::2], strict=True):
+            key = self.build(key_node)
+            name = _key(key)
+            if any(_same_scalar(key, seen) for seen in keys) or name in result:
+                raise DataError(f"duplicate key: {name!r}")
+            keys.append(key)
+            result[name] = self.build(value_node)
+        return result
 
 
 def parse_yaml(text: str) -> Any:
-    """Parses YAML 1.2: `on`, `yes` and `off` stay strings, `010` is 10, duplicate keys are refused."""
-    yaml = YAML(typ="safe", pure=True)
-    yaml.Constructor = _Constructor
+    """Parses YAML 1.2 as sdlc-harness does: `on`, `yes` and `1_000` stay strings, `010` is 10, `<<` is
+    a key like any other, keys become strings, and a duplicate key is refused."""
     try:
-        return yaml.load(text)
+        tree = _tree(text)
+        return None if tree is None else _Builder().build(tree)
     except YAMLError as error:
-        problem = getattr(error, "problem", None) or str(error)
-        if "duplicate" in str(error):
-            raise DataError(f"duplicate key: {problem}") from error
-        raise DataError(f"invalid YAML: {problem}") from error
+        raise DataError(f"invalid YAML: {getattr(error, 'problem', None) or error}") from error
+    except RecursionError as error:
+        raise DataError("invalid YAML: nested too deeply") from error
 
 
 def _refuse_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -54,12 +225,18 @@ def _refuse_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _refuse_constant(name: str) -> Any:
+    raise DataError(f"{name} is not JSON")
+
+
 def parse_json(text: str) -> Any:
-    """Parses JSON, refusing a duplicate key."""
+    """Parses JSON, refusing a duplicate key and the non-standard NaN and Infinity."""
     try:
-        return json.loads(text, object_pairs_hook=_refuse_duplicates)
+        return json.loads(text, object_pairs_hook=_refuse_duplicates, parse_constant=_refuse_constant)
     except json.JSONDecodeError as error:
         raise DataError(f"invalid JSON: {error}") from error
+    except RecursionError as error:
+        raise DataError("invalid JSON: nested too deeply") from error
 
 
 def read_data(path: Path) -> Any:
