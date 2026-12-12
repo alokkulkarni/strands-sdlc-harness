@@ -6,7 +6,7 @@
 // the core's delivery finder's (shared with `harness plan extend` and `harness delivery verify`), so node_modules/ and
 // vendor/ are skipped; a file that cannot be read is listed in `skipped` with the reason, and what cannot be parsed in
 // the file's `problems`, never dropped. `.dockerignore` files are not listed (SDD 05 §2 names none).
-import { composeBuilds, findDelivery, isRootCompose, readYaml } from "@sdlc-harness/core";
+import { composeBuilds, findDelivery, isRootCompose, readYaml } from "./core.js";
 import { isMap, isScalar, LineCounter, type Document, type Node, type Pair } from "yaml";
 import type { Span } from "./types.js";
 

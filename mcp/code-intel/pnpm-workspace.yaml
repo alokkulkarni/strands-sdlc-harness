@@ -1,0 +1,8 @@
+# From sdlc-harness 21adf8c's pnpm-workspace.yaml, for this package alone (D-43), in pnpm 11's terms.
+# Only esbuild (used by tsup and vitest) may run an install script.
+allowBuilds:
+  esbuild: true
+
+# esbuild GHSA-g7r4-m6w7-qqqr: tsup 8.5.1 asks ^0.27; 0.28.1 clears the advisory (sdlc-harness M14).
+overrides:
+  "esbuild@>=0.27.3 <0.28.1": "0.28.1"

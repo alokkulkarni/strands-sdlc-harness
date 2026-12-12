@@ -4,7 +4,7 @@
 // only as the SMEs' B4 review confirmed it); the status moves made from verdicts, never by an agent: `review`
 // (extracted → reviewed, from the critic's passing verdict on the rules node) and `confirm` (reviewed → sme-confirmed,
 // from the SMEs' passing review on B4, bound to the register they reviewed). Everything read is bounded (rule e2).
-import { validateSchema } from "@sdlc-harness/core";
+import { validateSchema } from "./core.js";
 import { cite, parseCitation, type Citation } from "./cite.js";
 import { GraphStore } from "./graph.js";
 import { extract, graphPath, RE_DIR } from "./pipeline.js";

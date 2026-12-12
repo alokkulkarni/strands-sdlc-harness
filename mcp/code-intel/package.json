@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.12 <23"
+  },
+  "packageManager": "pnpm@11.17.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -11,7 +15,8 @@
   },
   "files": [
     "dist",
-    "grammars"
+    "grammars",
+    "schemas"
   ],
   "scripts": {
     "build": "tsup",
@@ -23,13 +28,20 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
-    "@sdlc-harness/core": "workspace:*",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "web-tree-sitter": "0.27.1",
     "yaml": "2.9.1"
   },
   "bin": {
     "harness-code-intel-mcp": "./dist/bin.js"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@vitest/coverage-v8": "5.0.5",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "5.0.5"
   }
 }
