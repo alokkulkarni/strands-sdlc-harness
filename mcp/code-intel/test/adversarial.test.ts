@@ -1,7 +1,8 @@
 // Untrusted repositories must not hang reverse engineering (REQ-RE-010, REQ-SEC-006, NFR-003): every scan of repo
 // content is linear. Each case is a hostile input that used to take seconds to minutes. Scanner cases must finish in
 // a second; cases that parse a ~1 MB file or run the whole pipeline get a few seconds (parsing dominates; coverage
-// instrumentation slows them). A 20 s timeout makes a regression fail instead of hang.
+// instrumentation slows them). A 20 s timeout makes a regression fail instead of hang. In CI every limit and timeout
+// is tripled (SLOWER, D-47).
 import { describe, expect, it } from "vitest";
 import { extractFile } from "../src/extract/index.js";
 import { scanDdl, scanSql } from "../src/extract/sql.js";
