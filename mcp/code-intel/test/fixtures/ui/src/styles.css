@@ -1,0 +1,7 @@
+:root {
+  --text: #1a1a1a;
+  --accent: #0b57d0;
+}
+body {
+  color: var(--text);
+}

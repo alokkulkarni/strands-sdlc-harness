@@ -1,0 +1,77 @@
+{
+  "description": "unknown root property (additionalProperties: false)",
+  "data": {
+    "schemaVersion": 1,
+    "repo": "loans-core-legacy",
+    "commit": "4b8e1f0c2d9a7e6b5c3d1f0e9a8b7c6d5e4f3a2b",
+    "extractedAt": "2026-11-05T08:40:00Z",
+    "rules": [
+      {
+        "id": "BR-LOAN-001",
+        "name": "Late payment fee",
+        "domain": "loan servicing",
+        "description": "A fee is charged when an instalment is paid after the grace period.",
+        "condition": "Instalment unpaid more than 15 calendar days after its due date",
+        "action": "Charge a late fee of 5% of the overdue instalment, minimum 10.00 and maximum 50.00",
+        "inputs": ["LN-DUE-DATE", "LN-PAID-DATE", "LN-INSTALMENT-AMT"],
+        "outputs": ["LN-FEE-AMT"],
+        "sources": ["src/cobol/LNFEE01.cbl:L120-L148", "src/copybooks/LNREC.cpy:L14-L22"],
+        "confidence": "high",
+        "status": "sme-confirmed",
+        "confirmedBy": "@<loans-sme>",
+        "confirmedAt": "2026-11-06T10:05:00Z",
+        "gherkin": "docs/knowledge/rules/BR-LOAN-001.feature",
+        "examples": [
+          {
+            "given": {
+              "instalment": "120.00",
+              "daysLate": 16
+            },
+            "expect": {
+              "fee": "10.00"
+            }
+          },
+          {
+            "given": {
+              "instalment": "2000.00",
+              "daysLate": 30
+            },
+            "expect": {
+              "fee": "50.00"
+            }
+          }
+        ],
+        "numericSemantics": "COMP-3 PIC S9(7)V99; fee computed then rounded half-up to 2 decimals (ROUNDED clause)"
+      },
+      {
+        "id": "BR-LOAN-002",
+        "name": "Daily interest accrual",
+        "domain": "loan servicing",
+        "condition": "Every business day while the loan balance is above zero",
+        "action": "Accrue balance \u00d7 annual rate \u00f7 365, truncated to 4 decimals and posted monthly",
+        "inputs": ["LN-BALANCE", "LN-ANNUAL-RATE"],
+        "outputs": ["LN-ACCRUED-INT"],
+        "sources": ["src/cobol/LNINT02.cbl:L88-L131"],
+        "confidence": "medium",
+        "status": "reviewed",
+        "decisionTable": "docs/knowledge/rules/BR-LOAN-002.md",
+        "numericSemantics": "Truncation, not rounding, at 4 decimals (no ROUNDED clause); 365-day year including leap years"
+      },
+      {
+        "id": "BR-LOAN-003",
+        "name": "Grace period length",
+        "domain": "loan servicing",
+        "condition": "Calculating whether an instalment is late",
+        "action": "Use a grace period of 10 calendar days",
+        "sources": ["src/cobol/LNSTMT05.cbl:L301-L309"],
+        "confidence": "low",
+        "status": "extracted",
+        "inconsistency": {
+          "with": ["BR-LOAN-001"],
+          "difference": "15-day grace period in LNFEE01 vs 10 days in LNSTMT05; SME to confirm which applies"
+        }
+      }
+    ],
+    "notInTheSchema": true
+  }
+}

@@ -27,12 +27,13 @@ Code and GitHub Copilot are not used.
 
 ## Build and test
 
-Python 3.12 with [uv](https://docs.astral.sh/uv/); Node 22 with pnpm for the console.
+Python 3.12 with [uv](https://docs.astral.sh/uv/); Node 22 with pnpm for the console and the two MCP servers.
 
 ```bash
 uv sync --locked
 uv run ruff check && uv run mypy && uv run lint-imports && uv run pytest --cov
 pnpm -C console install --frozen-lockfile && pnpm -C console lint && pnpm -C console test
+for s in code-intel model-tasks; do (cd mcp/$s && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build && pnpm coverage); done
 docker compose -f docker/compose.yaml up -d   # the OpenTelemetry collector; services join from M06
 ```
 

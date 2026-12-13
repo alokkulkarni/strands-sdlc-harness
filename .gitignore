@@ -8,3 +8,6 @@ dist/
 .coverage
 coverage/
 coverage.json
+
+# The project's own temp dir for the carried Node tests (tools/test/tmp-root.mjs); nothing goes to the system /tmp.
+/tmp/

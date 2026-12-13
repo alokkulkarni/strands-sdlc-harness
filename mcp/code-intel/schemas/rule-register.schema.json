@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdlc-harness.dev/schemas/rule-register.schema.json",
+  "title": "Business rule register (.harness/re/rules/register.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "repo", "extractedAt", "rules"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "repo": { "type": "string" },
+    "commit": { "type": "string" },
+    "extractedAt": { "type": "string", "format": "date-time" },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "domain", "condition", "action", "sources", "confidence", "status"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^BR-[A-Z0-9]+-[0-9]{3,}$" },
+          "name": { "type": "string" },
+          "domain": { "type": "string" },
+          "description": { "type": "string" },
+          "condition": { "type": "string", "description": "Plain-language condition" },
+          "action": { "type": "string", "description": "Plain-language outcome" },
+          "inputs": { "type": "array", "items": { "type": "string" } },
+          "outputs": { "type": "array", "items": { "type": "string" } },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^[^:]+:L[0-9]+(-L[0-9]+)?$" }
+          },
+          "confidence": { "enum": ["high", "medium", "low"] },
+          "status": { "enum": ["extracted", "reviewed", "sme-confirmed", "rejected", "superseded"] },
+          "confirmedBy": { "type": "string" },
+          "confirmedAt": { "type": "string", "format": "date-time" },
+          "via": {
+            "type": "string",
+            "enum": ["lite-author-approval"],
+            "description": "Set by harness re rules confirm when the confirmation is the PR author's own \"Approved\" comment (lite profile, owner decision 23), not a GitHub approval"
+          },
+          "duplicates": { "type": "array", "items": { "type": "string" } },
+          "inconsistency": {
+            "type": "object",
+            "properties": {
+              "with": { "type": "array", "items": { "type": "string" } },
+              "difference": { "type": "string" }
+            }
+          },
+          "decisionTable": { "type": "string", "description": "Path to DMN or markdown table" },
+          "gherkin": { "type": "string", "description": "Path to .feature file" },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["given", "expect"],
+              "properties": {
+                "given": { "type": "object" },
+                "expect": { "type": "object" }
+              }
+            }
+          },
+          "numericSemantics": { "type": "string", "description": "Rounding / precision notes (REQ-MIG-005)" }
+        }
+      }
+    }
+  }
+}
