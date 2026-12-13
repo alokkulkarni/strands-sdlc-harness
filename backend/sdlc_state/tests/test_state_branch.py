@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from sdlc_state.git import safe_git
+from sdlc_state.git import safe_env, safe_git
 from sdlc_state.state import StateBranch, StateError, allocate_change_id, ensure_state_branch, state_file, state_tip
 
 STATE = "harness-state"
@@ -272,3 +272,25 @@ def test_the_feature_record_and_counter_land_in_one_commit_and_read_back(onboard
 def test_state_tip_without_a_state_branch_is_none(scratch_repo: Callable[..., tuple[Path, Path | None]]) -> None:
     repo, _ = scratch_repo(remote=True)
     assert state_tip(repo, STATE) is None
+
+
+# --- security review of this port: stricter than 21adf8c (listed in the PR for the owner) ---------------------------
+
+
+def test_a_state_write_runs_none_of_the_repositorys_hooks(
+    onboarded: tuple[Path, Path], run_git: Callable[..., str]
+) -> None:
+    repo, _ = onboarded
+    hooks = repo.parent / "hooks"
+    hooks.mkdir()
+    marker = repo.parent / "hook-ran"
+    for name in ("reference-transaction", "pre-push"):
+        (hooks / name).write_text(f'#!/bin/sh\ntouch "{marker}"\n')
+        (hooks / name).chmod(0o755)
+    run_git(repo, "config", "core.hooksPath", str(hooks))
+    assert allocate(repo) == "CHG-0001"
+    assert not marker.exists()
+
+
+def test_safe_reads_never_fetch_missing_objects_lazily() -> None:
+    assert safe_env()["GIT_NO_LAZY_FETCH"] == "1"
