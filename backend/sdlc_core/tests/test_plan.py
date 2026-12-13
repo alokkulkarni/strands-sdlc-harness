@@ -304,3 +304,28 @@ def test_the_schema_takes_phases_the_change_pr_node_branch_and_pr_and_awaiting_m
     p["phases"] = []
     p["branching"] = "two-level"
     assert not validate_plan(p, agents=AGENTS).ok
+
+
+# --- departures from upstream (plan/port-ledger-m04.md) ---------------------------------------------------------------
+
+
+def test_an_output_that_climbs_out_of_the_changes_state_is_a_writers() -> None:
+    # fails closed (rule 21): a `..` segment, an absolute path or a backslash is not inside the change's state
+    p = clone()
+    state = f".harness/changes/{p['changeId']}/"
+    agent = next(n for n in p["nodes"] if n["kind"] != "human-gate")
+    for outside in [f"{state}../../src/x.py", f"{state}a/../../b", f"/{state}x", f"{state}..\\x", f"{state}./x/.."]:
+        assert is_writer_node(p, {**agent, "outputs": [outside]}), outside
+    assert not is_writer_node(p, {**agent, "outputs": [f"{state}a/b.md"]})
+
+
+def test_a_deep_dependency_chain_is_checked_without_running_out_of_stack() -> None:
+    p = clone()
+    template = node(p, "N12-validate")
+    chain = [{**copy.deepcopy(template), "id": f"N{i:04d}-chain", "phase": "1", "dependsOn": []} for i in range(2000)]
+    for i in range(1, 2000):
+        chain[i]["dependsOn"] = [f"N{i - 1:04d}-chain"]
+    p["nodes"] = [*reversed(chain)]
+    assert validate_plan(p).issues == []
+    chain[0]["dependsOn"] = ["N1999-chain"]
+    assert [i.rule for i in validate_plan(p).issues] == ["cycle"]
