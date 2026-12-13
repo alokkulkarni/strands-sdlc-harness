@@ -17,6 +17,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 _GIT = shutil.which("git") or "git"
+# State writes (fetch, push, update-ref) run none of the repository's hooks or fsmonitor. The person's own config
+# otherwise applies: their credential helper, SSH command and commit signing are how D-50 pushes.
+_NO_HOOKS = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 
 
 class GitError(Exception):
@@ -31,7 +34,7 @@ class GitError(Exception):
 def git(cwd: Path | str, args: Sequence[str], *, input: str | None = None, env: Mapping[str, str] | None = None) -> str:
     """Runs git in `cwd` and returns trimmed stdout; raises GitError on a non-zero exit."""
     done = subprocess.run(  # noqa: S603 - an argument list, never a shell
-        [_GIT, *args],
+        [_GIT, *_NO_HOOKS, *args],
         cwd=cwd,
         input=input,
         env={**os.environ, **env} if env else None,
@@ -110,6 +113,7 @@ def safe_env() -> dict[str, str]:
         "GIT_PAGER": "cat",
         "GIT_NO_REPLACE_OBJECTS": "1",
         "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_LAZY_FETCH": "1",  # a promisor remote would fetch a missing object (as D-47 for code-intel)
     }
 
 
