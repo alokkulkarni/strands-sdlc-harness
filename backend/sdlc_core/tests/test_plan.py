@@ -207,7 +207,8 @@ def migration(*, gates: list[str] | None = None, approval: bool = True) -> dict[
     )
     p["nodes"].append(approval_node)
     behind = "N91-parallel-run-approval" if approval else "N90-parallel-run-plan"
-    p["nodes"].append(tester("N92-cutover", "7", gates or ["critic-verdict", "equivalence"], [behind]))
+    cutover_gates = gates if gates is not None else ["critic-verdict", "equivalence"]
+    p["nodes"].append(tester("N92-cutover", "7", cutover_gates, [behind]))
     return p
 
 
