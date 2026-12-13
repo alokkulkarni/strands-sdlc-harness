@@ -10,7 +10,7 @@ cutover carries `equivalence` behind the SMEs' parallel-run approval; when the p
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -40,42 +40,45 @@ def node_required_gates(gates: AgentGates, phase: str) -> list[str]:
     ]
 
 
+def _in_state(output: str, state: str) -> bool:
+    """`output` lies in the change's state `state`. Departure: a `.` or `..` segment or a backslash puts it outside,
+    so a path that climbs out is a writer's (fails closed, rule 21); upstream tests the prefix alone."""
+    return output.startswith(state) and "\\" not in output and not {".", ".."} & set(output[len(state) :].split("/"))
+
+
 def is_writer_node(plan: Mapping[str, Any], node: Mapping[str, Any]) -> bool:
-    """A writer node (carried D-48, SDD 02 §6): an agent node with an output outside the change's state,
+    """A writer node (carried D-48, SH-ADR-0018, SDD 02 §6): an agent node with an output outside the change's state,
     `.harness/changes/<change-id>/`, and the register's rendering `docs/specs/<change-id>/conformance.md`."""
     state = f".harness/changes/{plan['changeId']}/"
     register = f"docs/specs/{plan['changeId']}/conformance.md"
-    return node["kind"] != "human-gate" and any(not o.startswith(state) and o != register for o in node["outputs"])
+    return node["kind"] != "human-gate" and any(not _in_state(o, state) and o != register for o in node["outputs"])
 
 
 def _find_cycle(nodes: Sequence[Mapping[str, Any]]) -> list[str] | None:
+    """Upstream's depth-first search, with an explicit stack so a deep plan cannot exhaust Python's."""
     deps = {n["id"]: n.get("dependsOn", []) for n in nodes}
     state: dict[str, str] = {}
-    stack: list[str] = []
-
-    def visit(node_id: str) -> list[str] | None:
-        if state.get(node_id) == "done" or node_id not in deps:
-            return None
-        if state.get(node_id) == "visiting":
-            return [*stack[stack.index(node_id) :], node_id]
-        state[node_id] = "visiting"
-        stack.append(node_id)
-        for dep in deps[node_id]:
-            found = visit(dep)
-            if found:
-                return found
-        stack.pop()
-        state[node_id] = "done"
-        return None
-
     for n in nodes:
-        found = visit(n["id"])
-        if found:
-            return found
+        if state.get(n["id"]) == "done":
+            continue
+        state[n["id"]] = "visiting"
+        stack: list[str] = [n["id"]]
+        pending = [iter(deps[n["id"]])]
+        while pending:
+            dep = next(pending[-1], None)
+            if dep is None:
+                state[stack.pop()] = "done"
+                pending.pop()
+            elif state.get(dep) == "visiting":
+                return [*stack[stack.index(dep) :], dep]
+            elif dep in deps and state.get(dep) != "done":
+                state[dep] = "visiting"
+                stack.append(dep)
+                pending.append(iter(deps[dep]))
     return None
 
 
-def _reaches(deps: Mapping[str, Sequence[str]], start: str, hit: Any) -> bool:
+def _reaches(deps: Mapping[str, Sequence[str]], start: str, hit: Callable[[str], bool]) -> bool:
     """True when a node `start` depends on, directly or transitively, satisfies `hit` (the plan has no cycle)."""
     seen: set[str] = set()
     todo = list(deps.get(start, []))
@@ -117,12 +120,12 @@ def validate_plan(
         if agents is not None and node["kind"] != "human-gate" and agent and agent not in agents:
             issues.append(Issue("unknown-agent", f"/nodes/{i}/agent", f"{node['id']} names unknown agent {agent}"))
 
-    # carried D-48 (SDD 02 §6): in a three-level plan every writer node works in its node branch's worktree
+    # carried D-48 (SH-ADR-0018, SDD 02 §6): in a three-level plan every writer node works in its node branch's worktree
     if plan.get("branching") == "three-level":
         state = f".harness/changes/{plan['changeId']}/"
         for i, node in enumerate(nodes):
             if is_writer_node(plan, node) and node.get("isolation") != "worktree":
-                outside = next(o for o in node["outputs"] if not o.startswith(state))
+                outside = next(o for o in node["outputs"] if not _in_state(o, state))
                 message = (
                     f"{node['id']} writes {outside}, outside the change's state: "
                     "a writer node of a three-level plan has isolation worktree"
