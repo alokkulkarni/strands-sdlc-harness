@@ -183,7 +183,9 @@ describe("linking and the outputs built on the graph", () => {
         "c.ts",
         `${"class A {}\n".repeat(20_000)}${"class B extends A {}\n".repeat(20_000)}`,
       );
-      const r = await fast(() => extract(dir), 5000, { retry: false });
+      // 15 s, not sdlc-harness's 5 s (owner, #12): one timed run under coverage takes 3.2 s on an M-series Mac and
+      // 5.7-9.3 s on GitHub's ubuntu-24.04 runner; a quadratic link would still take minutes.
+      const r = await fast(() => extract(dir), 15_000, { retry: false });
       expect(r.counts.edges).toBeLessThan(200_000);
     },
   );
