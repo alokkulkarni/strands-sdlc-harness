@@ -17,6 +17,10 @@ const LIMIT_MS = 1000;
 const T = 20_000;
 /** Cases that time one ~1 MB parse several times (a retry, or growth's fastest-of-five) need more headroom. */
 const T_HEAVY = 60_000;
+/** GitHub's ubuntu-24.04 runner times these cases 2-3x slower than an M-series Mac, so in CI each limit is tripled
+ * (owner, after #13; D-47). A quadratic scan, tens of seconds to minutes, still fails. Locally the limits are as
+ * carried. */
+const SLOWER = process.env.CI ? 3 : 1;
 
 /** One timed run of f. */
 async function timed<R>(f: () => R | Promise<R>): Promise<{ ms: number; r: R }> {
@@ -35,11 +39,12 @@ async function fast<R>(
   limit = LIMIT_MS,
   { retry = true }: { retry?: boolean } = {},
 ): Promise<R> {
+  const max = limit * SLOWER;
   const first = await timed(f);
   let ms = first.ms;
   const r = first.r;
-  for (let i = 1; retry && i < 3 && ms >= limit; i++) ms = Math.min(ms, (await timed(f)).ms);
-  expect(ms, `took ${Math.round(ms)} ms`).toBeLessThan(limit);
+  for (let i = 1; retry && i < 3 && ms >= max; i++) ms = Math.min(ms, (await timed(f)).ms);
+  expect(ms, `took ${Math.round(ms)} ms`).toBeLessThan(max);
   return r;
 }
 
@@ -183,9 +188,9 @@ describe("linking and the outputs built on the graph", () => {
         "c.ts",
         `${"class A {}\n".repeat(20_000)}${"class B extends A {}\n".repeat(20_000)}`,
       );
-      // 15 s, not sdlc-harness's 5 s (owner, #12): one timed run under coverage takes 3.2 s on an M-series Mac and
+      // sdlc-harness's 5 s, so 15 s in CI (D-47): one timed run under coverage takes 3.2 s on an M-series Mac and
       // 5.7-9.3 s on GitHub's ubuntu-24.04 runner; a quadratic link would still take minutes.
-      const r = await fast(() => extract(dir), 15_000, { retry: false });
+      const r = await fast(() => extract(dir), 5000, { retry: false });
       expect(r.counts.edges).toBeLessThan(200_000);
     },
   );
