@@ -13,14 +13,13 @@ import { link, type LinkInput } from "../src/link.js";
 import { manifestName } from "../src/repo.js";
 import { put, scratch } from "./helpers.js";
 
-const LIMIT_MS = 1000;
-const T = 20_000;
-/** Cases that time one ~1 MB parse several times (a retry, or growth's fastest-of-five) need more headroom. */
-const T_HEAVY = 60_000;
-/** GitHub's ubuntu-24.04 runner times these cases 2-3x slower than an M-series Mac, so in CI each limit is tripled
- * (owner, after #13; D-47). A quadratic scan, tens of seconds to minutes, still fails. Locally the limits are as
- * carried. */
+/** GitHub's ubuntu-24.04 runner times these cases 2-3x slower than an M-series Mac, so in CI each limit and timeout
+ * is tripled (owner, D-47). A quadratic scan, tens of seconds to minutes, still fails. Locally they are as carried. */
 const SLOWER = process.env.CI ? 3 : 1;
+const LIMIT_MS = 1000;
+const T = 20_000 * SLOWER;
+/** Cases that time one ~1 MB parse several times (a retry, or growth's fastest-of-five) need more headroom. */
+const T_HEAVY = 60_000 * SLOWER;
 
 /** One timed run of f. */
 async function timed<R>(f: () => R | Promise<R>): Promise<{ ms: number; r: R }> {
@@ -178,7 +177,7 @@ describe("parsed code", () => {
 describe("linking and the outputs built on the graph", () => {
   it(
     "20k same-name functions called 20k times, 20k same-name classes extended",
-    { timeout: 60_000 },
+    { timeout: T_HEAVY },
     async () => {
       const dir = scratch({});
       put(dir, "a.ts", "export function f() {}\n".repeat(20_000));
@@ -195,7 +194,7 @@ describe("linking and the outputs built on the graph", () => {
     },
   );
 
-  it("20k clients, 20k endpoints and 5k tables read 20k times", { timeout: 60_000 }, async () => {
+  it("20k clients, 20k endpoints and 5k tables read 20k times", { timeout: T_HEAVY }, async () => {
     const dir = scratch({});
     const n = 20_000;
     put(dir, "c.ts", Array.from({ length: n }, (_, i) => `fetch("/c/${i}/{}");`).join("\n"));
@@ -211,7 +210,7 @@ describe("linking and the outputs built on the graph", () => {
     expect(deps.services.links).toEqual([]);
   });
 
-  it("2,000 modules", { timeout: 60_000 }, async () => {
+  it("2,000 modules", { timeout: T_HEAVY }, async () => {
     const dir = scratch({});
     for (let i = 0; i < 2000; i++) put(dir, `m${i}/package.json`, `{ "name": "m${i}" }\n`);
     await extract(dir);
