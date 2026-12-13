@@ -61,3 +61,18 @@ def test_an_indirect_import_through_sdlc_runtime_is_allowed(tmp_path: Path) -> N
     plant = {"sdlc_runtime/planted.py": "import strands\n", "sdlc_worker/planted.py": "import sdlc_runtime.planted\n"}
     result = lint_imports(tmp_path, plant)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("package", [p for p in PACKAGES if p != "sdlc_state"])
+@pytest.mark.parametrize("statement", ["import sdlc_state.git", "from sdlc_state.git import commit_files"])
+def test_the_state_plumbing_outside_sdlc_state_is_refused(tmp_path: Path, package: str, statement: str) -> None:
+    # D-39: only sdlc_state writes .harness/; its git plumbing (commit_files and the rest) is its own.
+    result = lint_imports(tmp_path, {f"{package}/planted.py": statement + "\n"})
+    assert result.returncode != 0, result.stdout
+    assert "Only sdlc_state writes .harness/ BROKEN" in result.stdout
+
+
+def test_the_state_library_itself_is_open_to_every_package(tmp_path: Path) -> None:
+    plant = {"sdlc_cli/planted.py": "from sdlc_state.state import allocate_change_id\n"}
+    result = lint_imports(tmp_path, plant)
+    assert result.returncode == 0, result.stdout + result.stderr

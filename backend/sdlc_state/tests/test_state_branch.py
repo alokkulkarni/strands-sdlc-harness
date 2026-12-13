@@ -11,12 +11,12 @@ import os
 import shutil
 import subprocess
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from sdlc_state.git import GitError, safe_env, safe_git
+from sdlc_state.git import GitError, commit_files, safe_env, safe_git
 from sdlc_state.state import StateBranch, StateError, allocate_change_id, ensure_state_branch, state_file, state_tip
 
 STATE = "harness-state"
@@ -100,21 +100,11 @@ def onboarded(scratch_repo: Callable[..., tuple[Path, Path | None]]) -> tuple[Pa
     return repo, origin
 
 
-@pytest.fixture
-def chdir_restored() -> Iterator[None]:
-    before = os.getcwd()
-    yield
-    os.chdir(before)
-
-
-# --- edges.test.ts ---------------------------------------------------------------------------------------------------
-
-
 def test_leaves_no_temporary_index_files_behind_whatever_the_process_cwd(
-    scratch_repo: Callable[..., tuple[Path, Path | None]], chdir_restored: None
+    scratch_repo: Callable[..., tuple[Path, Path | None]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo, _ = scratch_repo(remote=True)
-    os.chdir(repo.parent)
+    monkeypatch.chdir(repo.parent)
     ensure_state_branch(repo, STATE)
     allocate(repo)
     assert [f for f in os.listdir(repo / ".git") if f.startswith("index.harness")] == []
@@ -351,6 +341,91 @@ def test_a_write_origin_always_rejects_gives_up_after_the_attempt_limit(onboarde
     hook = origin / "hooks" / "pre-receive"
     hook.write_text("#!/bin/sh\nexit 1\n")
     hook.chmod(0o755)
-    with pytest.raises(StateError, match=f"could not write {STATE} after 8 attempts"):
+    with pytest.raises(StateError, match=f"could not write {STATE} after 8 attempts.*pre-receive hook declined"):
         allocate(repo)
     assert counter(origin) == "1"
+
+
+# --- critic review -------------------------------------------------------------------------------------------------
+
+
+def test_a_state_write_runs_no_receive_pack_set_in_the_repository_config(
+    scratch_repo: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    repo, _ = scratch_repo(remote=True)
+    marker = repo.parent / "pack-ran"
+    git(repo, "config", "remote.origin.receivepack", f'touch "{marker}"; git-receive-pack')
+    assert ensure_state_branch(repo, STATE) == StateBranch(created=True, pushed=True)
+    assert allocate(repo) == "CHG-0001"
+    assert not marker.exists()
+    git(repo, "push", "-q", "origin", "main:control")  # positive control: plain git runs it
+    assert marker.exists()
+
+
+def test_an_inherited_git_dir_does_not_send_a_write_to_another_repository(
+    scratch_repo: Callable[..., tuple[Path, Path | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = scratch_repo()
+    other, _ = scratch_repo()
+    ensure_state_branch(repo, STATE)
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    assert allocate(repo) == "CHG-0001"
+    monkeypatch.delenv("GIT_DIR")
+    assert git(repo, "show", f"{STATE}:ids/next-change-id") == "2"
+    assert git(other, "branch", "--list", STATE) == ""
+
+
+@pytest.mark.parametrize("where", ["relative", "subfolder"])
+def test_writes_work_from_a_relative_path_or_a_subfolder(
+    scratch_repo: Callable[..., tuple[Path, Path | None]], monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    repo, _ = scratch_repo()
+    (repo / "sub").mkdir()
+    monkeypatch.chdir(repo.parent)
+    cwd = Path("repo") if where == "relative" else repo / "sub"
+    ensure_state_branch(cwd, STATE)
+    assert allocate(cwd) == "CHG-0001"
+    assert [f for f in os.listdir(repo / ".git") if f.startswith("index.harness")] == []
+
+
+def test_a_failed_commit_leaves_no_temporary_index_behind(
+    scratch_repo: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    repo, _ = scratch_repo()
+    with pytest.raises(GitError):
+        commit_files(repo, {"a.txt": "a"}, "m", parent="0" * 40)
+    assert [f for f in os.listdir(repo / ".git") if f.startswith("index.harness")] == []
+
+
+def test_refuses_to_allocate_when_origin_has_no_state_branch(
+    scratch_repo: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    repo, _ = scratch_repo(remote=True)
+    with pytest.raises(StateError, match="run sdlc init"):
+        allocate(repo)
+
+
+def test_a_lost_local_compare_and_swap_is_retried(scratch_repo: Callable[..., tuple[Path, Path | None]]) -> None:
+    repo, _ = scratch_repo()
+    ensure_state_branch(repo, STATE)
+    raced = False
+
+    def another_writer_first() -> None:
+        nonlocal raced
+        if not raced:
+            raced = True
+            allocate(repo)
+
+    assert allocate(repo, before_push=another_writer_first) == "CHG-0002"
+    assert git(repo, "show", f"{STATE}:ids/next-change-id") == "3"
+
+
+@pytest.mark.parametrize("name", ["-x", "a*b", "a..b", ""])
+def test_a_state_branch_name_git_would_not_take_is_refused(
+    scratch_repo: Callable[..., tuple[Path, Path | None]], name: str
+) -> None:
+    repo, _ = scratch_repo()
+    with pytest.raises(StateError, match="not a valid branch name"):
+        ensure_state_branch(repo, name)
+    with pytest.raises(StateError, match="not a valid branch name"):
+        allocate_change_id(repo, state_branch=name, feature=lambda i: {"changeId": i})
