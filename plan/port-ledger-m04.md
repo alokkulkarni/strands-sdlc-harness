@@ -111,7 +111,8 @@ is absent or unreadable reports "not a positive integer" rather than git's messa
 ## core plan.test.ts (`packages/core/test/`)
 
 The plan DAG checks of carried core `plan.ts`, in `sdlc_core/plan.py` (the shared core, as upstream). All 20 cases
-are ported in `backend/sdlc_core/tests/test_plan.py`, with names that follow upstream's titles. Upstream's
+are ported in `backend/sdlc_core/tests/test_plan.py`, with names abridged from upstream's titles (the table keeps
+them whole). Upstream's
 `requiredGates(gates, node)` is `node_required_gates(gates, phase)` here, since `sdlc_core.gates.required_gates` already
 names the profile's gates (D-53).
 
@@ -137,3 +138,15 @@ names the profile's gates (D-53).
 | 224 | tells writer nodes from state-only nodes and human gates | ported |
 | 243 | a three-level plan validates with isolation worktree on its writer nodes, and not without | ported |
 | 253 | the schema takes phases[], the change pr, node branch and pr, and awaiting-merge | ported |
+
+Departures in PR 2a, for the owner to accept (both stricter):
+
+- An output under `.harness/changes/<change-id>/` with a `.` or `..` segment or a backslash is outside the change's
+  state, so its node is a writer (fails closed, rule 21); upstream tests the prefix alone. Case: "an output that climbs
+  out of the change's state is a writer's".
+- The cycle search keeps its own stack, so a deep plan (2,000 chained nodes) gives issues, not a `RecursionError`.
+  Case: "a deep dependency chain is checked without running out of stack".
+
+Kept as upstream, for the owner: the freeze node is the first node carrying `spec-freeze-approval`, of either kind, so
+an agent node that carries it satisfies the freeze rule (a person alone records the gate, which comes with gate record
+in PR 4); and the writer-isolation message names the first output outside the state, which may be the register.
