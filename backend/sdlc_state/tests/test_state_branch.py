@@ -429,3 +429,16 @@ def test_a_state_branch_name_git_would_not_take_is_refused(
         ensure_state_branch(repo, name)
     with pytest.raises(StateError, match="not a valid branch name"):
         allocate_change_id(repo, state_branch=name, feature=lambda i: {"changeId": i})
+
+
+def test_a_state_write_runs_no_hook_defined_in_the_repository_config(onboarded: tuple[Path, Path]) -> None:
+    repo, _ = onboarded
+    marker = repo.parent / "config-hook-ran"
+    for event in ("reference-transaction", "pre-push"):
+        git(repo, "config", f"hook.spy-{event}.command", f'touch "{marker}"')
+        git(repo, "config", f"hook.spy-{event}.event", event)
+    assert allocate(repo) == "CHG-0001"
+    assert safe_git(repo, ["update-ref", "refs/heads/safe", "HEAD"]) == ""
+    assert not marker.exists()
+    git(repo, "update-ref", "refs/heads/control", "HEAD")  # positive control: plain git runs a config-defined hook
+    assert marker.exists()
