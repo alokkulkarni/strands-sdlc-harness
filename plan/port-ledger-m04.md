@@ -16,7 +16,7 @@ Departures in PR 1, for the owner to accept (all stricter, renamed or deferred):
 - The change counter must be a plain positive integer (upstream's `parseInt` took `"3x"` as 3 and `"01"` as 1), and
   it is read with the safe git options, as upstream's `stateFile` reads other state files.
 - State writes (fetch, push, update-ref) run none of the repository's hooks, no fsmonitor, no alternate-refs command
-  and no pack program from its config, and drop an inherited `GIT_DIR` and its family; upstream did none of this. The
+  and no pack program from its config (config-defined hooks included), and drop an inherited `GIT_DIR` and its family; upstream did none of this. The
   person's own credential helper, SSH command and signing still apply (D-50). SDD §6.6 goes further for the worker.
 - A state branch name git would not take as a branch is refused at the library (upstream checked it at config load).
 - With origin present but without the state branch, a write says "run sdlc init" (upstream: git's fetch error).

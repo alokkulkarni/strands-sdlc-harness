@@ -17,6 +17,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 _GIT = shutil.which("git") or "git"
+# Every githooks(5) event, each turned off with hook.<event>.enabled=false: core.hooksPath does not reach hooks defined
+# in config (hook.<name>.command). Older git ignores the keys.
+_HOOK_EVENTS = (
+    "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
+    "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push", "pre-receive", "update",
+    "proc-receive", "post-receive", "post-update", "reference-transaction", "push-to-checkout", "pre-auto-gc",
+    "post-rewrite", "sendemail-validate", "fsmonitor-watchman", "p4-changelist", "p4-prepare-changelist",
+    "p4-post-changelist", "p4-pre-submit", "post-index-change",
+)  # fmt: skip
+_HOOKS_OFF = tuple(arg for event in _HOOK_EVENTS for arg in ("-c", f"hook.{event}.enabled=false"))
 # State writes (fetch, push, update-ref) run none of the repository's hooks, fsmonitor or alternate-refs command; the
 # state library's fetch and push name their pack programs (UPLOAD_PACK, RECEIVE_PACK). The person's own config
 # otherwise applies: their credential helper, SSH command and commit signing are how D-50 pushes.
@@ -24,6 +34,7 @@ _NO_HOOKS = (
     *("-c", "core.hooksPath=/dev/null"),
     *("-c", "core.fsmonitor=false"),
     *("-c", "core.alternateRefsCommand="),
+    *_HOOKS_OFF,
 )
 UPLOAD_PACK = "--upload-pack=git-upload-pack"
 RECEIVE_PACK = "--receive-pack=git-receive-pack"
@@ -102,6 +113,7 @@ SAFE_GIT = (
     *("-c", "log.showSignature=false"),
     # a fetch with an alternate object store would run this shell command; empty means for-each-ref
     *("-c", "core.alternateRefsCommand="),
+    *_HOOKS_OFF,
 )
 
 _INHERITED = re.compile(
