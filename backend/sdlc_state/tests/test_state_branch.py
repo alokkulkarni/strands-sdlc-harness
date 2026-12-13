@@ -277,6 +277,8 @@ def test_a_state_write_runs_none_of_the_repositorys_hooks(onboarded: tuple[Path,
     git(repo, "config", "core.hooksPath", str(hooks))
     assert allocate(repo) == "CHG-0001"
     assert not marker.exists()
+    git(repo, "update-ref", "refs/heads/control", "HEAD")  # positive control: plain git does run the planted hook
+    assert marker.exists()
 
 
 def test_safe_reads_never_fetch_missing_objects_lazily() -> None:
@@ -334,8 +336,12 @@ def test_ensuring_an_existing_state_branch_again_changes_nothing(onboarded: tupl
 def test_a_push_that_fails_for_another_reason_is_raised_not_retried(onboarded: tuple[Path, Path]) -> None:
     repo, origin = onboarded
     gone = origin.with_name("moved.git")
+
+    def move_origin() -> None:
+        origin.rename(gone)
+
     with pytest.raises(GitError):
-        allocate(repo, before_push=lambda: origin.rename(gone))
+        allocate(repo, before_push=move_origin)
     gone.rename(origin)
     assert counter(origin) == "1"
 

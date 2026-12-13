@@ -39,7 +39,7 @@ def git(cwd: Path | str, args: Sequence[str], *, input: str | None = None, env: 
         input=input,
         env={**os.environ, **env} if env else None,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
     )
     if done.returncode != 0:
@@ -120,7 +120,7 @@ def safe_env() -> dict[str, str]:
 def safe_git(root: Path | str, args: Sequence[str]) -> str:
     """git with SAFE_GIT and safe_env(); trimmed stdout. Raises GitError on a non-zero exit."""
     done = subprocess.run(  # noqa: S603 - an argument list, never a shell
-        [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), capture_output=True, text=True, check=False
+        [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), capture_output=True, encoding="utf-8", check=False
     )
     if done.returncode != 0:
         raise GitError(args, done.stderr)

@@ -10,9 +10,15 @@ next, status; 3 leases, complete, reopen, extend, plan md, abandon; 4 verdicts, 
 clarifications; 5 gate verify and evidence; 6 audit chain, memory audit log, run records; 7 three-level branching;
 8 `sdlc init` and `merge_request`.
 
-Departures in PR 1, all stricter or renamed: "run harness init" reads "run sdlc init"; the change counter must be
-a plain positive integer (upstream's `parseInt` took `"3x"` as 3); the counter is read with the safe git options,
-as upstream's `stateFile` reads other state files.
+Departures in PR 1, for the owner to accept (all stricter, renamed or deferred):
+
+- "run harness init" reads "run sdlc init".
+- The change counter must be a plain positive integer (upstream's `parseInt` took `"3x"` as 3 and `"01"` as 1), and
+  it is read with the safe git options, as upstream's `stateFile` reads other state files.
+- State writes (fetch, push, update-ref) run none of the repository's hooks and no fsmonitor, as SDD §6.6 has the
+  worker's git do; upstream ran them. The person's own credential helper, SSH command and signing still apply (D-50).
+- Safe reads set `GIT_NO_LAZY_FETCH=1`, as D-47 does for `code-intel`; git before 2.44 ignores it.
+- `allocateChangeId`'s `consume` (intent acceptance) is not ported: intents are M13 (carried REQ-ORC-012).
 
 ## edges.test.ts
 

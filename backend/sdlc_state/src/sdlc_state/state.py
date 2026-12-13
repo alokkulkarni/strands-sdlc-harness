@@ -169,7 +169,7 @@ def allocate_change_id(
         return Write(
             files={
                 "ids/next-change-id": f"{n + 1}\n",
-                f"features/{change}.json": f"{json.dumps(feature(change), indent=2)}\n",
+                f"features/{change}.json": f"{json.dumps(feature(change), indent=2, ensure_ascii=False)}\n",
             },
             message=f"chore(harness): allocate {change}",
             result=change,
