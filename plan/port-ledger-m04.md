@@ -1,0 +1,94 @@
+# M04 port ledger
+
+Every sdlc-harness `21adf8c` CLI test case that M04 draws on, and where it is ported here (CLAUDE.md rule 11).
+A case is **ported** (the test that carries it), **later in M04** (the PR of the M04 order in `plan/build-plan.md`
+that ports it), **later milestone** (and why), or **open** (waiting for the owner to place it). Each M04 PR adds the
+upstream files it draws on. Upstream paths are under `packages/cli/test/`; ours are under `backend/`.
+
+M04 PRs, in order: 1 git, state branch, change IDs, the `.harness/` write rule; 2 plan checks, create, validate,
+next, status; 3 leases, complete, reopen, extend, plan md, abandon; 4 verdicts, gate record, freeze, re-freeze,
+clarifications; 5 gate verify and evidence; 6 audit chain, memory audit log, run records; 7 three-level branching;
+8 `sdlc init` and `merge_request`.
+
+Departures in PR 1, all stricter or renamed: "run harness init" reads "run sdlc init"; the change counter must be
+a plain positive integer (upstream's `parseInt` took `"3x"` as 3); the counter is read with the safe git options,
+as upstream's `stateFile` reads other state files.
+
+## edges.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 12 | leaves no temporary index files behind, whatever the process cwd | ported: `sdlc_state/tests/test_state_branch.py` (init step by `ensure_state_branch`) |
+| 24 | a second clone tracks develop and harness-state from origin and writes nothing | state part ported: `test_state_branch.py`; `develop` and `written` later in M04 (PR 8) |
+| 40 | pushes an existing local harness-state once a remote is added | ported: `test_state_branch.py` |
+| 50 | allocates without a remote by compare-and-swap of the local ref | ported: `test_state_branch.py` |
+| 64 | refuses to allocate without a state branch or with a broken counter | ported: `test_state_branch.py` |
+| 89 | init rejects an invalid existing config and a first run without approvers | later in M04 (PR 8) |
+| 98 | init accepts several people per gate and refuses a malformed --approvers | later in M04 (PR 8) |
+| 114 | plan create refuses without init, and without the platform file | later in M04 (PR 2) |
+| 126 | plan create reports a git failure (unreachable origin) as refused | later in M04 (PR 2) |
+| 136 | plan create refuses an unknown base branch and a template without approvers | later in M04 (PR 2) |
+| 155 | slugs titles to at most 40 characters and never empty | later in M04 (PR 2) |
+| 163 | prints help with exit 0 and rejects unknown commands and options with exit 2 | later in M04 (PR 8, the `sdlc` command) |
+| 170 | detect copes with broken package.json files and broken links | open: `detect` is not in D-51's command list |
+
+## review.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 30 | checks approvers and templates before allocating an ID | later in M04 (PR 2) |
+| 54 | refuses an invalid squad file before allocating | later in M04 (PR 2) |
+| 64 | rolls back when the branch cannot be cut: record abandoned, branch removed | later in M04 (PR 2 with `abandonChange`, D-52) |
+| 83 | refuses hostile refs from config (three cases) | later in M04 (PR 2) |
+| 97 | refuses a --base or --integration-branch that is not a branch name | later in M04 (PR 2) |
+| 118 | brownfield DAG: every input is an output of a node it depends on | later in M04 (PR 2) |
+| 125 | brownfield DAG: B6 depends on every B5 node | later in M04 (PR 2) |
+| 133 | strips credentials from the origin URL before writing platform.yaml | later in M04 (PR 8) |
+| 149 | cuts from the up-to-date base even when another clone advanced it | later in M04 (PR 2) |
+| 159 | init works in a single-branch clone (fetches harness-state by refspec) | state part ported: `test_state_branch.py`; init output later in M04 (PR 8) |
+| 171 | --json errors are JSON with ok false and the exit code | later in M04 (PR 8, the `sdlc` command) |
+| 179 | init rejects unknown approver keys and warns on conflicting options | later in M04 (PR 8) |
+| 190 | a successful push is never retried, so no change ID is burnt | ported: `test_state_branch.py` |
+| 200 | detect does not count native android/ios folders of React Native or Flutter | open: `detect` is not in D-51's command list |
+| 212 | the retry after a rejected push is deterministic | ported: `test_state_branch.py` |
+| 230 | dist/index.js runs the CLI when it is the entry module | later in M04 (PR 8, as the `sdlc` entry point) |
+
+## plan-create.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 32 | allocates CHG-0001, cuts the feature branch from develop, writes a valid greenfield plan | later in M04 (PR 2) |
+| 98 | feature start --title is the same as plan create --title | later milestone: M06, the `feature_start` typed tool (D-51, command map) |
+| 108 | two clones allocating at the same time get different IDs | ported: `test_state_branch.py` (threads in place of `Promise.all`) |
+| 123 | refuses to start from main, by --base or by an integration branch set to main | later in M04 (PR 2) |
+| 143 | init refuses main as the integration branch | later in M04 (PR 8) |
+| 150 | cuts a fix from a release branch when asked | later in M04 (PR 2) |
+| 169 | refuses with uncommitted changes to tracked files | later in M04 (PR 2) |
+| 177 | brownfield: phase 0, B1–B7 in order with the SME review before migration nodes | later in M04 (PR 2) |
+| 241 | template cases (`it.each`) | later in M04 (PR 2) |
+| 307 | --template smoke keeps the --mode value and has a freeze | later in M04 (PR 2) |
+| 326 | rejects an unknown template and one that needs brownfield on greenfield | later in M04 (PR 2) |
+| 336 | copies the regulated profile; the regulated requester is GITHUB_ACTOR | later in M04 (PR 2) |
+| 371 | stores the request's path as the clarify node's input | later in M04 (PR 2; the `feature start` half in M06) |
+| 383 | refuses a request path that leaves the repository through a linked parent | later in M04 (PR 2) |
+| 397 | refuses a request that is not a committed file on the base | later in M04 (PR 2) |
+| 463 | brownfield plans: no branching by default (`it.each`) | later in M04 (PR 7) |
+| 481 | brownfield plans with branching (`it.each`) | later in M04 (PR 7) |
+| 506 | a greenfield plan is three-level | later in M04 (PR 7) |
+
+## base-safe.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 15 | blobsAt reads several files in one batch, leaving out missing, oversized and non-file paths | later in M04 (PR 2, with `plan status`, its first reader) |
+| 36 | an inherited GIT_DIR does not send the read to another repository | ported: `test_state_branch.py` |
+| 46 | the platform's fetch runs none of the repository's hooks | later in M04 (PR 2, with the platform read of `plan create`) |
+| 61 | without a remote the local branch is read; a missing one refuses | later in M04 (PR 2) |
+
+## governance-units.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 9 | requesterGap: names what cannot be compared, and nothing when it can | later in M04 (PR 5) |
+| 23 | regulated: jira: owners are contacts; a Jira requester is never comparable | later in M04 (PR 5) |
+| 37 | baseCommit refuses an option-like or unknown base; safeGitPaths fails when git does | later in M04 (PR 5, with `gate verify --base`) |

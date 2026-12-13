@@ -1,0 +1,123 @@
+"""git for the state library, ported from sdlc-harness `21adf8c` `packages/cli/src/git.ts` and `base.ts`.
+
+Every call passes an argument list (no shell). `commit_files` builds a commit without touching the working tree or
+the index. `safe_git` reads a repository whose config an agent or a PR may have edited (carried rule (c)): no hooks,
+fsmonitor, pager, external diff, signature programs, alternate-refs command or attribute files, and none of the
+inherited variables that would point git at another repository.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import shutil
+import subprocess
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+_GIT = shutil.which("git") or "git"
+
+
+class GitError(Exception):
+    """A git command failed; `stderr` carries git's message."""
+
+    def __init__(self, args: Sequence[str], stderr: str) -> None:
+        super().__init__(f"git {' '.join(args)}: {stderr.strip()}")
+        self.args_ = tuple(args)
+        self.stderr = stderr
+
+
+def git(cwd: Path | str, args: Sequence[str], *, input: str | None = None, env: Mapping[str, str] | None = None) -> str:
+    """Runs git in `cwd` and returns trimmed stdout; raises GitError on a non-zero exit."""
+    done = subprocess.run(  # noqa: S603 - an argument list, never a shell
+        [_GIT, *args],
+        cwd=cwd,
+        input=input,
+        env={**os.environ, **env} if env else None,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise GitError(args, done.stderr)
+    return done.stdout.strip()
+
+
+def git_ok(cwd: Path | str, args: Sequence[str]) -> bool:
+    """True when the command exits 0."""
+    try:
+        git(cwd, args)
+    except GitError:
+        return False
+    return True
+
+
+def has_remote(cwd: Path | str, remote: str = "origin") -> bool:
+    return remote in git(cwd, ["remote"]).split("\n")
+
+
+def ref_exists(cwd: Path | str, ref: str) -> bool:
+    return git_ok(cwd, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+
+
+def commit_files(cwd: Path | str, files: Mapping[str, str], message: str, parent: str | None = None) -> str:
+    """A commit of path → content on top of `parent` (or a root commit), built in a temporary index."""
+    # --git-path is relative to the repository, not to this process: resolve it against cwd.
+    index = Path(cwd, git(cwd, ["rev-parse", "--git-path", "index"]))
+    index = index.with_name(f"{index.name}.harness-{os.getpid()}-{secrets.token_hex(6)}")
+    env = {"GIT_INDEX_FILE": str(index)}
+    try:
+        git(cwd, ["read-tree", parent] if parent else ["read-tree", "--empty"], env=env)
+        for path, content in files.items():
+            blob = git(cwd, ["hash-object", "-w", "--stdin"], input=content)
+            git(cwd, ["update-index", "--add", "--cacheinfo", f"100644,{blob},{path}"], env=env)
+        tree = git(cwd, ["write-tree"], env=env)
+    finally:
+        index.unlink(missing_ok=True)
+    return git(cwd, ["commit-tree", tree, "-m", message, *(["-p", parent] if parent else [])])
+
+
+SAFE_GIT = (
+    "--no-pager",
+    "--no-optional-locks",
+    *("-c", "core.hooksPath=/dev/null"),
+    *("-c", "core.fsmonitor=false"),
+    *("-c", "core.pager=cat"),
+    *("-c", "diff.external="),
+    *("-c", "gpg.program=false"),
+    *("-c", "gpg.ssh.program=false"),
+    *("-c", "gpg.x509.program=false"),
+    *("-c", "core.attributesFile=/dev/null"),
+    *("-c", "log.showSignature=false"),
+    # a fetch with an alternate object store would run this shell command; empty means for-each-ref
+    *("-c", "core.alternateRefsCommand="),
+)
+
+_INHERITED = re.compile(
+    r"^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE"
+    r"|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|REPLACE_REF_BASE|GRAFT_FILE|SHALLOW_FILE|CONFIG"
+    r"|CONFIG_PARAMETERS|CONFIG_COUNT|CONFIG_KEY_\d+|CONFIG_VALUE_\d+|EXEC_PATH|EXTERNAL_DIFF)$"
+)
+
+
+def safe_env() -> dict[str, str]:
+    """The environment of safe reads: no system config or attributes, no replace objects, no redirecting variables."""
+    return {
+        **{k: v for k, v in os.environ.items() if not _INHERITED.match(k)},
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_ATTR_NOSYSTEM": "1",
+        "GIT_PAGER": "cat",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+
+
+def safe_git(root: Path | str, args: Sequence[str]) -> str:
+    """git with SAFE_GIT and safe_env(); trimmed stdout. Raises GitError on a non-zero exit."""
+    done = subprocess.run(  # noqa: S603 - an argument list, never a shell
+        [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), capture_output=True, text=True, check=False
+    )
+    if done.returncode != 0:
+        raise GitError(args, done.stderr)
+    return done.stdout.strip()
