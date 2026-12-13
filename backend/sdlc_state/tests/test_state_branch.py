@@ -21,6 +21,75 @@ from sdlc_state.state import StateBranch, StateError, allocate_change_id, ensure
 
 STATE = "harness-state"
 
+# Scratch repositories, as sdlc-harness `packages/cli/test/helpers.ts` builds them.
+GIT = shutil.which("git") or "git"
+IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+
+
+def git(cwd: Path | str, *args: str) -> str:
+    """Runs git in `cwd` and returns trimmed stdout (the test helper, not the library)."""
+    done = subprocess.run([GIT, *args], cwd=cwd, check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+def configure(repo: Path, name: str, email: str) -> None:
+    git(repo, "config", "user.name", name)
+    git(repo, "config", "user.email", email)
+    git(repo, "config", "commit.gpgsign", "false")
+
+
+ScratchRepo = Callable[..., tuple[Path, Path | None]]
+
+
+@pytest.fixture
+def scratch_repo(tmp_path: Path) -> Callable[..., tuple[Path, Path | None]]:
+    """A fresh repo on `main` with one commit; with `remote=True`, also a bare `origin` it is pushed to."""
+    count = 0
+
+    def make(*, remote: bool = False) -> tuple[Path, Path | None]:
+        nonlocal count
+        count += 1
+        base = tmp_path / f"scratch-{count}"
+        repo = base / "repo"
+        repo.mkdir(parents=True)
+        git(repo, "init", "-q", "-b", "main")
+        configure(repo, "Test", "test@example.invalid")
+        (repo / "README.md").write_text("# product\n")
+        git(repo, "add", "-A")
+        git(repo, *IDENTITY, "commit", "-q", "-m", "chore: initial")
+        if not remote:
+            return repo, None
+        origin = base / "origin.git"
+        git(base, "init", "-q", "--bare", "-b", "main", str(origin))
+        git(repo, "remote", "add", "origin", str(origin))
+        git(repo, "push", "-q", "-u", "origin", "main")
+        return repo, origin
+
+    return make
+
+
+@pytest.fixture
+def clone_of(tmp_path: Path) -> Callable[..., Path]:
+    """Another clone of `origin`, for concurrency tests; `single_branch` clones only that branch."""
+    count = 0
+
+    def make(origin: Path, *, single_branch: str | None = None) -> Path:
+        nonlocal count
+        count += 1
+        repo = tmp_path / f"clone-{count}" / "repo"
+        repo.parent.mkdir(parents=True)
+        extra = ["--single-branch", "-b", single_branch] if single_branch else []
+        git(repo.parent, "clone", "-q", *extra, str(origin), str(repo))
+        configure(repo, "Clone", "clone@example.invalid")
+        return repo
+
+    return make
+
+
+@pytest.fixture
+def run_git() -> Callable[..., str]:
+    return git
+
 
 def counter(git: Callable[..., str], origin: Path) -> str:
     return git(origin, "show", f"{STATE}:ids/next-change-id")
