@@ -1,7 +1,7 @@
 ---
 id: ADR-0004
 title: GitHub reviews are the approvals of record; the console mirrors them
-status: Accepted (F-001, 2026-12-11)
+status: Accepted (F-001, 2026-12-11; amended under F-003, D-48)
 date: 2026-12-11
 ---
 
@@ -25,8 +25,8 @@ single tool call for a person (Strands interrupts). Public repositories have bra
   lite rule that a PR author's "Approved" comment counts stays withdrawn, because agents author PRs as the squad App.
 - **Exception for private repositories (D-21, REQ-APR-005).** A private repository without branch protection is
   accepted in the lite and smart profiles, and the harness then enforces the gates itself, as sdlc-harness's fallback
-  did (carried REQ-GOV-008). A public repository without branch protection is refused in every profile. In harness
-  mode:
+  did (carried REQ-GOV-008). A public repository without branch protection is refused in every profile. In
+  `harness-fallback` mode (D-48):
   - Agents merge only through `merge_request`, which runs `gate_verify` first and requires approving reviews of the
     head commit by people the squad file lists as approvers, never the change's requester (carried REQ-GOV-008).
   - Deploys wait for a gate-verify job.
@@ -38,8 +38,8 @@ single tool call for a person (Strands interrupts). Public repositories have bra
 
 ## Consequences
 - On a protected repository, separation of duties is enforced by GitHub, not only by the harness.
-- On a private repository in harness mode, separation of duties still holds for agents, which can merge only
-  through `merge_request` and cannot review. Nothing stops a person with write access from merging directly on
+- On a private repository in `harness-fallback` mode, separation of duties still holds for agents, which can merge
+  only through `merge_request` and cannot review. Nothing stops a person with write access from merging directly on
   GitHub, and the evidence records the mode so reviewers see that. Teams that need GitHub's enforcement use a
   protected repository or the regulated profile.
 - Approvers work in two places (GitHub for gates, the console for tool calls in lite and regulated); the inbox joins

@@ -1,6 +1,6 @@
 ---
 title: Software design document — strands-sdlc-harness
-status: v1.1 — frozen (F-002, M03, D-46)
+status: v1.2 — frozen (F-003, M04, D-54)
 date: 2026-12-11
 requirements: docs/requirements/requirements.md, docs/requirements/carry-over.md
 ---
