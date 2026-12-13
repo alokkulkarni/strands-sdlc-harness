@@ -107,3 +107,33 @@ is absent or unreadable reports "not a positive integer" rather than git's messa
 | 9 | requesterGap: names what cannot be compared, and nothing when it can | later in M04 (PR 5) |
 | 23 | regulated: jira: owners are contacts; a Jira requester is never comparable | later in M04 (PR 5) |
 | 37 | baseCommit refuses an option-like or unknown base; safeGitPaths fails when git does | later in M04 (PR 5, with `gate verify --base`) |
+
+## core plan.test.ts (`packages/core/test/`)
+
+The plan DAG checks of carried core `plan.ts`, in `sdlc_core/plan.py` (the shared core, as upstream). All 20 cases
+are ported in `backend/sdlc_core/tests/test_plan.py`, with names that follow upstream's titles. Upstream's
+`requiredGates(gates, node)` is `node_required_gates(gates, phase)` here, since `sdlc_core.gates.required_gates` already
+names the profile's gates (D-53).
+
+| Line | Case | Status |
+|------|------|--------|
+| 18 | the example plan validates | ported |
+| 22 | detects a cycle | ported |
+| 30 | rejects an unknown agent | ported |
+| 37 | rejects a dependency on a missing node | ported |
+| 43 | rejects duplicate node IDs | ported |
+| 49 | skips the agent check when no agent list is given | ported |
+| 58 | the example plan passes the full rules | ported |
+| 62 | rejects an agent node that misses one of its agent's gates | ported |
+| 73 | filters gates by phase: citations only on brownfield nodes, characterisation-green only on B7 | ported |
+| 97 | allows extra node gates | ported |
+| 103 | rejects a human-gate node without approvers | ported |
+| 109 | rejects a phase 3+ node that does not depend on the freeze node, and what depends only on it | ported |
+| 118 | a plan without a freeze node (docs-only) has no freeze rule, even with phase 3+ nodes | ported |
+| 127 | never requires equivalence: the cutover node's author adds it as an extra gate (M12) | ported |
+| 195 | accepts a cutover with equivalence behind the parallel-run approval | ported |
+| 199 | rejects a cutover without equivalence, or not behind the parallel-run approval | ported |
+| 206 | asks nothing of a plan that is not a migration | ported |
+| 224 | tells writer nodes from state-only nodes and human gates | ported |
+| 243 | a three-level plan validates with isolation worktree on its writer nodes, and not without | ported |
+| 253 | the schema takes phases[], the change pr, node branch and pr, and awaiting-merge | ported |
