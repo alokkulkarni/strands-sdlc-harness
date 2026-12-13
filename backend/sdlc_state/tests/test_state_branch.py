@@ -341,7 +341,7 @@ def test_a_write_origin_always_rejects_gives_up_after_the_attempt_limit(onboarde
     hook = origin / "hooks" / "pre-receive"
     hook.write_text("#!/bin/sh\nexit 1\n")
     hook.chmod(0o755)
-    with pytest.raises(StateError, match=f"could not write {STATE} after 8 attempts.*pre-receive hook declined"):
+    with pytest.raises(StateError, match=f"(?s)could not write {STATE} after 8 attempts.*pre-receive hook declined"):
         allocate(repo)
     assert counter(origin) == "1"
 

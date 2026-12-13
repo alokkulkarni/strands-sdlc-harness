@@ -17,9 +17,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 _GIT = shutil.which("git") or "git"
-# State writes (fetch, push, update-ref) run none of the repository's hooks or fsmonitor. The person's own config
+# State writes (fetch, push, update-ref) run none of the repository's hooks, fsmonitor or alternate-refs command; the
+# state library's fetch and push name their pack programs (UPLOAD_PACK, RECEIVE_PACK). The person's own config
 # otherwise applies: their credential helper, SSH command and commit signing are how D-50 pushes.
-_NO_HOOKS = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+_NO_HOOKS = (
+    *("-c", "core.hooksPath=/dev/null"),
+    *("-c", "core.fsmonitor=false"),
+    *("-c", "core.alternateRefsCommand="),
+)
+UPLOAD_PACK = "--upload-pack=git-upload-pack"
+RECEIVE_PACK = "--receive-pack=git-receive-pack"
 
 
 class GitError(Exception):
@@ -37,7 +44,7 @@ def git(cwd: Path | str, args: Sequence[str], *, input: str | None = None, env: 
         [_GIT, *_NO_HOOKS, *args],
         cwd=cwd,
         input=input,
-        env={**os.environ, **env} if env else None,
+        env={**_own_env(), **(env or {})},
         capture_output=True,
         encoding="utf-8",
         check=False,
@@ -67,7 +74,7 @@ def ref_exists(cwd: Path | str, ref: str) -> bool:
 def commit_files(cwd: Path | str, files: Mapping[str, str], message: str, parent: str | None = None) -> str:
     """A commit of path → content on top of `parent` (or a root commit), built in a temporary index."""
     # --git-path is relative to the repository, not to this process: resolve it against cwd.
-    index = Path(cwd, git(cwd, ["rev-parse", "--git-path", "index"]))
+    index = Path(git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]))
     index = index.with_name(f"{index.name}.harness-{os.getpid()}-{secrets.token_hex(6)}")
     env = {"GIT_INDEX_FILE": str(index)}
     try:
@@ -104,10 +111,15 @@ _INHERITED = re.compile(
 )
 
 
+def _own_env() -> dict[str, str]:
+    """The environment without the inherited variables that would point git at another repository or index."""
+    return {k: v for k, v in os.environ.items() if not _INHERITED.match(k)}
+
+
 def safe_env() -> dict[str, str]:
     """The environment of safe reads: no system config or attributes, no replace objects, no redirecting variables."""
     return {
-        **{k: v for k, v in os.environ.items() if not _INHERITED.match(k)},
+        **_own_env(),
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_ATTR_NOSYSTEM": "1",
         "GIT_PAGER": "cat",

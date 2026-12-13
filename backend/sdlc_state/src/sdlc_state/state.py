@@ -15,7 +15,17 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from sdlc_state.git import GitError, commit_files, git, git_ok, has_remote, ref_exists, safe_git
+from sdlc_state.git import (
+    RECEIVE_PACK,
+    UPLOAD_PACK,
+    GitError,
+    commit_files,
+    git,
+    git_ok,
+    has_remote,
+    ref_exists,
+    safe_git,
+)
 
 MAX_ATTEMPTS = 8
 _REJECTED = re.compile(r"rejected|non-fast-forward|fetch first|stale info")
@@ -48,19 +58,26 @@ def _remote_ref(branch: str) -> str:
 
 def _on_origin(cwd: Path | str, branch: str) -> bool:
     """True when origin has the branch (an explicit refspec works in a single-branch clone too)."""
-    return git(cwd, ["ls-remote", "--heads", "origin", f"refs/heads/{branch}"]) != ""
+    return git(cwd, ["ls-remote", UPLOAD_PACK, "--heads", "origin", f"refs/heads/{branch}"]) != ""
 
 
 def _fetch(cwd: Path | str, branch: str) -> None:
-    git(cwd, ["fetch", "-q", "origin", f"+refs/heads/{branch}:{_remote_ref(branch)}"])
+    git(cwd, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{branch}:{_remote_ref(branch)}"])
 
 
 def _missing(branch: str) -> StateError:
     return StateError(f"state branch {branch} is missing; run sdlc init")
 
 
+def _check_branch(cwd: Path | str, name: str) -> None:
+    """Refuses a state branch name git would not take as a branch, before it reaches a refspec (fail closed)."""
+    if not name or name.startswith("-") or not git_ok(cwd, ["check-ref-format", "--branch", name]):
+        raise StateError(f"{name!r} is not a valid branch name")
+
+
 def ensure_state_branch(cwd: Path | str, state_branch: str) -> StateBranch:
     """Creates the orphan state branch with the counter at 1, locally and on origin; takes origin's when it has one."""
+    _check_branch(cwd, state_branch)
     remote = has_remote(cwd)
     remote_has = remote and _on_origin(cwd, state_branch)
     if remote_has:
@@ -68,7 +85,7 @@ def ensure_state_branch(cwd: Path | str, state_branch: str) -> StateBranch:
     local = f"refs/heads/{state_branch}"
     if ref_exists(cwd, local):
         if remote and not remote_has:
-            git(cwd, ["push", "-q", "origin", f"{local}:{local}"])
+            git(cwd, ["push", "-q", RECEIVE_PACK, "origin", f"{local}:{local}"])
             return StateBranch(created=False, pushed=True)
         return StateBranch(created=False, pushed=False)
     if remote_has:
@@ -81,19 +98,20 @@ def ensure_state_branch(cwd: Path | str, state_branch: str) -> StateBranch:
     )
     git(cwd, ["update-ref", local, commit, ""])
     if remote:
-        git(cwd, ["push", "-q", "origin", f"{local}:{local}"])
+        git(cwd, ["push", "-q", RECEIVE_PACK, "origin", f"{local}:{local}"])
     return StateBranch(created=True, pushed=remote)
 
 
-def _push_unless_rejected(cwd: Path | str, spec: str) -> bool:
-    """Pushes; False when origin rejected it because someone else wrote first. Other failures raise."""
+def _push_unless_rejected(cwd: Path | str, spec: str) -> str | None:
+    """Pushes; None when it landed, git's reason when origin rejected it (someone else may have written first).
+    Other failures raise."""
     try:
-        git(cwd, ["push", "-q", "origin", spec])
+        git(cwd, ["push", "-q", RECEIVE_PACK, "origin", spec])
     except GitError as err:
         if _REJECTED.search(err.stderr):
-            return False
+            return err.stderr.strip()
         raise
-    return True
+    return None
 
 
 def write_state[T](
@@ -104,12 +122,19 @@ def write_state[T](
 ) -> T:
     """One optimistic write: read the tip, build a commit, land it. Only a rejected push is retried, so a write that
     reached origin is never repeated. `before_push` is a test seam for forcing a race."""
+    _check_branch(cwd, state_branch)
     remote = has_remote(cwd)
     target = f"refs/heads/{state_branch}"
     tip_ref = _remote_ref(state_branch) if remote else target
+    reason = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):
         if remote:
-            _fetch(cwd, state_branch)
+            try:
+                _fetch(cwd, state_branch)
+            except GitError:
+                if not _on_origin(cwd, state_branch):
+                    raise _missing(state_branch) from None
+                raise
         if not ref_exists(cwd, tip_ref):
             raise _missing(state_branch)
         tip = git(cwd, ["rev-parse", tip_ref])
@@ -117,17 +142,17 @@ def write_state[T](
         commit = commit_files(cwd, w.files, w.message, tip)
         if before_push:
             before_push()
-        landed = (
-            _push_unless_rejected(cwd, f"{commit}:{target}")
-            if remote
-            else git_ok(cwd, ["update-ref", target, commit, tip])
-        )
-        if landed:
+        if remote:
+            rejected = _push_unless_rejected(cwd, f"{commit}:{target}")
+        else:
+            rejected = None if git_ok(cwd, ["update-ref", target, commit, tip]) else f"{target} moved"
+        if rejected is None:
             if remote:
                 git(cwd, ["update-ref", target, commit])
             return w.result
+        reason = rejected
         time.sleep((20 * attempt + random.randrange(30)) / 1000)  # noqa: S311 - jitter, not a secret
-    raise StateError(f"could not write {state_branch} after {MAX_ATTEMPTS} attempts")
+    raise StateError(f"could not write {state_branch} after {MAX_ATTEMPTS} attempts: {reason}")
 
 
 def state_tip(cwd: Path | str, state_branch: str) -> str | None:
