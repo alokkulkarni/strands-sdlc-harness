@@ -575,9 +575,10 @@ fields) and memory entries. Five measures enforce it:
   and CODEOWNERS are required on every onboarded repository (P-05, D-12), with one exception, below. The console's
   inbox reads pending reviews from GitHub with the signed-in person's token and links to them.
 - **Private repositories without branch protection** (D-21, REQ-APR-005, carried REQ-GOV-008). Public repositories
-  have branch protection and private ones may not. `sdlc init` detects which, and records the mode
-  (`branch-protection` or `harness`) in `.harness/config.yaml` and in each change's evidence. A public repository
-  without branch protection is refused in every profile (carried REQ-DST-004 as changed). In `harness` mode, private
+  have branch protection and private ones may not. `sdlc init` detects which from branch protection on the
+  integration branch (D-49), and records the mode (`github`, where branch protection enforces the gates, or
+  `harness-fallback`, D-48) in `.harness/config.yaml` and in each change's evidence. A public repository without
+  branch protection is refused in every profile (carried REQ-DST-004 as changed). In `harness-fallback` mode, private
   repositories in lite and smart only, the harness enforces the gates itself:
   - Policy denies every merge path except `merge_request`, in the shell and through MCP (§9.3,
     `deny-direct-merge`).
@@ -586,11 +587,11 @@ fields) and memory entries. Five measures enforce it:
     who is not the change's requester, and never the squad App (carried REQ-GOV-008).
   - Deploys wait for a gate-verify job.
 
-  The regulated profile refuses `harness` mode: `sdlc init` stops, and `gate_verify` fails a regulated change on such
-  a repository. Because agents still act as the squad App and people approve under their own identities, the
-  separation of duties holds. What `harness` mode loses is enforcement when someone bypasses the harness: a person
-  with write access can still merge directly on GitHub. The evidence records the mode, so a reviewer of the evidence
-  sees that.
+  The regulated profile refuses `harness-fallback` mode: `sdlc init` stops, and `gate_verify` fails a regulated change
+  on such a repository. Because agents still act as the squad App and people approve under their own identities, the
+  separation of duties holds. What `harness-fallback` mode loses is enforcement when someone bypasses the harness: a
+  person with write access can still merge directly on GitHub. The evidence records the mode, so a reviewer of the
+  evidence sees that.
 - **Agents** act as the squad's GitHub App (commits, pushes, PRs, issue comments). Approving reviews by people are
   required, by CODEOWNERS or by `merge_request`, so the App can never approve its own work, and the policy forbids
   review writes anyway.

@@ -82,6 +82,21 @@ owner can change them.
 | D-45 | A schema change that breaks existing files is an ADR and a version bump; an addition that keeps every existing file valid (a new optional field, a new enum value such as `smart`, ADR-0011) is an ADR without a bump. The model register's new binding is breaking: `governance/models.yaml` becomes version 2 (ADR-0009). | Amends REQ-STA-004 | REQ-STA-004, ADR-0009, ADR-0011, SDD §12 |
 | D-46 | Freeze record F-002 supersedes F-001 over the same files, with D-41…D-45 applied. | — | `spec-freeze.json` |
 
+## Decisions for M04 (2026-12-13; D-47…D-53)
+
+The owner's decisions on PR #12 (D-47) and answers of 2026-12-13 at the start of M04 (D-48…D-51). D-52 records how
+the author reads the frozen carried design where sdlc-harness `21adf8c` has no code to port; the owner can change it.
+
+| ID | Decision | Supersedes or excepts | Binds |
+|----|----------|-----------------------|-------|
+| D-47 | Three fixes from a security review of the carried `code-intel`, each test-first, are accepted departures from sdlc-harness `21adf8c`: graph files reached through a dangling link are refused; a `[bracketed]` SQL identifier is bounded to one line of 128 characters; git on a scanned repository runs with `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`. `model-tasks` coverage is gated at 85%, as `code-intel`'s is. The carried `adversarial.test.ts` case "20k same-name functions…" times one run against 15 s, not 5 s: it takes 5.7–9.3 s on GitHub's ubuntu-24.04 runner. | Excepts SDD §16's "copy" and D-43 | SDD §16, `mcp/` |
+| D-48 | `.harness/config.yaml` and evidence keep the carried enforcement values `github` (branch protection enforces the gates) and `harness-fallback` (the harness enforces them). SDD §10 and ADR-0004 name these modes; the carried schemas are unchanged (REQ-STA-004). | Corrects SDD §10's values | SDD §10, REQ-APR-005 |
+| D-49 | `sdlc init` picks the mode from branch protection on the integration branch alone: protected is `github`; unprotected and private is `harness-fallback` in lite and smart, and refused in regulated; unprotected and public is refused in every profile. A production environment without required reviewers is reported, and does not change the mode. | Excepts sdlc-harness's `github detect`, which also required environment reviewers | SDD §10, REQ-APR-005, ADR-0004 |
+| D-50 | Until M07, the `sdlc` command reaches GitHub with the person's own `gh` login, for `sdlc init` and the person-run commands of D-51. `sdlc_state` takes GitHub through an interface and never runs `gh` or reads a credential; tests use a fake. No credential enters a run sandbox (CLAUDE.md rule 20). From M07 the CLI is an API client (SDD §6.4) and the worker and API hold GitHub credentials (SDD §10.1). | Excepts SDD §6.4 and §10.1 until M07 | SDD §6.4, §10.1, ADR-0006, plan M04 |
+| D-51 | In M04 the state operations are `sdlc_state` functions, and the ported cases test them. The `sdlc` command exposes only person-run and read-only commands: `init`, `plan status`, `plan validate`, `plan md`, `plan reopen`, `plan abandon`, `gate verify` and `audit verify`. The agent operations become typed tools over the same functions in M06 (SDD §7). | — | SDD §7, command map, plan M04 |
+| D-52 | Where `21adf8c` has no code, M04 builds from the frozen carried design with new tests: `plan abandon` (carried SH-02 §6, sdlc-harness D-58) and run records written at claim, complete and release (carried SH-02 §2, SDD §8). A gate whose check comes from a later milestone fails `gate verify` until that check is ported (REQ-POL-006's fail-closed rule). The memory audit log is written to `.harness/audit/memory/` on the state branch with git plumbing, so the carried ignore rule for `.harness/audit/` on working trees does not apply to it. | — | SDD §8, carried SH-02 §2 and §6, plan M04 |
+| D-53 | Freeze record F-003 supersedes F-002 over the same files, with D-47…D-52 applied. | — | `spec-freeze.json` |
+
 ## Proposals from the spec author (decided at the M00 review, see D-12, D-13)
 
 | ID | Proposal | Why | Status |
