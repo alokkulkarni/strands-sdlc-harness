@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from sdlc_state.git import safe_env, safe_git
+from sdlc_state.git import GitError, safe_env, safe_git
 from sdlc_state.state import StateBranch, StateError, allocate_change_id, ensure_state_branch, state_file, state_tip
 
 STATE = "harness-state"
@@ -36,9 +36,6 @@ def configure(repo: Path, name: str, email: str) -> None:
     git(repo, "config", "user.name", name)
     git(repo, "config", "user.email", email)
     git(repo, "config", "commit.gpgsign", "false")
-
-
-ScratchRepo = Callable[..., tuple[Path, Path | None]]
 
 
 @pytest.fixture
@@ -86,17 +83,12 @@ def clone_of(tmp_path: Path) -> Callable[..., Path]:
     return make
 
 
-@pytest.fixture
-def run_git() -> Callable[..., str]:
-    return git
-
-
-def counter(git: Callable[..., str], origin: Path) -> str:
+def counter(origin: Path) -> str:
     return git(origin, "show", f"{STATE}:ids/next-change-id")
 
 
-def allocate(repo: Path, **kw: object) -> str:
-    return allocate_change_id(repo, state_branch=STATE, feature=lambda i: {"changeId": i}, **kw)  # type: ignore[arg-type]
+def allocate(repo: Path, before_push: Callable[[], None] | None = None) -> str:
+    return allocate_change_id(repo, state_branch=STATE, feature=lambda i: {"changeId": i}, before_push=before_push)
 
 
 @pytest.fixture
@@ -128,25 +120,25 @@ def test_leaves_no_temporary_index_files_behind_whatever_the_process_cwd(
     assert [f for f in os.listdir(repo / ".git") if f.startswith("index.harness")] == []
 
 
-def test_a_second_clone_tracks_harness_state_from_origin_and_writes_nothing(
-    onboarded: tuple[Path, Path], clone_of: Callable[..., Path], run_git: Callable[..., str]
+def test_a_second_clone_tracks_harness_state_from_origin(
+    onboarded: tuple[Path, Path], clone_of: Callable[..., Path]
 ) -> None:
     _, origin = onboarded
     clone = clone_of(origin)
     assert ensure_state_branch(clone, STATE) == StateBranch(created=False, pushed=False)
-    assert run_git(clone, "rev-parse", STATE) == run_git(origin, "rev-parse", STATE)
+    assert git(clone, "rev-parse", STATE) == git(origin, "rev-parse", STATE)
 
 
 def test_pushes_an_existing_local_harness_state_once_a_remote_is_added(
-    scratch_repo: Callable[..., tuple[Path, Path | None]], run_git: Callable[..., str]
+    scratch_repo: Callable[..., tuple[Path, Path | None]],
 ) -> None:
     repo, _ = scratch_repo()
     assert ensure_state_branch(repo, STATE) == StateBranch(created=True, pushed=False)
     bare = repo.parent / "late.git"
-    run_git(repo.parent, "init", "-q", "--bare", str(bare))
-    run_git(repo, "remote", "add", "origin", str(bare))
+    git(repo.parent, "init", "-q", "--bare", str(bare))
+    git(repo, "remote", "add", "origin", str(bare))
     assert ensure_state_branch(repo, STATE) == StateBranch(created=False, pushed=True)
-    assert run_git(bare, "rev-parse", STATE) == run_git(repo, "rev-parse", STATE)
+    assert git(bare, "rev-parse", STATE) == git(repo, "rev-parse", STATE)
 
 
 def test_allocates_without_a_remote_by_compare_and_swap_of_the_local_ref(
@@ -158,7 +150,7 @@ def test_allocates_without_a_remote_by_compare_and_swap_of_the_local_ref(
 
 
 def test_refuses_to_allocate_without_a_state_branch_or_with_a_broken_counter(
-    scratch_repo: Callable[..., tuple[Path, Path | None]], run_git: Callable[..., str]
+    scratch_repo: Callable[..., tuple[Path, Path | None]],
 ) -> None:
     repo, _ = scratch_repo()
     with pytest.raises(StateError, match="run sdlc init"):
@@ -174,8 +166,8 @@ def test_refuses_to_allocate_without_a_state_branch_or_with_a_broken_counter(
     blob = stdin(["hash-object", "-w", "--stdin"], "abc\n")
     ids = stdin(["mktree"], f"100644 blob {blob}\tnext-change-id\n")
     root = stdin(["mktree"], f"040000 tree {ids}\tids\n")
-    commit = run_git(repo, "commit-tree", root, "-m", "broken")
-    run_git(repo, "update-ref", f"refs/heads/{STATE}", commit)
+    commit = git(repo, "commit-tree", root, "-m", "broken")
+    git(repo, "update-ref", f"refs/heads/{STATE}", commit)
     with pytest.raises(StateError, match="not a positive integer"):
         allocate(repo)
 
@@ -184,24 +176,22 @@ def test_refuses_to_allocate_without_a_state_branch_or_with_a_broken_counter(
 
 
 def test_a_single_branch_clone_fetches_harness_state_by_refspec(
-    onboarded: tuple[Path, Path], clone_of: Callable[..., Path], run_git: Callable[..., str]
+    onboarded: tuple[Path, Path], clone_of: Callable[..., Path]
 ) -> None:
     _, origin = onboarded
     single = clone_of(origin, single_branch="main")
     assert ensure_state_branch(single, STATE) == StateBranch(created=False, pushed=False)
-    assert run_git(single, "rev-parse", STATE) == run_git(origin, "rev-parse", STATE)
+    assert git(single, "rev-parse", STATE) == git(origin, "rev-parse", STATE)
 
 
-def test_a_successful_push_is_never_retried_so_no_change_id_is_burnt(
-    onboarded: tuple[Path, Path], run_git: Callable[..., str]
-) -> None:
+def test_a_successful_push_is_never_retried_so_no_change_id_is_burnt(onboarded: tuple[Path, Path]) -> None:
     repo, origin = onboarded
     assert allocate(repo) == "CHG-0001"
-    assert counter(run_git, origin) == "2"
+    assert counter(origin) == "2"
 
 
 def test_the_retry_after_a_rejected_push_is_deterministic(
-    onboarded: tuple[Path, Path], clone_of: Callable[..., Path], run_git: Callable[..., str]
+    onboarded: tuple[Path, Path], clone_of: Callable[..., Path]
 ) -> None:
     repo, origin = onboarded
     other = clone_of(origin)
@@ -216,14 +206,14 @@ def test_the_retry_after_a_rejected_push_is_deterministic(
 
     assert allocate(repo, before_push=before_push) == "CHG-0002"
     assert raced
-    assert counter(run_git, origin) == "3"
+    assert counter(origin) == "3"
 
 
 # --- plan-create.test.ts ---------------------------------------------------------------------------------------------
 
 
 def test_two_clones_allocating_at_the_same_time_get_different_ids(
-    onboarded: tuple[Path, Path], clone_of: Callable[..., Path], run_git: Callable[..., str]
+    onboarded: tuple[Path, Path], clone_of: Callable[..., Path]
 ) -> None:
     repo, origin = onboarded
     other = clone_of(origin)
@@ -236,7 +226,7 @@ def test_two_clones_allocating_at_the_same_time_get_different_ids(
     with ThreadPoolExecutor(2) as pool:
         ids = list(pool.map(go, [repo, other]))
     assert sorted(ids) == ["CHG-0001", "CHG-0002"]
-    assert counter(run_git, origin) == "3"
+    assert counter(origin) == "3"
 
 
 # --- base-safe.test.ts -----------------------------------------------------------------------------------------------
@@ -244,14 +234,13 @@ def test_two_clones_allocating_at_the_same_time_get_different_ids(
 
 def test_an_inherited_git_dir_does_not_send_the_read_to_another_repository(
     scratch_repo: Callable[..., tuple[Path, Path | None]],
-    run_git: Callable[..., str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo, _ = scratch_repo()
     other, _ = scratch_repo()
-    run_git(other, "commit", "-q", "--allow-empty", "-m", "another history")
-    own = run_git(repo, "rev-parse", "HEAD")
-    assert run_git(other, "rev-parse", "HEAD") != own
+    git(other, "commit", "-q", "--allow-empty", "-m", "another history")
+    own = git(repo, "rev-parse", "HEAD")
+    assert git(other, "rev-parse", "HEAD") != own
     monkeypatch.setenv("GIT_DIR", str(other / ".git"))
     assert safe_git(repo, ["rev-parse", "HEAD"]) == own
 
@@ -277,9 +266,7 @@ def test_state_tip_without_a_state_branch_is_none(scratch_repo: Callable[..., tu
 # --- security review of this port: stricter than 21adf8c (listed in the PR for the owner) ---------------------------
 
 
-def test_a_state_write_runs_none_of_the_repositorys_hooks(
-    onboarded: tuple[Path, Path], run_git: Callable[..., str]
-) -> None:
+def test_a_state_write_runs_none_of_the_repositorys_hooks(onboarded: tuple[Path, Path]) -> None:
     repo, _ = onboarded
     hooks = repo.parent / "hooks"
     hooks.mkdir()
@@ -287,10 +274,77 @@ def test_a_state_write_runs_none_of_the_repositorys_hooks(
     for name in ("reference-transaction", "pre-push"):
         (hooks / name).write_text(f'#!/bin/sh\ntouch "{marker}"\n')
         (hooks / name).chmod(0o755)
-    run_git(repo, "config", "core.hooksPath", str(hooks))
+    git(repo, "config", "core.hooksPath", str(hooks))
     assert allocate(repo) == "CHG-0001"
     assert not marker.exists()
 
 
 def test_safe_reads_never_fetch_missing_objects_lazily() -> None:
     assert safe_env()["GIT_NO_LAZY_FETCH"] == "1"
+
+
+# --- validator review: the stricter counter, UTF-8 records, and the fail-closed paths -------------------------------
+
+
+def put_counter(repo: Path, text: str) -> None:
+    """Points the local state branch at a commit whose counter is `text`."""
+    parent = git(repo, "rev-parse", STATE)
+    blob = subprocess.run(
+        [GIT, "hash-object", "-w", "--stdin"], cwd=repo, input=text, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    env = {**os.environ, "GIT_INDEX_FILE": str(repo.parent / "tmp-index")}
+    subprocess.run([GIT, "read-tree", parent], cwd=repo, env=env, check=True)
+    subprocess.run(
+        [GIT, "update-index", "--add", "--cacheinfo", f"100644,{blob},ids/next-change-id"],
+        cwd=repo,
+        env=env,
+        check=True,
+    )
+    tree = subprocess.run([GIT, "write-tree"], cwd=repo, env=env, check=True, capture_output=True, text=True)
+    commit = git(repo, "commit-tree", tree.stdout.strip(), "-p", parent, "-m", "counter")
+    git(repo, "update-ref", f"refs/heads/{STATE}", commit)
+
+
+@pytest.mark.parametrize("text", ["3x\n", "01\n", "0\n", "-1\n", "\n"])
+def test_the_counter_must_be_a_plain_positive_integer(
+    scratch_repo: Callable[..., tuple[Path, Path | None]], text: str
+) -> None:
+    repo, _ = scratch_repo()
+    ensure_state_branch(repo, STATE)
+    put_counter(repo, text)
+    with pytest.raises(StateError, match="not a positive integer"):
+        allocate(repo)
+
+
+def test_a_feature_record_keeps_non_ascii_text_as_utf8(onboarded: tuple[Path, Path]) -> None:
+    repo, _ = onboarded
+    allocate_change_id(repo, state_branch=STATE, feature=lambda i: {"changeId": i, "title": "Café ☕"})
+    tip = state_tip(repo, STATE)
+    assert tip is not None
+    assert '"title": "Café ☕"' in (state_file(repo, tip, "features/CHG-0001.json") or "")
+
+
+def test_ensuring_an_existing_state_branch_again_changes_nothing(onboarded: tuple[Path, Path]) -> None:
+    repo, origin = onboarded
+    before = git(origin, "rev-parse", STATE)
+    assert ensure_state_branch(repo, STATE) == StateBranch(created=False, pushed=False)
+    assert git(origin, "rev-parse", STATE) == before
+
+
+def test_a_push_that_fails_for_another_reason_is_raised_not_retried(onboarded: tuple[Path, Path]) -> None:
+    repo, origin = onboarded
+    gone = origin.with_name("moved.git")
+    with pytest.raises(GitError):
+        allocate(repo, before_push=lambda: origin.rename(gone))
+    gone.rename(origin)
+    assert counter(origin) == "1"
+
+
+def test_a_write_origin_always_rejects_gives_up_after_the_attempt_limit(onboarded: tuple[Path, Path]) -> None:
+    repo, origin = onboarded
+    hook = origin / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    with pytest.raises(StateError, match=f"could not write {STATE} after 8 attempts"):
+        allocate(repo)
+    assert counter(origin) == "1"
