@@ -321,3 +321,12 @@ def test_repo_file_refuses_an_unset_outside_missing_linked_out_non_file_or_overs
     assert problem("adir") == "is not a file"
     assert problem("big.json", 10) == "is over 10 bytes"
     assert problem("big.json") == "ok"
+
+
+def test_a_squad_file_that_cannot_be_read_is_not_a_listed_squad(tmp_path: Path) -> None:
+    # upstream's load order: a squad without data is refused before its own problems (validator round 2, MINOR-4)
+    root = checkout(
+        tmp_path, {**files(), SQUAD_FILE: "id: [unclosed\n"}, CONFIG.format(profile="lite", governance="", medium="")
+    )
+    with pytest.raises(UsageError, match=r"squad default is not in \.harness/platform\.yaml: pick a squad it lists"):
+        load_squad(root, CATALOGUE)

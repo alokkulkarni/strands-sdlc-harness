@@ -261,3 +261,6 @@ Departures in PR 2b, for the owner to accept (renamed, stricter or deferred):
   upstream's optional chaining did.
 - Beyond upstream's cases: the rollback after a successful switch (the plan write fails) is tested, and the base's
   config without a readable profile governing its squad as regulated (upstream's loader at a commit) has its own case.
+- A squad file that parses to a scalar or a list is "not in .harness/platform.yaml" here; upstream kept the parsed
+  value and said "<file> is invalid". Both refuse before allocating; a missing, empty or unparseable file reads the
+  same as upstream.
