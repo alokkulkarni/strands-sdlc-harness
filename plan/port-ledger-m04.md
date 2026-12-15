@@ -101,7 +101,7 @@ M13 (owner, 2026-12-15). Ported cases are in `sdlc_state/tests/test_platform.py`
 |------|------|--------|
 | 39 | the sample-platform fixture passes, and each of its squads | later milestone: M13 (platform mode) |
 | 171 | squad validate reports that squad's problems, including those it shares with another squad | later milestone: M13 (across squads) |
-| 184 | refuses a squad the platform does not list, and invalid YAML | ported |
+| 184 | refuses a squad the platform does not list, and invalid YAML | partly ported: the loader's refusals (`usable_squad`, the YAML problems); `squad validate`'s exit-2 message is M13's |
 | 199 | refuses a squad path that leaves the repository | ported (single-team: "leaves .harness/", as upstream) |
 | 207 | without HARNESS_PLATFORM_REPO a root platform.yaml is not read: the single team's file is | ported (the hint is init's alone) |
 | 229 | refuses a regulated squad whose product owners or tech leads are only jira: accounts | ported |
@@ -128,6 +128,56 @@ M13 (owner, 2026-12-15). Ported cases are in `sdlc_state/tests/test_platform.py`
 | 113 | accepts the default squad harness init writes | ported: `test_platform.py` (through `load_squad`) |
 | 120 | rejects a broken squad with the path of each error | ported: `test_platform.py` (parametrized, through `load_squad`) |
 | 146–563 | squad status and approvals list | later milestone: not in D-51's command list (squads M13, approvals with gates) |
+
+## solution-arch.test.ts
+
+The cases on when `plan create` adds the solution-arch node (SDD 02 §13). The file's other cases (chain stamp,
+footprints, freeze, `plan complete`, docs render) are placed by the PRs that port those commands.
+
+| Line | Case | Status |
+|------|------|--------|
+| 68 | left out with a notice when sdlc-design is not enabled on the base; the notice names the fix | ported: `test_plan_create.py` (the text output's `notice:` line is the `sdlc` command's, PR 8) |
+| 88 | left out with a notice when drawio-architect is not in the squad's roster on the base | ported: `test_plan_create.py` |
+| 101 | decided at the base branch's tip, not in the checkout | ported: `test_plan_create.py` |
+| 116 | never added on a release branch, nor with smoke, and says nothing there | ported: `test_plan_create.py` |
+| 150 | decides from the four facts, and names the platform's squad file for a missing roster entry | ported: `test_templates.py`; the platform squad file's fix is M13's |
+| 172 | reads the change's intent when it has one, and the as-is bundle in brownfield | ported: `test_templates.py`; the intent input is M13's |
+| 471 | plan create refuses a base without `.harness/config.yaml` when the node depends on it | ported: `test_plan_create.py` |
+
+## plan-roster.test.ts
+
+`plan validate`'s roster and approver checks are PR 2c's; here, `plan create`'s halves.
+
+| Line | Case | Status |
+|------|------|--------|
+| 104 | regulated: plan create leaves the requester out of the spec freeze, and validate rejects them there | create half ported: `test_plan_create.py`; validate half later in M04 (PR 2c) |
+| 121 | regulated: a requester who is the only owner leaves no approver, and plan create refuses | ported: `test_plan_create.py` |
+| 173 | regulated: plan create refuses jira:-only product owners (the checkout's profile) | ported: `test_plan_create.py` |
+
+## gates-rereview.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 200 | the requester is a GitHub login: adds the @, compares case-insensitively, regulated refuses one that is not a login | plan create half ported: `test_plan_create.py`; "cannot approve" later in M04 (PR 4, gate record) |
+
+## init-plugins.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 480 | `sdlc init` with the plan's --mode and --template, merged through a reviewed PR (`initFlags`, `initFix`) | ported: `test_templates.py` |
+| 491 | in a platform: the squad file's roster line (`roleOf`, `rosterLineFix`) | later milestone: M13 (platform mode) |
+
+## re-drifts.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 119 | RE-1: B6 writes migration-planner's declared outputs; the brownfield spec node reads the target-spec inputs | ported: `test_templates.py` |
+
+## mcp.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 526 | repoFile refuses an unset, outside, missing, linked-out, non-file or oversized path | ported: `test_platform.py` (`repo_file` is in `platform.py` here) |
 
 ## base-safe.test.ts
 
@@ -206,3 +256,8 @@ Departures in PR 2b, for the owner to accept (renamed, stricter or deferred):
   access there), not a separate check in `plan create`.
 - The cases onboard by writing the files sdlc-harness's `harness init` wrote at `21adf8c` (a probe of its built CLI),
   since `sdlc init` is PR 8; review 83's marker file is written under the test's temporary folder.
+- A platform or squad file that is not UTF-8 is a problem ("is not UTF-8 text"), from the checkout and from a commit;
+  Node decoded it leniently. Odd `sharedTeams` and `mcpScope` shapes are reported by the schema, never raised, as
+  upstream's optional chaining did.
+- Beyond upstream's cases: the rollback after a successful switch (the plan write fails) is tested, and the base's
+  config without a readable profile governing its squad as regulated (upstream's loader at a commit) has its own case.
