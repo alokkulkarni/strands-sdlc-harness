@@ -285,3 +285,50 @@ def test_a_plan_without_a_profile_is_not_lite_under_a_regulated_base(planned: Ca
     repo = planned(profile="regulated", requester="@tl")
     with pytest.raises(RefusedError, match=r"plan\.json says profile none, but develop's config says regulated"):
         gov(repo, profile=None)
+
+
+# --- beyond upstream's cases: what governance cannot read refuses (fails closed) --------------------------------------
+
+
+def test_refuses_a_base_without_a_readable_config_and_a_record_that_is_not_json(
+    planned: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo = planned()
+    change = git(repo, "branch", "--show-current")
+    git(repo, "switch", "-q", "develop")
+    put(repo, ".harness/config.yaml", "profile: [unclosed\n")
+    commit_all(repo, "chore: a broken config (fixture)")
+    git(repo, "push", "-q", "origin", "develop")
+    git(repo, "switch", "-q", change)
+    with pytest.raises(RefusedError, match=r"\.harness/config\.yaml on develop is not valid YAML"):
+        gov(repo)
+    git(repo, "switch", "-q", "develop")
+    git(repo, "rm", "-q", ".harness/config.yaml")
+    commit_all(repo, "chore: no config (fixture)")
+    git(repo, "push", "-q", "origin", "develop")
+    git(repo, "switch", "-q", change)
+    with pytest.raises(RefusedError, match=r"\.harness/config\.yaml is not on develop: approvers are read from there"):
+        gov(repo)
+    wt = tmp_path / "state-wt"
+    git(repo, "worktree", "add", "-q", "--detach", str(wt), f"refs/remotes/origin/{STATE}")
+    put(wt, "features/CHG-0001.json", "not json")
+    git(wt, *IDENTITY, "commit", "-q", "-am", "test: an unreadable record")
+    git(wt, "push", "-q", "origin", f"HEAD:{STATE}")
+    with pytest.raises(RefusedError, match=r"cannot read CHG-0001's record on harness-state"):
+        gov(repo)
+
+
+def test_refuses_a_change_that_switches_its_own_github_checks(planned: Callable[..., Path]) -> None:
+    repo = planned()
+    # the enforcement stays the base's (harness-fallback, the default): only checks changes
+    put(
+        repo,
+        ".harness/config.yaml",
+        read(repo, ".harness/config.yaml")
+        + "github:\n  owner: acme\n  ownerType: organization\n"
+        + "  capabilities:\n    branchProtection: true\n    environmentReviewers: true\n    teams: true\n"
+        + "  enforcement: harness-fallback\n  checks: none\n",
+    )
+    commit_all(repo, "chore: no checks (fixture)")
+    with pytest.raises(RefusedError, match=r"changes github\.checks from develop"):
+        gov(repo)

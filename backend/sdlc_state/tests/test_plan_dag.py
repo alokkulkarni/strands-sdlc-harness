@@ -52,7 +52,7 @@ def plan(repo: Path) -> Any:
     return json.loads(read(repo, PLAN))
 
 
-def edit(repo: Path, change: Callable[[Any], None]) -> None:
+def edit(repo: Path, change: Callable[[Any], object]) -> None:
     p = plan(repo)
     change(p)
     put(repo, PLAN, json.dumps(p, indent=2))
@@ -75,11 +75,17 @@ def node(node_id: str, phase: str, after: str) -> dict[str, Any]:
     }
 
 
-def frozen(p: Any) -> None:
-    """Phases 0 to 2 complete and the spec frozen, as `plan complete` on the freeze node leaves them (PR 3, PR 4)."""
-    for n in p["nodes"]:
-        n["status"] = "complete"
-    p["specFreeze"] = FROZEN
+def frozen(*added: dict[str, Any]) -> Callable[[Any], None]:
+    """Phases 0 to 2 complete and the spec frozen, as `plan complete` on the freeze node leaves them (PR 3, PR 4), and
+    `added` appended, as `plan extend` adds the later phases (PR 3)."""
+
+    def change(p: Any) -> None:
+        for n in p["nodes"]:
+            n["status"] = "complete"
+        p["specFreeze"] = FROZEN
+        p["nodes"].extend(added)
+
+    return change
 
 
 # --- plan-dag.test.ts: plan validate ----------------------------------------------------------------------------------
@@ -158,7 +164,7 @@ def test_next_returns_only_nodes_whose_parents_are_complete(change: Callable[[],
 
 def test_next_never_offers_a_phase_3_node_while_spec_freeze_is_null(change: Callable[[], Path]) -> None:
     repo = change()
-    edit(repo, lambda p: (frozen(p), p["nodes"].append(node("N06-design-ux", "3", "N04-spec-freeze"))))
+    edit(repo, frozen(node("N06-design-ux", "3", "N04-spec-freeze")))
     assert plan_next(repo).nodes == ["N06-design-ux"]
     edit(repo, lambda p: p.update(specFreeze=None))
     assert plan_next(repo).nodes == []
@@ -227,14 +233,7 @@ def test_a_build_node_waits_for_every_phase_4_node_whatever_its_depends_on_says(
     # upstream's phase4Waits (its DEV-118) has no case of its own: a phase-5 node that is not a human gate waits for
     # each phase-4 node not complete
     repo = change()
-    edit(
-        repo,
-        lambda p: (
-            frozen(p),
-            p["nodes"].append(node("N06-contract", "4", "N04-spec-freeze")),
-            p["nodes"].append(node("N07-build", "5", "N04-spec-freeze")),
-        ),
-    )
+    edit(repo, frozen(node("N06-contract", "4", "N04-spec-freeze"), node("N07-build", "5", "N04-spec-freeze")))
     assert plan_next(repo).nodes == ["N06-contract"]
     edit(repo, lambda p: p["nodes"][5].update(status="complete"))
     assert plan_next(repo).nodes == ["N07-build"]
@@ -252,8 +251,15 @@ def test_a_plan_that_is_not_utf8_or_not_an_object_is_refused_as_invalid(change: 
 
 def test_another_changes_unreadable_plan_does_not_break_this_one(change: Callable[[], Path]) -> None:
     repo = change()
-    put(repo, ".harness/changes/CHG-0002/plan.json", "{")
-    (repo / ".harness/changes/CHG-0003").mkdir()
-    (repo / ".harness/changes/CHG-0003/plan.json").write_bytes(b"\xff")
-    put(repo, ".harness/changes/CHG-0004/plan.json", '["not", "a plan"]')
+    # folders read before CHG-0001's
+    put(repo, ".harness/changes/BAD-0001/plan.json", "{")
+    (repo / ".harness/changes/BAD-0002").mkdir()
+    (repo / ".harness/changes/BAD-0002/plan.json").write_bytes(b"\xff")
+    put(repo, ".harness/changes/BAD-0003/plan.json", '["not", "a plan"]')
     assert plan_status(repo).change_id == "CHG-0001"
+
+
+def test_outside_a_repository_there_is_no_active_change(tmp_path: Path) -> None:
+    put(tmp_path, ".harness/changes/CHG-0001/plan.json", "{}")
+    with pytest.raises(UsageError, match=r"no active change on this checkout"):
+        plan_status(tmp_path)
