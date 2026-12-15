@@ -481,3 +481,19 @@ def test_the_validator_nodes_outputs_include_the_conformance_register() -> None:
     assert node_outputs(plan, validator) == [f"{CHG}/conformance.json", f"{SPEC}/conformance.md"]
     assert node_outputs(plan, other) == ["docs/"]
     assert node_outputs({"changeId": "CHG-0001", "nodes": [other]}, other) == ["docs/"]
+
+
+def test_a_review_that_names_no_reviewed_commit_does_not_count(change: Callable[..., Path]) -> None:
+    """Fails closed (rule 21): gate record always names it; upstream skipped the coverage check without it."""
+    repo = change()
+    edit(repo, done("N01-clarify"), "chore: phase 0 (fixture)")
+    claim(repo, "N02-requirements", run_id="r1", catalogue=CATALOGUE)
+    put_review(repo)
+    file = f"{CHG}/verdicts/N02-requirements.critic-verdict.json"
+    v = json.loads(read(repo, file))
+    del v["reviewedCommit"]
+    put(repo, file, json.dumps(v))
+    err = refusal(lambda: complete(repo, "N02-requirements", catalogue=CATALOGUE))
+    assert str(err) == (
+        "N02-requirements cannot complete: critic-verdict: a review names the commit it reviewed (reviewedCommit)"
+    )

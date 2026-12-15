@@ -334,3 +334,15 @@ def test_read_verdict_returns_only_a_schema_valid_verdict(tmp_path: Path) -> Non
 def test_a_human_gate_is_never_checked_without_governance(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="governance is required to check N04-spec-freeze"):
         verdict_issues(ctx(tmp_path), None, FREEZE, approval("@po"), catalogue=CATALOGUE)
+
+
+def test_a_freeze_record_that_cannot_be_read_makes_a_phase_3_verdict_stale(tmp_path: Path) -> None:
+    """Fails closed (rule 21): stricter than upstream, which read a missing record as no freeze."""
+    design = {"id": "N05-design", "kind": "agent", "agent": "drawio-architect", "phase": "3"}
+    v = verdict("N05-design", "critic-verdict", review(), specFreezeHash="0" * 64)
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "outside.json").write_text("{}\n", encoding="utf-8")
+    for record in (".harness/changes/CHG-0001/missing.json", "../outside.json"):
+        a = ctx(tmp_path / "repo", spec_freeze=record)
+        assert freeze_hash(a) is None
+        assert stale_issue(a, design, v) == f"stale: the freeze record {record} cannot be read"
