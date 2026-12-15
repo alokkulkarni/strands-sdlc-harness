@@ -150,3 +150,14 @@ def test_a_superseded_number_that_is_not_a_number_is_skipped(frozen: Path) -> No
         put(repo, f"{VERDICTS}/history/N06-design.critic-verdict.{name}", "{}\n")
     r = reopen(repo, "N06-design", "fix", catalogue=CATALOGUE)
     assert r.superseded == [f"{VERDICTS}/history/N06-design.critic-verdict.superseded-3.json"]
+
+
+def test_the_superseded_verdicts_go_back_when_the_plan_cannot_be_written(frozen: Path) -> None:
+    repo = frozen
+    done(repo, "N06-design", "d")
+    edit(repo, lambda p: p["nodes"][-1]["dependsOn"].append("N07-tests"), "chore: a bad hand edit")
+    with pytest.raises(RefusedError, match="refusing to write an invalid plan"):
+        reopen(repo, "N06-design", "fix", catalogue=CATALOGUE)
+    assert (repo / f"{VERDICTS}/N06-design.critic-verdict.json").is_file()
+    assert not (repo / f"{VERDICTS}/history/N06-design.critic-verdict.superseded-1.json").exists()
+    assert node(repo, "N06-design")["status"] == "complete"
