@@ -304,10 +304,20 @@ def test_json_refuses_integers_javascript_cannot_hold_exactly(text: str) -> None
         parse_json(text)
 
 
+def _parse_seconds(keys: int, runs: int) -> float:
+    text = "".join(f"k{i}: {i}\n" for i in range(keys))
+    best = math.inf
+    for _ in range(runs):
+        started = time.perf_counter()
+        assert len(parse_yaml(text)) == keys
+        best = min(best, time.perf_counter() - started)
+    return best
+
+
 def test_yaml_checks_duplicate_keys_in_linear_time() -> None:
-    # Comparing each key with every earlier one took 69 s for 30,000 keys (critic round 2, F-9);
-    # 50,000 keys take about a second when the check is linear, and minutes when it is not.
-    text = "".join(f"k{i}: {i}\n" for i in range(50_000))
-    started = time.perf_counter()
-    assert len(parse_yaml(text)) == 50_000
-    assert time.perf_counter() - started < 10
+    # Comparing each key with every earlier one took 69 s for 30,000 keys (critic round 2, F-9). Ten times the keys
+    # take about ten times as long when the check is linear and about a hundred times when it is quadratic. The ratio,
+    # not a wall-clock limit, is what is checked, so a slow machine does not fail it (owner, 2026-12-15).
+    small = _parse_seconds(5_000, runs=3)
+    large = _parse_seconds(50_000, runs=2)
+    assert large < 20 * small, f"50,000 keys took {large:.2f} s, 5,000 took {small:.2f} s"
