@@ -67,7 +67,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["backend", "tools/ci"]
 addopts = "--import-mode=importlib"
-pythonpath = ["."]
+pythonpath = [".", "backend/sdlc_state/tests"]  # the shared init_files helper of sdlc_state's tests
 
 [tool.coverage.run]
 branch = true
