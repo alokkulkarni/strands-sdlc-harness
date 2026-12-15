@@ -25,8 +25,9 @@ Departures in PR 1, for the owner to accept (all stricter, renamed or deferred):
 - `allocateChangeId`'s `consume` (intent acceptance) is not ported: intents are M13 (carried REQ-ORC-012).
 
 Not yet carried, with the PR that carries it: upstream's 8 MiB bound on a safe read (`safeGit`'s output buffer in
-`base.ts`, not `blobsAt`'s 1 MiB a file, as this line said before PR 2c) comes with `base.ts`'s port in PR 5; commits carry the git identity until the PR whose requirement names another (REQ-STA-003); a counter file that
-is absent or unreadable reports "not a positive integer" rather than git's message. (Done in PR 2b: `plan_create`
+`base.ts`, not `blobsAt`'s 1 MiB a file, as this line said before PR 2c) comes with `base.ts`'s port in PR 5; commits
+carry the git identity until the PR whose requirement names another (REQ-STA-003); a counter file that is absent,
+unreadable or not UTF-8 reports "not a positive integer" rather than git's message. (Done in PR 2b: `plan_create`
 checks the feature record against `sdlc_core`'s feature model before it allocates, REQ-STA-001.)
 
 ## edges.test.ts
@@ -195,8 +196,8 @@ footprints, freeze, `plan complete`, docs render) are placed by the PRs that por
 |------|------|--------|
 | 15 | blobsAt reads several files in one batch, leaving out missing, oversized and non-file paths | later milestone: with `stateRecords`, its first caller (`feature start`, M06, or squads, M13) (owner, 2026-12-15) |
 | 36 | an inherited GIT_DIR does not send the read to another repository | ported: `test_state_branch.py` |
-| 46 | the platform's fetch runs none of the repository's hooks | later milestone: with `branchCommit`, whose only caller is `governedPlatform` (`feature start`, M06, or platform mode, M13); PR 2c's governance reads with `baseRef`, not `branchCommit` |
-| 61 | without a remote the local branch is read; a missing one refuses | later milestone: with `branchCommit` (as 46); `baseRef`'s own no-remote and missing-branch cases are governance 51 and 273 |
+| 46 | the platform's fetch runs none of the repository's hooks | ported on `base_ref`, the reader PR 2c's governance uses (upstream's `baseRef`; `branchCommit` itself comes with its callers, `governedPlatform` and `spend.ts`): `test_governance_anchors.py` |
+| 61 | without a remote the local branch is read; a missing one refuses | ported on `base_ref` (as 46): `test_governance_anchors.py` |
 
 ## governance-units.test.ts
 
@@ -231,6 +232,10 @@ with the commands.
 | 378 | refuses a change whose plan.json alone claims another profile | governance half ported; gate record later in M04 (PR 4) |
 | 388 | refuses a change that switches its own github.enforcement | governance half ported; gate record later in M04 (PR 4) |
 | 410 | a plan.json without a profile is not lite: the requester still cannot approve under a regulated base | governance half ported; gate record later in M04 (PR 4) |
+
+Beyond upstream's cases (added from the PR 2c reviews): a base config that is missing, not YAML or not UTF-8, and a
+state record that is not JSON or not UTF-8, refuse; a change that switches its own github.checks refuses; a key the
+base sets to null and the change leaves out is a change, as upstream's JSON comparison found.
 
 ## plan-dag.test.ts
 
@@ -301,6 +306,16 @@ skipped; outside a repository there is no active change.
 | 237 | refuses a plan whose changeId does not match its directory, or that is invalid | ported |
 | 247 | a failed commit leaves the plan as it was | later in M04 (PR 3) |
 | 256 | blocked and complete nodes are never offered or claimable | next half ported; claim later in M04 (PR 3) |
+
+## Other files' cases of the functions PR 2c ports
+
+| File:line | Case | Status |
+|-----------|------|--------|
+| feature-jira 324 | passes as created, and rejects an agent outside squad accounts' roster | later milestone: M13 (platform mode, `rosterLineFix`) |
+| feature-jira 799 | plan validate fails a regulated plan whose requester is a Jira account while its approvers are GitHub logins | later in M04 (PR 5, with `requesterGap`) |
+| lease-expired 40 | plan next names it with the run whose lease expired; claim takes it over | later in M04 (PR 3) |
+| lease-expired 130 | nextNodes takes the clock: ready from the moment the lease ends, not before | later in M04 (PR 3) |
+| branches 205 | plan validate rejects a three-level writer node without isolation worktree | later in M04 (PR 7) |
 
 ## core plan.test.ts (`packages/core/test/`)
 
@@ -377,7 +392,7 @@ Departures in PR 2c, for the owner to accept (renamed, stricter or deferred):
   and `sdlc plan status` print them in PR 8 (D-51). `plan next` is a library function only, as D-51 lists no
   `sdlc plan next`.
 - The active change is the plan whose branch is the current branch, or `--change`. Not carried yet: a node worktree's
-  `<branch>--<suffix>`, a linked worktree's main checkout and the views of a merged change on its base (D-56), all
+  `<branch>--<suffix>`, a linked worktree's main checkout and the views of a merged change on its base (carried D-56), all
   PR 7; a run's HARNESS_CHANGE_ID (M06) (owner, 2026-12-15).
 - `next` and `status` read plan.json as it is. A lease that expired makes a node ready in PR 3; a node a verdict or a
   re-freeze reopened reads as pending in PR 4; phase waits are PR 7's (owner, 2026-12-15).
@@ -385,14 +400,17 @@ Departures in PR 2c, for the owner to accept (renamed, stricter or deferred):
   verify's exception for GITHUB_BASE_REF (with release verify), cross-squad approvers (M13), `reverseEngineering`
   (M11) and the squad's monthly budget (M13).
 - `requesterGap` stays in PR 5 (owner, 2026-12-15), so until then a regulated plan that lists a team or an email as
-  an approver of spec-freeze-approval or pr-approval passes `plan validate`, where upstream reports that approver ≠
-  requester cannot be checked. The gate still passes only by a GitHub review by a listed login (gate record, PR 4).
+  an approver of spec-freeze-approval or pr-approval, or whose requester is a `jira:` account, passes
+  `plan validate`, where upstream reports that approver ≠ requester cannot be checked. The gate still passes only by a GitHub review by a listed login (gate record, PR 4).
 - The approver how-to drops upstream's clauses for cross-squad-approval and prod-release-approval: those gates have
   no modelled owners here, so the message never names them. Messages cite "(carried D-35)", "(carried owner decision
   59)" and "(carried SDD 10 §5)".
 - Stricter: plan.json is read with `sdlc_core`'s JSON loader, so a file that is not UTF-8, or has duplicate keys or
-  `NaN`, is "invalid: not JSON" (Node decoded it leniently and kept the last duplicate). `switch_hint` checks the
-  state branch's name before it reads, and gives the plain hint on any failure, as upstream.
+  `NaN`, is "invalid: not JSON" (Node decoded it leniently and kept the last duplicate). A state file that is not
+  UTF-8 reads as absent (so governance refuses "cannot read …'s record"), and a checkout config that is not UTF-8 is
+  "invalid". `switch_hint` checks the state branch's name before it reads, and gives the plain hint on any failure, as
+  upstream. Without a remote, `base_ref` refuses a local branch that does not exist (base-safe 61's rule, which
+  upstream's `baseRef` left to the read that followed it).
 - `plan_create`'s `same_login` and `platform`'s `is_login` are shared, not copied, and the tests' scratch repository
   moved to `tests/scratch.py`.
 
