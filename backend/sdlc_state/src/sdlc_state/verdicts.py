@@ -19,6 +19,7 @@ from sdlc_core.schemas import validate_schema
 
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.governance import Governance, gate_approvers
+from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_create import same_login
 from sdlc_state.plan_dag import CHANGES, ActivePlan
 
@@ -69,7 +70,7 @@ def is_attestation_gate(node: Mapping[str, Any] | None, gate: str, catalogue: Ca
 def freeze_hash(a: ActivePlan) -> str | None:
     """SHA-256 of the change's freeze record, when there is one."""
     path = a.plan.get("specFreeze")
-    if not isinstance(path, str) or not path:
+    if not isinstance(path, str) or not path or not in_repo(a.root, path):
         return None
     try:
         return hashlib.sha256((a.root / path).read_bytes()).hexdigest()
@@ -78,9 +79,15 @@ def freeze_hash(a: ActivePlan) -> str | None:
 
 
 def stale_issue(a: ActivePlan, node: Mapping[str, Any] | None, v: Mapping[str, Any]) -> str | None:
-    """A phase 3+ verdict must be recorded against the current freeze (carried SDD 02 §5, §7)."""
+    """A phase 3+ verdict must be recorded against the current freeze (carried SDD 02 §5, §7). A freeze record the plan
+    names but the checkout cannot read makes it stale (fails closed)."""
+    record = a.plan.get("specFreeze")
+    if not node or node.get("phase") not in tuple("345678") or not record:
+        return None
     current = freeze_hash(a)
-    if not node or node.get("phase") not in tuple("345678") or not current or v.get("specFreezeHash") == current:
+    if current is None:
+        return f"stale: the freeze record {record} cannot be read"
+    if v.get("specFreezeHash") == current:
         return None
     return f"stale: recorded against {'an earlier freeze' if v.get('specFreezeHash') else 'no freeze'}"
 

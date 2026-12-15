@@ -127,9 +127,14 @@ def coverage_problems(a: ActivePlan, node: Mapping[str, Any]) -> list[GateProble
     for gate in node["gates"]:
         file = verdict_path(a.change_id, node["id"], gate)
         v = read_verdict(a.root, file)
-        if not v or not v.get("reviewedCommit") or v["verdict"] != "pass":
+        if not v or v["verdict"] != "pass":
             continue
-        commit = v["reviewedCommit"]
+        commit = v.get("reviewedCommit")
+        if not commit:
+            # gate record always names it: a review without it covers nothing (fails closed)
+            if v["reviewer"]["kind"] == "agent":
+                out.append(GateProblem(gate, "invalid", "a review names the commit it reviewed (reviewedCommit)", file))
+            continue
         if not git_ok(a.root, ["merge-base", "--is-ancestor", commit, "HEAD"]):
             detail = (
                 f"the verdict's commit {commit[:7]} is not in this branch: merge the node's branch with git merge "
