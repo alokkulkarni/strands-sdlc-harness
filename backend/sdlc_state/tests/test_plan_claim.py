@@ -481,3 +481,23 @@ def test_the_plan_write_refuses_a_hand_edited_plan_that_breaks_a_rule(change: Ca
 
 def test_a_lease_without_lease_minutes_is_15_minutes() -> None:
     assert LEASE_MINUTES == 15
+
+
+def test_a_lease_that_cannot_be_read_is_no_live_lease() -> None:
+    # beyond upstream's cases (fails closed): a leaseUntil that is no time, or no string, holds nothing; a time without
+    # a zone is read as UTC
+    def running(until: object) -> dict[str, Any]:
+        return {
+            "id": "N01-clarify",
+            "phase": "0",
+            "kind": "agent",
+            "status": "running",
+            "dependsOn": [],
+            "gates": [],
+            "claim": {"runId": "r1", "executor": "claude-code", "leaseUntil": until},
+        }
+
+    now = datetime(2026, 1, 1, 10, tzinfo=UTC)
+    for until in ("soon", 42):
+        assert [n["id"] for n in next_nodes({"specFreeze": None, "nodes": [running(until)]}, now)] == ["N01-clarify"]
+    assert next_nodes({"specFreeze": None, "nodes": [running("2026-01-01T10:00:01")]}, now) == []

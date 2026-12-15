@@ -1,0 +1,243 @@
+"""Claim, heartbeat and release (REQ-ORC-004, REQ-ORC-005; carried SDD 02 §3, SDD §6.1).
+
+Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`claim`, `claimRefusal`, `claimInPlan`, `heartbeat`,
+`release`, `leaseOption`, `outputDirs`) and `slots.ts` (`LEASE_MINUTES`, the renewal rules). The lease is the plan's
+claim (SDD §6.1). Not carried here (owner, 2026-12-15): the lease on harness-state and the squad's role slots (squads,
+M13), overlap footprints and the budget refusal (M13), Host mode for the delivery node (M10), a node of another
+repository (M16), and the cut of a writer node's branches and worktree (PR 7). The worker calls these from M07; the
+run records of release and of a claim after an expired lease come in PR 6 (D-52).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from sdlc_state.catalogue import Catalogue
+from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.plan_create import load_config
+from sdlc_state.plan_dag import (
+    ActivePlan,
+    active_plan,
+    instant,
+    iso,
+    live_until,
+    next_nodes,
+    phase4_waits,
+)
+from sdlc_state.plan_write import Change, by_id, write_plan
+from sdlc_state.platform import mapping
+
+LEASE_MINUTES = 15
+_GLOB = re.compile(r"[*?]")
+
+
+def lease_minutes(root: Path) -> int:
+    """The longest lease the repository allows: `plan.leaseMinutes` in `.harness/config.yaml` (default 60)."""
+    value = mapping(load_config(root).get("plan")).get("leaseMinutes", 60)
+    return value if isinstance(value, int) else 60
+
+
+def lease_option(root: Path | str, value: str | None) -> int | None:
+    """A lease of `value` minutes: whole minutes from 1 to the repository's `plan.leaseMinutes`, so a run that waits
+    long on a subagent or a person keeps its node; None when not given (LEASE_MINUTES)."""
+    if value is None:
+        return None
+    bound = lease_minutes(Path(root))
+    if not re.fullmatch(r"[1-9][0-9]*", value) or int(value) > bound:
+        raise UsageError(
+            f"--lease takes whole minutes from 1 to {bound} (plan.leaseMinutes in .harness/config.yaml), not {value}"
+        )
+    return int(value)
+
+
+def _minutes(root: Path, given: int | None) -> int:
+    chosen = lease_option(root, None if given is None else str(given))
+    return LEASE_MINUTES if chosen is None else chosen
+
+
+def _run_id(at: datetime) -> str:
+    """`run-` and the time in milliseconds in base 36, as upstream's generated run IDs."""
+    n, digits = int(at.timestamp() * 1000), ""
+    while n:
+        n, r = divmod(n, 36)
+        digits = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + digits
+    return f"run-{digits or '0'}"
+
+
+def claim_refusal(
+    a: ActivePlan, node_id: str, *, run_id: str, executor: str | None, now: datetime
+) -> RefusedError | None:
+    """Why `node_id` may not be claimed by `run_id`, if so: a human gate, a pinned executor, held by another run, not
+    ready, or a build node waiting for phase 4. Asked before the write and again under it, for a claim that raced."""
+    node = by_id(a.plan, node_id)
+    if node["kind"] == "human-gate":
+        return RefusedError(f"{node_id} is a human gate; it completes from a recorded approval, not a claim")
+    pinned = node.get("executor") if node.get("executor") not in (None, "any") else None
+    if pinned and executor and executor != pinned:
+        return RefusedError(f"{node_id} is pinned to {pinned}")
+    claim = node.get("claim") or {}
+    live = node["status"] == "running" and live_until(node, now)
+    if live and claim.get("runId") != run_id:
+        return RefusedError(f"{node_id} is held by {claim.get('runId')} until {claim.get('leaseUntil')}")
+    stale = node["status"] == "running" and not live
+    done = {n["id"] for n in a.plan["nodes"] if n["status"] == "complete"}
+    parents_done = all(d in done for d in node.get("dependsOn") or [])
+    waits = [] if live else phase4_waits(a.plan, node)
+    waits_only = node["status"] in ("pending", "ready") and parents_done and bool(waits)
+    if node["status"] == "complete":
+        return RefusedError(
+            f"{node_id} is already complete: there is nothing to claim (plan next lists the nodes ready to claim)"
+        )
+    if not live and not stale and not waits_only and node_id not in {n["id"] for n in next_nodes(a.plan, now)}:
+        return RefusedError(f"{node_id} is not ready (status {node['status']}; its parents must be complete)")
+    if waits:
+        held = ", ".join(f"{n['id']} is {n['status']}" for n in waits)
+        return RefusedError(
+            f"{node_id} waits for every phase 4 node to complete (carried DEV-118): {held}; complete them (or "
+            "release a stale claim and dispatch again) before claiming a build node, so their merges stay out of "
+            "its carried D-32 window"
+        )
+    return None
+
+
+def _in_repo(root: Path, path: str) -> bool:
+    top = root.resolve()
+    return (top / path).resolve().is_relative_to(top) and (top / path).resolve() != top
+
+
+def literal_dir(output: str) -> str:
+    """The directory an output names: its own for `dir/`, its parent for a file, and for a glob the literal segments
+    before the first pattern; "" when there is none."""
+    if output.endswith("/") and not _GLOB.search(output):
+        return output
+    segments = output.split("/")
+    at = next((i for i, s in enumerate(segments) if _GLOB.search(s)), -1)
+    kept = segments[:-1] if at < 0 else segments[:at]
+    return f"{'/'.join(kept)}/" if kept else ""
+
+
+def _output_dirs(root: Path, outputs: list[str]) -> None:
+    """Creates the directories a node's outputs go in, inside the repository only (an agent's create tool may refuse a
+    missing parent)."""
+    for o in outputs:
+        d = literal_dir(o)
+        if d and _in_repo(root, d):
+            (root / d).mkdir(parents=True, exist_ok=True)
+
+
+def claim(
+    root: Path | str,
+    node_id: str,
+    *,
+    catalogue: Catalogue,
+    change: str | None = None,
+    run_id: str | None = None,
+    executor: str | None = None,
+    lease_minutes: int | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
+    """Claims `node_id` for a run: running, under a lease of `lease_minutes` (default LEASE_MINUTES) in the plan's
+    claim, committed and pushed. A stale lease is taken over; the same run renews its own. A refused claim writes
+    nothing."""
+    clock = now or (lambda: datetime.now(UTC))
+    at = clock()
+    first = active_plan(root, change)
+    minutes = _minutes(first.root, lease_minutes)
+    run = run_id or _run_id(at)
+    by_id(first.plan, node_id)
+    refused = claim_refusal(first, node_id, run_id=run, executor=executor, now=at)
+    if refused:
+        raise refused
+
+    def mutate(a: ActivePlan) -> Change[dict[str, Any]]:
+        t = clock()
+        again = claim_refusal(a, node_id, run_id=run, executor=executor, now=t)  # on the plan as written
+        if again:
+            raise again
+        node = by_id(a.plan, node_id)
+        pinned = node.get("executor") if node.get("executor") not in (None, "any") else None
+        node["status"] = "running"
+        node.pop("blockedReason", None)
+        node["claim"] = {
+            "runId": run,
+            "executor": pinned or executor or "claude-code",
+            "leaseUntil": iso(t + timedelta(minutes=minutes)),
+            "claimedAt": iso(t),
+        }
+        return Change(f"chore(harness): claim {node_id} ({run})", node)
+
+    claimed = write_plan(first.root, change, mutate, catalogue=catalogue)
+    _output_dirs(first.root, claimed.get("outputs") or [])
+    return claimed
+
+
+def heartbeat(
+    root: Path | str,
+    node_id: str,
+    run_id: str,
+    *,
+    catalogue: Catalogue,
+    change: str | None = None,
+    lease_minutes: int | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> str:
+    """Renews `run_id`'s live lease on `node_id` for `lease_minutes` (default LEASE_MINUTES) and returns its end. A
+    renewal never shortens a longer lease, and writes nothing when the lease is unchanged."""
+    a = active_plan(root, change)
+    minutes = _minutes(a.root, lease_minutes)
+    at = (now or (lambda: datetime.now(UTC)))()
+    n0 = by_id(a.plan, node_id)
+
+    def holds(n: dict[str, Any]) -> bool:
+        return bool(n["status"] == "running" and (n.get("claim") or {}).get("runId") == run_id)
+
+    if not holds(n0):
+        raise RefusedError(f"{run_id} holds no lease on {node_id}: it is not running under that run")
+    if not live_until(n0, at):
+        raise RefusedError(
+            f"{run_id} holds no lease on {node_id} in {a.change_id} (it expired or was never taken): claim the node "
+            "again"
+        )
+    current = n0["claim"]["leaseUntil"]
+    wanted = at + timedelta(minutes=minutes)
+    held = instant(current)
+    if held is not None and held >= wanted:
+        return str(current)
+    until = iso(wanted)
+
+    def mutate(p: ActivePlan) -> Change[str]:
+        n = by_id(p.plan, node_id)
+        if not holds(n):
+            raise RefusedError(f"{run_id} holds no lease on {node_id}: it is not running under that run")
+        n["claim"] = {**n["claim"], "leaseUntil": until}
+        return Change(f"chore(harness): heartbeat {node_id} ({run_id})", until)
+
+    return write_plan(a.root, change, mutate, catalogue=catalogue)
+
+
+def release(
+    root: Path | str, node_id: str, run_id: str, *, catalogue: Catalogue, change: str | None = None
+) -> dict[str, Any]:
+    """A run that stopped gives its node back: pending again, its claim dropped, only when the plan runs the node
+    under that run."""
+    a = active_plan(root, change)
+
+    def runs(n: dict[str, Any]) -> bool:
+        return bool(n["status"] == "running" and (n.get("claim") or {}).get("runId") == run_id)
+
+    if not runs(by_id(a.plan, node_id)):
+        raise RefusedError(f"{node_id} is not running under {run_id}: nothing to release")
+
+    def mutate(p: ActivePlan) -> Change[dict[str, Any]]:
+        n = by_id(p.plan, node_id)
+        if not runs(n):
+            raise RefusedError(f"{node_id} is not running under {run_id}: nothing to release")
+        n["status"] = "pending"
+        n.pop("claim", None)
+        return Change(f"chore(harness): release {node_id} ({run_id})", n)
+
+    return write_plan(a.root, change, mutate, catalogue=catalogue)
