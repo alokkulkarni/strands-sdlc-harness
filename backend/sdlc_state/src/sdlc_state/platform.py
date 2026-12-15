@@ -147,7 +147,7 @@ def _at(path: str) -> str:
     return f" {_pointer(path)}" if path else ""
 
 
-def _is_login(x: object) -> bool:
+def is_login(x: object) -> bool:
     """A GitHub user's login (`@user`, the `@` optional); a team or `jira:` entry is not one."""
     return isinstance(x, str) and re.fullmatch(r"@?[A-Za-z0-9][A-Za-z0-9-]{0,38}", x) is not None
 
@@ -204,7 +204,7 @@ def load_platform(
     regulated = any(isinstance(p, str) and catalogue.is_regulated(p) for p in (profile, platform.get("profile")))
     release = mapping(mapping(platform.get("sharedTeams")).get("release"))
     approvers = release.get("approvers")
-    if regulated and isinstance(approvers, list) and not any(_is_login(a) for a in approvers):
+    if regulated and isinstance(approvers, list) and not any(is_login(a) for a in approvers):
         problem(f"{PLATFORM_FILE} sharedTeams.release.approvers: {NO_LOGIN}")
     agents = release.get("agents")
     for n, a in enumerate(agents if isinstance(agents, list) else []):
@@ -269,10 +269,10 @@ def _squad_problems(
         people = owners.get(key)
         if not isinstance(people, list) or not people:
             out.append(f"{file} gateOwners.{key}: the squad needs at least one")
-        elif regulated and not any(_is_login(p) for p in people):
+        elif regulated and not any(is_login(p) for p in people):
             out.append(f"{file} gateOwners.{key}: {NO_LOGIN}")
     smes = owners.get("smes")
-    if regulated and isinstance(smes, list) and not any(_is_login(p) for p in smes):
+    if regulated and isinstance(smes, list) and not any(is_login(p) for p in smes):
         out.append(f"{file} gateOwners.smes: {NO_LOGIN}")
     if isinstance(squad.get("platform"), str) and squad["platform"] != platform.get("id"):
         out.append(f"{file} platform: the squad belongs to {squad['platform']}, not {platform.get('id')}")

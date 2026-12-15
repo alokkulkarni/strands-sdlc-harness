@@ -12,47 +12,23 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from init_files import CONFIG, FULL, NO_SMES, PLATFORM, SQUAD, owners_yaml
+from init_files import FULL, NO_SMES
+from scratch import IDENTITY, STATE, configure, git, onboarded, put, read
 from sdlc_core.plan import validate_plan
 from sdlc_core.schemas import validate_schema
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError
 from sdlc_state.plan_create import PlanCreateOptions, PlanCreateResult, plan_create
-from sdlc_state.state import ensure_state_branch
 
 REPO = Path(__file__).resolve().parents[3]
 CATALOGUE = load_catalogue(REPO / "definitions")
 AGENTS = sorted(CATALOGUE.agents)
-STATE = "harness-state"
-GIT = shutil.which("git") or "git"
-IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
-
-
-def git(cwd: Path | str, *args: str) -> str:
-    done = subprocess.run([GIT, *args], cwd=cwd, check=True, capture_output=True, text=True)
-    return done.stdout.strip()
-
-
-def configure(repo: Path, name: str, email: str) -> None:
-    git(repo, "config", "user.name", name)
-    git(repo, "config", "user.email", email)
-    git(repo, "config", "commit.gpgsign", "false")
-
-
-def put(root: Path, path: str, text: str) -> None:
-    (root / path).parent.mkdir(parents=True, exist_ok=True)
-    (root / path).write_text(text)
-
-
-def read(root: Path, path: str) -> str:
-    return (root / path).read_text()
 
 
 @pytest.fixture
@@ -60,41 +36,10 @@ def onboard(tmp_path: Path) -> Callable[..., tuple[Path, Path | None]]:
     """A repository after `harness init` and its landing on the integration branch (`landInit`)."""
     count = 0
 
-    def make(
-        *, remote: bool = True, profile: str = "lite", owners: dict[str, list[str]] | None = None
-    ) -> tuple[Path, Path | None]:
+    def make(**options: Any) -> tuple[Path, Path | None]:
         nonlocal count
         count += 1
-        base = tmp_path / f"scratch-{count}"
-        repo = base / "repo"
-        repo.mkdir(parents=True)
-        git(repo, "init", "-q", "-b", "main")
-        configure(repo, "Test", "test@example.invalid")
-        put(repo, "README.md", "# product\n")
-        git(repo, "add", "-A")
-        git(repo, *IDENTITY, "commit", "-q", "-m", "chore: initial")
-        origin = None
-        if remote:
-            origin = base / "origin.git"
-            git(base, "init", "-q", "--bare", "-b", "main", str(origin))
-            git(repo, "remote", "add", "origin", str(origin))
-            git(repo, "push", "-q", "-u", "origin", "main")
-        git(repo, "switch", "-q", "-c", "develop")
-        regulated = profile == "regulated"
-        config = CONFIG.format(
-            profile=profile,
-            governance="  - sdlc-governance\n" if regulated else "",
-            medium="    - medium\n" if regulated else "",
-        )
-        put(repo, ".harness/config.yaml", config)
-        put(repo, ".harness/platform.yaml", PLATFORM.format(profile=profile))
-        put(repo, ".harness/squads/default.yaml", SQUAD.format(owners=owners_yaml(owners or FULL)))
-        ensure_state_branch(repo, STATE)
-        git(repo, "add", "-A")
-        git(repo, *IDENTITY, "commit", "-q", "-m", "chore: onboard sdlc-harness")
-        if remote:
-            git(repo, "push", "-q", "origin", "develop")
-        return repo, origin
+        return onboarded(tmp_path / f"scratch-{count}", **options)
 
     return make
 
