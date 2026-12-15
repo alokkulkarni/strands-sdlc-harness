@@ -158,14 +158,14 @@ footprints, freeze, `plan complete`, docs render) are placed by the PRs that por
 
 | Line | Case | Status |
 |------|------|--------|
-| 200 | the requester is a GitHub login: adds the @, compares case-insensitively, regulated refuses one that is not a login | plan create half ported: `test_plan_create.py`; "cannot approve" later in M04 (PR 4, gate record) |
+| 201 | the requester is a GitHub login: adds the @, compares case-insensitively, regulated refuses one that is not a login | plan create half ported: `test_plan_create.py`; "cannot approve" later in M04 (PR 4, gate record) |
 
 ## init-plugins.test.ts
 
 | Line | Case | Status |
 |------|------|--------|
-| 480 | `sdlc init` with the plan's --mode and --template, merged through a reviewed PR (`initFlags`, `initFix`) | ported: `test_templates.py` |
-| 491 | in a platform: the squad file's roster line (`roleOf`, `rosterLineFix`) | later milestone: M13 (platform mode) |
+| 479 | `sdlc init` with the plan's --mode and --template, merged through a reviewed PR (`initFlags`, `initFix`) | ported: `test_templates.py` |
+| 490 | in a platform: the squad file's roster line (`roleOf`, `rosterLineFix`) | later milestone: M13 (platform mode) |
 
 ## re-drifts.test.ts
 
