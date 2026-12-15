@@ -31,8 +31,9 @@ MAX_PATTERN = 200
 # The how-to when a deciding role of a regulated platform lists no GitHub login (sdlc-harness owner decision 59).
 NO_LOGIN = (
     "the regulated profile needs at least one GitHub login (@login) here: every regulated approval is a GitHub review "
-    "by a listed login, and jira: entries are contacts in Jira that approve no GitHub-reviewed gate, while teams are "
-    "not resolved, so neither counts; add the person's GitHub login (jira: entries may stay beside it)"
+    "by a listed login (carried owner decision 59), and jira: entries are contacts in Jira that approve no "
+    "GitHub-reviewed gate, while teams are not resolved, so neither counts; add the person's GitHub login (jira: "
+    "entries may stay beside it)"
 )
 
 
@@ -67,6 +68,14 @@ class PlatformSet:
     problems: list[Problem] = field(default_factory=list)
 
 
+def mapping(x: object) -> dict[str, Any]:
+    """`x` when it is a mapping, else an empty one: a file's odd shape is reported by its schema, never raised."""
+    return x if isinstance(x, dict) else {}
+
+
+NOT_UTF8 = "is not UTF-8 text"
+
+
 def _inside(base: str, path: str) -> bool:
     return path == base or path.startswith(base + os.sep)
 
@@ -88,7 +97,10 @@ def repo_file(root: Path | str, file: str, max_bytes: int = MAX_BYTES) -> Got:
         return Got(problem="is not a file")
     if os.path.getsize(real) > max_bytes:
         return Got(problem=f"is over {max_bytes} bytes")
-    return Got(text=Path(real).read_text(encoding="utf-8"))
+    try:
+        return Got(text=Path(real).read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        return Got(problem=NOT_UTF8)
 
 
 def checkout_reader(root: Path | str) -> Reader:
@@ -104,6 +116,8 @@ def commit_reader(root: Path | str, commit: str) -> Reader:
             text = safe_git(root, ["cat-file", "blob", f"{commit}:{file}"])
         except GitError:
             return Got(problem="does not exist")
+        except UnicodeDecodeError:
+            return Got(problem=NOT_UTF8)
         return Got(problem=f"is over {MAX_BYTES} bytes") if len(text) > MAX_BYTES else Got(text=text)
 
     return read
@@ -188,7 +202,7 @@ def load_platform(
     found.platform = platform
     # judged only where a profile is known: the caller's (the config beside the files) or platform.yaml's own
     regulated = any(isinstance(p, str) and catalogue.is_regulated(p) for p in (profile, platform.get("profile")))
-    release = (platform.get("sharedTeams") or {}).get("release") or {}
+    release = mapping(mapping(platform.get("sharedTeams")).get("release"))
     approvers = release.get("approvers")
     if regulated and isinstance(approvers, list) and not any(_is_login(a) for a in approvers):
         problem(f"{PLATFORM_FILE} sharedTeams.release.approvers: {NO_LOGIN}")
@@ -263,7 +277,7 @@ def _squad_problems(
     if isinstance(squad.get("platform"), str) and squad["platform"] != platform.get("id"):
         out.append(f"{file} platform: the squad belongs to {squad['platform']}, not {platform.get('id')}")
     # the squad's Atlassian scope never names a project the squad does not work in
-    scoped = ((squad.get("mcpScope") or {}).get("atlassian") or {}).get("projects")
+    scoped = mapping(mapping(squad.get("mcpScope")).get("atlassian")).get("projects")
     jira = squad.get("jira")
     projects: list[Any] = jira["projects"] if isinstance(jira, dict) and isinstance(jira.get("projects"), list) else []
     for p in scoped if isinstance(scoped, list) else []:

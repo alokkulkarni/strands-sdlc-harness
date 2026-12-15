@@ -10,11 +10,11 @@ plans, PR 7 of M04; until then every plan has one change branch), and `feature s
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import re
 import shutil
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,8 @@ from sdlc_state.platform import (
     checkout_reader,
     commit_reader,
     load_platform,
+    mapping,
+    profile_of,
     usable_squad,
 )
 from sdlc_state.refs import assert_branch_name, assert_release_prefix
@@ -123,11 +125,11 @@ def load_squad(root: Path, catalogue: Catalogue) -> Squad:
     if not found.squads:
         raise UsageError(f"{PLATFORM_FILE} lists 0 squads")
     entry = found.squads[0]
+    if entry.data is None:
+        raise UsageError(f"squad {entry.id} is not in {PLATFORM_FILE}: pick a squad it lists")
     own = list(dict.fromkeys(p.text for p in found.problems if entry.id in p.squads))
     if own:
         raise UsageError(f"{entry.file} is invalid: {'; '.join(own)}")
-    if entry.data is None:
-        raise UsageError(f"squad {entry.id} is not in {PLATFORM_FILE}")
     return Squad(entry.data["id"], found.platform["id"], GateOwners.of(entry.data["gateOwners"]))
 
 
@@ -329,9 +331,10 @@ def _solution_arch_at(
     """The solution-arch decision from the base branch's tip (SDD 02 §13): its config's plugins, and the squad's roster
     and the platform's shared teams there. Read only when the base and template allow the node; a base it cannot read
     refuses (the plan's shape depends on it)."""
-    decide: Callable[..., Any] = solution_arch_decision
-    facts = {"base": base, "release_prefix": release_prefix, "mode": o.mode, "template": o.template, "squad": squad}
-    if not decide(**facts, plugins=["sdlc-design"], agents=["drawio-architect"]).add:
+    decide = functools.partial(
+        solution_arch_decision, base=base, release_prefix=release_prefix, mode=o.mode, template=o.template, squad=squad
+    )
+    if not decide(plugins=["sdlc-design"], agents=["drawio-architect"]).add:
         return False, None
     read = commit_reader(root, base_ref)
     got = read(".harness/config.yaml")
@@ -345,12 +348,12 @@ def _solution_arch_at(
             "(merge the onboarding first)"
         )
     plugins = [str(p) for p in config["plugins"]] if isinstance(config.get("plugins"), list) else []
-    profile = config.get("profile")
-    found = load_platform(read, catalogue, where=base, profile=profile if isinstance(profile, str) else None)
+    # the base's config governs its squads: a profile it cannot read counts as regulated (fail closed)
+    found = load_platform(read, catalogue, where=base, profile=profile_of(got))
     at = usable_squad(found, squad, base)
-    shared = ((found.platform or {}).get("sharedTeams") or {}).get("release") or {}
-    agents = [a for slot in (at.get("roster") or {}).values() for a in slot.get("agents", [])]
-    decision = decide(**facts, plugins=plugins, agents=[*agents, *shared.get("agents", [])])
+    shared = mapping(mapping(mapping(found.platform).get("sharedTeams")).get("release")).get("agents")
+    roster = [a for slot in mapping(at.get("roster")).values() for a in mapping(slot).get("agents") or []]
+    decision = decide(plugins=plugins, agents=[*roster, *(shared if isinstance(shared, list) else [])])
     return decision.add, decision.notice
 
 
