@@ -156,10 +156,11 @@ def write_state[T](
     raise StateError(f"could not write {state_branch} after {MAX_ATTEMPTS} attempts: {reason}")
 
 
-def state_tip(cwd: Path | str, state_branch: str) -> str | None:
-    """The state branch's tip, fetched from origin when there is one; None when there is no state branch."""
+def state_tip(cwd: Path | str, state_branch: str, *, fetch: bool = True) -> str | None:
+    """The state branch's tip, fetched from origin when there is one (`fetch=False`: the last fetched copy); None when
+    there is no state branch."""
     remote = has_remote(cwd)
-    if remote and on_origin(cwd, state_branch):
+    if fetch and remote and on_origin(cwd, state_branch):
         fetch_branch(cwd, state_branch)
     ref = _remote_ref(state_branch) if remote else f"refs/heads/{state_branch}"
     return git(cwd, ["rev-parse", ref]) if ref_exists(cwd, ref) else None

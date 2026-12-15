@@ -137,7 +137,7 @@ def _login(x: str) -> str:
     return x if x.startswith("@") else f"@{x}"
 
 
-def _same_login(a: str, b: str) -> bool:
+def same_login(a: str, b: str) -> bool:
     """One login form for comparisons: `@name`, lower case (squad files may omit the `@`)."""
     return bool(a) and bool(b) and f"@{a.removeprefix('@').lower()}" == f"@{b.removeprefix('@').lower()}"
 
@@ -147,8 +147,8 @@ def planned_owners(owners: GateOwners, requester: str, regulated: bool) -> GateO
     if not regulated:
         return owners
     return GateOwners(
-        tuple(p for p in owners.product_owners if not _same_login(p, requester)),
-        tuple(p for p in owners.tech_leads if not _same_login(p, requester)),
+        tuple(p for p in owners.product_owners if not same_login(p, requester)),
+        tuple(p for p in owners.tech_leads if not same_login(p, requester)),
         owners.smes,
     )
 
