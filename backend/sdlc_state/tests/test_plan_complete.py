@@ -20,8 +20,8 @@ from scratch import IDENTITY, git, put, read
 from sdlc_core.schemas import validate_schema
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_claim import LEASE_MINUTES, claim
-from sdlc_state.plan_complete import complete
-from sdlc_state.plan_dag import plan_next
+from sdlc_state.plan_complete import complete, gate_problems, node_outputs
+from sdlc_state.plan_dag import ActivePlan, plan_next
 from test_plan_claim import CATALOGUE, edit, node
 from test_plan_claim import complete as done
 
@@ -420,3 +420,64 @@ def test_complete_refuses_a_verdict_whose_commit_is_not_in_the_branch(change: Ca
     assert "the verdict's commit fffffff is not in this branch" in str(
         refusal(lambda: complete(repo, "N02-requirements", catalogue=CATALOGUE))
     )
+
+
+def test_an_attestation_names_its_own_commit_and_is_not_held_to_the_outputs(change: Callable[..., Path]) -> None:
+    repo = change()
+    claim(repo, "N01-clarify", run_id="r", catalogue=CATALOGUE)
+    put_verdict(repo, "N01-clarify", "clarified", reviewedCommit=git(repo, "rev-parse", "HEAD"))
+    put(repo, f"{CHG}/clarifications.md", "## Q1. Scope?\n**Answer:** as written\n")
+    commit(repo, "docs: clarifications after the attestation", f"{CHG}/clarifications.md")
+    assert complete(repo, "N01-clarify", catalogue=CATALOGUE)["status"] == "complete"
+
+
+def test_a_node_without_outputs_in_the_repository_commits_only_its_verdicts(change: Callable[..., Path]) -> None:
+    repo = change()
+    edit(repo, lambda p: p["nodes"][0].update(outputs=["../outside/x.md"]), "chore: outputs outside (fixture)")
+    claim(repo, "N01-clarify", run_id="r", catalogue=CATALOGUE)
+    put_verdict(repo, "N01-clarify", "clarified")
+    complete(repo, "N01-clarify", catalogue=CATALOGUE)
+    assert sorted(f for f in shown(repo) if f) == [f"{CHG}/plan.json", f"{CHG}/verdicts/N01-clarify.clarified.json"]
+
+
+def test_a_phase_3_verdict_recorded_against_an_earlier_freeze_is_invalid(tmp_path: Path) -> None:
+    record = f"{CHG}/spec-freeze.json"
+    put(tmp_path, record, "{}\n")
+    design = {
+        "id": "N06-design",
+        "kind": "agent",
+        "agent": "drawio-architect",
+        "phase": "3",
+        "gates": ["critic-verdict"],
+    }
+    a = ActivePlan(
+        tmp_path, "CHG-0001", f"{CHG}/plan.json", {"changeId": "CHG-0001", "nodes": [design], "specFreeze": record}
+    )
+    v = {
+        "schemaVersion": 1,
+        "changeId": "CHG-0001",
+        "node": "N06-design",
+        "gate": "critic-verdict",
+        "verdict": "pass",
+        "reviewer": {
+            "kind": "agent",
+            "id": "critic",
+            "modelAlias": "harness/critic",
+            "session": {**AUTHOR, "agent": "critic", "agentRunId": "c1"},
+        },
+        "authors": [{**AUTHOR, "agent": "drawio-architect"}],
+        "createdAt": "2026-10-24T12:00:00Z",
+        "findings": [],
+    }
+    put(tmp_path, f"{CHG}/verdicts/N06-design.critic-verdict.json", json.dumps(v))
+    [problem] = gate_problems(a, None, design, CATALOGUE)
+    assert (problem.kind, problem.detail) == ("invalid", "invalid (stale: recorded against no freeze)")
+
+
+def test_the_validator_nodes_outputs_include_the_conformance_register() -> None:
+    validator = {"id": "N12-validate", "agent": "validator", "phase": "6", "outputs": [f"{CHG}/conformance.json"]}
+    other = {"id": "N13-docs", "agent": "okf-documenter", "phase": "8", "outputs": ["docs/"]}
+    plan = {"changeId": "CHG-0001", "nodes": [validator, other]}
+    assert node_outputs(plan, validator) == [f"{CHG}/conformance.json", f"{SPEC}/conformance.md"]
+    assert node_outputs(plan, other) == ["docs/"]
+    assert node_outputs({"changeId": "CHG-0001", "nodes": [other]}, other) == ["docs/"]

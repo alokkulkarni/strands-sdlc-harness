@@ -43,8 +43,13 @@ FREEZE = {
     "gates": ["spec-freeze-approval"],
     "approvers": ["@po", "@tl"],
 }
-REQUIREMENTS = {"id": "N02-requirements", "kind": "agent", "agent": "requirements-analyst", "phase": "1"}
-REQUIREMENTS["gates"] = ["critic-verdict"]
+REQUIREMENTS: dict[str, Any] = {
+    "id": "N02-requirements",
+    "kind": "agent",
+    "agent": "requirements-analyst",
+    "phase": "1",
+    "gates": ["critic-verdict"],
+}
 
 
 def gov(*, requester: str = "@dev", profile: str = "lite", owners: GateOwners | None = None) -> Governance:
@@ -324,3 +329,8 @@ def test_read_verdict_returns_only_a_schema_valid_verdict(tmp_path: Path) -> Non
         file.write_bytes(text)
         assert read_verdict(tmp_path, "v.json") is None
     assert read_verdict(tmp_path, "missing.json") is None
+
+
+def test_a_human_gate_is_never_checked_without_governance(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="governance is required to check N04-spec-freeze"):
+        verdict_issues(ctx(tmp_path), None, FREEZE, approval("@po"), catalogue=CATALOGUE)

@@ -104,7 +104,8 @@ def claim_refusal(
     return None
 
 
-def _in_repo(root: Path, path: str) -> bool:
+def in_repo(root: Path, path: str) -> bool:
+    """A path inside the repository, never the repository itself (`.`, `./`)."""
     top = root.resolve()
     return (top / path).resolve().is_relative_to(top) and (top / path).resolve() != top
 
@@ -125,7 +126,7 @@ def _output_dirs(root: Path, outputs: list[str]) -> None:
     missing parent)."""
     for o in outputs:
         d = literal_dir(o)
-        if d and _in_repo(root, d):
+        if d and in_repo(root, d):
             (root / d).mkdir(parents=True, exist_ok=True)
 
 

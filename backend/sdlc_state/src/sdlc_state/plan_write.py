@@ -104,6 +104,8 @@ def write_plan[T](
         c = mutate(a)  # raises without writing anything
         issues = check_plan(a.plan, catalogue)  # a hand-edited plan that breaks a rule is refused here
         if issues:
+            if c.undo:
+                c.undo()  # the change's own file moves go back: nothing was written
             raise RefusedError(
                 f"refusing to write an invalid plan: {'; '.join(f'{i.path} {i.message}' for i in issues)}"
             )
