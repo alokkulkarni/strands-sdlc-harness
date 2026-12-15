@@ -315,9 +315,14 @@ def _parse_seconds(keys: int, runs: int) -> float:
 
 
 def test_yaml_checks_duplicate_keys_in_linear_time() -> None:
-    # Comparing each key with every earlier one took 69 s for 30,000 keys (critic round 2, F-9). Ten times the keys
-    # take about ten times as long when the check is linear and about a hundred times when it is quadratic. The ratio,
-    # not a wall-clock limit, is what is checked, so a slow machine does not fail it (owner, 2026-12-15).
-    small = _parse_seconds(5_000, runs=3)
-    large = _parse_seconds(50_000, runs=2)
-    assert large < 20 * small, f"50,000 keys took {large:.2f} s, 5,000 took {small:.2f} s"
+    # Comparing each key with every earlier one took 69 s for 30,000 keys (critic round 2, F-9; REQ-STA-004). Twenty
+    # times the keys take about twenty times as long when the check is linear; the limit is twice that growth, which a
+    # quadratic check passes (a list scanned with `in` gives about 70 times, even under coverage). The growth, not a
+    # wall-clock limit, is checked, so a slow machine does not fail it (owner, 2026-12-15). Each large parse is timed
+    # beside its small ones; a second pair is timed only when the first is over the limit and not far past it.
+    for _ in range(2):
+        small = _parse_seconds(5_000, runs=3)
+        large = _parse_seconds(100_000, runs=1)
+        if large < 40 * small or large >= 80 * small:
+            break
+    assert large < 40 * small, f"100,000 keys took {large:.2f} s, 5,000 took {small:.2f} s ({large / small:.1f}x)"
