@@ -103,6 +103,8 @@ def load_config(root: Path) -> dict[str, Any]:
         config = read_data(path)
     except DataError as err:
         raise UsageError(f".harness/config.yaml is invalid: {err}") from None
+    except UnicodeDecodeError:
+        raise UsageError(".harness/config.yaml is invalid: it is not UTF-8 text") from None
     check = validate_schema("harness-config", config)
     if not check.ok:
         raise UsageError(

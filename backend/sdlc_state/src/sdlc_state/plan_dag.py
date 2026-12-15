@@ -134,7 +134,7 @@ def switch_hint(root: Path, change: str) -> str:
         tip = state_tip(root, state, fetch=False)
         text = state_file(root, tip, f"features/{change}.json") if tip else None
         branch = mapping(mapping(parse_json(text or "{}")).get("links")).get("branch")
-    except (UsageError, GitError, DataError):
+    except Exception:  # as upstream's bare catch: a message never fails on outsider-writable text
         return generic
     # a change's branch only (carried SDD 02 §6: feature/… or bugfix/…), in plain characters
     if (
@@ -176,7 +176,8 @@ def squad_plan_issues(root: Path, a: ActivePlan, catalogue: Catalogue) -> list[I
         if n["kind"] != "human-gate":
             agent = n.get("agent")
             if agent is not None and agent not in allowed:
-                # single-team mode (M04): the fix is sdlc init (carried SDD 09 §4); a platform's squad file comes in M13
+                # single-team mode (M04): the fix is sdlc init (sdlc-harness SDD 09 §4); a platform's squad file
+                # comes in M13
                 out.append(
                     Issue(
                         "roster",
@@ -246,7 +247,8 @@ def phase4_waits(plan: Mapping[str, Any], node: Mapping[str, Any]) -> list[Mappi
 
 
 def next_nodes(plan: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """Nodes whose parents are all complete (REQ-ORC-004); phase 3 to 8 only once the spec is frozen."""
+    """Nodes whose parents are all complete (REQ-ORC-004); phase 3 to 8 only once the spec is frozen. A parent's passing
+    gates join the rule with verdicts (PR 4 of M04)."""
     done = {n["id"] for n in plan["nodes"] if n["status"] == "complete"}
     return [
         n

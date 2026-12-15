@@ -339,7 +339,7 @@ def _with_after(step: _Step, after: list[str]) -> _Step:
 
 
 def init_flags(mode: str | None, template: str | None) -> str:
-    """`sdlc init`'s work-mode flags for a plan's recorded mode and template (SDD 09 §4)."""
+    """`sdlc init`'s work-mode flags for a plan's recorded mode and template (sdlc-harness SDD 09 §4)."""
     if mode == "as-is" or template == "docs-only":
         return " --mode brownfield --template docs-only"
     if mode in ("migration", "upgrade"):
@@ -348,7 +348,7 @@ def init_flags(mode: str | None, template: str | None) -> str:
 
 
 def init_fix(mode: str | None, template: str | None) -> str:
-    """The fix a single-team repository runs for a missing plugin or roster entry (SDD 09 §4)."""
+    """The fix a single-team repository runs for a missing plugin or roster entry (sdlc-harness SDD 09 §4)."""
     return (
         f"run sdlc init{init_flags(mode, template)} (it enables the plugins and squad roles this work needs) and merge "
         "what it writes through a reviewed PR"

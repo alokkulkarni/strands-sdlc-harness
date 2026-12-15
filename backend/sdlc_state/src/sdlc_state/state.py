@@ -167,10 +167,11 @@ def state_tip(cwd: Path | str, state_branch: str, *, fetch: bool = True) -> str 
 
 
 def state_file(cwd: Path | str, tip: str, path: str) -> str | None:
-    """A file on the state branch at `tip` (trimmed), read without the repository's git config; None when absent."""
+    """A file on the state branch at `tip` (trimmed), read without the repository's git config; None when absent or
+    not UTF-8 (state files are JSON text, so such a file is unreadable)."""
     try:
         return safe_git(cwd, ["show", f"{tip}:{path}"])
-    except GitError:
+    except (GitError, UnicodeDecodeError):
         return None
 
 

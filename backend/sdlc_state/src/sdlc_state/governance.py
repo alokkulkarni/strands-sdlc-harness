@@ -19,7 +19,7 @@ from sdlc_core.load import DataError, parse_json, parse_yaml
 
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
-from sdlc_state.git import has_remote
+from sdlc_state.git import has_remote, ref_exists
 from sdlc_state.plan_create import load_config
 from sdlc_state.platform import commit_reader, load_platform, mapping, usable_squad
 from sdlc_state.refs import assert_branch_name
@@ -66,6 +66,8 @@ def base_ref(root: Path | str, branch: str) -> str:
     """The branch as origin has it, fetched now; with no remote, the local branch. A remote without the branch refuses:
     approvers are never read from a branch only this checkout has."""
     if not has_remote(root):
+        if not ref_exists(root, f"refs/heads/{branch}"):
+            raise RefusedError(f"{branch} does not exist: approvers are read from there (carried D-35)")
         return f"refs/heads/{branch}"
     if not on_origin(root, branch):
         raise RefusedError(f"{branch} is not on origin: approvers are read from there (carried D-35)")
@@ -116,6 +118,11 @@ def _plan_record(root: Path | str, state_branch: str, change_id: str) -> _Record
     )
 
 
+def _differ(own: Mapping[str, Any], base: Mapping[str, Any], key: str) -> bool:
+    """As upstream's JSON comparison: a key one side leaves out differs from one the other sets, null included."""
+    return (key in own, own.get(key)) != (key in base, base.get(key))
+
+
 def _enforcement(config: Mapping[str, Any]) -> Any:
     value = mapping(config.get("github")).get("enforcement")
     return "harness-fallback" if value is None else value
@@ -156,14 +163,14 @@ def governance(root: Path | str, change_id: str, plan: Mapping[str, Any], *, cat
     except DataError:
         raise RefusedError(f".harness/config.yaml on {base} is not valid YAML") from None
     base_git = mapping(base_config.get("git"))
-    # carried owner decision 15: the profile and enforcement (and D-54's github.checks) are governance too, and change
-    # only on the base
-    changed = [f"git.{k}" for k in GIT_KEYS if own_git.get(k) != base_git.get(k)]
-    if config.get("profile") != base_config.get("profile"):
+    # carried owner decision 15: the profile and enforcement (and carried D-54's github.checks) are governance too, and
+    # change only on the base
+    changed = [f"git.{k}" for k in GIT_KEYS if _differ(own_git, base_git, k)]
+    if _differ(config, base_config, "profile"):
         changed.append("profile")
     if _enforcement(config) != _enforcement(base_config):
         changed.append("github.enforcement")
-    if mapping(config.get("github")).get("checks") != mapping(base_config.get("github")).get("checks"):
+    if _differ(mapping(config.get("github")), mapping(base_config.get("github")), "checks"):
         changed.append("github.checks")
     if changed:
         raise RefusedError(
