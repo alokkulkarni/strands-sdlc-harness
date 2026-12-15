@@ -18,7 +18,7 @@ from init_files import FULL, PLATFORM, SQUAD, owners_yaml
 from scratch import IDENTITY, STATE, git, onboarded, put, read
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError
-from sdlc_state.governance import Governance, gate_approvers, governance, squad_at
+from sdlc_state.governance import Governance, base_ref, gate_approvers, governance, squad_at
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.templates import GateOwners
 
@@ -332,3 +332,63 @@ def test_refuses_a_change_that_switches_its_own_github_checks(planned: Callable[
     commit_all(repo, "chore: no checks (fixture)")
     with pytest.raises(RefusedError, match=r"changes github\.checks from develop"):
         gov(repo)
+
+
+def test_refuses_a_state_record_or_a_base_config_that_is_not_utf8(planned: Callable[..., Path], tmp_path: Path) -> None:
+    repo = planned()
+    change = git(repo, "branch", "--show-current")
+    git(repo, "switch", "-q", "develop")
+    (repo / ".harness/config.yaml").write_bytes(read(repo, ".harness/config.yaml").encode() + b"# \xff\n")
+    commit_all(repo, "chore: a config that is not UTF-8 (fixture)")
+    git(repo, "push", "-q", "origin", "develop")
+    git(repo, "switch", "-q", change)
+    with pytest.raises(RefusedError, match=r"\.harness/config\.yaml on develop is not UTF-8 text"):
+        gov(repo)
+    wt = tmp_path / "state-wt"
+    git(repo, "worktree", "add", "-q", "--detach", str(wt), f"refs/remotes/origin/{STATE}")
+    (wt / "features/CHG-0001.json").write_bytes(b'{"baseBranch": "develop", "requestedBy": "\xff"}')
+    git(wt, *IDENTITY, "commit", "-q", "-am", "test: a record that is not UTF-8")
+    git(wt, "push", "-q", "origin", f"HEAD:{STATE}")
+    with pytest.raises(RefusedError, match=r"cannot read CHG-0001's record on harness-state"):
+        gov(repo)
+
+
+def test_a_key_the_base_sets_to_null_and_the_change_leaves_out_is_a_change(planned: Callable[..., Path]) -> None:
+    # upstream compares JSON.stringify(own) with JSON.stringify(base): an absent key is not a null one
+    repo = planned()
+    change = git(repo, "branch", "--show-current")
+    git(repo, "switch", "-q", "develop")
+    replace(repo, ".harness/config.yaml", "  releaseBranchPrefix: release/\n", "  releaseBranchPrefix: null\n")
+    commit_all(repo, "chore: a null prefix (fixture)")
+    git(repo, "push", "-q", "origin", "develop")
+    git(repo, "switch", "-q", change)
+    replace(repo, ".harness/config.yaml", "  releaseBranchPrefix: release/\n", "")
+    commit_all(repo, "chore: no prefix")
+    with pytest.raises(RefusedError, match=r"changes git\.releaseBranchPrefix from develop"):
+        gov(repo)
+
+
+# --- base-safe.test.ts: the base is read without the repository's hooks (on base_ref, governance's reader) ----------
+
+
+def test_the_bases_fetch_runs_none_of_the_repositorys_hooks(tmp_path: Path) -> None:
+    repo, origin = onboarded(tmp_path)
+    assert origin is not None
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    marker = tmp_path / "hook-ran"
+    (hooks / "reference-transaction").write_text(f'#!/bin/sh\ntouch "{marker}"\n')
+    (hooks / "reference-transaction").chmod(0o755)
+    git(repo, "config", "core.hooksPath", str(hooks))
+    ref = base_ref(repo, "develop")
+    assert git(repo, "rev-parse", ref) == git(origin, "rev-parse", "develop")
+    assert not marker.exists()
+    with pytest.raises(RefusedError, match=r"nowhere is not on origin"):
+        base_ref(repo, "nowhere")
+
+
+def test_without_a_remote_the_local_branch_is_read_a_missing_one_refuses(tmp_path: Path) -> None:
+    repo, _ = onboarded(tmp_path, remote=False)
+    assert base_ref(repo, "main") == "refs/heads/main"
+    with pytest.raises(RefusedError, match=r"release/9 does not exist"):
+        base_ref(repo, "release/9")

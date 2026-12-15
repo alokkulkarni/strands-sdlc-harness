@@ -198,7 +198,7 @@ def test_a_detached_head_has_no_active_change_and_an_invalid_plan_is_refused_nam
 
 def test_an_unknown_change_is_invalid_usage(change: Callable[[], Path]) -> None:
     repo = change()
-    with pytest.raises(UsageError):
+    with pytest.raises(UsageError, match=r"no plan for CHG-0042 in this checkout"):
         plan_status(repo, "CHG-0042")
 
 
@@ -263,3 +263,21 @@ def test_outside_a_repository_there_is_no_active_change(tmp_path: Path) -> None:
     put(tmp_path, ".harness/changes/CHG-0001/plan.json", "{}")
     with pytest.raises(UsageError, match=r"no active change on this checkout"):
         plan_status(tmp_path)
+
+
+def test_a_state_record_or_a_config_that_is_not_utf8_gives_the_plain_hint(
+    change: Callable[[], Path], tmp_path: Path
+) -> None:
+    # upstream's switchHint catches everything: a message never fails on outsider-writable text
+    repo = change()
+    git(repo, "switch", "-q", "develop")
+    wt = tmp_path / "state-wt"
+    git(repo, "worktree", "add", "-q", "--detach", str(wt), f"refs/remotes/origin/{STATE}")
+    (wt / "features/CHG-0001.json").write_bytes(b'{"links": {"branch": "feature/\xff"}}')
+    git(wt, *IDENTITY, "commit", "-q", "-am", "test: a record that is not UTF-8")
+    git(repo, "update-ref", f"refs/remotes/origin/{STATE}", git(wt, "rev-parse", "HEAD"))
+    with pytest.raises(UsageError, match=r"its plan is committed on its branch; switch to that branch first"):
+        plan_status(repo, "CHG-0001")
+    (repo / ".harness/config.yaml").write_bytes(b"profile: \xff\n")
+    with pytest.raises(UsageError, match=r"no plan for CHG-0999 in this checkout: .*switch to that branch first"):
+        plan_status(repo, "CHG-0999")

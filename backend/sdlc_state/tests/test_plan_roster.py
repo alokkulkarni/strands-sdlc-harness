@@ -210,3 +210,23 @@ def test_a_change_whose_plan_names_another_squad_than_its_record_is_rejected(cha
     repo = change()
     edit(repo, lambda p: p.update(squad="cards"))
     assert messages(repo) == ["plan.json names squad cards, but CHG-0001's record on harness-state names default"]
+
+
+def test_a_human_gate_with_no_modelled_owners_is_left_to_its_verdict(change: Callable[..., Path]) -> None:
+    # upstream's squadPlanIssues skips a gate whose owners are not modelled yet (prod-release-approval here): it is
+    # checked when its verdict is recorded
+    repo = change(profile="regulated")
+    gate = {
+        "id": "N90-release-approval",
+        "kind": "human-gate",
+        "phase": "2",
+        "description": "fixture",
+        "inputs": [],
+        "outputs": [],
+        "dependsOn": ["N04-spec-freeze"],
+        "gates": ["prod-release-approval"],
+        "approvers": ["@anyone"],
+        "status": "pending",
+    }
+    edit(repo, lambda p: p["nodes"].append(gate))
+    assert plan_validate(repo, catalogue=CATALOGUE).issues == []
