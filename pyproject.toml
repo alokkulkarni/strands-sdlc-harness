@@ -78,7 +78,7 @@ omit = ["**/tests/**"]
 fail_under = 85
 show_missing = true
 
-# CLAUDE.md rule 14 and SDD §5: only sdlc_runtime imports strands. The other two SDD §5 rules land in M04 and M07 (D-39).
+# CLAUDE.md rule 14 and SDD §5: only sdlc_runtime imports strands. The .harness/ rule is M04's, the credentials rule M07's (D-39).
 [tool.importlinter]
 root_packages = [
     "sdlc_core",
@@ -98,3 +98,12 @@ type = "forbidden"
 source_modules = ["sdlc_core", "sdlc_state", "sdlc_policy", "sdlc_tools", "sdlc_worker", "sdlc_api", "sdlc_cli"]
 forbidden_modules = ["strands", "strands_harness"]
 allow_indirect_imports = true  # SDD §5 limits who imports strands; the worker builds agents through sdlc_runtime
+
+# SDD §5 and D-39: only sdlc_state writes .harness/. Its git plumbing, which commits state, is its own; the rest of the
+# rule (no filesystem write of .harness/ outside sdlc_state) is backend/sdlc_state/tests/test_write_rule.py.
+[[tool.importlinter.contracts]]
+name = "Only sdlc_state writes .harness/"
+type = "forbidden"
+source_modules = ["sdlc_core", "sdlc_policy", "sdlc_runtime", "sdlc_tools", "sdlc_worker", "sdlc_api", "sdlc_cli"]
+forbidden_modules = ["sdlc_state.git"]
+allow_indirect_imports = true  # the state library's own functions (sdlc_state.state) are open to every package
