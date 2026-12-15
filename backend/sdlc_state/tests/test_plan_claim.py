@@ -11,18 +11,17 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scratch import IDENTITY, configure, git, onboarded, put, read
+from scratch import IDENTITY, configure, git, put, read
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat, lease_option, release
-from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import next_nodes, plan_next, plan_status
 
 REPO = Path(__file__).resolve().parents[3]
@@ -32,24 +31,7 @@ BRANCH = "feature/CHG-0001-statements"
 EXPIRED = "2026-01-01T10:00:00.000Z"
 
 
-@pytest.fixture(autouse=True)
-def no_actor(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.delenv("GITHUB_ACTOR", raising=False)
-    monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
-    yield
-
-
-@pytest.fixture
-def change(tmp_path: Path) -> Callable[..., Path]:
-    """An onboarded repository with CHG-0001 "Statements" planned by @dev (upstream's `change`); with `remote`, a bare
-    origin too."""
-
-    def make(*, remote: bool = False) -> Path:
-        repo, _ = onboarded(tmp_path / f"scratch-{remote}", remote=remote)
-        plan_create(repo, PlanCreateOptions(title="Statements", requested_by="@dev"), catalogue=CATALOGUE)
-        return repo
-
-    return make
+pytestmark = pytest.mark.usefixtures("no_actor")
 
 
 def plan(repo: Path) -> Any:
