@@ -24,8 +24,8 @@ Departures in PR 1, for the owner to accept (all stricter, renamed or deferred):
 - Safe reads set `GIT_NO_LAZY_FETCH=1`, as D-47 does for `code-intel`; git before 2.44 ignores it.
 - `allocateChangeId`'s `consume` (intent acceptance) is not ported: intents are M13 (carried REQ-ORC-012).
 
-Not yet carried, with the PR that carries it: upstream's 8 MiB bound on a safe read comes with `blobsAt` in
-PR 2c; commits carry the git identity until the PR whose requirement names another (REQ-STA-003); a counter file that
+Not yet carried, with the PR that carries it: upstream's 8 MiB bound on a safe read (`safeGit`'s output buffer in
+`base.ts`, not `blobsAt`'s 1 MiB a file, as this line said before PR 2c) comes with `base.ts`'s port in PR 5; commits carry the git identity until the PR whose requirement names another (REQ-STA-003); a counter file that
 is absent or unreadable reports "not a positive integer" rather than git's message. (Done in PR 2b: `plan_create`
 checks the feature record against `sdlc_core`'s feature model before it allocates, REQ-STA-001.)
 
@@ -146,13 +146,23 @@ footprints, freeze, `plan complete`, docs render) are placed by the PRs that por
 
 ## plan-roster.test.ts
 
-`plan validate`'s roster and approver checks are PR 2c's; here, `plan create`'s halves.
+`plan create`'s halves came with PR 2b; `plan validate`'s roster and approver checks with PR 2c, in
+`test_plan_roster.py`.
 
 | Line | Case | Status |
 |------|------|--------|
-| 104 | regulated: plan create leaves the requester out of the spec freeze, and validate rejects them there | create half ported: `test_plan_create.py`; validate half later in M04 (PR 2c) |
+| 49 | a created plan passes | ported: `test_plan_roster.py` |
+| 55 | rejects an agent outside the squad's roster; the platform's shared release team is allowed | ported: `test_plan_roster.py` |
+| 75 | reads the roster from the base branch, never the change branch (D-35) | ported: `test_plan_roster.py` |
+| 94 | rejects a spec-freeze approver who is not a product owner or tech lead of the squad | ported: `test_plan_roster.py` |
+| 104 | regulated: plan create leaves the requester out of the spec freeze, and validate rejects them there | ported: create half `test_plan_create.py`, validate half `test_plan_roster.py` |
 | 121 | regulated: a requester who is the only owner leaves no approver, and plan create refuses | ported: `test_plan_create.py` |
+| 143 | regulated: a gate whose only approvers besides the requester are jira: accounts is rejected | ported: `test_plan_roster.py` |
+| 164 | regulated: jira: owners beside GitHub logins are contacts: the plan passes | ported: `test_plan_roster.py` |
 | 173 | regulated: plan create refuses jira:-only product owners (the checkout's profile) | ported: `test_plan_create.py` |
+| 204 | regulated: plan validate refuses once the base's squad lists jira:-only product owners (the base's profile) | ported: `test_plan_roster.py` |
+| 238 | lite: a jira:-only approver list is not judged | ported: `test_plan_roster.py` |
+| 251 | a change whose plan names another squad than its record is rejected | ported: `test_plan_roster.py` |
 
 ## gates-rereview.test.ts
 
@@ -183,10 +193,10 @@ footprints, freeze, `plan complete`, docs render) are placed by the PRs that por
 
 | Line | Case | Status |
 |------|------|--------|
-| 15 | blobsAt reads several files in one batch, leaving out missing, oversized and non-file paths | later in M04 (PR 2c, with `plan status`, its first reader) |
+| 15 | blobsAt reads several files in one batch, leaving out missing, oversized and non-file paths | later milestone: with `stateRecords`, its first caller (`feature start`, M06, or squads, M13) (owner, 2026-12-15) |
 | 36 | an inherited GIT_DIR does not send the read to another repository | ported: `test_state_branch.py` |
-| 46 | the platform's fetch runs none of the repository's hooks | later in M04 (PR 2c, with `branchCommit`, which `plan status` uses) |
-| 61 | without a remote the local branch is read; a missing one refuses | later in M04 (PR 2c, with `branchCommit`) |
+| 46 | the platform's fetch runs none of the repository's hooks | later milestone: with `branchCommit`, whose only caller is `governedPlatform` (`feature start`, M06, or platform mode, M13); PR 2c's governance reads with `baseRef`, not `branchCommit` |
+| 61 | without a remote the local branch is read; a missing one refuses | later milestone: with `branchCommit` (as 46); `baseRef`'s own no-remote and missing-branch cases are governance 51 and 273 |
 
 ## governance-units.test.ts
 
@@ -195,6 +205,102 @@ footprints, freeze, `plan complete`, docs render) are placed by the PRs that por
 | 9 | requesterGap: names what cannot be compared, and nothing when it can | later in M04 (PR 5) |
 | 23 | regulated: jira: owners are contacts; a Jira requester is never comparable | later in M04 (PR 5) |
 | 37 | baseCommit refuses an option-like or unknown base; safeGitPaths fails when git does | later in M04 (PR 5, with `gate verify --base`) |
+
+## governance.test.ts
+
+Upstream reaches most anchors through `harness gate record` (PR 4), `gate verify` (PR 5) or `harness merge` (PR 8);
+PR 2c tests each one on `governance()`, which those commands share, in `test_governance_anchors.py`. The command halves come
+with the commands.
+
+| Line | Case | Status |
+|------|------|--------|
+| 51 | reads the squad's owners from the base branch and the requester from the state branch | ported |
+| 65 | refuses a base branch without approvers, with an invalid platform or squad file, or a squad path out of .harness | ported (on `squad_at`) |
+| 103 | maps each human gate to its owners and fails closed on any other gate | ported |
+| 161 | refuses a plan.json that moves its base to a branch listing the change's own approver | governance half ported; the gate record half later in M04 (PR 4) |
+| 179 | refuses a change that edits the git block of its own .harness/config.yaml | governance half ported; gate record later in M04 (PR 4) |
+| 190 | refuses when the plan's base is not the PR's base (GITHUB_BASE_REF) | governance half ported; gate record later in M04 (PR 4) |
+| 204 | regulated: reads the requester from origin's state branch even when this checkout lacks it | governance half ported (the requester read); "cannot approve" later in M04 (PR 4) |
+| 217 | regulated: a login without @ is the same person as with it | later in M04 (PR 4, gate record) |
+| 233 | a change based on a release branch takes its owners from the integration branch | governance half ported (owners from develop); the approvals later in M04 (PR 4) |
+| 273 | refuses when origin no longer has the base branch | governance half ported; gate record later in M04 (PR 4) |
+| 281 | the PR's base is the anchor: a change that also forges its state branch is refused once the base is known | governance half ported; gate record later in M04 (PR 4) |
+| 325 | regulated: a state record without a requester refuses rather than trust the change's feature.json | governance half ported; gate record later in M04 (PR 4) |
+| 341 | every known PR base must agree: a PR the change picked never hides CI's GITHUB_BASE_REF | later in M04 (PR 8, with `merge --pr`'s PR base) |
+| 362 | gate verify and merge refuse a change that switches its own profile from regulated to lite | governance half ported; gate verify later in M04 (PR 5), merge (PR 8) |
+| 378 | refuses a change whose plan.json alone claims another profile | governance half ported; gate record later in M04 (PR 4) |
+| 388 | refuses a change that switches its own github.enforcement | governance half ported; gate record later in M04 (PR 4) |
+| 410 | a plan.json without a profile is not lite: the requester still cannot approve under a regulated base | governance half ported; gate record later in M04 (PR 4) |
+
+## plan-dag.test.ts
+
+PR 2c's cases are in `test_plan_dag.py`. Node states upstream sets with `plan claim`, `plan extend` and
+`plan complete` are written into plan.json there; the command halves come with the commands. The printed lines
+(exit codes, "nothing ready", the status table) come with `sdlc` in PR 8 (D-51).
+
+| Line | Case | Status |
+|------|------|--------|
+| 91 | passes on a created plan and reports rule violations with exit 1 | ported (the exit code with `sdlc`, PR 8) |
+| 105 | finds the active change from the branch, or from --change | ported on `plan_status`; its `harness run --change` half later milestone (runs, M06) |
+| 159 | next returns only nodes whose parents are complete | ported |
+| 164 | claim writes a lease and commits; a live lease cannot be taken, a stale one can | later in M04 (PR 3) |
+| 211 | a build node's claim refuses when its diff cannot be computed (a shallow clone) | later in M04 (PR 3) |
+| 227 | claim creates its outputs' directories, inside the repo only | later in M04 (PR 3) |
+| 248 | refuses to claim a node whose parents are not complete | later in M04 (PR 3) |
+| 255 | complete needs a passing verdict for every gate; each failing review counts, then the node blocks | later in M04 (PR 3) |
+| 280 | complete passes with passing verdicts, drops the claim and unlocks the next node | later in M04 (PR 3) |
+| 294 | complete commits the node's outputs with its verdicts, inside the repo only | later in M04 (PR 3) |
+| 311 | a verdict for another change, node or gate does not count | later in M04 (PR 3) |
+| 335 | in a worktree-agent-* branch, HARNESS_CHANGE_ID names the change | later milestone: runs (M06) (owner, 2026-12-15) |
+| 360 | plan extend refuses before the freeze | later in M04 (PR 3) |
+| 367 | extend adds design, test-first, build, verify, release and docs nodes behind the freeze | later in M04 (PR 3) |
+| 434 | extend puts each stack's test and build outputs under the root harness detect finds | later in M04 (PR 3) |
+| 453 | extend ends a change's plan at merge, non-prod deploy and docs: no production node | later in M04 (PR 3) |
+| 471 | regulated extend adds the pr-approval human gate before release | later in M04 (PR 3) |
+| 481 | smoke extends with phases 6 and 7 only | later in M04 (PR 3) |
+| 492 | next never offers a phase 3+ node while specFreeze is null | ported (a phase-3 node written into the plan; `plan extend` in PR 3) |
+| 506 | plan status summarises nodes by status | counts ported (N01 set running in the plan; claim in PR 3); the text line with `sdlc` (PR 8) |
+| 517 | a detached HEAD, a write from another branch, an invalid plan and an approval by PR without --human | detached HEAD and invalid plan ported; the write later in M04 (PR 3); `--pr` without `--human` (PR 4) |
+
+Beyond upstream's cases: a build node waits for every phase-4 node (upstream's `phase4Waits`, its DEV-118, had no case
+of its own); a plan.json that is not UTF-8 or not an object is "invalid", and other changes' unreadable plans are
+skipped; outside a repository there is no active change.
+
+## plan-dag-edges.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 68 | laterNodes: mobile stacks get mobile-qa and their coders | later in M04 (PR 3, extend) |
+| 85 | without QA agents, coders depend on design; without design, on the freeze | later in M04 (PR 3) |
+| 112 | stack roots: the repository root, several modules of a stack, no guessed directory | later in M04 (PR 3) |
+| 137 | a root module of each stack: its conventional source and test directories | later in M04 (PR 3) |
+| 155 | rootOutput names an output that is the repository itself | later in M04 (PR 3) |
+| 160 | brownfield continues the numbering after B1–B7 and phases 1–2 | later in M04 (PR 3) |
+| 165 | refuses a plan without a freeze node (docs-only) | later in M04 (PR 3) |
+| 182 | unknown node or change is invalid usage (exit 2) | change half ported (`UsageError`); the node half with claim (PR 3) |
+| 188 | complete refuses a node that is not running | later in M04 (PR 3) |
+| 195 | reports unreadable, schema-invalid and misdirected verdicts | later in M04 (PR 3) |
+| 229 | the same run may renew its own lease | later in M04 (PR 3) |
+| 237 | a claim without --run-id gets a generated one | later in M04 (PR 3) |
+| 243 | next says so when nothing is ready | ported (no nodes; "nothing ready" with `sdlc`, PR 8) |
+
+## plan-dag-review.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 74 | refuses claim/complete/extend from another branch, even with --change; read-only works | later in M04 (PR 3) |
+| 86 | commits only the plan and verdicts, never other staged work | later in M04 (PR 3) |
+| 97 | two clones claiming the same node: exactly one wins | later in M04 (PR 3) |
+| 114 | publishes the feature branch on the first plan write | later in M04 (PR 3) |
+| 122 | a missing verdict refuses without spending an attempt | later in M04 (PR 3) |
+| 130 | a failing verdict counts once, is archived, and its findings are shown | later in M04 (PR 3) |
+| 157 | a parent without a passing verdict keeps its child out of next | later in M04 (PR 4, `readiness` with verdicts) |
+| 168 | a claim's lease is 15 minutes | later in M04 (PR 3) |
+| 191 | claim refuses a human-gate node and an executor the node is not pinned to | later in M04 (PR 3) |
+| 212 | extend follows SDD 02 §1 | later in M04 (PR 3) |
+| 237 | refuses a plan whose changeId does not match its directory, or that is invalid | ported |
+| 247 | a failed commit leaves the plan as it was | later in M04 (PR 3) |
+| 256 | blocked and complete nodes are never offered or claimable | next half ported; claim later in M04 (PR 3) |
 
 ## core plan.test.ts (`packages/core/test/`)
 
@@ -264,3 +370,29 @@ Departures in PR 2b, for the owner to accept (renamed, stricter or deferred):
 - A squad file that parses to a scalar or a list is "not in .harness/platform.yaml" here; upstream kept the parsed
   value and said "<file> is invalid". Both refuse before allocating; a missing, empty or unparseable file reads the
   same as upstream.
+
+Departures in PR 2c, for the owner to accept (renamed, stricter or deferred):
+
+- `plan validate`, `next` and `status` return values (`PlanCheck`, `PlanNext`, `PlanStatus`); `sdlc plan validate`
+  and `sdlc plan status` print them in PR 8 (D-51). `plan next` is a library function only, as D-51 lists no
+  `sdlc plan next`.
+- The active change is the plan whose branch is the current branch, or `--change`. Not carried yet: a node worktree's
+  `<branch>--<suffix>`, a linked worktree's main checkout and the views of a merged change on its base (D-56), all
+  PR 7; a run's HARNESS_CHANGE_ID (M06) (owner, 2026-12-15).
+- `next` and `status` read plan.json as it is. A lease that expired makes a node ready in PR 3; a node a verdict or a
+  re-freeze reopened reads as pending in PR 4; phase waits are PR 7's (owner, 2026-12-15).
+- `governance()` carries what plan validate reads. Not carried yet: the PR base `merge --pr` passes (PR 8), release
+  verify's exception for GITHUB_BASE_REF (with release verify), cross-squad approvers (M13), `reverseEngineering`
+  (M11) and the squad's monthly budget (M13).
+- `requesterGap` stays in PR 5 (owner, 2026-12-15), so until then a regulated plan that lists a team or an email as
+  an approver of spec-freeze-approval or pr-approval passes `plan validate`, where upstream reports that approver ≠
+  requester cannot be checked. The gate still passes only by a GitHub review by a listed login (gate record, PR 4).
+- The approver how-to drops upstream's clauses for cross-squad-approval and prod-release-approval: those gates have
+  no modelled owners here, so the message never names them. Messages cite "(carried D-35)", "(carried owner decision
+  59)" and "(carried SDD 10 §5)".
+- Stricter: plan.json is read with `sdlc_core`'s JSON loader, so a file that is not UTF-8, or has duplicate keys or
+  `NaN`, is "invalid: not JSON" (Node decoded it leniently and kept the last duplicate). `switch_hint` checks the
+  state branch's name before it reads, and gives the plain hint on any failure, as upstream.
+- `plan_create`'s `same_login` and `platform`'s `is_login` are shared, not copied, and the tests' scratch repository
+  moved to `tests/scratch.py`.
+
