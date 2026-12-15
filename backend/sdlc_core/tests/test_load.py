@@ -304,10 +304,25 @@ def test_json_refuses_integers_javascript_cannot_hold_exactly(text: str) -> None
         parse_json(text)
 
 
+def _parse_seconds(keys: int, runs: int) -> float:
+    text = "".join(f"k{i}: {i}\n" for i in range(keys))
+    best = math.inf
+    for _ in range(runs):
+        started = time.perf_counter()
+        assert len(parse_yaml(text)) == keys
+        best = min(best, time.perf_counter() - started)
+    return best
+
+
 def test_yaml_checks_duplicate_keys_in_linear_time() -> None:
-    # Comparing each key with every earlier one took 69 s for 30,000 keys (critic round 2, F-9);
-    # 50,000 keys take about a second when the check is linear, and minutes when it is not.
-    text = "".join(f"k{i}: {i}\n" for i in range(50_000))
-    started = time.perf_counter()
-    assert len(parse_yaml(text)) == 50_000
-    assert time.perf_counter() - started < 10
+    # Comparing each key with every earlier one took 69 s for 30,000 keys (critic round 2, F-9; REQ-STA-004). Twenty
+    # times the keys take about twenty times as long when the check is linear; the limit is twice that growth, which a
+    # quadratic check passes (a list scanned with `in` gives about 70 times, even under coverage). The growth, not a
+    # wall-clock limit, is checked, so a slow machine does not fail it (owner, 2026-12-15). Each large parse is timed
+    # beside its small ones; a second pair is timed only when the first is over the limit and not far past it.
+    for _ in range(2):
+        small = _parse_seconds(5_000, runs=3)
+        large = _parse_seconds(100_000, runs=1)
+        if large < 40 * small or large >= 80 * small:
+            break
+    assert large < 40 * small, f"100,000 keys took {large:.2f} s, 5,000 took {small:.2f} s ({large / small:.1f}x)"
