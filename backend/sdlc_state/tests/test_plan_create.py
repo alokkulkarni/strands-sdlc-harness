@@ -55,7 +55,6 @@ def read(root: Path, path: str) -> str:
     return (root / path).read_text()
 
 
-
 @pytest.fixture
 def onboard(tmp_path: Path) -> Callable[..., tuple[Path, Path | None]]:
     """A repository after `harness init` and its landing on the integration branch (`landInit`)."""
@@ -503,3 +502,178 @@ def test_cuts_from_the_up_to_date_base_even_when_another_clone_advanced_it(
     git(other, "push", "-q", "origin", "develop")
     create(repo, "Fresh")
     assert "feat: newer develop" in git(repo, "log", "--format=%s", "-3")
+
+
+# --- solution-arch.test.ts, "the solution-arch node: when plan create adds it" (SDD 02 §13) ---------------------------
+
+FOUR = ["N01-clarify", "N02-requirements", "N03-spec", "N04-spec-freeze"]
+
+
+def ids(repo: Path, change: str = "CHG-0001") -> list[str]:
+    return [n["id"] for n in plan(repo, change)["nodes"]]
+
+
+def drop_line(repo: Path, file: str, line: str) -> None:
+    text = read(repo, file)
+    assert line in text
+    put(repo, file, text.replace(line, ""))
+
+
+def test_is_left_out_with_a_notice_when_sdlc_design_is_not_enabled_on_the_base(
+    onboard: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    # upstream's text-output half (`notice:` line) is the sdlc command's, PR 8
+    repo, _ = onboard(remote=False)
+    drop_line(repo, ".harness/config.yaml", "  - sdlc-design\n")
+    git(repo, *IDENTITY, "commit", "-q", "-am", "chore: drop sdlc-design (fixture)")
+    r = create(repo)
+    assert ids(repo) == FOUR
+    assert r.notice == (
+        "this change has no solution architecture step (drawio-architect writes docs/architecture/solution.md before "
+        "the spec): plugin sdlc-design is not enabled on develop: run sdlc init (it enables the plugins and squad "
+        "roles this work needs) and merge what it writes through a reviewed PR"
+    )
+
+
+def test_is_left_out_with_a_notice_when_drawio_architect_is_not_in_the_squads_roster_on_the_base(
+    onboard: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    repo, _ = onboard(remote=False)
+    drop_line(repo, ".harness/squads/default.yaml", ", drawio-architect")
+    git(repo, *IDENTITY, "commit", "-q", "-am", "chore: no architect (fixture)")
+    r = create(repo)
+    assert len(ids(repo)) == 4
+    assert r.notice is not None
+    assert "drawio-architect is not in squad default's roster on develop: run sdlc init (it enables" in r.notice
+
+
+def test_is_decided_at_the_base_branchs_tip_not_in_the_checkout(
+    onboard: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    repo, _ = onboard()
+    # a local commit on develop drops the plugin; origin's develop (the base) still has it
+    drop_line(repo, ".harness/config.yaml", "  - sdlc-design\n")
+    git(repo, *IDENTITY, "commit", "-q", "-am", "chore: local only (fixture)")
+    r = create(repo)
+    assert ids(repo)[-1] == "N05-solution-arch"
+    assert r.notice is None
+
+
+def test_is_never_added_on_a_release_branch_nor_with_smoke_and_says_nothing_there(
+    onboard: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    repo, _ = onboard(remote=False)
+    git(repo, "branch", "release/1.0", "develop")
+    fix = create(repo, "Fix", base="release/1.0")
+    assert (ids(repo), fix.notice) == (FOUR, None)
+    git(repo, "switch", "-q", "develop")
+    smoke = create(repo, "S", template="smoke")
+    assert (len(ids(repo, "CHG-0002")), smoke.notice) == (4, None)
+
+
+def test_refuses_a_base_without_the_config_when_the_node_depends_on_it(
+    onboard: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    repo, _ = onboard(remote=False)
+    git(repo, "branch", "-q", "bare", "main")
+    text = read(repo, ".harness/config.yaml")
+    put(repo, ".harness/config.yaml", text.replace("integrationBranch: develop", "integrationBranch: bare"))
+    git(repo, *IDENTITY, "commit", "-q", "-am", "chore: point at a bare base (fixture)")
+    with pytest.raises(RefusedError, match=r"\.harness/config\.yaml is not on bare: the plan's steps are decided"):
+        create(repo)
+
+
+def test_a_base_config_whose_profile_cannot_be_read_governs_the_bases_squad_as_regulated(
+    onboard: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    # upstream's loader at a commit: no profile given, the config there governs, and an unreadable one is regulated
+    repo, _ = onboard()
+    drop_line(repo, ".harness/config.yaml", "profile: lite\n")
+    drop_line(repo, ".harness/platform.yaml", "profile: lite\n")
+    squad = read(repo, ".harness/squads/default.yaml")
+    jira_po = squad.replace('productOwners: ["@po"]', 'productOwners: ["jira:po"]')
+    put(repo, ".harness/squads/default.yaml", jira_po)
+    git(repo, *IDENTITY, "commit", "-q", "-am", "chore: a base without a profile (fixture)")
+    git(repo, "push", "-q", "origin", "develop")
+    # the checkout is valid lite again; the base is not
+    text = read(repo, ".harness/config.yaml")
+    put(repo, ".harness/config.yaml", text.replace("version: 1\n", "version: 1\nprofile: lite\n"))
+    git(repo, *IDENTITY, "commit", "-q", "-am", "chore: local profile (fixture)")
+    with pytest.raises(RefusedError, match=r"(?s)squads/default\.yaml on develop is invalid:.*regulated profile"):
+        create(repo)
+
+
+# --- plan-roster.test.ts and gates-rereview.test.ts, plan create's halves (SDD 10 §5) ---------------------------------
+
+
+def test_regulated_plan_create_leaves_the_requester_out_of_the_spec_freeze(
+    onboard: Callable[..., tuple[Path, Path | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # init --approvers specFreeze=@po+@dev,prApproval=@tl; plan validate's half is PR 2c's
+    owners = {"productOwners": ["@po", "@dev"], "techLeads": ["@po", "@dev", "@tl"]}
+    repo, _ = onboard(profile="regulated", owners=owners)
+    monkeypatch.setenv("GITHUB_ACTOR", "dev")
+    create(repo, "Roster")
+    gate = next(n for n in plan(repo, "CHG-0001")["nodes"] if n["kind"] == "human-gate")
+    assert "@po" in gate["approvers"] and "@dev" not in gate["approvers"]
+
+
+def test_regulated_a_requester_who_is_the_only_owner_leaves_no_approver_and_plan_create_refuses(
+    onboard: Callable[..., tuple[Path, Path | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, origin = onboard(profile="regulated", owners={"productOwners": ["@dev"], "techLeads": ["@dev"]})
+    monkeypatch.setenv("GITHUB_ACTOR", "dev")
+    with pytest.raises(UsageError, match="no approvers for spec-freeze-approval"):
+        create(repo, "Alone")
+    assert origin is not None and counter(origin) == "1"
+
+
+def test_regulated_plan_create_refuses_jira_only_product_owners_when_the_checkouts_config_is_regulated(
+    onboard: Callable[..., tuple[Path, Path | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = onboard(profile="regulated", owners={**FULL, "productOwners": ["jira:acc-po"]})
+    # regulated by the checkout's config alone: the platform file names no profile
+    drop_line(repo, ".harness/platform.yaml", "profile: regulated\n")
+    git(repo, *IDENTITY, "commit", "-q", "-am", "chore: no platform profile (fixture)")
+    monkeypatch.setenv("GITHUB_ACTOR", "dev")
+    with pytest.raises(UsageError, match=r"gateOwners\.productOwners: the regulated profile needs at least one"):
+        create(repo, "Jira only")
+
+
+def test_the_requester_is_a_github_login_with_its_at_compared_case_insensitively(
+    onboard: Callable[..., tuple[Path, Path | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the "cannot approve" half is gate record's, PR 4
+    repo, _ = onboard(profile="regulated", owners={**FULL, "techLeads": ["@po", "@tl"]})
+    monkeypatch.setenv("GITHUB_ACTOR", "PO")
+    create(repo, "X")
+    assert json.loads(read(repo, ".harness/changes/CHG-0001/feature.json"))["requestedBy"] == "@PO"
+    gate = next(n for n in plan(repo, "CHG-0001")["nodes"] if n["kind"] == "human-gate")
+    assert "@po" not in gate["approvers"]
+    # without GITHUB_ACTOR the requester is the git email, which the regulated profile refuses
+    other, _ = onboard(profile="regulated")
+    monkeypatch.delenv("GITHUB_ACTOR")
+    with pytest.raises(UsageError, match="regulated profile needs the requester's GitHub login"):
+        create(other, "Y")
+
+
+# --- compensation after the switch (REQ-ORC-008; beyond upstream's cases) --------------------------------------------
+
+
+def test_rolls_back_after_the_switch_when_writing_the_plan_fails(
+    onboard: Callable[..., tuple[Path, Path | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, origin = onboard()
+
+    def fail(path: Path, data: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("sdlc_state.plan_create._write_json", fail)
+    with pytest.raises(OSError, match="disk full"):
+        create(repo, "Blocked")
+    assert git(repo, "branch", "--show-current") == "develop"
+    assert git(repo, "branch", "--list", "feature/*") == ""
+    assert not (repo / ".harness/changes/CHG-0001").exists()
+    assert git(repo, "status", "--porcelain") == ""
+    assert origin is not None
+    assert json.loads(git(origin, "show", f"{STATE}:features/CHG-0001.json"))["status"] == "abandoned"

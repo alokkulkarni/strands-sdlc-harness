@@ -1,15 +1,18 @@
 """The platform and its squads, single-team mode (carried SDD 12 §8; sdlc-harness owner decision 59).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/platform.test.ts`, `platform-malformed.test.ts` and
-`squad.test.ts`. Upstream drives `harness platform validate` and `harness squad validate` on a platform repository;
-those commands are not in D-51's list and platform mode comes with squads in M13, so the cases call the loader on the
-single-team files (`.harness/platform.yaml`, `.harness/squads/`) that `harness init` wrote. The cases on path ownership
-across squads (`covers`) are M13's. `plan/port-ledger-m04.md` maps every case.
+`squad.test.ts`, with `mcp.test.ts`'s `repoFile` case. Upstream drives `harness platform validate` and
+`harness squad validate` on a platform repository; those commands are not in D-51's list and platform mode comes with
+squads in M13, so the cases call the loader on the single-team files (`.harness/platform.yaml`, `.harness/squads/`)
+that `harness init` wrote. The cases on path ownership across squads (`covers`) are M13's. `plan/port-ledger-m04.md`
+maps every case.
 """
 
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -23,13 +26,16 @@ from sdlc_state.platform import (
     Reader,
     checkout_profile,
     checkout_reader,
+    commit_reader,
     load_platform,
+    repo_file,
     usable_squad,
 )
 
 REPO = Path(__file__).resolve().parents[3]
 CATALOGUE = load_catalogue(REPO / "definitions")
 SQUAD_FILE = ".harness/squads/default.yaml"
+GIT = shutil.which("git") or "git"
 HOW_TO = re.compile(r"needs at least one GitHub login \(@login\) here.*add the person's GitHub login")
 
 
@@ -260,3 +266,58 @@ def test_accepts_the_default_squad_init_writes(tmp_path: Path) -> None:
     squad = load_squad(root, CATALOGUE)
     assert (squad.squad, squad.platform) == ("default", "origin")
     assert squad.owners.product_owners == ("@po",)
+
+
+@pytest.mark.parametrize(
+    ("file", "old", "new"),
+    [
+        (".harness/platform.yaml", "sharedTeams:\n  release:", "sharedTeams:\n  - release:"),
+        (".harness/platform.yaml", "sharedTeams:\n  release:", "sharedTeams:\n  release: x\n  other:"),
+        (SQUAD_FILE, "wipLimit: 2\n", "wipLimit: 2\nmcpScope: x\n"),
+        (SQUAD_FILE, "wipLimit: 2\n", "wipLimit: 2\nmcpScope: {atlassian: x}\n"),
+    ],
+)
+def test_odd_shared_teams_and_mcp_scope_shapes_are_reported_never_raised(file: str, old: str, new: str) -> None:
+    # upstream's optional chaining never throws on these (critic round 1, F-2)
+    found = files()
+    assert old in found[file]
+    found[file] = found[file].replace(old, new)
+    assert load_platform(reader(found), CATALOGUE).problems
+
+
+def test_a_file_that_is_not_utf_8_is_a_problem_from_the_checkout_and_from_a_commit(tmp_path: Path) -> None:
+    (tmp_path / ".harness").mkdir()
+    (tmp_path / ".harness/platform.yaml").write_bytes(b"id: \xff\xfe\n")
+    assert checkout_reader(tmp_path)(".harness/platform.yaml") == Got(problem="is not UTF-8 text")
+    subprocess.run([GIT, "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
+    subprocess.run([GIT, "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(
+        [GIT, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x"],
+        cwd=tmp_path,
+        check=True,
+    )
+    assert commit_reader(tmp_path, "HEAD")(".harness/platform.yaml") == Got(problem="is not UTF-8 text")
+
+
+# --- mcp.test.ts, "the governance files' fail-closed reads" (`repoFile`, here in platform.py) ------------------------
+
+
+def test_repo_file_refuses_an_unset_outside_missing_linked_out_non_file_or_oversized_path(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (tmp_path / "x.json").write_text("{}")
+    (repo / "link.json").symlink_to(tmp_path / "x.json")
+    (repo / "adir").mkdir()
+    (repo / "big.json").write_text("x" * 64)
+
+    def problem(f: str, max_bytes: int | None = None) -> str:
+        got = repo_file(repo, f) if max_bytes is None else repo_file(repo, f, max_bytes)
+        return got.problem or "ok"
+
+    assert problem("") == "is not set"
+    assert problem("../x.json") == "is outside the repository"
+    assert problem("nope.json") == "does not exist"
+    assert problem("link.json") == "links outside the repository"
+    assert problem("adir") == "is not a file"
+    assert problem("big.json", 10) == "is over 10 bytes"
+    assert problem("big.json") == "ok"
