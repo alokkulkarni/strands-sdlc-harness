@@ -56,12 +56,13 @@ def _remote_ref(branch: str) -> str:
     return f"refs/remotes/origin/{branch}"
 
 
-def _on_origin(cwd: Path | str, branch: str) -> bool:
+def on_origin(cwd: Path | str, branch: str) -> bool:
     """True when origin has the branch (an explicit refspec works in a single-branch clone too)."""
     return git(cwd, ["ls-remote", UPLOAD_PACK, "--heads", "origin", f"refs/heads/{branch}"]) != ""
 
 
-def _fetch(cwd: Path | str, branch: str) -> None:
+def fetch_branch(cwd: Path | str, branch: str) -> None:
+    """Fetches one branch from origin into `refs/remotes/origin/<branch>`."""
     git(cwd, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{branch}:{_remote_ref(branch)}"])
 
 
@@ -79,9 +80,9 @@ def ensure_state_branch(cwd: Path | str, state_branch: str) -> StateBranch:
     """Creates the orphan state branch with the counter at 1, locally and on origin; takes origin's when it has one."""
     _check_branch(cwd, state_branch)
     remote = has_remote(cwd)
-    remote_has = remote and _on_origin(cwd, state_branch)
+    remote_has = remote and on_origin(cwd, state_branch)
     if remote_has:
-        _fetch(cwd, state_branch)
+        fetch_branch(cwd, state_branch)
     local = f"refs/heads/{state_branch}"
     if ref_exists(cwd, local):
         if remote and not remote_has:
@@ -130,9 +131,9 @@ def write_state[T](
     for attempt in range(1, MAX_ATTEMPTS + 1):
         if remote:
             try:
-                _fetch(cwd, state_branch)
+                fetch_branch(cwd, state_branch)
             except GitError:
-                if not _on_origin(cwd, state_branch):
+                if not on_origin(cwd, state_branch):
                     raise _missing(state_branch) from None
                 raise
         if not ref_exists(cwd, tip_ref):
@@ -158,8 +159,8 @@ def write_state[T](
 def state_tip(cwd: Path | str, state_branch: str) -> str | None:
     """The state branch's tip, fetched from origin when there is one; None when there is no state branch."""
     remote = has_remote(cwd)
-    if remote and _on_origin(cwd, state_branch):
-        _fetch(cwd, state_branch)
+    if remote and on_origin(cwd, state_branch):
+        fetch_branch(cwd, state_branch)
     ref = _remote_ref(state_branch) if remote else f"refs/heads/{state_branch}"
     return git(cwd, ["rev-parse", ref]) if ref_exists(cwd, ref) else None
 
@@ -201,3 +202,22 @@ def allocate_change_id(
         )
 
     return write_state(cwd, state_branch, build, before_push)
+
+
+def abandon_change(cwd: Path | str, state_branch: str, change_id: str, reason: str) -> None:
+    """Marks a change's index entry abandoned (carried SH-02 §6; D-52 ports it for `plan create`'s rollback). Upstream
+    also frees the change's intent; intents are M13 (carried REQ-ORC-012)."""
+    path = f"features/{change_id}.json"
+
+    def build(tip: str) -> Write[None]:
+        text = state_file(cwd, tip, path)
+        if text is None:
+            raise StateError(f"{path} is not on {state_branch}")
+        record = {**json.loads(text), "status": "abandoned"}
+        return Write(
+            files={path: f"{json.dumps(record, indent=2, ensure_ascii=False)}\n"},
+            message=f"chore(harness): abandon {change_id} ({reason})",
+            result=None,
+        )
+
+    write_state(cwd, state_branch, build)
