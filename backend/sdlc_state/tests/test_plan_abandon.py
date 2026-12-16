@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from scratch import STATE, git, onboarded, read
@@ -58,7 +58,14 @@ class FakeGitHub:
         return next(p for p in self.prs if str(p.number) == ref.rsplit("/", 1)[-1])
 
 
-def pr(number: int, head: str, *, base: str = "develop", state: str = "open", auto: bool = False) -> PullRequest:
+def pr(
+    number: int,
+    head: str,
+    *,
+    base: str = "develop",
+    state: Literal["open", "closed", "merged"] = "open",
+    auto: bool = False,
+) -> PullRequest:
     return PullRequest(number=number, head=head, base=base, state=state, auto_merge=auto)
 
 
@@ -177,6 +184,9 @@ def test_refuses_a_linked_pull_request_that_merged_or_has_auto_merge_on(change: 
     put_entry(repo, linked)
     gh = FakeGitHub(prs=[pr(12, "feature/elsewhere", state="merged")])
     nothing_written(repo, lambda: run(repo, gh), "merged-pr #12 is merged")
+    waiting = FakeGitHub(prs=[pr(12, "feature/elsewhere", auto=True)])
+    nothing_written(repo, lambda: run(repo, waiting), r"merged-pr #12 has auto-merge on: turn it off first")
+    assert run(repo, FakeGitHub(prs=[pr(12, "feature/elsewhere")])).entry_written
 
 
 def test_github_that_cannot_be_read_refuses(change: Callable[..., Path]) -> None:
@@ -388,3 +398,24 @@ def test_an_entry_it_cannot_read_refuses(change: Callable[..., Path]) -> None:
     repo = change()
     put_entry(repo, "{not json")
     nothing_written(repo, lambda: run(repo), f"cannot read {CHANGE}'s record on {STATE}")
+
+
+# --- the compare-and-swap decides on the state branch's tip ---------------------------------------------------------
+
+
+def test_an_entry_abandoned_or_gone_at_the_tip_since_it_was_read_refuses(
+    change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = change()
+    read_first = entry(repo)
+
+    def abandoned(e: Any) -> None:
+        e["status"] = "abandoned"
+
+    put_entry(repo, abandoned)
+    monkeypatch.setattr("sdlc_state.plan_abandon.change_record", lambda root, cid: (STATE, read_first))
+    nothing_written(repo, lambda: run(repo), f"{CHANGE} was abandoned while this ran")
+    monkeypatch.setattr("sdlc_state.plan_abandon.state_file", lambda root, tip, path: None)
+    nothing_written(
+        repo, lambda: run(repo), f"cannot read {CHANGE}'s record on {STATE}: abandon reads the change there"
+    )

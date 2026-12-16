@@ -68,6 +68,8 @@ class PlanStatus:
     spec_freeze: str | None
     counts: dict[str, int]
     nodes: list[dict[str, Any]]
+    # who abandoned the change, when and why, from its index entry (carried SH-02 §6, ADR-0012)
+    abandonment: dict[str, Any] | None = None
 
 
 def _read_json(file: Path) -> Any:
@@ -314,6 +316,35 @@ def plan_next(root: Path | str, change: str | None = None, now: datetime | None 
     return PlanNext(a.change_id, [n["id"] for n in ready], expired)
 
 
+def change_record(root: Path | str, change_id: str) -> tuple[str, dict[str, Any] | None]:
+    """The state branch's name and the change's index entry on it, fetched from origin when there is one; the entry is
+    None when it cannot be read."""
+    state_branch = assert_branch_name(
+        root, mapping(load_config(Path(root)).get("git")).get("stateBranch", "harness-state"), "git.stateBranch"
+    )
+    tip = state_tip(root, state_branch)
+    text = state_file(root, tip, f"features/{change_id}.json") if tip else None
+    try:
+        entry = mapping(parse_json(text)) if text else {}
+    except DataError:
+        entry = {}
+    return state_branch, dict(entry) or None
+
+
+def abandoned_problem(root: Path | str, change_id: str, plan: Mapping[str, Any]) -> str | None:
+    """Why the change may not be written, if it is abandoned (carried SH-02 §6): once its index entry or its plan says
+    so, nothing but `plan abandon`'s own re-run writes it again. An entry it cannot read refuses too (fails closed)."""
+    never = "an abandoned change is never resumed; its work goes in a new change"
+    if plan.get("status") == "abandoned":
+        return f"{change_id} is abandoned (plan.json): {never}"
+    state_branch, entry = change_record(root, change_id)
+    if entry is None:
+        return f"cannot read {change_id}'s record on {state_branch}: a write first checks the change is not abandoned"
+    if entry.get("status") == "abandoned":
+        return f"{change_id} is abandoned (features/{change_id}.json on {state_branch}): {never}"
+    return None
+
+
 def plan_status(root: Path | str, change: str | None = None, now: datetime | None = None) -> PlanStatus:
     """`plan status`: the active change's nodes and their count by status; a running node whose lease expired says
     so."""
@@ -337,4 +368,15 @@ def plan_status(root: Path | str, change: str | None = None, now: datetime | Non
             }
             for n in a.plan["nodes"]
         ],
+        _abandonment(a),
     )
+
+
+def _abandonment(a: ActivePlan) -> dict[str, Any] | None:
+    """The abandonment its entry records, for display: an entry it cannot read shows none."""
+    try:
+        _, entry = change_record(a.root, a.change_id)
+    except GitError:
+        return None
+    record = (entry or {}).get("abandonment") if (entry or {}).get("status") == "abandoned" else None
+    return dict(record) if isinstance(record, Mapping) else None

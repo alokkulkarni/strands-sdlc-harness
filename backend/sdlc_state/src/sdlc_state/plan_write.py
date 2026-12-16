@@ -22,7 +22,7 @@ from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import RECEIVE_PACK, GitError, git, git_ok, has_remote
 from sdlc_state.plan_create import load_config
-from sdlc_state.plan_dag import ActivePlan, active_plan, check_plan, load_plan
+from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, check_plan, load_plan
 from sdlc_state.platform import mapping
 from sdlc_state.state import fetch_branch, on_origin
 
@@ -73,8 +73,12 @@ def write_plan[T](
     mutate: Callable[[ActivePlan], Change[T]],
     *,
     catalogue: Catalogue,
+    abandoning: bool = False,
+    publish: bool = True,
 ) -> T:
-    """One plan write. `mutate` changes the plan it is given, or raises without writing anything."""
+    """One plan write. `mutate` changes the plan it is given, or raises without writing anything. An abandoned change is
+    refused (carried SH-02 §6) unless `abandoning`, plan abandon's own write; without `publish` the write is pushed
+    only to a branch origin already has."""
     found = active_plan(root, change)
     at = found.root
     first = load_plan(at, found.change_id)
@@ -88,6 +92,7 @@ def write_plan[T](
     if any(_matches(branch, p) for p in protected):
         raise RefusedError(f"{branch} is protected (carried D-26)")
     remote = has_remote(at)
+    pushes = remote and (publish or on_origin(at, branch))
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         if remote and on_origin(at, branch):
@@ -98,6 +103,9 @@ def write_plan[T](
             elif not git_ok(at, ["merge-base", "--is-ancestor", theirs, "HEAD"]):
                 raise RefusedError(f"{branch} has diverged from origin; reconcile it first")
         a = load_plan(at, first.change_id)
+        problem = None if abandoning else abandoned_problem(at, a.change_id, a.plan)
+        if problem:
+            raise RefusedError(problem)
         before = git(at, ["rev-parse", "HEAD"])
         plan_file = at / a.path
         plan_before = plan_file.read_bytes()
@@ -127,7 +135,7 @@ def write_plan[T](
                 pass  # the index may be what failed; the files are restored either way
             _restore(plan_file, plan_before, c)
             raise
-        if remote:
+        if pushes:
             try:
                 git(at, ["push", "-q", RECEIVE_PACK, "origin", f"HEAD:refs/heads/{branch}"])
             except GitError as err:

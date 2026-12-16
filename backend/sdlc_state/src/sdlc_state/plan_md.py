@@ -29,7 +29,7 @@ from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import SAFE_GIT, GitError, git, ref_exists, safe_env
 from sdlc_state.node_trailer import nodes_named
 from sdlc_state.plan_create import load_squad
-from sdlc_state.plan_dag import ActivePlan, active_plan, is_build_node
+from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, is_build_node
 from sdlc_state.sessions import squad_session
 
 SECTIONS = ("Files", "Order", "Risks", "Proof", "Departures")
@@ -183,6 +183,9 @@ def plan_md(
     of dropped nodes, and never touches a node file that exists."""
     a = active_plan(root, change)
     at = a.root
+    abandoned = abandoned_problem(at, a.change_id, a.plan)
+    if abandoned:
+        raise RefusedError(abandoned)
     # after plan extend (carried SDD 02 §13): an extended plan has nodes past phase 2
     if not any(re.fullmatch(r"[3-8]", n["phase"]) for n in a.plan["nodes"]):
         raise RefusedError(
