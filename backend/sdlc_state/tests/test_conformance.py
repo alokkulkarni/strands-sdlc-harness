@@ -9,7 +9,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/conformance.test.ts` 260, 
 The fixture stands in for commands not ported yet: the freeze record and the validator's verdict are written as files
 (freeze and gate record are M04 PR 4), `traceability.json` is written as `trace build --out --results` leaves it (trace
 build is not ported) and a test report is attached by writing its copy and index entry as `evidence attach` does (PR 5).
-`register_problems` is what plan complete asks; the cases' `plan complete` halves are the lead's (plan_complete).
+`register_problems` is what plan complete asks; 1170's, 1590's and 1602's `plan complete` halves are here too.
 
 Not ported, with the reason:
 - 383, 392, 417, 464, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the `conformance-accepted` halves of 323, 569,
@@ -18,7 +18,6 @@ Not ported, with the reason:
 - 334's `gate verify --gate chain` half: gate verify (M04 PR 5).
 - 1410, 1421: trace build's per-project results (trace build is not ported); their `outcomeAcross` halves are in
   `test_trace.py`.
-- 1602: plan complete's outputs check of the validator node (plan_complete's, the lead's).
 - 1619: plan extend and three-level branching (not ported; PR 7 for three-level).
 - 1672's `--help` half: the command's help text (no command here).
 """
@@ -564,7 +563,7 @@ def test_an_inspected_row_cites_code_that_resolves_at_head_and_records_the_valid
         assert re.search(why, refused(repo, with2(INSPECTED("REQ-STM-002"), row))), row
 
 
-# conformance.test.ts 1170 (register_problems: what plan complete asks; its plan complete half is the lead's)
+# conformance.test.ts 1170 (register_problems: what plan complete asks; its plan complete half follows)
 def test_the_validator_nodes_register_check_refuses_without_a_register_and_with_one_not_current(
     ready: Callable[..., Path],
 ) -> None:
