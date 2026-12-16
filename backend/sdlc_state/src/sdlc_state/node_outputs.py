@@ -186,6 +186,22 @@ def export_problems(root: Path | str, a: ActivePlan, node: Node) -> list[str]:
     return []
 
 
+def touches_diagrams(root: Path | str, a: ActivePlan) -> bool:
+    """Whether the change touched a `.drawio` at all (since its fork point, committed or not, or new): gate verify runs
+    the export check of its complete nodes only then (carried DEV-248), so a verify without diagrams pays two git
+    reads."""
+    from sdlc_state.plan_complete import PATHSPEC_ENV
+
+    root = Path(root)
+    _, fork = _base_of(root, a)
+    spec = ":(glob)**/*.drawio"
+    reads = (
+        ["diff", "--name-only", "--no-renames", "-z", fork, "--", spec],
+        ["ls-files", "-z", "--others", "--exclude-standard", "--", spec],
+    )
+    return any(_paths(_git(root, args, env=PATHSPEC_ENV)) for args in reads)
+
+
 def _unreadable(root: Path, manifest: Path) -> bool:
     """Whether a manifest that is there is not a JSON object read within its limit: a link (or one in a folder under the
     root), a FIFO or a device is unreadable, never read through."""

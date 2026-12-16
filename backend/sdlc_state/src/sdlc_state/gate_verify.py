@@ -26,6 +26,7 @@ from sdlc_state.gate_record import DEFERRED_RECHECK
 from sdlc_state.git import GitError, git_ok, ref_exists, safe_git
 from sdlc_state.github import GitHub
 from sdlc_state.governance import Governance, governance
+from sdlc_state.node_outputs import export_problems, touches_diagrams
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
 from sdlc_state.readiness import output_stale_issue
@@ -70,9 +71,14 @@ def gate_verify(
     if want("citations") and any(n.get("agent") == "dependency-analyst" for n in plan["nodes"]):
         failures.append("dependencies: the dependency scan's freshness is checked from M11 (D-52)")
     vdir = f"{CHANGES}/{a.change_id}/verdicts"
+    # carried DEV-171, DEV-248: a complete node's diagram exports stay current, checked only when the change touched a
+    # diagram at all, under the node's gates
+    diagrams = touches_diagrams(a.root, a)
     for node in plan["nodes"]:
         if node["status"] != "complete":
             continue
+        if diagrams and any(map(want, node["gates"])):
+            failures += [f"{node['id']}: {p}" for p in export_problems(a.root, a, node)]
         for g in filter(want, node["gates"]):
             v = read_verdict(a.root, f"{vdir}/{node['id']}.{g}.json")
             if not v:
