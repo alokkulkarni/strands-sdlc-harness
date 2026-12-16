@@ -37,12 +37,7 @@ from gate_hooks import (
 )
 from github_fake import FakeGitHub
 from scratch import IDENTITY, git, put, read
-from sdlc_state.approvals import (
-    approval_problems,
-    lite_approval_how_to,
-    starts_approved,
-    uncounted_approval_note,
-)
+from sdlc_state.approvals import approval_problems
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_binding import approval_key
 from sdlc_state.github import PullRequest, Review, WorkflowRun
@@ -204,7 +199,7 @@ def test_pr_reads_the_approval_from_the_pull_request_itself(tmp_path: Path) -> N
             8: [
                 _review(1, "eve", "APPROVED", "", at, "2026-11-01T10:00:00Z"),
                 _review(2, "po", "COMMENTED", "LGTM", at, "2026-11-01T10:01:00Z"),
-                _review(3, "po", "COMMENTED", "Approved", at, "2026-11-01T10:02:00Z"),
+                _review(3, "po", "APPROVED", "", at, "2026-11-01T10:02:00Z"),
             ]
         },
     )
@@ -217,7 +212,7 @@ def test_pr_reads_the_approval_from_the_pull_request_itself(tmp_path: Path) -> N
     assert (v["reviewedCommit"], v["verdict"]) == (at, "pass")
     # a later "changes requested" by the same approver withdraws the approval
     gh.reviews_of[8] = [
-        _review(3, "po", "COMMENTED", "Approved", at, "2026-11-01T10:02:00Z"),
+        _review(3, "po", "APPROVED", "", at, "2026-11-01T10:02:00Z"),
         _review(4, "po", "CHANGES_REQUESTED", "Wait", at, "2026-11-01T10:03:00Z"),
     ]
     with pytest.raises(RefusedError, match=r"PR #8: @po requested changes"):
@@ -234,7 +229,7 @@ def test_pr_refuses_another_branchs_pr_a_full_first_page_a_dismissed_or_someone_
     through_spec(repo)
     github_origin(repo, SHOP)
     at = head(repo)
-    approved = [_review(3, "po", "COMMENTED", "Approved", at)]
+    approved = [_review(3, "po", "APPROVED", "", at)]
     # an approval on a pull request of another branch is not this change's
     gh = FakeGitHub(prs=[_pr(repo, head_ref="feature/CHG-0099-other")], reviews_of={8: approved})
     with pytest.raises(RefusedError, match=r"PR #8 is not this change's pull request"):
@@ -255,23 +250,12 @@ def test_pr_refuses_another_branchs_pr_a_full_first_page_a_dismissed_or_someone_
         _review(5, "po", "DISMISSED", "", at),
         _review(6, "po", "COMMENTED", "Approved", at),
     ]
-    with pytest.raises(RefusedError, match=r"no approving review") as none:
+    with pytest.raises(RefusedError, match=r"no approving review"):
         by_pr(repo, gh)
-    # on lite, the refusal says how the PR's author approves: the shared how-to
-    assert lite_approval_how_to(8) in str(none.value)
-    # the author's "Approved: …" is not counted: the refusal says why and how
-    gh.prs = [_pr(repo)]
-    gh.reviews_of[8] = [_review(6, "po", "COMMENTED", "Approved: spec looks right", at)]
-    with pytest.raises(RefusedError) as vague:
-        by_pr(repo, gh)
-    assert (
-        '@po\'s Comment review on PR #8 was not counted as an approval: the first line must be just "Approved"'
-        in str(vague.value)
-    )
     # another listed approver's outstanding "changes requested" stands over an approval
     gh.reviews_of[8] = [
         _review(7, "tl", "CHANGES_REQUESTED", "Not yet", at),
-        _review(8, "po", "COMMENTED", "Approved", at),
+        _review(8, "po", "APPROVED", "", at),
     ]
     with pytest.raises(RefusedError, match=r"@tl requested changes"):
         by_pr(repo, gh)
@@ -280,6 +264,19 @@ def test_pr_refuses_another_branchs_pr_a_full_first_page_a_dismissed_or_someone_
     by_pr(repo, gh, '{"verdict":"fail","reviewer":{"id":"@eve"}}')
     v = verdict(repo, FREEZE, GATE)
     assert (v["verdict"], v["reviewer"]["id"]) == ("pass", "@po")
+
+
+# not upstream's: ADR-0004, P-05 and REQ-GOV-005 withdraw owner decision 23, so the PR author's "Approved" Comment
+# review is no approval on lite either: only an APPROVED review counts, and the refusal offers no Comment path
+def test_the_pr_authors_approved_comment_is_no_approval_on_lite_either(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    github_origin(repo, SHOP)
+    at = head(repo)
+    gh = FakeGitHub(prs=[_pr(repo)], reviews_of={8: [_review(3, "po", "COMMENTED", "Approved", at)]})
+    with pytest.raises(RefusedError, match=r"no approving review by @po on PR #8$"):
+        by_pr(repo, gh)
+    nothing_written(repo)
 
 
 # not upstream's: GitHub that cannot be read, or an origin not on GitHub, refuses --pr (fails closed)
@@ -864,83 +861,3 @@ def test_surrounding_whitespace_and_an_all_zero_id_do_not_change_the_key() -> No
 # gate-binding.test.ts:48
 def test_anything_else_is_its_trimmed_lower_cased_text() -> None:
     assert approval_key(" https://example.com/Approval ") == "https://example.com/approval"
-
-
-# --- approved-wording.test.ts: the lite author's approval (owner decision 23) --------------------------------------
-
-
-# approved-wording.test.ts:14 (upstream's `undefined` body is the empty one here: a review's body is a string)
-@pytest.mark.parametrize(
-    "body",
-    [
-        "Approved",
-        "approved",
-        "Approved.",
-        "Approved!",
-        "APPROVED!",
-        "Approved\n",
-        "Approved.\nmore on the next line",
-        "Approved\r\nmore",
-        "  Approved  ",
-    ],
-)
-def test_starts_approved_accepts(body: str) -> None:
-    assert starts_approved(body)
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        "Approved: looks good",
-        "Approved — looks good",
-        "Approved - looks good",
-        "Approved, once the tests land",
-        "Approved?",
-        "Approved? Not yet",
-        "Approved with changes",
-        "Not approved",
-        "LGTM",
-        "",
-    ],
-)
-def test_starts_approved_refuses(body: str) -> None:
-    assert not starts_approved(body)
-
-
-# approved-wording.test.ts:46, 53, 56
-def test_lite_approval_how_to_says_how_names_the_pr_and_cites_no_internal_label() -> None:
-    how = lite_approval_how_to()
-    assert re.search(r'a Comment review whose first line is just "Approved"', how)
-    assert re.search(r'"Approved\." or "Approved!"', how)
-    assert "anything more goes on the next line" in how
-    assert 'gh pr review <n> --comment --body "Approved"' in how
-    assert 'gh pr review 7 --comment --body "Approved"' in lite_approval_how_to(7)
-    assert not re.search(r"decision|REQ-|DEV-|D-\d", how)
-
-
-# approved-wording.test.ts:64
-def test_uncounted_approval_note_names_the_review_why_and_the_command() -> None:
-    note = uncounted_approval_note(
-        Review(1, "po", "COMMENTED", "", "", "", "Approved: conformance register 225fe"), "@PO", True, 7
-    )
-    assert note is not None
-    assert note.startswith("@po's Comment review on PR #7 was not counted as an approval: ")
-    assert (
-        'the first line must be just "Approved"; put notes on the next line: gh pr review 7 --comment --body '
-        "$'Approved\\n\\n<notes>'"
-    ) in note
-
-
-@pytest.mark.parametrize(
-    ("state", "body", "author", "lite"),
-    [
-        ("COMMENTED", "Approved\n\nregister 225fe", "po", True),  # counted
-        ("COMMENTED", "LGTM", "po", True),  # no approved in it
-        ("COMMENTED", "Approved: x", "dev", True),  # not the PR's author
-        ("COMMENTED", "Approved: x", "po", False),  # regulated
-        ("APPROVED", "Approved: x", "po", True),  # an approval
-        ("COMMENTED", "Approved: x", "", True),  # no author known
-    ],
-)
-def test_uncounted_approval_note_none(state: str, body: str, author: str, lite: bool) -> None:
-    assert uncounted_approval_note(Review(1, "po", state, "", "", "", body), author, lite, 7) is None
