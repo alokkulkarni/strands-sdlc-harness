@@ -12,13 +12,16 @@ and DEV-173 (497) cases, and P2-5 (680, plan complete's commit), which are `gate
 `root-files.test.ts`'s `.gitignore` cases (carried owner decision 122), which come with `gitignoreProblems`
 (`sdlc init`, PR 8); `branches.test.ts` 1395 (a node branch's untagged commit: three-level branching, PR 7);
 `gate-integrity.test.ts` 580-660 (gate verify runs the export check on complete nodes, PR 5). Upstream has no
-`node-outputs.test.ts`. The cases marked "coverage" are this port's own, for the branches upstream's cases do not reach.
+`node-outputs.test.ts`. The cases marked "coverage" are this port's own, for the branches upstream's cases do not reach,
+and so are those marked "links": a committed diagram or a manifest that is a symbolic link or a FIFO is never read
+through.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -26,10 +29,12 @@ from typing import Any
 
 import pytest
 from scratch import GIT, IDENTITY, git, put
+from sdlc_state.diagram_lint import MAX_BYTES
 from sdlc_state.node_outputs import _declares, export_problems, output_problems
 from sdlc_state.plan_claim import claim
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
+from test_diagram_export import NOT_REGULAR, promptly
 from test_plan_claim import CATALOGUE, edit, plan
 
 pytestmark = pytest.mark.usefixtures("no_actor")
@@ -329,6 +334,71 @@ def test_refuses_an_unreadable_export_manifest_as_a_stale_export_not_a_crash(cha
         },
     )
     assert refusal(changed) == f"{N02}: {DIAGRAMS}/diagram-exports.json is not readable"
+
+
+def exported_context(repo: Path) -> None:
+    """A node's diagram with current exports and manifest, as the export writes them, committed for the node."""
+    edit(repo, outputs(N02, [f"{DIAGRAMS}/"]), "chore: a node with diagram outputs (fixture)")
+    take(repo)
+    put(repo, f"{DIAGRAMS}/context.drawio", "<mxfile/>\n")
+    (repo / DIAGRAMS / "png").mkdir(parents=True)
+    (repo / DIAGRAMS / "png/context.png").write_bytes(png(400, 240))
+    git(repo, "add", "--", f"{DIAGRAMS}/png/context.png")
+    manifest = {
+        "settings": SETTINGS,
+        "exports": {"context.drawio": sha(repo, f"{DIAGRAMS}/context.drawio")},
+        "exportedWith": {"context.drawio": SETTINGS},
+    }
+    commit_for(
+        repo,
+        N02,
+        {
+            f"{DIAGRAMS}/context.drawio": "<mxfile/>\n",
+            f"{DIAGRAMS}/pdf/context.pdf": "%PDF-1.7\n<< /Type /Page /MediaBox [ 0 0 144 86.4 ] >>\n",
+            f"{DIAGRAMS}/diagram-exports.json": f"{json.dumps(manifest)}\n",
+        },
+    )
+    assert found(repo) == []
+
+
+@pytest.mark.parametrize("kind", ["fifo", "link to the manifest outside", "over the read limit"])
+def test_refuses_a_manifest_that_is_a_fifo_or_a_link_promptly_naming_it(
+    changed: Path, tmp_path_factory: pytest.TempPathFactory, kind: str
+) -> None:
+    # links: a FIFO with no writer would block a read; the manifest outside is the one the export wrote
+    exported_context(changed)
+    manifest = changed / DIAGRAMS / "diagram-exports.json"
+    if kind == "over the read limit":  # coverage
+        os.truncate(manifest, MAX_BYTES + 1)
+    else:
+        outside = tmp_path_factory.mktemp("outside") / "diagram-exports.json"
+        outside.write_bytes(manifest.read_bytes())
+        manifest.unlink()
+        if kind == "fifo":
+            os.mkfifo(manifest)
+        else:
+            manifest.symlink_to(outside)
+    with promptly():
+        assert refusal(changed) == f"{N02}: {DIAGRAMS}/diagram-exports.json is not readable"
+
+
+@pytest.mark.parametrize("target", ["the diagram outside", "nothing"])
+def test_refuses_a_committed_diagram_that_is_a_link_naming_it(
+    changed: Path, tmp_path_factory: pytest.TempPathFactory, target: str
+) -> None:
+    # links: the diagram outside is the one exported (its hash recorded); a link to nothing is not a removed diagram
+    exported_context(changed)
+    source = changed / DIAGRAMS / "context.drawio"
+    outside = tmp_path_factory.mktemp("outside") / "context.drawio"
+    outside.write_bytes(source.read_bytes())
+    source.unlink()
+    source.symlink_to(outside if target == "the diagram outside" else outside.parent / "gone.drawio")
+    commit(changed, "docs: the diagram as a link", f"Harness-Node: {N02}")
+    with promptly():
+        assert refusal(changed) == (
+            f"{N02}: stale diagram exports: {DIAGRAMS}/context.drawio: {DIAGRAMS}/context.drawio {NOT_REGULAR}: "
+            "replace it with the diagram file itself, then export it again"
+        )
 
 
 def test_still_refuses_the_stray_path_with_git_literal_pathspecs_set(

@@ -9,7 +9,9 @@ diagram export --check --adopt on its folder, or" and "(harness plan claim <node
 diagram-exports.json". Not ported: the export itself and its cases (116, 172, 232, 314, 338, 358, 500, 579, 628, 656,
 680, 703-980, the export halves of 377, 442, 558, 589 and 639, 1220, 1153-1212), `--check` without paths (254) and
 with settings options (377), and `--adopt` (1066-1150, 1321), which come with `harness docs diagram export` if it is
-ever an `sdlc` command; 535's `exportSettings` case reads the options. The cases marked "coverage" are this port's own.
+ever an `sdlc` command; 535's `exportSettings` case reads the options. The cases marked "coverage" are this port's own,
+and so are those marked "links": a committed file is data (CLAUDE.md rule 19), so a source, an export or a manifest that
+is a symbolic link, a FIFO or a device is never read through, and the check says which path it is.
 """
 
 from __future__ import annotations
@@ -18,13 +20,18 @@ import base64
 import hashlib
 import json
 import os
+import signal
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import pytest
+from sdlc_state import diagram_export
 from sdlc_state.diagram_export import MANIFEST, export_check, pdf_pages, png_size
+from sdlc_state.diagram_lint import MAX_BYTES
 from sdlc_state.errors import RefusedError, UsageError
 
 ARCH = "docs/architecture"
@@ -93,6 +100,25 @@ def stale(root: Path, *paths: str) -> list[dict[str, str]]:
     assert str(caught.value).startswith("stale diagram exports:\n  ")
     result: list[dict[str, str]] = caught.value.details["stale"]
     return result
+
+
+@contextmanager
+def promptly(seconds: float = 5) -> Iterator[None]:
+    """Fails the block unless it finishes within `seconds`: a read through a FIFO with no writer would wait forever."""
+
+    def late(signum: int, frame: object) -> None:
+        pytest.fail(f"did not finish within {seconds} s: a read blocked")
+
+    previous = signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+NOT_REGULAR = "is a symbolic link or not a regular file"
 
 
 @pytest.fixture
@@ -330,3 +356,108 @@ def test_paths_without_diagrams_are_invalid_usage(repo: Path) -> None:
         with pytest.raises(UsageError, match=f"^{message}$"):
             export_check(repo, [path])
     assert export_check(repo, [f"{ARCH}/drawio/a01.drawio"]) == 1
+
+
+# --- links: a committed file is data, never a way to read another -----------------------------------------------------
+
+
+def test_a_png_export_linked_outside_the_repository_is_stale_and_its_target_is_never_trusted(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    # links: the target is the PNG the export writes, so the check would pass if it read through the link
+    outside = tmp_path_factory.mktemp("outside") / "containers.png"
+    outside.write_bytes(png(400, 240))
+    link = repo / KNOWLEDGE / "png/containers.png"
+    link.unlink()
+    link.symlink_to(outside)
+    with promptly():
+        reasons = stale(repo, KNOWLEDGE)
+    assert reasons == [
+        {
+            "source": f"{KNOWLEDGE}/containers.drawio",
+            "reason": f"{KNOWLEDGE}/png/containers.png {NOT_REGULAR}: export it again",
+        }
+    ]
+
+
+def test_a_source_that_is_a_link_or_a_fifo_is_stale_and_never_read(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    # links: a link to the source as it was exported (its hash recorded), a FIFO and a link to nothing
+    source = repo / KNOWLEDGE / "containers.drawio"
+    outside = tmp_path_factory.mktemp("outside") / "containers.drawio"
+    outside.write_bytes(source.read_bytes())
+    source.unlink()
+    source.symlink_to(outside)
+    fix = "replace it with the diagram file itself, then export it again"
+    with promptly():
+        reasons = stale(repo, KNOWLEDGE)
+    assert reasons == [
+        {"source": f"{KNOWLEDGE}/containers.drawio", "reason": f"{KNOWLEDGE}/containers.drawio {NOT_REGULAR}: {fix}"}
+    ]
+    (repo / ARCH / "drawio/a01.drawio").unlink()
+    os.mkfifo(repo / ARCH / "drawio/a01.drawio")
+    (repo / ARCH / "drawio/a02.drawio").unlink()
+    (repo / ARCH / "drawio/a02.drawio").symlink_to(outside.parent / "gone.drawio")
+    with promptly():
+        reasons = stale(repo, ARCH)
+    assert reasons == [
+        {"source": f"{ARCH}/drawio/a01.drawio", "reason": f"{ARCH}/drawio/a01.drawio {NOT_REGULAR}: {fix}"},
+        {"source": f"{ARCH}/drawio/a02.drawio", "reason": f"{ARCH}/drawio/a02.drawio {NOT_REGULAR}: {fix}"},
+    ]
+    # named on its own, a link to nothing is still a diagram to judge, not a path that is not there
+    with promptly():
+        assert stale(repo, f"{ARCH}/drawio/a02.drawio") == reasons[1:]
+
+
+@pytest.mark.parametrize("kind", ["fifo", "link to a manifest outside", "link to nothing"])
+def test_a_manifest_that_is_a_fifo_or_a_link_is_refused_promptly_naming_it(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory, kind: str
+) -> None:
+    # links: a FIFO with no writer would block a read; the manifest outside is the one the export wrote
+    manifest = repo / ARCH / MANIFEST
+    outside = tmp_path_factory.mktemp("outside") / MANIFEST
+    outside.write_bytes(manifest.read_bytes())
+    manifest.unlink()
+    if kind == "fifo":
+        os.mkfifo(manifest)
+    else:
+        manifest.symlink_to(outside if kind == "link to a manifest outside" else outside.parent / "gone.json")
+    file = f"{ARCH}/{MANIFEST}"
+    with promptly(), pytest.raises(RefusedError, match=f"^{file} {NOT_REGULAR}: remove it, then export again$"):
+        export_check(repo, [ARCH])
+
+
+def test_refuses_a_manifest_over_the_read_limit(repo: Path) -> None:
+    # coverage: a manifest is read up to the source's limit, never past it
+    os.truncate(repo / ARCH / MANIFEST, MAX_BYTES + 1)
+    with pytest.raises(RefusedError, match=f"^{ARCH}/{MANIFEST} is not a manifest the export writes"):
+        export_check(repo, [ARCH])
+
+
+def test_refuses_a_manifest_that_cannot_be_opened(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # coverage: a manifest there but not to be opened (permissions, say: monkeypatched, as root reads any file)
+    def denied(path: Path, limit: int) -> bytes | None:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(diagram_export, "read_regular", denied)
+    with pytest.raises(RefusedError, match=f"^{ARCH}/{MANIFEST} is not a manifest the export writes"):
+        export_check(repo, [ARCH])
+
+
+def test_read_regular_reads_a_regular_file_up_to_its_limit_and_nothing_else(tmp_path: Path) -> None:
+    # links: the one reader of the check's files
+    read_regular, not_regular = diagram_export.read_regular, diagram_export.NotRegularError
+    (tmp_path / "file").write_bytes(b"abc")
+    assert read_regular(tmp_path / "file", 3) == b"abc"
+    assert read_regular(tmp_path / "file", 2) is None
+    (tmp_path / "link").symlink_to(tmp_path / "file")
+    os.mkfifo(tmp_path / "fifo")
+    (tmp_path / "dir").mkdir()
+    with promptly():
+        for path in (tmp_path / "link", tmp_path / "fifo", tmp_path / "dir", Path("/dev/zero")):
+            with pytest.raises(not_regular, match=f"^{path} {NOT_REGULAR}$"):
+                read_regular(path, 3)
+    assert issubclass(not_regular, OSError)
+    with pytest.raises(FileNotFoundError):
+        read_regular(tmp_path / "nope", 3)
