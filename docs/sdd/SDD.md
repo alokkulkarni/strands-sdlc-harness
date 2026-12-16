@@ -706,11 +706,11 @@ Bedrock AgentCore Gateway, whose rules pick the model for each task and fall bac
 calls to AgentCore's inference endpoint, so a signing hop (SigV4) sits between them. Targets: Bedrock, and the
 Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCore token vault, D-29).
 
-| Task route | Chain (D-30, D-31, D-55; order is the author's choice, economy's the owner's) | Served on 2026-12-16 (S-19 rerun) |
+| Task route | Chain (D-31, D-55, D-58; order is the author's choice, economy's the owner's) | Served on 2026-12-16 (S-19 rerun) |
 |------------|--------------------------------------------------|-----------------------------------|
-| `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 4.5 (Haiku 5.5's Marketplace subscription not complete) |
-| `harness/reasoning` | Fable 5.2 (global profile, D-30) → Opus 5.5 → Sonnet 4.6 | Opus 5.5 (Fable 5.2's subscription not complete) |
-| `harness/coding` | Opus 5.5 → Fable 5.2 (global) → Sonnet 4.6 | Opus 5.5 |
+| `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 5.5 |
+| `harness/reasoning` | Opus 5.5 → Sonnet 5.5 → Sonnet 4.6 | Opus 5.5 |
+| `harness/coding` | Opus 5.5 → Sonnet 5.5 → Sonnet 4.6 | Opus 5.5 |
 | `harness/bounded` (D-41) | Nova Pro → Qwen3 Coder, in `eu-west-2` | not in S-19 (Nova Pro in M01) |
 | `harness/economy` (D-55) | Sonnet 5.5 → Sonnet 4.6, EU profiles | — (the rule is created in M06) |
 
@@ -727,7 +727,8 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
 - **Fallback.** A rule falls back on 403, 429 and 5xx, a connection error, a first-byte timeout (20 s) or no route,
   with a circuit breaker; at most two fallback models per rule. A 400 is not a fallback trigger: Claude 5.x models
   refuse forced `tool_choice`, sampling parameters and disabled thinking with a 400, which Strands' tool calls and
-  structured output avoid (M01 S-19).
+  structured output avoid (M01 S-19). A model that needs a data-retention mode the account does not set also
+  answers 400, so such a model is reached by pin only: Fable 5.2, which needs `aws_review` (D-58).
 - **The served model.** LiteLLM replaces the answer's `model` with the alias, hiding a fallback. The signing hop
   copies the served model and provider into response headers (`x-harness-served-model`,
   `x-harness-served-provider`), and the runtime reads them from LiteLLM's success logging for each call
@@ -743,7 +744,7 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
 - **Changes (D-32, D-35).** A task route's rule changes by PR from the repository, gated like a `models.yaml`
   change: the evals of every alias bound to that route pass and a platform approver approves (REQ-MDL-004).
 - **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile or in-Region in `eu-west-2` (the
-  `harness/bounded` models, D-41), except Fable 5.2, which Bedrock offers only as a global profile (D-30). `router_rules.json` in the spike, checked by an offline test, lists each exception with
+  `harness/bounded` models, D-41). Fable 5.2, which Bedrock offers only as a global profile (D-30), is in no chain and is reached by pin only (D-58). `router_rules.json` in the spike, checked by an offline test, lists each exception with
   its decision.
 
 **The policy classifier** (smart profile, §9.4) is the alias `harness/policy-classifier` in `governance/models.yaml`,
