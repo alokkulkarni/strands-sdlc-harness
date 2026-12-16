@@ -21,7 +21,7 @@ from sdlc_core.plan import validate_plan
 from sdlc_core.schemas import validate_schema
 
 from sdlc_state.catalogue import Catalogue
-from sdlc_state.errors import UsageError
+from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git
 from sdlc_state.governance import Governance, gate_approvers, governance
 from sdlc_state.plan_create import load_config, same_login
@@ -304,8 +304,12 @@ def next_nodes(plan: Mapping[str, Any], now: datetime | None = None) -> list[Map
 
 
 def plan_next(root: Path | str, change: str | None = None, now: datetime | None = None) -> PlanNext:
-    """`plan next`: the active change's ready nodes, naming each one whose lease expired with its run."""
+    """`plan next`: the active change's ready nodes, naming each one whose lease expired with its run. An abandoned
+    change refuses (carried SH-02 §6)."""
     a = active_plan(root, change)
+    problem = abandoned_problem(a.root, a.change_id, a.plan)
+    if problem:
+        raise RefusedError(problem)
     at = now or datetime.now(UTC)
     ready = next_nodes(a.plan, at)
     expired = [

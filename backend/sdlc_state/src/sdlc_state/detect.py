@@ -8,12 +8,13 @@ detect` command, so its printed table and `--json` output are not carried. `CODE
 
 from __future__ import annotations
 
-import json
 import os
 import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from sdlc_core.load import DataError, parse_json
 
 # Each coder stack's coder agent (carried SDD 01 §1); the other stacks have none.
 CODERS: dict[str, str] = {
@@ -83,8 +84,8 @@ def _marker_text(file: Path) -> str:
 def _package_stack(file: Path) -> str:
     """A package.json's stack: react-native or react by its dependencies, else other (also when it is not JSON)."""
     try:
-        pkg = json.loads(_marker_text(file))
-    except ValueError:
+        pkg = parse_json(_marker_text(file))
+    except DataError:
         return "other"
     deps: dict[str, object] = {}
     if isinstance(pkg, dict):

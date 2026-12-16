@@ -18,6 +18,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from sdlc_core.load import DataError, parse_json
+
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git, has_remote
@@ -27,7 +29,7 @@ from sdlc_state.plan_dag import ActivePlan, active_plan, change_record, instant,
 from sdlc_state.plan_reopen import reason_line
 from sdlc_state.plan_write import Change, write_plan
 from sdlc_state.platform import is_login
-from sdlc_state.state import Write, state_file, write_state
+from sdlc_state.state import Write, fetch_branch, on_origin, state_file, write_state
 
 ABANDON_REASON_MAX = 200
 # an entry whose work reached its base (or is reaching it)
@@ -146,6 +148,19 @@ def _live_lease(entry: Mapping[str, Any], plan: Mapping[str, Any] | None, now: d
     return None
 
 
+def _fetched_plan(a: ActivePlan) -> Any:
+    """The plan as the plan writer's fetch has it (carried SH-02 §6): origin's copy when origin has the change branch,
+    else None. One that cannot be fetched or read refuses (fails closed)."""
+    branch = a.plan["branch"]
+    try:
+        if not has_remote(a.root) or not on_origin(a.root, branch):
+            return None
+        fetch_branch(a.root, branch)
+        return parse_json(git(a.root, ["show", f"refs/remotes/origin/{branch}:{a.path}"]))
+    except (GitError, DataError) as err:
+        raise RefusedError(f"origin's {a.path} on {branch} cannot be read: abandon checks its leases ({err})") from None
+
+
 def _may(caller: str, profile: str, owners: Any, requester: str, change_id: str, catalogue: Catalogue) -> None:
     """Carried SH-02 §6: lite records the login without checking it; regulated takes the squad's tech leads and
     product owners (GitHub logins only) and the requester."""
@@ -232,6 +247,7 @@ def abandon(
     if entry.get("status") != "abandoned":
         at = iso(clock())
         path = f"features/{change_id}.json"
+        fetched = _fetched_plan(a) if a else None
 
         def build(tip: str) -> Write[dict[str, Any]]:
             text = state_file(root, tip, path)
@@ -244,8 +260,10 @@ def abandon(
                 raise RefusedError(
                     f"{change_id} was abandoned while this ran: run plan abandon again for its plan half"
                 )
-            why = _merged_work(root, current, change_id, gov.base, prs, github) or _live_lease(
-                current, a.plan if a else None, clock()
+            why = (
+                _merged_work(root, current, change_id, gov.base, prs, github)
+                or _live_lease(current, a.plan if a else None, clock())
+                or _live_lease({}, fetched, clock())
             )
             if why:
                 raise RefusedError(why)

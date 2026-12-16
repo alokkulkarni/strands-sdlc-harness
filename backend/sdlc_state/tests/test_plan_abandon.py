@@ -242,6 +242,20 @@ def test_a_live_lease_another_clone_pushed_refuses_before_the_entry_is_written(
     assert entry(repo)["status"] != "abandoned"
 
 
+def test_a_plan_on_origin_it_cannot_read_refuses(change: Callable[..., Path], tmp_path: Path) -> None:
+    repo = change(remote=True)
+    branch = plan(repo)["branch"]
+    git(repo, "push", "-q", "-u", "origin", branch)
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(tmp_path / "scratch-True" / "origin.git"), str(other))
+    configure(other, "Other", "other@example.invalid")
+    git(other, "switch", "-q", branch)
+    (other / f".harness/changes/{CHANGE}/plan.json").write_text("{not json\n")
+    git(other, "commit", "-q", "-am", "chore: a broken plan")
+    git(other, "push", "-q", "origin", branch)
+    nothing_written(repo, lambda: run(repo), f"origin's .harness/changes/{CHANGE}/plan.json on {branch} cannot be read")
+
+
 # --- who may ---------------------------------------------------------------------------------------------------------
 
 
