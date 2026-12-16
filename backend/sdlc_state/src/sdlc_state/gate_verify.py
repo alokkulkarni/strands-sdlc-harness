@@ -157,9 +157,11 @@ def _verdicts(
     nodes = {n["id"]: n for n in a.plan["nodes"]}
     out: list[str] = []
     # carried DEV-099: every approval of the change read once; an unreadable history file is reported once here (the
-    # loop below reports the top-level ones), not with every human verdict
+    # loop below reports the top-level ones), not with every human verdict. Beyond upstream (CLAUDE.md rule 21): so is
+    # a history folder that cannot be read, as gate record refuses it
     index = reference_index(a.root, a.change_id)
-    out += [f"{f}: cannot be read (DEV-099)" for f in index.unreadable if f.startswith(f"{vdir}/history/")]
+    history = f"{vdir}/history"
+    out += [f"{f}: cannot be read (DEV-099)" for f in index.unreadable if f == history or f.startswith(f"{history}/")]
     refs = ReferenceIndex(nodes=index.nodes)
     for f in names:
         v = read_verdict(a.root, f"{vdir}/{f}")
