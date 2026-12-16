@@ -15,6 +15,7 @@ folder refuses a symbolic link rather than follow it (stricter than upstream).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -34,6 +35,8 @@ from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
 from sdlc_state.plan_write import Change, by_id, write_plan
 from sdlc_state.refreeze_draft import (
+    apply_draft,
+    draft_to_apply,
     file_sha256,
     in_place_problems,
     next_supersede,
@@ -234,17 +237,37 @@ def freeze(root: Path | str, change: str | None = None, *, catalogue: Catalogue,
         if current and not supersede:
             raise RefusedError(f"{a.change_id} is already frozen; use --supersede for a re-freeze")
         critic = read_verdict(root, critic_path) if critic_path else None
-        # carried D-45 (5): an edit in place is never re-frozen; the refusal names the draft path
+        critic_passes = critic is not None and critic["verdict"] == "pass"
+        # stricter than upstream (a security review): both reviews pass the verdict rules on every freeze
+        critic_issues = _review_issues(a, spec_node, critic, critic_path, catalogue) if critic and critic_passes else []
+        draft = None
         if current:
             record = _freeze_record(a, current)
             if record is None:
                 raise RefusedError(f"{current} is not a valid freeze record")
-            in_place = in_place_problems(
+            # carried D-45: a re-freeze from an approved draft, every check made before it is copied
+            draft = draft_to_apply(
                 root,
-                a.change_id,
-                record["files"],
-                spec_files_at_head(root, a.change_id),
-                lambda p: is_spec_file(a.change_id, p),
+                change_id=a.change_id,
+                spec_node=spec_node,
+                approval=approval,
+                critic=critic,
+                critic_issues=critic_issues,
+                record=record["files"],
+                frozen_set=_frozen_set(a.change_id),
+                is_spec_file=lambda p: is_spec_file(a.change_id, p),
+            )
+            # carried D-45 (5): without a draft, an edit in place is never re-frozen; the refusal names the draft path
+            in_place = (
+                []
+                if draft
+                else in_place_problems(
+                    root,
+                    a.change_id,
+                    record["files"],
+                    spec_files_at_head(root, a.change_id),
+                    lambda p: is_spec_file(a.change_id, p),
+                )
             )
             if in_place:
                 raise RefusedError("; ".join(in_place))
@@ -268,16 +291,14 @@ def freeze(root: Path | str, change: str | None = None, *, catalogue: Catalogue,
             raise RefusedError(f"{spec} needs requirements.md and sdd.md before it can be frozen")
         _no_inputs(root, spec)
         stale: list[str] = []
-        if not _covers(root, approval.get("reviewedCommit"), a.change_id):
+        # a draft is bound to the approval and the review by its commit (draft_to_apply), not by the spec's last commit
+        if not draft and not _covers(root, approval.get("reviewedCommit"), a.change_id):
             stale.append("the spec changed after the approval; record a new spec-freeze-approval")
-        critic_passes = critic is not None and critic["verdict"] == "pass"
-        # stricter than upstream (a security review): both reviews pass the verdict rules on every freeze
-        critic_issues = _review_issues(a, spec_node, critic, critic_path, catalogue) if critic and critic_passes else []
         if not critic_passes:
             stale.append(f"{spec_node}'s passing critic review is missing")
         elif critic_issues:
             stale.append(f"{spec_node}'s critic review does not count: {'; '.join(critic_issues)}")
-        elif not _covers(root, (critic or {}).get("reviewedCommit"), a.change_id):
+        elif not draft and not _covers(root, (critic or {}).get("reviewedCommit"), a.change_id):
             stale.append(f"the spec changed after {spec_node}'s critic review; record a new review")
         # carried D-44 (5): the solution architecture is bound by the approval and the reviews, never frozen
         arch = solution_arch_node(a.plan)
@@ -304,7 +325,9 @@ def freeze(root: Path | str, change: str | None = None, *, catalogue: Catalogue,
         )
         for p in (record_path, *([archived] if archived else [])):
             no_link(root, p, "the freeze")  # before the first write: a refused freeze writes nothing
-        hashes = {p: _hash(root, p) for p in files}
+        drafted = {f.target: f.data for f in draft.files} if draft else {}
+        frozen = sorted({*files, *drafted}, key=lambda p: p.split("/"))  # the walk's order
+        hashes = {p: sha256(drafted[p]) if p in drafted else _hash(root, p) for p in frozen}
         supersedes = f"sha256:{current_hash}" if current else None
         new = {
             "schemaVersion": 1,
@@ -320,29 +343,48 @@ def freeze(root: Path | str, change: str | None = None, *, catalogue: Catalogue,
         }
         if not validate_schema("spec-freeze", new).ok:  # pragma: no cover - every field is shaped by the checks above
             raise RefusedError("refusing to write an invalid freeze record")
-        if archived and current:
-            (root / archived).parent.mkdir(parents=True, exist_ok=True)
-            (root / current).replace(root / archived)
+        # carried D-45: the draft, as the approval's commit holds it, byte for byte; its folder goes in the same commit
+        undo_draft = apply_draft(root, draft, a.change_id) if draft else None
 
         def undo() -> None:
-            """Anything that fails from here on puts the record back: nothing stays half applied (carried D-45)."""
+            """Anything that fails from here on puts the record and the draft back: nothing stays half applied (carried
+            D-45)."""
             if archived and current:
-                (root / archived).replace(root / current)
+                with contextlib.suppress(FileNotFoundError):  # not archived yet
+                    (root / archived).replace(root / current)
             else:
                 (root / record_path).unlink(missing_ok=True)
+            if undo_draft:
+                undo_draft()
             # a commit that failed after staging: the record and its archive leave the index too
             unstage(root, [record_path, *([archived] if archived else [])])
 
-        (root / record_path).write_text(f"{json.dumps(new, indent=2, ensure_ascii=False)}\n", encoding="utf-8")
+        try:
+            if archived and current:
+                (root / archived).parent.mkdir(parents=True, exist_ok=True)
+                (root / current).replace(root / archived)
+            (root / record_path).write_text(f"{json.dumps(new, indent=2, ensure_ascii=False)}\n", encoding="utf-8")
+        except BaseException:  # pragma: no cover - a write the checks above did not foresee (a full disk)
+            undo()
+            raise
         a.plan["specFreeze"] = record_path
+        message = f"chore(harness): {'re-freeze' if current else 'freeze'} {a.change_id}"
+        if draft:
+            message = (
+                f"{message} from {draft.folder}\n\nThe draft as approved at {draft.commit} "
+                f"({approval['reviewer']['id']}, {approval['reviewer'].get('reference') or ''}), copied byte for byte "
+                "(carried D-45)."
+            )
         return Change(
-            f"chore(harness): {'re-freeze' if current else 'freeze'} {a.change_id}",
-            files,
+            message,
+            frozen,
             paths=[
                 record_path,
                 approval_path,
                 *([critic_path] if critic_path else []),
                 *([archived] if archived else []),
+                *(drafted if draft else []),
+                *([draft.folder] if draft else []),
             ],
             undo=undo,
         )
