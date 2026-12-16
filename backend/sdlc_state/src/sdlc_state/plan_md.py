@@ -157,6 +157,17 @@ def _template(catalogue: Catalogue, name: str) -> str:
     return template
 
 
+def _no_link(at: Path, rel: str) -> None:
+    """Refuses a write through a symbolic link: the repository's content is data, so a link committed at the spec
+    folder, the index or a node's plan file never sends plan md's writes, or its removals, outside the repository."""
+    p = at
+    for part in Path(rel).parts:
+        p = p / part
+        if p.is_symlink():
+            link = p.relative_to(at).as_posix()
+            raise RefusedError(f"{link} is a symbolic link; plan md writes only regular files in the repository")
+
+
 def plan_md(
     root: Path | str,
     *,
@@ -203,6 +214,9 @@ def plan_md(
         if nodes
         else "No build nodes: this plan builds nothing (for example a smoke plan)."
     )
+    folder_path = f"{_spec(a.change_id)}/plan"
+    for checked in (index, folder_path, *(node_file(a.change_id, n["id"]) for n in nodes)):
+        _no_link(at, checked)  # every check before the first write: a refused run writes nothing
     (at / _spec(a.change_id)).mkdir(parents=True, exist_ok=True)
     body = _fill(index_template, {"changeId": a.change_id, "title": _cell(a.plan.get("title") or ""), "rows": rows})
     (at / index).write_text(_with_front(index_front, body), encoding="utf-8")
@@ -221,7 +235,7 @@ def plan_md(
         written.append(path)
     # only node plan files (stage plan-node) of dropped nodes go; other notes stay
     removed: list[str] = []
-    folder = at / _spec(a.change_id) / "plan"
+    folder = at / folder_path
     if folder.is_dir():
         ids = {f"{n['id']}.md" for n in nodes}
         for f in sorted(folder.iterdir()):
