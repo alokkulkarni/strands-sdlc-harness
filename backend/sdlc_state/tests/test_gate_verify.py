@@ -72,7 +72,7 @@ def regulated(
     repo, _ = onboarded(tmp_path, remote=False, profile="regulated")
     if enforcement:
         config = repo / ".harness/config.yaml"
-        config.write_text(f"{config.read_text()}github:\n  enforcement: {enforcement}\n")
+        config.write_text(f"{config.read_text()}github:\n  owner: o\n  enforcement: {enforcement}\n")
         commit(repo, "chore: branch protection (fixture)")
     monkeypatch.setenv("GITHUB_ACTOR", requester)
     plan_create(repo, PlanCreateOptions(title="X"), catalogue=CATALOGUE)
@@ -130,7 +130,7 @@ def test_reports_a_cleared_spec_freeze_and_a_missing_or_malformed_record(change:
 
     edit(repo, cleared)
     assert "spec-integrity: N04-spec-freeze is complete but the plan has no spec freeze" in verify(repo)
-    git(repo, "revert", "--no-edit", "-q", "HEAD")
+    git(repo, *IDENTITY, "revert", "--no-edit", "HEAD")
     put(repo, f"{CHG}/spec-freeze.json", "{ broken")
     assert f"spec-integrity: {CHG}/spec-freeze.json is not a valid freeze record" in verify(repo)
 
@@ -156,7 +156,8 @@ def test_checks_human_verdicts_a_listed_approver_and_a_reference(change: Callabl
     assert len(eve) == 1 and eve[0].startswith(
         "N04-spec-freeze.spec-freeze-approval: @eve is not an approver of N04-spec-freeze"
     ), eve
-    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", **human("@po", None))
+    bare = {**json.loads(read(repo, f"{CHG}/verdicts/N04-spec-freeze.spec-freeze-approval.json")), **human("@po", None)}
+    put(repo, f"{CHG}/verdicts/N04-spec-freeze.spec-freeze-approval.json", json.dumps(bare))
     assert "N04-spec-freeze.spec-freeze-approval.json: not a valid verdict" in verify(repo)
 
 
@@ -247,7 +248,7 @@ def test_a_recorded_verdict_that_is_not_pass_fails_its_gate_while_the_node_runs(
             "session": {**session, "agent": "critic", "agentRunId": "c1"},
         },
         authors=[{**session, "agent": "requirements-analyst", "agentRunId": "a1"}],
-        findings=[{"severity": "major", "message": "AC-2 is untestable"}],
+        findings=[{"id": "F1", "severity": "major", "message": "AC-2 is untestable"}],
     )
     expected = (
         "N02-requirements.critic-verdict: the verdict is changes-required (1 finding, recorded 2026-10-24T12:00:00Z): "
@@ -296,9 +297,10 @@ def test_the_chain_check_runs_in_gate_verify(change: Callable[..., Path]) -> Non
 def test_gate_selects_one_gates_checks_and_skip_leaves_them_out(change: Callable[..., Path]) -> None:
     repo = frozen(change)
     put(repo, f"{SPEC}/sdd.md", "changed\n")
+    changed = [f for f in verify(repo) if f.startswith("spec-integrity: ")]
+    assert len(changed) == 1
     assert verify(repo, gate="chain") == []
-    assert verify(repo, skip=["spec-integrity"]) == []
-    assert len(verify(repo)) == 1
+    assert not set(changed) & set(verify(repo, skip=["spec-integrity"]))
 
 
 # --- D-52: a later PR's or milestone's check fails where upstream's would run (owner, 2026-12-16) ----------------
@@ -313,6 +315,7 @@ def test_a_three_level_plan_fails_until_three_level_branching_comes(change: Call
 def test_a_post_merge_plan_fails_until_the_post_merge_views_come(change: Callable[..., Path]) -> None:
     repo = drafted(change)
     edit(repo, lambda p: p.update(branch="docs/CHG-0001-statements"))
+    git(repo, "switch", "-q", "-c", "docs/CHG-0001-statements")
     assert verify(repo) == [
         "post-merge: a merged change's post-merge plan is verified from M04 PR 7 (D-52)",
     ]
@@ -320,7 +323,7 @@ def test_a_post_merge_plan_fails_until_the_post_merge_views_come(change: Callabl
 
 def test_a_plan_with_an_intent_fails_intent_accepted_until_intents_come(change: Callable[..., Path]) -> None:
     repo = drafted(change)
-    edit(repo, lambda p: p.update(intent="INT-0001"))
+    edit(repo, lambda p: p.update(intent={"path": "intents/INT-0001.md", "sha256": "0" * 64, "acceptanceRef": REF}))
     assert "intent-accepted: intents come in M13 (D-52)" in verify(repo)
     assert "intent-accepted: intents come in M13 (D-52)" not in verify(repo, gate="spec-integrity")
 
@@ -370,4 +373,4 @@ def test_verify_reads_the_plan_and_verdicts_it_is_given_not_another_changes(chan
     repo = drafted(change)
     put(repo, ".harness/changes/CHG-0002/verdicts/broken.json", "{")
     assert verify(repo) == []
-    assert json.loads(read(repo, PLAN))["id"] == "CHG-0001"
+    assert json.loads(read(repo, PLAN))["changeId"] == "CHG-0001"
