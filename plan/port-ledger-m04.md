@@ -704,6 +704,11 @@ repository writes them until the runtime's hooks (M06).
 
 | Case | What | Status |
 |------|------|--------|
+| regulated 207 | refuses the requester's own approval, even though GitHub shows their approving review | ported: `test_gate_approvals.py` |
+| regulated 215 | accepts a named approver whose approving review GitHub shows, then freezes | gate record half ported: `test_gate_approvals.py`; freeze and gate verify with their ports (PR 5) |
+| regulated 232 | the approver's identity from GitHub: forged, unapproved, stale or foreign reviews refused | ported: `test_gate_approvals.py` |
+| regulated 271, 285 | gate verify and freeze re-read every recorded approval from GitHub | the record step ported and the re-read asserted on `approval_problems` (`test_gate_approvals.py`); gate verify (PR 5) and freeze with their ports |
+| regulated 296 | an environment approval on an Actions run is read from GitHub as well | gate record half ported: `test_gate_approvals.py`; the gate verify half later in M04 (PR 5) |
 | regulated 1043 | a review of the same commit on another PR or a fork's is refused; a run of another branch too | ported: `test_gate_approvals.py` |
 | regulated 1152 | a later CHANGES_REQUESTED withdraws an approval; a later APPROVED of the same commit keeps it | ported: `test_gate_approvals.py` |
 | regulated 1179 | sequential gates, one approver: a descendant's approval keeps the earlier, another commit's withdraws | gate record half ported; its gate verify checks asserted on `approval_problems`, the function gate verify calls (`test_gate_approvals.py`); gate verify itself later in M04 (PR 5) |
@@ -712,8 +717,8 @@ repository writes them until the runtime's hooks (M06).
 | regulated 1713 | the latest decisive review is taken by review id, whatever order GitHub lists them in | ported: `test_gate_approvals.py` |
 | m13-edges 52 | an origin that is not GitHub, an Actions run GitHub cannot show or that ran another commit | ported: `test_gate_approvals.py` |
 
-The rest of regulated.test.ts and m13-edges.test.ts (evidence, audit, branch protection, models policy) is not gate
-record's.
+regulated 335 is `test_verdicts.py`'s (PR 3). The rest of regulated.test.ts and m13-edges.test.ts (evidence, audit,
+branch protection, models policy, budgets, security thresholds) is not gate record's.
 
 ## gate-binding.test.ts, approved-wording.test.ts, verdict-example.test.ts
 
@@ -754,3 +759,9 @@ The gate record halves of 161, 179, 190, 204, 217, 233, 273, 281, 325, 378, 388 
 - review-authors is simulated without Claude Code worktrees: a run's commits are made on a branch of the checkout and
   its HEAD moves recorded in the hook's shape; the hook's records are removed after each call, as upstream's hookSim.
 - `github` is a required keyword of `gate_record`; the tests pass `FakeGitHub`.
+- Stricter than upstream's `attest.ts` (security review): the regulated re-check of a review refuses a PR whose base is
+  not the change's base (upstream checked only its head; `--pr` already checked both), and of an environment approval
+  refuses the run's triggering actor (`WorkflowRun.actor`), as a PR's author never approves it. No closed-PR or
+  run-conclusion check is added.
+- A bare Jira browse URL (no focused transition or comment) is not a Jira approval: it gets `--ref`'s usage error;
+  only the focused form gets the M13 refusal.
