@@ -512,6 +512,23 @@ def test_gate_verify_reports_a_verdict_history_it_cannot_read(tmp_path: Path) ->
     assert f"{CHG}/verdicts/history: cannot be read (DEV-099)" in verify_failures(repo, None)
 
 
+# not upstream's (CLAUDE.md rules 19, 21): a verdicts folder gate verify cannot read is reported, never read as empty
+# or through a link (upstream's readdir throws on a file and follows a link)
+def test_gate_verify_reports_a_verdicts_folder_it_cannot_read(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    put(repo, f"{CHG}/verdicts", "not a folder\n")
+    assert f"{CHG}/verdicts: cannot be read (DEV-099)" in verify_failures(repo, None)
+    (repo / f"{CHG}/verdicts").unlink()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / f"{FREEZE}.{GATE}.json").write_text(json.dumps(approval(head(repo))))
+    (repo / f"{CHG}/verdicts").symlink_to(elsewhere)
+    found = verify_failures(repo, None)
+    assert f"{CHG}/verdicts: cannot be read (DEV-099)" in found, found
+    assert not [f for f in found if f.startswith(f"{FREEZE}.{GATE}")], found
+
+
 # --- gates-rereview.test.ts, gates-review.test.ts, plan-dag.test.ts ------------------------------------------------
 
 
