@@ -8,16 +8,16 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/conformance.test.ts` 260, 
 
 The fixture stands in for commands not ported yet: the freeze record and the validator's verdict are written as files
 (freeze and gate record are M04 PR 4), `traceability.json` is written as `trace build --out --results` leaves it (trace
-build is PR 5's) and a test report is attached by writing its copy and index entry as `evidence attach` does (PR 5).
+build is PR 5b's) and a test report is attached by writing its copy and index entry as `evidence attach` does (PR 5b).
 `register_problems` is what plan complete asks; 1170's, 1590's and 1602's `plan complete` halves are here too.
 
 Not ported, with the reason:
 - 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the `conformance-accepted` halves of 323, 569,
   1098, 1804: `test_conformance_accepted.py` (gate verify); 464 is not carried (ADR-0004) and 569's merge half is the
   `sdlc` command's (PR 8).
-- 809, 843, 869, 888, 901, 918, 934, 949: the evidence pack's conformance section and `registerHash` (M04 PR 5).
-- 334's `gate verify --gate chain` half: gate verify (M04 PR 5).
-- 1410, 1421: trace build's per-project results (trace build, PR 5); their `outcomeAcross` halves are in
+- 809, 843, 869, 888, 901, 918, 934, 949: the evidence pack's conformance section and acceptance (M04 PR 5b);
+  `register_hash` is `test_conformance_accepted.py`'s.
+- 1410, 1421: trace build's per-project results (trace build, PR 5b); their `outcomeAcross` halves are in
   `test_trace.py`.
 - 1619: plan extend and three-level branching (not ported; PR 7 for three-level).
 - 1672's `--help` half: the command's help text (no command here).
@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from github_fake import FakeGitHub
 from scratch import IDENTITY, git, onboarded, put, read
 from sdlc_core.load import parse_frontmatter, parse_yaml
 from sdlc_core.schemas import validate_schema
@@ -50,6 +51,7 @@ from sdlc_state.conformance import (
 )
 from sdlc_state.conformance import testcases as junit_cases  # imported as `testcases`, pytest would collect it
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import active_plan
@@ -374,7 +376,7 @@ def test_build_refuses_a_missing_or_unknown_row_an_unproven_met_row_a_row_withou
     )
 
 
-# conformance.test.ts 323 (build's half; gate verify's is M04 PR 5)
+# conformance.test.ts 323 (build's half; gate verify's is `test_conformance_accepted.py`'s)
 def test_a_plan_without_a_validator_node_has_no_register(ready: Callable[..., Path]) -> None:
     repo = ready(validator=False)
     assert "no conformance register: the plan has no phase 6 validator node" in refused(repo, PARTIAL_ROWS)
@@ -382,7 +384,7 @@ def test_a_plan_without_a_validator_node_has_no_register(ready: Callable[..., Pa
     assert register_problems(repo, a, a.plan["nodes"][0]) == []
 
 
-# conformance.test.ts 569 (the rows and freeze halves; the PR and merge halves are M04 PR 5, PR 8)
+# conformance.test.ts 569 (the rows and freeze halves; the PR half: `test_conformance_accepted.py`; merge: PR 8)
 def test_refuses_rows_that_are_not_json_and_a_spec_that_is_not_frozen(ready: Callable[..., Path]) -> None:
     repo = ready()
     with pytest.raises(UsageError, match=r"the rows are not JSON: "):
@@ -419,7 +421,7 @@ def test_agent_alone_needs_the_hooks_record_the_frontmatter_must_be_valid_chain_
 # --- harness conformance verify ---------------------------------------------------------------------------------------
 
 
-# conformance.test.ts 334 (verify's half; gate verify --gate chain is M04 PR 5)
+# conformance.test.ts 334 (verify's half and gate verify --gate chain's)
 def test_verify_passes_on_a_fresh_register_detects_an_edited_rendering_and_a_stale_upstream(
     ready: Callable[..., Path],
 ) -> None:
@@ -433,6 +435,14 @@ def test_verify_passes_on_a_fresh_register_detects_an_edited_rendering_and_a_sta
     put(repo, f"{SPEC}/conformance.md", md)
     trace(repo, {}, commit_it=False)  # trace build --out without results
     assert f"upstream {CHG}/traceability.json changed since the register was built" in verify(repo)
+    # carried SDD 02 §13: gate verify's chain check reads conformance.md's own frontmatter upstreams too
+    chain = gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub(), gate="chain")
+    assert any(
+        re.fullmatch(
+            rf"chain: {SPEC}/conformance\.md names {CHG}/traceability\.json at [0-9a-f]{{12}}, which has changed.*", f
+        )
+        for f in chain
+    ), chain
 
 
 # conformance.test.ts 731
@@ -530,7 +540,7 @@ def INSPECTED(requirement: str, cite: str = "web/a.test.ts:L3-L3", **extra: Any)
     }
 
 
-# conformance.test.ts 1098 (build and verify; the conformance-accepted half is M04 PR 5)
+# conformance.test.ts 1098 (build and verify; the conformance-accepted half is `test_conformance_accepted.py`'s)
 def test_an_inspected_row_cites_code_that_resolves_at_head_and_records_the_validators_run(
     ready: Callable[..., Path],
 ) -> None:
@@ -1000,7 +1010,7 @@ def CHANGE_ROW(slug: str, **extra: Any) -> dict[str, Any]:  # noqa: N802 - upstr
     }
 
 
-# conformance.test.ts 1804 (build, rendering and verify; the acceptance half is M04 PR 5)
+# conformance.test.ts 1804 (build, rendering and verify; the acceptance half is `test_conformance_accepted.py`'s)
 def test_several_change_rows_schema_version_3_their_own_section_in_conformance_md(ready: Callable[..., Path]) -> None:
     repo = ready()
     build(repo, [*ALL_MET, CHANGE_ROW("jdk-23-release-21"), CHANGE_ROW("firefox-macos-27", projects=["firefox"])])

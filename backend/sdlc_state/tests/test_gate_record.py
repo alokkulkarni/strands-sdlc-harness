@@ -6,10 +6,12 @@ hook's records are written by the tests (`gate_hooks`). Not here, each with wher
 
 - the halves that run `gate verify` (gates.test.ts:602, gates-diffhash.test.ts:103 and 138 to 200,
   gates-review.test.ts:164, 181, 212, 229, gate-integrity.test.ts:186, 338, 488, gates-edges.test.ts:149, 216): gate
-  verify, PR 5;
+  verify's modules (PR 5a; 602's here);
 - a passing tests-red-first's record-time re-check (gate-integrity.test.ts:211's "no red commit", gates.test.ts:835,
-  899): PR 5; here it is refused naming PR 5. characterisation-green and equivalence: M11; delivery-valid: M10;
-- the clarified re-check's gate verify halves (gates.test.ts:620; gates-edges.test.ts:268's first half): PR 5;
+  899): M04 PR 5b, with its attached report; here it is refused naming PR 5b. characterisation-green and
+  equivalence: M11; delivery-valid: M10;
+- the clarified re-check's gate verify halves (gates.test.ts:620; gates-edges.test.ts:268's first half):
+  `test_gate_verify.py`;
 - `--file` (`verdictFile`; gate-integrity.test.ts:275 and 506's second half): the `sdlc gate record` command (PR 8);
 - the message naming `harness evidence attach` (gate-integrity.test.ts:211): evidence attach is not ported, so the
   unknown-key refusal does not name it;
@@ -45,6 +47,7 @@ from github_fake import FakeGitHub
 from scratch import IDENTITY, git, put, read
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_record import RecordOptions, gate_record
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.verdict_shape import verdict_shape
 
 SQS = r"SQS-default-[0-9A-HJKMNP-TV-Z]{26}"
@@ -174,7 +177,7 @@ def test_rejects_unreadable_or_schema_invalid_input(repo: Path) -> None:
         record(repo, "N01-clarify", "clarified", tool("orchestrator", reviewer={"kind": "bot", "id": "orchestrator"}))
 
 
-# gates.test.ts:602 (gate record's half; gate verify's is PR 5)
+# gates.test.ts:602 (gate record's half, and gate verify's: the passing review verifies before and after the refusals)
 @pytest.mark.parametrize(
     ("bad", "message"),
     [
@@ -188,10 +191,12 @@ def test_a_review_whose_reviewer_is_an_author_or_from_another_change_is_refused(
 ) -> None:
     record(repo, "N02-requirements", "critic-verdict", review())
     passed = read(repo, f"{CHG}/verdicts/N02-requirements.critic-verdict.json")
+    assert gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub(), gate="critic-verdict") == []
     with pytest.raises(RefusedError, match=message):
         record(repo, "N02-requirements", "critic-verdict", review(authors=[bad]))
     # the refused review was never written: the passing one still stands
     assert read(repo, f"{CHG}/verdicts/N02-requirements.critic-verdict.json") == passed
+    assert gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub(), gate="critic-verdict") == []
 
 
 # gates.test.ts:936 (gate record's half; the nodes are added by hand, as plan extend would)
