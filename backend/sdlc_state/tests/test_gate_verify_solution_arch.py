@@ -218,7 +218,7 @@ def test_a_merge_git_cannot_recompute_fails_the_post_freeze_check(
     monkeypatch.setattr(solution_arch, "_merge_tree", lambda root, parents: None)
     assert verify(repo, "spec-integrity") == [
         f"spec-integrity: git cannot recompute merge {merged} to judge whether it changes docs/architecture/: fetch "
-        "the full history (git fetch --unshallow) and use git 2.38 or later"
+        "the full history (git fetch --unshallow) and use git 2.40 or later"
     ]
 
 

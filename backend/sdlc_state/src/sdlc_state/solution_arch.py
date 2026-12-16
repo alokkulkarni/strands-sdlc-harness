@@ -147,9 +147,15 @@ def first_change_conflict(root: Path | str, plan: Mapping[str, Any]) -> str | No
 
 def _merge_tree(root: Path, parents: Sequence[str]) -> str | None:
     """The tree git makes on its own from a two-parent merge (`merge-tree --write-tree`, which exits 1 on a conflict
-    and still prints it), or None when git cannot recompute the merge (a shallow history, an old git)."""
+    and still prints it), or None when git cannot recompute the merge (a shallow history, an old git). Beyond upstream
+    (CLAUDE.md rule 19): attributes come from the empty tree, so a merge driver the change's .gitattributes names never
+    runs; git's own merge decides."""
+    try:
+        empty = safe_git(root, ["hash-object", "-t", "tree", "/dev/null"])
+    except GitError:
+        return None
     done = subprocess.run(  # noqa: S603 - an argument list, never a shell
-        [_GIT, *SAFE_GIT, "merge-tree", "--write-tree", "--no-messages", *parents],
+        [_GIT, *SAFE_GIT, f"--attr-source={empty}", "merge-tree", "--write-tree", "--no-messages", *parents],
         cwd=root,
         env=safe_env(),
         capture_output=True,
@@ -214,7 +220,7 @@ def post_freeze_architecture(root: Path | str, a: ActivePlan) -> list[str]:
     return [
         *(
             f"git cannot recompute merge {c[:12]} to judge whether it changes {ARCHITECTURE_DIR}/: fetch the full "
-            "history (git fetch --unshallow) and use git 2.38 or later"
+            "history (git fetch --unshallow) and use git 2.40 or later"
             for c in unknown
         ),
         *(
