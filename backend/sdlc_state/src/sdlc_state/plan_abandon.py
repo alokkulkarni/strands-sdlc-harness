@@ -1,4 +1,5 @@
-"""plan abandon (carried SH-02 §6, sdlc-harness D-58; ADR-0012; D-51, D-52): a change that never merged ends here.
+"""plan abandon (carried SH-02 §6, sdlc-harness D-58; ADR-0012; D-51, D-52; REQ-STA-001, REQ-STA-004): a change that
+never merged ends here.
 
 sdlc-harness `21adf8c` has no code for it, so this follows the carried design (D-52). On the state branch the change's
 index entry gets `status: abandoned` and `abandonment: {by, reason, at}`, then the plan on the change branch gets

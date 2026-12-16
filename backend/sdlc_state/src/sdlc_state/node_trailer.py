@@ -1,4 +1,4 @@
-"""The build nodes a commit message names (carried owner decisions 13a and 52; carried D-32).
+"""The build nodes a commit message names (carried owner decisions 13a and 52; carried D-32; REQ-ORC-004, REQ-ORC-005).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/node-trailer.ts`. Every `Harness-Node: <id>` line, wherever it is
 in the message, read one line at a time: not git's trailer parser, which reads only the last paragraph, where Claude
