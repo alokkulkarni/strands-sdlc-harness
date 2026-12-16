@@ -31,6 +31,7 @@ from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
 from sdlc_state.readiness import output_stale_issue
 from sdlc_state.refreeze_draft import draft_root, file_sha256, next_supersede
+from sdlc_state.solution_arch import first_change_conflict, post_freeze_architecture, render_problems
 from sdlc_state.verdicts import is_attestation_gate, read_verdict, stale_issue, verdict_issues
 
 # upstream's POST_MERGE_PREFIX: a merged change's post-merge plan runs on `docs/<change branch>`
@@ -91,6 +92,15 @@ def gate_verify(
         failures += _recipe(a)
     if want("chain"):
         failures += [f"chain: {p}" for p in stale_upstreams(a.root, a.change_id)]
+    # carried D-44 (5), (7), (13): no commit after the freeze changes the solution architecture, the second of two first
+    # changes amends instead, and its render is current
+    if want("spec-integrity"):
+        failures += [f"spec-integrity: {p}" for p in post_freeze_architecture(a.root, a)]
+        conflict = first_change_conflict(a.root, plan)
+        if conflict:
+            failures.append(f"spec-integrity: {conflict}")
+    if want("chain"):
+        failures += [f"chain: {p}" for p in render_problems(a.root, a)]
     if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete"):
         failures.append("evidence-complete: the evidence pack comes in M04 PR 5b (D-52)")
     if plan.get("branching") == "three-level" and want("branching") and gov:
