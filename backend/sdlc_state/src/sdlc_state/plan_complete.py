@@ -21,6 +21,7 @@ from sdlc_core.load import DataError, parse_json
 from sdlc_core.schemas import validate_schema
 
 from sdlc_state.catalogue import Catalogue
+from sdlc_state.conformance import register_problems
 from sdlc_state.errors import RefusedError
 from sdlc_state.git import git, git_ok
 from sdlc_state.governance import Governance, governance
@@ -253,6 +254,11 @@ def complete(
                 summary = "; ".join(f"{p.gate}: {p.detail}" for p in problems)
                 raise RefusedError(f"{node_id} cannot complete: {summary}")
             return _not_passed(a, node, problems)
+        # carried DEV-211: the phase 6 validator node completes only with a current conformance register, so the gate
+        # is caught at the node, not at merge; refused without spending an attempt (no review failed)
+        register = register_problems(a.root, a, node)
+        if register:
+            raise RefusedError(f"{node_id} cannot complete: {'; '.join(register)}")
         passing = [verdict_path(a.change_id, node_id, g) for g in node["gates"]]
         node["status"] = "complete"
         # the claim lives only while running: the executor the node ran on stays for the evidence
