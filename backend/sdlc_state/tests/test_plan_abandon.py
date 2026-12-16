@@ -10,16 +10,17 @@ three-level branching (PR 7); `gate verify` failing an abandoned change is PR 5'
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 import pytest
+from github_fake import FakeGitHub
 from scratch import STATE, configure, git, onboarded, read
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.plan_abandon import Abandoned, PullRequest, abandon
+from sdlc_state.github import PullRequest
+from sdlc_state.plan_abandon import Abandoned, abandon
 from sdlc_state.plan_claim import claim
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import iso, plan_next, plan_status
@@ -34,28 +35,6 @@ ENTRY = f"features/{CHANGE}.json"
 FEATURE = f".harness/changes/{CHANGE}/feature.json"
 NOW = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
 WHY = "the wrong vehicle: the work moves to a platform change"
-
-
-@dataclass
-class FakeGitHub:
-    """The person's GitHub as `gh` reports it (D-50): their login and the repository's pull requests."""
-
-    user: str | None = "dev"
-    prs: list[PullRequest] = field(default_factory=list)
-    unreadable: bool = False
-
-    def login(self) -> str:
-        if self.user is None:
-            raise RuntimeError("You are not logged into any GitHub hosts")
-        return self.user
-
-    def pull_requests(self, root: Path) -> Sequence[PullRequest]:
-        if self.unreadable:
-            raise RuntimeError("HTTP 502: the listing could not be read")
-        return list(self.prs)
-
-    def pull_request(self, root: Path, ref: str) -> PullRequest:
-        return next(p for p in self.prs if str(p.number) == ref.rsplit("/", 1)[-1])
 
 
 def pr(

@@ -6,13 +6,16 @@ writes them until the runtime's hooks (M06). And the fixtures those tests share:
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from github_fake import FakeGitHub
 from scratch import IDENTITY, git, onboarded, put, read
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.gate_record import Recorded, RecordOptions, gate_record
+from sdlc_state.github import PullRequest, Review
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import iso
 from sdlc_state.sessions import SQS, squad_session
@@ -87,10 +90,22 @@ def named(repo: Path, node: str, agent: str, run: str) -> None:
     _line(repo, f"{SESSIONS}/nodes/{CHANGE}/{node}/{run}", record)
 
 
-def drafted(base: Path, *, remote: bool = False) -> Path:
-    """CHG-0001 planned by @dev, its spec drafted and its clarifications answered (upstream's `change`)."""
-    repo, _ = onboarded(base, remote=remote)
-    plan_create(repo, PlanCreateOptions(title="X", requested_by="@dev"), catalogue=CATALOGUE)
+def drafted(base: Path, *, remote: bool = False, profile: str = "lite", requester: str = "dev") -> Path:
+    """CHG-0001 planned by @dev, its spec drafted and its clarifications answered (upstream's `change`). In the
+    regulated profile the requester is the person running plan create (GITHUB_ACTOR), as upstream's `harnessAs`."""
+    repo, _ = onboarded(base, remote=remote, profile=profile)
+    if profile == "regulated":
+        actor = os.environ.get("GITHUB_ACTOR")
+        os.environ["GITHUB_ACTOR"] = requester
+        try:
+            plan_create(repo, PlanCreateOptions(title="X"), catalogue=CATALOGUE)
+        finally:
+            if actor is None:
+                del os.environ["GITHUB_ACTOR"]
+            else:
+                os.environ["GITHUB_ACTOR"] = actor
+    else:
+        plan_create(repo, PlanCreateOptions(title="X", requested_by=f"@{requester}"), catalogue=CATALOGUE)
     put(repo, f"{SPEC}/requirements.md", "# Requirements\n\nREQ-X-001\n")
     put(repo, f"{SPEC}/sdd.md", "# S\n")
     put(repo, f"{SPEC}/contracts/api.yaml", "openapi: 3.1.0\n")
@@ -147,7 +162,18 @@ def tool(agent: str, **over: Any) -> dict[str, Any]:
     return {"verdict": "pass", "reviewer": {"kind": "tool", "id": agent}, "findings": [], **over}
 
 
-def record(repo: Path, node: str, gate: str, verdict: Any, *, hook: bool = True) -> Recorded:
+def record(
+    repo: Path,
+    node: str,
+    gate: str,
+    verdict: Any,
+    *,
+    hook: bool = True,
+    human: bool = False,
+    ref: str | None = None,
+    pr: int | None = None,
+    github: FakeGitHub | None = None,
+) -> Recorded:
     """gate record of `verdict` (a string as it is, anything else as JSON). With `hook`, a review that names its run
     gets the records the hook writes for the call (upstream's hookSim): the call and, unless recorded, the run's
     session in the squad session the verdict names, else the cached one; both are removed after the call."""
@@ -164,7 +190,8 @@ def record(repo: Path, node: str, gate: str, verdict: Any, *, hook: bool = True)
                 sqs = squad_session(repo, "default")
             written.append(session(repo, sqs, r["id"], run))
     try:
-        return gate_record(repo, None, RecordOptions(node, gate, text), catalogue=CATALOGUE)
+        o = RecordOptions(node, gate, text, human=human, ref=ref, pr=pr)
+        return gate_record(repo, None, o, catalogue=CATALOGUE, github=github or FakeGitHub())
     finally:
         for f in written:
             f.unlink(missing_ok=True)
@@ -172,3 +199,21 @@ def record(repo: Path, node: str, gate: str, verdict: Any, *, hook: bool = True)
 
 def verdict(repo: Path, node: str, gate: str = "critic-verdict") -> Any:
     return json.loads(read(repo, f"{CHG}/verdicts/{node}.{gate}.json"))
+
+
+def github_origin(repo: Path, url: str) -> None:
+    """origin on GitHub at `url`, served from a local bare repository (upstream's `githubOrigin`): the configured URL
+    is GitHub's, and git reaches the bare one through `insteadOf`."""
+    bare = repo.parent / "github-origin.git"
+    git(repo.parent, "init", "-q", "--bare", "-b", "main", str(bare))
+    git(repo, "remote", "add", "origin", url)
+    git(repo, "config", f"url.{bare}.insteadOf", url)
+    git(repo, "push", "-q", "origin", "--all")
+
+
+def approved_on_github(slug: str, pr: int, review_id: int, login: str, commit: str, branch: str) -> FakeGitHub:
+    """GitHub with `login`'s approval of `commit` on PR `pr`, the change's own (upstream's `approvedOnGitHub`)."""
+    url = f"https://github.com/{slug}/pull/{pr}#pullrequestreview-{review_id}"
+    approval = Review(review_id, login.removeprefix("@"), "APPROVED", commit, "2026-11-01T10:00:00Z", url)
+    the_pr = PullRequest(pr, branch, "develop", "open", auto_merge=False, head_repo=slug)
+    return FakeGitHub(prs=[the_pr], reviews_of={pr: [approval]})

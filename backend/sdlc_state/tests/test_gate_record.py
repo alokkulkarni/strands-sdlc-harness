@@ -41,6 +41,7 @@ from gate_hooks import (
     tool,
     verdict,
 )
+from github_fake import FakeGitHub
 from scratch import IDENTITY, git, read
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_record import RecordOptions, gate_record
@@ -369,6 +370,8 @@ def test_records_for_the_change_named(repo: Path) -> None:
     git(repo, "switch", "-q", "-c", "elsewhere")
     git(repo, "merge", "-q", "feature/CHG-0001-x")
     text = json.dumps(tool("orchestrator"))
-    r = gate_record(repo, "CHG-0001", RecordOptions("N01-clarify", "clarified", text), catalogue=CATALOGUE)
+    r = gate_record(
+        repo, "CHG-0001", RecordOptions("N01-clarify", "clarified", text), catalogue=CATALOGUE, github=FakeGitHub()
+    )
     assert r.verdict["node"] == "N01-clarify"
     assert plan(repo)["changeId"] == "CHG-0001"

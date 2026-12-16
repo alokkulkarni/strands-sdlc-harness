@@ -42,6 +42,7 @@ from gate_hooks import (
     tool,
     verdict,
 )
+from github_fake import FakeGitHub
 from scratch import IDENTITY, git, put
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_record import RecordOptions, gate_record
@@ -132,7 +133,9 @@ def test_reads_the_record_in_the_main_checkout_from_a_linked_worktree(repo: Path
     wt = repo.parent / "wt"
     git(repo, "worktree", "add", "-q", "-b", f"{branch}--n2", str(wt))
     call(repo, NODE, GATE, "critic")  # the hook writes in the main checkout
-    gate_record(wt, "CHG-0001", RecordOptions(NODE, GATE, json.dumps(critic())), catalogue=CATALOGUE)
+    gate_record(
+        wt, "CHG-0001", RecordOptions(NODE, GATE, json.dumps(critic())), catalogue=CATALOGUE, github=FakeGitHub()
+    )
     assert verdict(wt, NODE)["reviewer"]["session"]["agentRunId"] == "run-7"
     assert not (repo / ".harness/tmp/sessions/gate-record/CHG-0001/run-7.json").exists()
 
