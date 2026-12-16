@@ -452,6 +452,88 @@ def approve7(repo: Path, github: FakeGitHub, review_id: int = 101, **over: Any) 
     return approve(repo, "@tl", ref=_ref7(review_id), github=github, **over)
 
 
+# regulated.test.ts:207
+def test_refuses_the_requesters_own_approval_even_though_github_shows_their_approving_review(tmp_path: Path) -> None:
+    repo = drafted(tmp_path, profile="regulated", requester="po")
+    github_origin(repo, SHOP)
+    through_spec(repo)
+    with pytest.raises(RefusedError, match=r"the requester @po cannot approve in the regulated profile"):
+        approve(repo, "@po", ref=_ref7(101), github=shop(repo, _line(101, "po", head(repo))))
+
+
+# regulated.test.ts:215 (gate record's half; the freeze and gate verify halves come with them)
+def test_accepts_a_named_approver_whose_approving_review_github_shows(regulated: Path) -> None:
+    approve7(regulated, shop(regulated, _line(101, "TL", head(regulated))))  # logins compare case-insensitively
+    assert verdict(regulated, FREEZE, GATE)["reviewer"] == {"kind": "human", "id": "@tl", "reference": _ref7(101)}
+
+
+# regulated.test.ts:232
+def test_reads_the_approvers_identity_from_github_forged_unapproved_stale_or_foreign_reviews_refused(
+    regulated: Path,
+) -> None:
+    at = head(regulated)
+
+    class NoReviews(FakeGitHub):
+        def reviews(self, root: Path, number: int) -> list[Review]:
+            raise RuntimeError("HTTP 502: Bad Gateway")
+
+    seven = PullRequest(7, branch(regulated), "develop", "open", False, head_repo="acme/shop")
+    for gh, review_id, message in (
+        # the verdict names @tl, but the review is @dev's (the requester's)
+        (shop(regulated, _line(101, "dev", at)), 101, r"the review .*pullrequestreview-101 is by @dev, not @tl"),
+        (shop(regulated, _line(102, "tl", at, "COMMENTED")), 102, r"is COMMENTED, not an approval"),
+        (shop(regulated, _line(103, "tl", at, "DISMISSED")), 103, r"is DISMISSED, not an approval"),
+        (shop(regulated, _line(104, "tl", "0" * 40)), 104, r"covers 0000000, not the recorded reviewed commit"),
+        # GitHub does not answer: nothing is trusted (fail closed)
+        (NoReviews(prs=[seven]), 105, r"cannot read the reviews of PR #7 on GitHub"),
+    ):
+        with pytest.raises(RefusedError, match=message):
+            approve7(regulated, gh, review_id)
+    with pytest.raises(RefusedError, match=r"evil/fork, not this repository \(acme/shop\)"):
+        approve(
+            regulated,
+            "@tl",
+            ref="https://github.com/evil/fork/pull/7#pullrequestreview-101",
+            github=shop(regulated, _line(101, "tl", at)),
+        )
+    nothing_written(regulated)
+
+
+# regulated.test.ts:296 (gate record's half; the gate verify half later in M04, PR 5)
+def test_an_environment_approval_on_an_actions_run_is_read_from_github_as_well(regulated: Path) -> None:
+    run = WorkflowRun(head(regulated), branch(regulated), ".github/workflows/harness-run.yml", "acme/shop", ("tl",))
+    approve(regulated, "@tl", ref="https://github.com/acme/shop/actions/runs/555", github=FakeGitHub(runs={"555": run}))
+    assert verdict(regulated, FREEZE, GATE)["reviewer"]["reference"].endswith("/actions/runs/555")
+
+
+# regulated.test.ts:271, 285 (gate record's step; their gate verify and freeze re-reads later in M04, PR 5 and freeze)
+def test_a_recorded_approval_is_read_again_from_github(regulated: Path) -> None:
+    at = head(regulated)
+    approve7(regulated, shop(regulated, _line(101, "tl", at)))
+    spec = verdict(regulated, FREEZE, GATE)
+    dismissed = approval_problems(
+        regulated, shop(regulated, _line(101, "tl", at, "DISMISSED")), spec, branch(regulated)
+    )
+    assert any(re.search(r"the review .* is DISMISSED, not an approval", p) for p in dismissed), dismissed
+    other = approval_problems(regulated, shop(regulated, _line(101, "rel", at)), spec, branch(regulated))
+    assert any("is by @rel, not @tl" in p for p in other), other
+
+
+# not upstream's: an abbreviated reviewed commit, and a plan at it too large to read, do not count (DEV-099)
+def test_an_abbreviated_reviewed_commit_or_an_oversized_plan_at_it_does_not_count(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    with pytest.raises(RefusedError, match=r"the approval names no reviewed commit \(a 40-hex commit id\)"):
+        approve(repo, commit=head(repo)[:7])
+    good = read(repo, PLAN)
+    put(repo, PLAN, " " * (2 * 1024 * 1024 + 1))
+    big = commit_all(repo, "chore: an oversized plan (fixture)")
+    put(repo, PLAN, good)
+    commit_all(repo, "chore: the plan back (fixture)")
+    with pytest.raises(RefusedError, match=r"[0-9a-f]{7} has no readable \.harness/changes/CHG-0001/plan\.json"):
+        approve(repo, commit=big)
+
+
 # regulated.test.ts:1043
 def test_a_review_of_the_same_commit_on_another_pr_or_a_forks_is_refused_a_run_of_another_branch_too(
     regulated: Path,
