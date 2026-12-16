@@ -274,7 +274,7 @@ def test_the_pr_authors_approved_comment_is_no_approval_on_lite_either(tmp_path:
     github_origin(repo, SHOP)
     at = head(repo)
     gh = FakeGitHub(prs=[_pr(repo)], reviews_of={8: [_review(3, "po", "COMMENTED", "Approved", at)]})
-    with pytest.raises(RefusedError, match=r"no approving review by @po on PR #8$"):
+    with pytest.raises(RefusedError, match=r"no approving review by @po, @tl on PR #8$"):
         by_pr(repo, gh)
     nothing_written(repo)
 
