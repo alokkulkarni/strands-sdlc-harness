@@ -1,10 +1,10 @@
 """plan md, a build node's plan file and the `Harness-Node:` line (REQ-ORC-013; carried SDD 02 §13, D-32).
 
-Ported from sdlc-harness `21adf8c` `packages/cli/test/plan-md.test.ts` 113-663 and the library halves of 917, 937 and
-955, and `node-trailer.test.ts`. `plan complete` and `plan claim` call `build_node_problems` and `plan_file_problem`
-once they are wired; until then each case asks the library what complete or claim would refuse (upstream's `${id}: `
-prefix is complete's). Not here: 687-900 (DEV-118 claim and next), 971 (dispatch to copilot-cloud, a later milestone)
-and the three-level (D-48) branches. Upstream extends the plan with `harness plan extend`, which is not ported yet: the
+Ported from sdlc-harness `21adf8c` `packages/cli/test/plan-md.test.ts` 113-663, 917, 937 and
+955 (claim's halves), 687-900 (DEV-118 claim and next, D-32 complete), and `node-trailer.test.ts`. `plan complete`
+asks `build_node_problems` (prefixed `${id}: `, as upstream) and `plan claim` asks `plan_file_problem`; most cases ask
+the library directly. Not here: 971 (dispatch to copilot-cloud, a later milestone) and the three-level (D-48)
+branches. Upstream extends the plan with `harness plan extend`, which is not ported yet: the
 fixture adds a phase 4 node and two build nodes by hand, as `plan extend` lays them out (java at the root, the React app
 in web/). The DEV-181 cases (`plan-reopen.test.ts` 350, 378) are ported at the library level here: their code is
 `build_node_problems`'s.
@@ -30,9 +30,10 @@ from sdlc_core.schemas import validate_schema
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import git as strict_git
 from sdlc_state.node_trailer import messages_of, nodes_named
-from sdlc_state.plan_claim import claim, claim_refusal
+from sdlc_state.plan_claim import claim, release
+from sdlc_state.plan_complete import complete
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
-from sdlc_state.plan_dag import active_plan, check_plan
+from sdlc_state.plan_dag import check_plan, next_nodes
 from sdlc_state.plan_md import (
     assert_chain_metadata,
     build_node_problems,
@@ -744,22 +745,33 @@ def problem_for(repo: Path, node_id: str) -> str | None:
     return plan_file_problem(repo, CHANGE, next(n for n in plan(repo)["nodes"] if n["id"] == node_id))
 
 
-# plan-md.test.ts 917 (the library half: claim refuses with this text before it writes anything)
-def test_the_plan_file_problem_holds_until_plan_mds_file_is_committed_the_empty_template_is_enough(
+def refused_claim(repo: Path, node_id: str) -> str:
+    """Claim's refusal of `node_id` for run r1, after checking that it wrote nothing."""
+    head = git(repo, "rev-parse", "HEAD")
+    with pytest.raises(RefusedError) as e:
+        take(repo, node_id, "r1")
+    assert git(repo, "rev-parse", "HEAD") == head
+    assert next(n for n in plan(repo)["nodes"] if n["id"] == node_id)["status"] != "running"
+    return str(e.value)
+
+
+# plan-md.test.ts 917
+def test_claim_refuses_writing_nothing_until_plan_mds_file_is_committed_the_empty_template_is_enough(
     extended: Callable[..., Path],
 ) -> None:
     repo = extended()
     readied(repo)
-    assert how(REACT).search(problem_for(repo, REACT) or "")
-    # written but not committed: still a problem (the claim's base is HEAD)
+    assert how(REACT).search(refused_claim(repo, REACT))
+    # written but not committed: still refused (the claim's base is HEAD)
     md(repo)
-    assert how(REACT).search(problem_for(repo, REACT) or "")
+    assert how(REACT).search(refused_claim(repo, REACT))
     commit(repo, "docs(plan): plan md")
     assert problem_for(repo, REACT) is None
     take(repo, REACT, "r1")
+    assert next(n for n in plan(repo)["nodes"] if n["id"] == REACT)["status"] == "running"
 
 
-# plan-md.test.ts 937 (the library half)
+# plan-md.test.ts 937
 def test_a_directory_at_the_plan_files_path_is_no_plan_file_nodes_before_phase_5_need_none(
     extended: Callable[..., Path],
 ) -> None:
@@ -770,10 +782,10 @@ def test_a_directory_at_the_plan_files_path_is_no_plan_file_nodes_before_phase_5
     readied(repo2)
     put(repo2, f"{SPEC}/plan/{REACT}.md/notes.md", "not a plan file\n")
     commit(repo2, "docs: a directory (fixture)")
-    assert how(REACT).search(problem_for(repo2, REACT) or "")
+    assert how(REACT).search(refused_claim(repo2, REACT))
 
 
-# plan-md.test.ts 955 (the library half: claim asks claim_refusal first, so a complete node keeps its own refusal)
+# plan-md.test.ts 955
 def test_a_complete_build_node_keeps_its_own_refusal_the_how_to_points_at_a_pull_too(
     extended: Callable[..., Path],
 ) -> None:
@@ -783,13 +795,12 @@ def test_a_complete_build_node_keeps_its_own_refusal_the_how_to_points_at_a_pull
     next(n for n in p["nodes"] if n["id"] == REACT)["status"] = "complete"
     save(repo, p)
     commit(repo, "chore: react complete (fixture)")
-    refused = claim_refusal(active_plan(repo), REACT, run_id="r1", executor="claude-code", now=datetime.now(UTC))
-    assert refused is not None
-    assert "DEV-142" not in str(refused)
-    assert "is already complete: there is nothing to claim" in str(refused)
+    done = refused_claim(repo, REACT)
+    assert "DEV-142" not in done
+    assert "is already complete: there is nothing to claim" in done
     repo2 = extended()
     readied(repo2)
-    assert "; if another checkout committed it, pull first" in (problem_for(repo2, REACT) or "")
+    assert "; if another checkout committed it, pull first" in refused_claim(repo2, REACT)
 
 
 # --- a reopened build node (DEV-181), the library half of plan-reopen.test.ts 350 and 378 -----------------------------
@@ -1021,3 +1032,150 @@ def test_messages_of_splits_git_log_z_output_into_each_commits_message() -> None
         (a, "feat: one\n\nHarness-Node: N1\n"),
         (b, ""),
     ]
+
+
+# --- D-32: a phase 4 node's work and a build node's window (M09d finding 2, DEV-118), plan-md.test.ts 687-900 ---------
+
+API_QA = "N09-tests-api"
+
+
+def web_qa_running(repo: Path) -> None:
+    """Phase 4 done except web-qa, still running (fixture); a worktree branch forked here sees it running."""
+
+    def under_way(p: Any) -> None:
+        for n in p["nodes"]:
+            if int(n["phase"]) < 5:
+                n["status"] = "running" if n["id"] == QA else "complete"
+
+    edit(repo, under_way, "chore: phase 4 under way (fixture)")
+
+
+def old_shape(repo: Path) -> None:
+    """A plan extended before DEV-118 (fixture): the java node depends on its own stack's QA node only."""
+
+    def old(p: Any) -> None:
+        p["nodes"].append(
+            agent_node(
+                API_QA,
+                "backend-qa",
+                "4",
+                ["N04-spec-freeze"],
+                gates=["critic-verdict", "tests-red-first"],
+                status="complete",
+            )
+        )
+        next(n for n in p["nodes"] if n["id"] == JAVA)["dependsOn"] = [API_QA]
+
+    edit(repo, old, "chore: a plan extended before DEV-118 (fixture)")
+
+
+def set_status(repo: Path, node_id: str, status: str, message: str) -> None:
+    def change(p: Any) -> None:
+        next(n for n in p["nodes"] if n["id"] == node_id)["status"] = status
+
+    edit(repo, change, message)
+
+
+def offered(repo: Path) -> list[str]:
+    return [str(n["id"]) for n in next_nodes(plan(repo), datetime.now(UTC))]
+
+
+# plan-md.test.ts 715
+def test_no_build_node_is_offered_or_claimable_while_a_phase_4_node_runs_it_is_once_phase_4_completes(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    md(repo)
+    web_qa_running(repo)
+    assert JAVA not in offered(repo)
+    assert re.search(rf"{JAVA} is not ready", refused_claim(repo, JAVA))
+    set_status(repo, QA, "complete", "chore: web-qa complete (fixture)")
+    take(repo, JAVA, "j1")
+
+
+# plan-md.test.ts 750
+def test_an_old_shape_build_node_is_refused_while_another_phase_4_node_runs_and_not_offered(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    md(repo)
+    old_shape(repo)
+    web_qa_running(repo)
+    assert JAVA not in offered(repo)
+    assert f"{JAVA} waits for every phase 4 node to complete (carried DEV-118): {QA} is running" in refused_claim(
+        repo, JAVA
+    )
+    set_status(repo, QA, "complete", "chore: web-qa complete (fixture)")
+    assert JAVA in offered(repo)
+    take(repo, JAVA, "j1")
+
+
+# plan-md.test.ts 788
+def test_a_live_claims_renewal_by_its_own_run_passes_a_blocked_build_node_is_not_ready(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    md(repo)
+    old_shape(repo)
+    web_qa_running(repo)
+    set_status(repo, QA, "complete", "chore: web-qa complete (fixture)")
+    take(repo, JAVA, "j1")
+    set_status(repo, QA, "running", "chore: web-qa running again (fixture)")
+    take(repo, JAVA, "j1")
+    # a blocked build node is refused as not ready, not told to wait for phase 4
+    release(repo, JAVA, "j1", catalogue=CATALOGUE)
+
+    def blocked(p: Any) -> None:
+        n = next(x for x in p["nodes"] if x["id"] == JAVA)
+        n["status"] = "blocked"
+        n["blockedReason"] = "attempts-exhausted"
+        n.pop("claim", None)
+
+    edit(repo, blocked, "chore: java blocked (fixture)")
+    with pytest.raises(RefusedError, match=rf"{JAVA} is not ready \(status blocked"):
+        take(repo, JAVA, "j2")
+
+
+# plan-md.test.ts 848
+def test_a_phase_4_commit_merged_after_a_build_nodes_claim_counts_for_it_even_with_a_line_on_the_merge(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    md(repo)
+    web_qa_running(repo)
+    branch = git(repo, "branch", "--show-current")
+    git(repo, "branch", "worktree-agent-web-qa")
+    set_status(repo, QA, "complete", "chore: web-qa complete (fixture)")
+    take(repo, JAVA, "j1")
+    git(repo, "switch", "-q", "worktree-agent-web-qa")
+    put(repo, "web/src/Statements.test.tsx", "test.todo('lists');\n")
+    tagged(repo, QA, "test(web): rework")
+    git(repo, "switch", "-q", branch)
+    git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", "Merge web-qa worktree", "-m", f"Harness-Node: {QA}",
+        "worktree-agent-web-qa")  # fmt: skip
+    fill(repo, JAVA, JAVA_PLAN)
+    tagged(repo, JAVA, "docs(plan): java node")
+    put(repo, "src/main/java/Statements.java", "class Statements {}\n")
+    tagged(repo, JAVA, "feat(api): statements")
+    with pytest.raises(
+        RefusedError,
+        match=rf"^{JAVA}: .*precedes the commit that filled its plan file; .*web/src/Statements.test.tsx changed but "
+        "is not under Files or Departures",
+    ):
+        complete(repo, JAVA, catalogue=CATALOGUE)
+
+
+# not upstream as such: plan complete asks build_node_problems before the gates, so a refused build node spends no
+# attempt and writes nothing; a node before phase 5 is not held to a plan file
+def test_complete_refuses_a_build_node_whose_plan_file_is_empty_before_its_gates_spending_no_attempt(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    md(repo)
+    node_id = claimed(repo)
+    head = git(repo, "rev-parse", "HEAD")
+    with pytest.raises(RefusedError, match=rf"^{node_id}: plan/{node_id}\.md has an empty Files section"):
+        complete(repo, node_id, catalogue=CATALOGUE)
+    assert git(repo, "rev-parse", "HEAD") == head
+    n = next(x for x in plan(repo)["nodes"] if x["id"] == node_id)
+    assert (n["status"], n.get("attempts")) == ("running", None)
