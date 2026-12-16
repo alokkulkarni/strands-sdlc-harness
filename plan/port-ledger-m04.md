@@ -726,7 +726,7 @@ branch protection, models policy, budgets, security thresholds) is not gate reco
 |------|------|--------|
 | gate-binding 6, 19, 39, 48 | `approval_key` | ported: `test_gate_approvals.py` |
 | approved-wording 14, 46, 53, 56, 64 | `starts_approved`, `lite_approval_how_to`, `uncounted_approval_note` | not carried: ADR-0004, P-05 and REQ-GOV-005 withdraw owner decision 23 (the PR author's "Approved" comment); `test_gate_approvals.py` refuses it on lite |
-| approved-wording 97, 137 | the CLI's messages and the definitions say the first line is just "Approved" | not carried: the rule is withdrawn (ADR-0004) |
+| approved-wording 97, 137 | the CLI's messages and the definitions say the first line is just "Approved" | not carried: the rule is withdrawn (ADR-0004). The comment path that `orchestrator.md` (lines 89, 348) and the spec-freeze skill (lines 56, 80) still name goes with the prompts' rewrite (M06) |
 | verdict-example 53, 64, 76, 95, 99, 116 | the verdict's shape and the skills' examples | ported: `test_verdict_shape.py`, but the command prose in the skills (53's last two lines, 99's pipe lines): M06 |
 
 ## governance.test.ts
