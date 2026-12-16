@@ -84,7 +84,7 @@ def test_a_merge_in_that_changes_one_of_the_nodes_inputs_makes_its_review_stale_
     repo = reviewed(tmp_path)
     # N03's inputs are N02's outputs: the requirements, added on develop as the change has them (the fork point moves)
     merge_in(repo, {f"{SPEC}/requirements.md": read(repo, f"{SPEC}/requirements.md")})
-    assert stale(verify(repo)) != []
+    assert [f for f in stale(verify(repo)) if f.startswith("N03-spec.critic-verdict is stale")], verify(repo)
 
 
 # gates-diffhash.test.ts:160

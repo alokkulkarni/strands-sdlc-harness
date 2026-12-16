@@ -116,6 +116,7 @@ def test_a_node_awaiting_its_merge_passed_its_gates_and_is_not_named(change: Cal
     repo = change()
     docs_node(repo, "N14-docs", status="awaiting-merge", gates=("docs-valid",))
     assert notes(repo, "docs-valid") == []
+    assert verify(repo, "docs-valid") == []
 
 
 # gate-verify-pending.test.ts 141
