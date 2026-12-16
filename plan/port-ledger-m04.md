@@ -881,7 +881,7 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
   draft too (upstream: "the current freeze record cannot be read").
 - The binding rule (carried DEV-099) is `gate_binding.binding_problems`, shared by gate record, freeze and plan
   complete. Jira transitions as approvals are M13's.
-- Not carried yet: a `dependsOn` on another repository's file (M16) is refused; the views of a merged change (D-56)
+- Not carried yet: a `dependsOn` on another repository's file (M16) is refused; the views of a merged change (carried D-56)
   with PR 7 and 8. DEV-208 (a node whose outputs changed after its review reads as open again) and `chain_stamp` (a
   library function; the orchestrator's typed tool in M06) came with gate verify in PR 5a.
 - A failing pre-commit hook stands in upstream's tests for a failed commit; the plan write runs no hooks, so a held
@@ -907,6 +907,7 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 | gates-edges 149, 216, 290 | unreadable verdicts, unknown node gates, other changes; a red-first without a red commit, a review without session; a frozen file that disappears | ported (`test_gate_verify.py`) |
 | gates-edges 170 | security and validator attestations need their attached reports | the validator half ported (`test_gate_verify.py`); security's scan reports fail naming PR 5b (D-52) |
 | gate-integrity 186 | names the node and gate, with and without a gate, while the node is still running | the failures ported (`test_gate_verify.py`); the ✗ line is the command's (PR 8) |
+| gate-integrity 473 | a gate name that is no gate and no check of its own is refused, listing them | the function half ported (`gate_verify` and `pending_gate_notes` raise UsageError, `test_gate_verify.py`); exit code 2 and `--skip-gate`'s own refusals are the command's (PR 8) |
 | gate-integrity 571, 620 | a complete node's stale or malformed diagram exports, under its gate, with the way back | ported (`test_gate_verify.py`) |
 | gate-integrity 338, 488, 708 | a review stale once its outputs change (carried DEV-208); an unreadable reviewed commit is stale; a manifest-only change keeps the node complete | ported (`test_readiness.py`, through `stale_in`) |
 | regulated 563 | fails until the base branch records enforcement github | ported (`test_gate_verify.py`) |
@@ -935,5 +936,21 @@ Departures in PR 5a, for the owner to accept (renamed, stricter or deferred):
   empty tree, so no merge driver the change's .gitattributes names runs (git 2.40 or later); a linked
   clarifications.md is not read for the note.
 - gate verify fails an abandoned change with only that line (carried SH-02 §6).
+- `docs-valid`'s re-check is upstream's `docs validate`, which no milestone of the build plan or the command map places
+  yet; until the owner places it, a recorded docs-valid attestation fails "its re-check, docs validate, is not placed in
+  the build plan yet (D-52)" (owner question).
+- Upstream's `droppedIntent` (a plan without an intent, with intent-accepted selected) is not ported: no intent record
+  can exist until intent consume (M13), so it comes with intent there.
+- The enforcement failure reads "protect the integration branch, then run sdlc init (D-49)": D-49 picks `github` from
+  branch protection alone (upstream: "set up branch protection and environment reviewers, then run harness github
+  detect").
+- Beyond upstream (CLAUDE.md rule 19): a validator attestation's traceability.json must be a file, not a link; a chain
+  upstream reached through a folder link inside the repository is reported, never hashed through it.
+- As upstream, a git error reading the state branch (the abandoned check's `change_record`) or the change's history
+  (post-freeze, the render stand-in, `touches_diagrams`) raises rather than returning a failure; the `sdlc gate verify`
+  command (PR 8) reports any exception as a failure. As upstream too, a gate selection skips a verdict file of another
+  gate before its name is checked, so a mislabelled file is reported by a full verify only.
+- `safe_git` and `safe_git_bytes` hold upstream's 8 MiB bound by default for every caller; `safe_git` still reads text
+  with `\r\n` and `\r` as `\n`, as before the bound.
 - `baseCommit` and `safeGitPaths` (governance-units 37) are re-placed to the first command that compares with a PR's
   base (`models`, `mcp`, `login`, the squad check's `--base`): upstream's gate verify has no `--base`.

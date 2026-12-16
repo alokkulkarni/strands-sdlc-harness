@@ -815,7 +815,7 @@ def register_problems(root: Path | str, a: ActivePlan, node: Mapping[str, Any]) 
 
 
 def register_hash(text: str | bytes) -> str | None:
-    """Carried DEV-268 (D-55): what an acceptance of the register binds to, the SHA-256 of `conformance.json`'s
+    """Carried DEV-268 (carried D-55): what an acceptance of the register binds to, the SHA-256 of `conformance.json`'s
     canonical JSON without `generatedAt`, so a rebuild with the same rows keeps it and any other change of the content
     does not. Computed from the file at the reviewed commit, so an acceptance of a register written with other spacing
     or key order is judged by the same content. A file that is not a JSON object has none: its acceptance never
