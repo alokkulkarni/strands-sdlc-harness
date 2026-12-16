@@ -4,8 +4,9 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` `gateVerify`. `ga
 function here; the `sdlc gate verify` command (its ok line, `--json` and exit codes) comes with the `sdlc` command in PR
 8, so a case asserts the failures the function returns. The cases:
 
-- `gates.test.ts` 478, 498, 1230, 1258, 1308;
-- `gates-review.test.ts` 379;
+- `gates.test.ts` 478, 498, 620, 1230, 1258, 1308;
+- `gates-review.test.ts` 379, 400, 422, 443 and `gates-rereview.test.ts` 106 (the clarified re-check through gate
+  verify; `test_clarifications.py` has the reader's halves);
 - `gates-edges.test.ts` 149, 216, 268, 290;
 - `gate-integrity.test.ts` 186 (the failure; its ✗ line is the command's);
 - `regulated.test.ts` 563 (the enforcement check);
@@ -273,6 +274,104 @@ def test_clarifications_without_questions_and_a_regulated_requesters_own_approva
     failures = verify(repo)
     assert "N01-clarify.clarified: clarifications.md has no questions (## Q1. …)" in failures
     assert "N04-spec-freeze.spec-freeze-approval: the requester @po cannot approve in the regulated profile" in failures
+
+
+# gates.test.ts:620
+def test_re_checks_clarified_every_question_answered_or_waived(change: Callable[..., Path]) -> None:
+    repo = change()
+    put_verdict(repo, "N01-clarify", "clarified")
+    assert verify(repo, gate="clarified") == ["N01-clarify.clarified: clarifications.md is missing"]
+    text = (
+        "# Clarifications\n\n## Q1. Which teams?\n**Answer:** all of them\n\n## Q2. Which period?\n\n"
+        "## Q3. Export?\n**Waived:** @po — later change\n"
+    )
+    put(repo, f"{CHG}/clarifications.md", text)
+    assert verify(repo, gate="clarified") == [
+        "N01-clarify.clarified: clarifications.md: Q2 is neither answered nor waived"
+    ]
+    text = text.replace("## Q2. Which period?\n", "## Q2. Which period?\n**Answer:** 90 days\n")
+    put(repo, f"{CHG}/clarifications.md", text)
+    assert verify(repo, gate="clarified") == []
+    # carried DEV-168: a later phase's question left open fails the re-check, and so the whole gate verify
+    later = f"{text}\n## Q4. Should completed items stay visible?\n\nAsked in phase 3 (N06-design-ux).\n\n**Answer:**\n"
+    put(repo, f"{CHG}/clarifications.md", later)
+    q4 = "N01-clarify.clarified: clarifications.md: Q4 is neither answered nor waived"
+    assert verify(repo, gate="clarified") == [q4]
+    assert q4 in verify(repo)
+
+
+# gates-review.test.ts:400, 422, 443
+def test_clarified_reads_only_q_sections_reports_malformed_headings_and_skips_fenced_code(
+    change: Callable[..., Path],
+) -> None:
+    repo = change()
+    put_verdict(repo, "N01-clarify", "clarified")
+    put(repo, f"{CHG}/clarifications.md", "# C\n## Open questions\nnone\n")
+    assert verify(repo, gate="clarified") == ["N01-clarify.clarified: clarifications.md has no questions (## Q1. …)"]
+    put(
+        repo,
+        f"{CHG}/clarifications.md",
+        "## Q1. Scope?\n**Answer:**\nsomething later\n\n## Q2: Period?\n**Answer:** 90 days\n",
+    )
+    found = verify(repo, gate="clarified")
+    assert any("Q1 is neither answered nor waived" in f for f in found), found
+    assert any('"## Q2: Period?" is not in the ## Q<n>. format' in f for f in found), found
+    put(
+        repo,
+        f"{CHG}/clarifications.md",
+        '# Clarifications\n\n## Questions\n\n### Q1 — Definition of "team"\nWhere does the mapping come from?\n\n'
+        "**Answer:** GitHub Teams\n",
+    )
+    found = verify(repo, gate="clarified")
+    assert any(
+        '"### Q1 — Definition of "team"" is not in the ## Q<n>. format: write "## Q1. <question>" then '
+        '"**Answer:** …" or "**Waived:** <who> — <why>" (skill clarify-requirements)' in f
+        for f in found
+    ), found
+    assert not any("has no questions" in f for f in found), found
+    fenced = "\n".join(
+        [
+            "## Q1. Where does the team mapping come from?",
+            "",
+            "### Context",
+            "The seats API has no team field.",
+            "",
+            "**Answer:** GitHub Teams",
+            "",
+            "## Q2. How should a bad heading look?",
+            "",
+            "```markdown",
+            "### Q3 — like this",
+            "## Q4. or a fenced question",
+            "```",
+            "",
+            "**Waived:** @po — not needed",
+            "",
+        ]
+    )
+    put(repo, f"{CHG}/clarifications.md", fenced)
+    assert verify(repo, gate="clarified") == []
+
+
+# gates-rereview.test.ts:106 (gate verify's half; gate record's refusal is test_verdicts.py's rule)
+def test_verify_re_checks_a_hand_written_clarified_recorded_as_a_review(change: Callable[..., Path]) -> None:
+    repo = change()
+    author = {"agent": "orchestrator", "agentRunId": "o0", "squadSessionId": SQS, "changeId": "CHG-0001"}
+    put_verdict(
+        repo,
+        "N01-clarify",
+        "clarified",
+        reviewer={
+            "kind": "agent",
+            "id": "orchestrator",
+            "modelAlias": "harness/orchestrator",
+            "session": {**author, "agentRunId": "o1"},
+        },
+        authors=[author],
+    )
+    found = verify(repo, gate="clarified")
+    assert any("is an attestation" in f for f in found), found
+    assert "N01-clarify.clarified: clarifications.md is missing" in found
 
 
 # regulated.test.ts:563
