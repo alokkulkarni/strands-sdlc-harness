@@ -2,11 +2,12 @@
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/diagram-lint.test.ts`: every case that exercises the lint itself
 (the XML reader, the label lines, the segment test, each rule, compressed pages, lintDrawio), named after upstream's
-titles, plus the `contentBounds` case of `packages/cli/test/diagram.test.ts`. The cases of the `harness docs diagram
-lint` command (its output, exit codes and directory walk) are not ported: the command is not in D-51's `sdlc` command
-list. The cases of `harness plan complete`'s lint of a drawio-architect node are not ported either: they test plan
-complete, not the lint. Upstream's growth tests compare the time of a small and a large input (8 times the input under
-24 times the time); its one wall-clock limit (an unterminated attribute failing within 500 ms) is a growth check here.
+titles. `contentBounds` (`packages/cli/test/diagram.test.ts` 708) is the export's frame and comes with the export.
+The cases of the `harness docs diagram lint` command (its output, exit codes and directory walk) wait for `sdlc docs
+diagram` (the command map), which is not in D-51's M04 command list. The cases of `harness plan complete`'s lint of a
+drawio-architect node, 478 and 531, are in `test_solution_arch.py`. Upstream's growth tests compare the time of a
+small and a large input (8 times the input under 24 times the time); its one wall-clock limit (an unterminated attribute
+failing within 500 ms) is a growth check here.
 """
 
 from __future__ import annotations
@@ -28,7 +29,6 @@ from sdlc_state.diagram_lint import (
     Element,
     LintFinding,
     Point,
-    content_bounds,
     decode_xml,
     find,
     label_lines,
@@ -429,57 +429,13 @@ def test_stays_linear_for_one_tag_with_very_many_attributes_and_a_value_full_of_
     assert best(ampersands(80000)) / max(best(ampersands(10000)), FLOOR) < 8 * 3
 
 
-# --- diagram.test.ts: contentBounds ---------------------------------------------------------------------------------
+# --- a page's model, for the number and parent-chain cases ------------------------------------------------------------
 
 
 def model(cells: str) -> Element:
     return parse_xml(
         f'<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>{cells}</root></mxGraphModel>'
     ).children[0]
-
-
-def test_covers_shapes_through_their_groups_edge_waypoints_and_end_points_and_labels_placed_outside() -> None:
-    assert content_bounds(
-        model(
-            '<mxCell id="g" vertex="1" parent="1"><mxGeometry x="100" y="100" width="300" height="200" as="geometry"/>'
-            "</mxCell>"
-            '<mxCell id="c" vertex="1" parent="g"><mxGeometry x="250" y="150" width="100" height="100" as="geometry"/>'
-            "</mxCell>"
-            '<mxCell id="e" edge="1" parent="1"><mxGeometry relative="1" as="geometry">'
-            '<mxPoint x="20" y="40" as="sourcePoint"/><Array as="points"><mxPoint x="50" y="600"/></Array>'
-            "</mxGeometry></mxCell>"
-            '<mxCell id="l" value="x" vertex="1" parent="e"><mxGeometry x="-0.5" relative="1" as="geometry"/></mxCell>'
-        )
-    ) == Box(x=20, y=40, w=430, h=560)
-    # a person's label below its shape: 1.2 x the font size a line plus 4 px, 0.6 x the font size a character plus
-    # 4 px each side, centred under the shape
-    assert content_bounds(
-        model(
-            '<mxCell id="p" value="Customer" style="shape=umlActor;verticalLabelPosition=bottom;fontSize=10;" '
-            'vertex="1" parent="1"><mxGeometry x="0" y="0" width="30" height="60" as="geometry"/></mxCell>'
-        )
-    ) == Box(x=-13, y=0, w=56, h=76)
-    assert content_bounds(model("")) is None
-    # a connected edge's stale end points (draw.io keeps them after a move) are not counted; loose ends are
-    assert content_bounds(
-        model(
-            '<mxCell id="a" vertex="1" parent="1"><mxGeometry x="0" y="0" width="10" height="10" as="geometry"/>'
-            "</mxCell>"
-            '<mxCell id="b" vertex="1" parent="1"><mxGeometry x="50" y="0" width="10" height="10" as="geometry"/>'
-            "</mxCell>"
-            '<mxCell id="e" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry">'
-            '<mxPoint x="-900" y="-900" as="sourcePoint"/><mxPoint x="900" y="900" as="targetPoint"/>'
-            "</mxGeometry></mxCell>"
-            '<mxCell id="f" edge="1" parent="1" source="a"><mxGeometry relative="1" as="geometry">'
-            '<mxPoint x="-900" y="-900" as="sourcePoint"/><mxPoint x="70" y="30" as="targetPoint"/>'
-            "</mxGeometry></mxCell>"
-        )
-    ) == Box(x=0, y=0, w=70, h=30)
-
-
-# --- beyond upstream's cases -----------------------------------------------------------------------------------------
-# Upstream reaches lintLine and lintDrawioFile only through `harness plan complete` and the command, and the rest of
-# these through the cases above. Each case here holds a behaviour of upstream's code that its own cases leave open.
 
 
 def test_the_limits_are_upstreams() -> None:
@@ -796,7 +752,6 @@ def test_parent_chains_that_loop_or_run_deep_are_cut_at_64_levels() -> None:
     found = lint_drawio(doc(page(TITLE + LEGEND + chain)))
     assert [f.rule for f in found] == ["overlap"] * 120 + ["too-many"]
     assert found[0].cells == ("c0", "c65")
-    assert content_bounds(model(chain)) == Box(x=100, y=200, w=10, h=10)
 
 
 def test_furniture_is_the_title_the_legend_and_their_descendants_whatever_the_order() -> None:
@@ -859,14 +814,13 @@ def test_a_page_the_rules_cannot_read_is_a_finding_never_a_crash(monkeypatch: py
 
 def test_numbers_are_read_as_javascripts_number_reads_them() -> None:
     def x_of(value: str) -> float:
-        bounds = content_bounds(
+        cells = diagram_lint._cells_of(
             model(
                 f'<mxCell id="a" vertex="1" parent="1"><mxGeometry x="{value}" y="0" width="10" height="10" '
                 'as="geometry"/></mxCell>'
             )
         )
-        assert bounds is not None
-        return bounds.x
+        return next(c for c in cells if c.id == "a").geometry.x
 
     cases = {
         "12": 12,
@@ -903,44 +857,6 @@ def test_numbers_are_read_as_javascripts_number_reads_them() -> None:
     }
     for value, expected in cases.items():
         assert x_of(value) == expected, value
-
-
-def test_content_bounds_places_labels_on_every_side_and_skips_relative_vertices() -> None:
-    def bounds(style: str, value: str = "ab") -> Box | None:
-        return content_bounds(
-            model(
-                f'<mxCell id="a" value="{value}" style="{style}" vertex="1" parent="1">'
-                '<mxGeometry x="100" y="100" width="20" height="20" as="geometry"/></mxCell>'
-            )
-        )
-
-    # a label of 2 characters at font size 10: 20 px wide (12 + 8) and 16 px high (12 + 4)
-    assert bounds("fontSize=10;verticalLabelPosition=top;") == Box(x=100, y=84, w=20, h=36)
-    assert bounds("fontSize=10;labelPosition=right;") == Box(x=100, y=100, w=40, h=20)
-    assert bounds("fontSize=10;labelPosition=left;") == Box(x=80, y=100, w=40, h=20)
-    assert bounds("fontSize=10;", value="&lt;b&gt;&lt;/b&gt;") == Box(x=100, y=100, w=20, h=20)
-    assert bounds("html=1;fontSize=10;verticalLabelPosition=bottom;", value="&lt;b&gt;&lt;/b&gt;") == Box(
-        x=100, y=100, w=20, h=20
-    )
-    assert bounds("fontSize=0;labelPosition=right;") == Box(x=100, y=100, w=28, h=20)
-    # a relative vertex is not a shape of the page
-    assert (
-        content_bounds(
-            model('<mxCell id="r" vertex="1" parent="1"><mxGeometry x="5" y="5" relative="1" as="geometry"/></mxCell>')
-        )
-        is None
-    )
-    # an edge inside a group is placed through the group; a relative group adds nothing
-    grouped = (
-        '<mxCell id="g" vertex="1" parent="1"><mxGeometry x="100" y="100" width="10" height="10" as="geometry"/>'
-        "</mxCell>"
-        '<mxCell id="rg" vertex="1" parent="1"><mxGeometry x="500" y="500" relative="1" as="geometry"/></mxCell>'
-        '<mxCell id="e" edge="1" parent="g"><mxGeometry relative="1" as="geometry"><Array as="points">'
-        '<mxPoint x="50" y="50"/></Array></mxGeometry></mxCell>'
-        '<mxCell id="f" edge="1" parent="rg" source="g"><mxGeometry relative="1" as="geometry">'
-        '<mxPoint x="0" y="0" as="targetPoint"/></mxGeometry></mxCell>'
-    )
-    assert content_bounds(model(grouped)) == Box(x=0, y=0, w=150, h=150)
 
 
 def test_numbers_are_printed_as_javascripts_number_to_string_prints_them() -> None:
