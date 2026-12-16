@@ -338,8 +338,8 @@ def _enforcement(root: Path, catalogue: Catalogue) -> list[str]:
     if enforcement in catalogue.allowed_enforcement.get(str(profile), ()):
         return []
     return [
-        f"enforcement: profile {profile} requires enforcement: github (REQ-GOV-008), not {enforcement}; set up branch "
-        "protection and environment reviewers, then run sdlc init"
+        f"enforcement: profile {profile} requires enforcement: github (REQ-GOV-008), not {enforcement}; protect the "
+        "integration branch, then run sdlc init (D-49)"
     ]
 
 
