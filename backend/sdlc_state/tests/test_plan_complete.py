@@ -275,6 +275,44 @@ def test_a_failed_review_is_not_lost_when_the_plan_cannot_be_written(change: Cal
     assert node(repo, "N01-clarify")["attempts"] == 0
 
 
+# security review (CLAUDE.md 19 and 21, repository content is data): a committed `verdicts/history` link never sends a
+# failed review outside the repository (its name there is fixed, so a file outside would be overwritten); a verdict
+# that is a link is never read, so it never counts
+def test_a_failed_review_is_never_archived_through_a_linked_history_folder(
+    change: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo = change()
+    claim(repo, "N01-clarify", run_id="r", catalogue=CATALOGUE)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "N01-clarify.clarified.attempt-1.json").write_text("theirs\n")
+    (repo / f"{CHG}/verdicts").mkdir(parents=True, exist_ok=True)
+    (repo / f"{CHG}/verdicts/history").symlink_to(outside)
+    commit(repo, "chore: a link (fixture)")
+    put_verdict(repo, "N01-clarify", "clarified", "changes-required")
+    err = refusal(lambda: complete(repo, "N01-clarify", catalogue=CATALOGUE))
+    assert str(err) == (
+        f"{CHG}/verdicts/history is a symbolic link; plan complete writes only regular files in the repository"
+    )
+    assert [f.name for f in outside.iterdir()] == ["N01-clarify.clarified.attempt-1.json"]
+    assert (outside / "N01-clarify.clarified.attempt-1.json").read_text() == "theirs\n"
+    assert (repo / f"{CHG}/verdicts/N01-clarify.clarified.json").is_file()
+    assert node(repo, "N01-clarify")["attempts"] == 0
+
+
+def test_a_verdict_that_is_a_link_is_never_read(change: Callable[..., Path], tmp_path: Path) -> None:
+    repo = change()
+    claim(repo, "N01-clarify", run_id="r", catalogue=CATALOGUE)
+    put_verdict(repo, "N01-clarify", "clarified")  # a passing verdict, moved outside and linked
+    file = repo / f"{CHG}/verdicts/N01-clarify.clarified.json"
+    file.rename(tmp_path / "verdict.json")
+    file.symlink_to(tmp_path / "verdict.json")
+    commit(repo, "chore: a link (fixture)")
+    err = refusal(lambda: complete(repo, "N01-clarify", catalogue=CATALOGUE))
+    assert str(err) == "N01-clarify cannot complete: clarified: invalid (not JSON)"
+    assert node(repo, "N01-clarify")["status"] == "running"
+
+
 # run-integrity.test.ts 498 (the plan half: the harness-state lease is M13's)
 def test_complete_refuses_the_run_whose_expired_lease_another_run_reclaimed(change: Callable[..., Path]) -> None:
     repo = change()

@@ -194,3 +194,31 @@ def test_the_index_and_the_worktree_records_their_replacements_and_their_rules(c
     put(repo, f"{CHG}/plan.json", '{"nodes": 5}')
     with pytest.raises(UsageError, match=r"not a valid attachment list"):
         read_index(repo, CHANGE)
+
+
+# security review (CLAUDE.md 19 and 21, repository content is data): a traceability or an attachment record reached
+# through a committed symbolic link is never read: it is not valid, never taken as the change's own
+def test_never_reads_a_traceability_that_is_a_link(change: Callable[..., Path], tmp_path: Path) -> None:
+    repo = change()
+    traceability(repo)
+    outside = tmp_path / "traceability.json"
+    (repo / f"{CHG}/traceability.json").rename(outside)
+    (repo / f"{CHG}/traceability.json").symlink_to(outside)
+    commit(repo, "chore: a link (fixture)")
+    with pytest.raises(RefusedError, match=r"traceability\.json is not valid$"):
+        current(repo)
+
+
+def test_never_reads_a_record_in_a_linked_index_folder(change: Callable[..., Path], tmp_path: Path) -> None:
+    repo = change()
+    put(repo, f"{P}/{NODE}.report.xml", RED)
+    outside = tmp_path / "outside-records"
+    outside.mkdir()
+    (outside / f"{NODE}.report.json").write_text(json.dumps(entry(f"{NODE}.report.xml")))
+    (repo / f"{CHG}/evidence/index").mkdir(parents=True)
+    (repo / f"{CHG}/evidence/index/test-report").symlink_to(outside)
+    commit(repo, "chore: a link (fixture)")
+    with pytest.raises(
+        UsageError, match=rf"index/test-report/{NODE}\.report\.json is not a valid attachment record .*restore it"
+    ):
+        replaced_attachments(repo, CHANGE)

@@ -52,6 +52,7 @@ from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import active_plan
+from test_diagram_export import NOT_REGULAR, promptly
 from test_plan_claim import CATALOGUE, plan
 
 pytestmark = pytest.mark.usefixtures("no_actor")
@@ -1178,3 +1179,55 @@ def test_build_never_writes_through_a_symbolic_link(ready: Callable[..., Path], 
     assert sorted(p.relative_to(outside).as_posix() for p in outside.rglob("*")) == before  # nothing outside
     for written in (f"{CHG}/conformance.json", f"{SPEC}/conformance.md"):
         assert not (repo / written).exists(), written  # nothing inside (a dangling link reads as absent)
+
+
+# security review (CLAUDE.md 19 and 21, repository content is data): a symbolic link committed at a file the register
+# reads, or at a folder above it, is never read through, and a device is never read (a read of /dev/zero never ends)
+def test_verify_never_reads_a_register_that_is_a_link_to_a_device(ready: Callable[..., Path]) -> None:
+    repo = ready()
+    (repo / f"{CHG}/conformance.json").symlink_to("/dev/zero")
+    commit(repo, "chore: a link (fixture)")
+    with promptly():
+        assert verify(repo) == [f"{CHG}/conformance.json is missing or not a valid register"]
+
+
+def test_build_never_hashes_an_upstream_through_a_link(ready: Callable[..., Path], tmp_path: Path) -> None:
+    repo = ready()
+    outside = tmp_path / "outside.md"
+    (repo / f"{SPEC}/requirements.md").rename(outside)
+    (repo / f"{SPEC}/requirements.md").symlink_to(outside)
+    commit(repo, "chore: a link (fixture)")
+    assert refused(repo, PARTIAL_ROWS) == f"{SPEC}/requirements.md {NOT_REGULAR}"
+
+
+def test_the_closest_testcase_hint_never_reads_a_linked_report_folder(
+    ready: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo = ready()
+    trace(repo, {T1: "pass", T3: "pass"})
+    copy = attach_report(repo, f"{VAL}.a.xml", '<testcase name="REQ-STM-001 AC-2 empty"/>')
+    folder = repo / f"{CHG}/evidence/test-report"
+    folder.rename(tmp_path / "outside")
+    folder.symlink_to(tmp_path / "outside")
+    commit(repo, "chore: a link (fixture)")
+    out = refused(repo, ALL_MET)
+    assert f"the attached test reports cannot be read: {copy} {NOT_REGULAR}" in out
+    assert "closest testcase in" not in out
+
+
+def test_a_session_record_behind_a_linked_folder_names_no_run_and_nothing_is_written_there(
+    ready: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo = ready()
+    record = call_of(repo, "v1")  # the record, as the hooks write it, now in a folder outside
+    tmp = repo / ".harness/tmp"
+    tmp.rename(tmp_path / "outside")
+    tmp.symlink_to(tmp_path / "outside")
+    commit(repo, "chore: a link (fixture)")
+    before = sorted(p.relative_to(tmp_path / "outside").as_posix() for p in (tmp_path / "outside").rglob("*"))
+    assert not record.is_symlink() and record.is_file()  # reached through the link
+    out = refused(repo, PARTIAL_ROWS, hook=False)
+    assert out.startswith("no record of the calling agent run: --agent and --run-id are checked against the hooks'")
+    after = sorted(p.relative_to(tmp_path / "outside").as_posix() for p in (tmp_path / "outside").rglob("*"))
+    assert after == before
+    assert not (repo / f"{CHG}/conformance.json").exists()

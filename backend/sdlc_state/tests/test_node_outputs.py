@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -399,6 +400,52 @@ def test_refuses_a_committed_diagram_that_is_a_link_naming_it(
             f"{N02}: stale diagram exports: {DIAGRAMS}/context.drawio: {DIAGRAMS}/context.drawio {NOT_REGULAR}: "
             "replace it with the diagram file itself, then export it again"
         )
+
+
+@pytest.mark.parametrize("outside_holds", ["the diagram and its exports", "nothing"])
+@pytest.mark.parametrize("linked", ["drawio", "the exports' folder"])
+def test_judges_a_diagram_whose_folder_became_a_link_never_reading_outside(
+    changed: Path, tmp_path_factory: pytest.TempPathFactory, outside_holds: str, linked: str
+) -> None:
+    # links: the base has a current diagram; the node commits a folder above it as a link to a folder outside. git
+    # lists the diagram as removed (it is beyond a link now): it is judged, never read through and never skipped
+    git(changed, "switch", "-q", "develop")
+    put(changed, f"{DIAGRAMS}/drawio/legacy.drawio", "<mxfile/>\n")
+    (changed / DIAGRAMS / "png").mkdir(parents=True)
+    (changed / DIAGRAMS / "png/legacy.png").write_bytes(png(400, 240))
+    put(changed, f"{DIAGRAMS}/pdf/legacy.pdf", "%PDF-1.7\n<< /Type /Page /MediaBox [ 0 0 144 86.4 ] >>\n")
+    manifest = {
+        "settings": SETTINGS,
+        "exports": {"drawio/legacy.drawio": sha(changed, f"{DIAGRAMS}/drawio/legacy.drawio")},
+        "exportedWith": {"drawio/legacy.drawio": SETTINGS},
+    }
+    put(changed, f"{DIAGRAMS}/diagram-exports.json", f"{json.dumps(manifest)}\n")
+    commit(changed, "docs: a diagram on the base (fixture)")
+    git(changed, "switch", "-q", "-")
+    git(changed, *IDENTITY, "merge", "-q", "--no-ff", "-m", "merge develop", "develop")
+    # the outputs cover the folder that becomes a link, so only the diagram is judged
+    edit(changed, outputs(N02, [f"{SPEC}/design/"]), "chore: a node with diagram outputs (fixture)")
+    take(changed)
+    assert found(changed) == []  # on the base and current: CI's
+    folder = changed / (f"{DIAGRAMS}/drawio" if linked == "drawio" else DIAGRAMS)
+    outside = tmp_path_factory.mktemp("outside") / "folder"
+    if outside_holds == "nothing":
+        outside.mkdir()
+        shutil.rmtree(folder)
+    else:
+        folder.rename(outside)
+    folder.symlink_to(outside)
+    commit(changed, "docs: the folder as a link", f"Harness-Node: {N02}")
+    with promptly():
+        problems = refusal(changed)
+    if linked == "drawio":
+        source = f"{DIAGRAMS}/drawio/legacy.drawio"
+        assert problems == (
+            f"{N02}: stale diagram exports: {source}: {source} {NOT_REGULAR}: replace it with the diagram file itself, "
+            "then export it again"
+        )
+    else:
+        assert problems == f"{N02}: {DIAGRAMS}/diagram-exports.json is not readable"
 
 
 def test_still_refuses_the_stray_path_with_git_literal_pathspecs_set(

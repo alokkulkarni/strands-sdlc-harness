@@ -437,7 +437,7 @@ def test_refuses_a_manifest_over_the_read_limit(repo: Path) -> None:
 
 def test_refuses_a_manifest_that_cannot_be_opened(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # coverage: a manifest there but not to be opened (permissions, say: monkeypatched, as root reads any file)
-    def denied(path: Path, limit: int) -> bytes | None:
+    def denied(path: Path, limit: int, *, root: Path | None = None) -> bytes | None:
         raise PermissionError(13, "Permission denied", str(path))
 
     monkeypatch.setattr(diagram_export, "read_regular", denied)

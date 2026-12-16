@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from scratch import IDENTITY, git, put, read
-from sdlc_state.errors import UsageError
+from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.sessions import CACHE, linked_main, sessions_root, squad_session, ulid
 
 SQS = re.compile(r"^SQS-[a-z][a-z0-9-]*-[0-9A-HJKMNP-TV-Z]{26}$")
@@ -87,6 +87,31 @@ def test_a_broken_cache_is_replaced(repo: Path) -> None:
     put(repo, CACHE, "not a session\n")
     mine = squad_session(repo, "default")
     assert read(repo, CACHE) == f"{mine}\n"
+
+
+# security review (CLAUDE.md 19 and 21, repository content is data): a committed `.harness/tmp` link never sends the
+# cache's folder, its temporary file or its replacement outside the repository, and a cache there is never read
+@pytest.mark.parametrize("outside_holds", ["nothing", "a cached session"])
+def test_never_reads_or_writes_the_cache_through_a_committed_link(
+    repo: Path, tmp_path: Path, outside_holds: str
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if outside_holds == "a cached session":
+        put(outside, "sessions/current", f"{GIVEN}\n")
+    (repo / ".harness").mkdir()
+    (repo / ".harness/tmp").symlink_to(outside)
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "chore: a link (fixture)")
+    before = {p.relative_to(outside).as_posix(): p.read_bytes() for p in outside.rglob("*") if p.is_file()}
+    with pytest.raises(RefusedError) as err:
+        squad_session(repo, "default")
+    assert (
+        str(err.value)
+        == ".harness/tmp is a symbolic link; the session cache writes only regular files in the repository"
+    )
+    assert {p.relative_to(outside).as_posix(): p.read_bytes() for p in outside.rglob("*") if p.is_file()} == before
+    assert sorted(p.name for p in outside.rglob("*")) == (["current", "sessions"] if before else [])
 
 
 def test_a_linked_worktree_shares_its_main_worktrees_session(repo: Path, tmp_path: Path) -> None:

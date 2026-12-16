@@ -331,6 +331,20 @@ def test_read_verdict_returns_only_a_schema_valid_verdict(tmp_path: Path) -> Non
     assert read_verdict(tmp_path, "missing.json") is None
 
 
+# security review (CLAUDE.md 19 and 21): a verdict that is a link, or in a linked folder, is never read
+def test_read_verdict_never_reads_through_a_link(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "verdicts").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    v = verdict("N01-clarify", "clarified", {"kind": "tool", "id": "orchestrator"})
+    (outside / "v.json").write_text(__import__("json").dumps(v), encoding="utf-8")
+    (repo / "verdicts/v.json").symlink_to(outside / "v.json")
+    (repo / "linked").symlink_to(outside)
+    assert read_verdict(repo, "verdicts/v.json") is None
+    assert read_verdict(repo, "linked/v.json") is None
+
+
 def test_a_human_gate_is_never_checked_without_governance(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="governance is required to check N04-spec-freeze"):
         verdict_issues(ctx(tmp_path), None, FREEZE, approval("@po"), catalogue=CATALOGUE)

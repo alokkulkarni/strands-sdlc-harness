@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scratch import git, put, read
+from scratch import IDENTITY, git, put, read
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_claim import claim
 from sdlc_state.plan_complete import complete
@@ -160,4 +160,24 @@ def test_the_superseded_verdicts_go_back_when_the_plan_cannot_be_written(frozen:
         reopen(repo, "N06-design", "fix", catalogue=CATALOGUE)
     assert (repo / f"{VERDICTS}/N06-design.critic-verdict.json").is_file()
     assert not (repo / f"{VERDICTS}/history/N06-design.critic-verdict.superseded-1.json").exists()
+    assert node(repo, "N06-design")["status"] == "complete"
+
+
+# security review (CLAUDE.md 19 and 21, repository content is data): a committed `verdicts/history` link never sends
+# the superseded verdicts outside the repository; a refused reopen moves nothing
+def test_reopen_never_archives_through_a_linked_history_folder(frozen: Path, tmp_path: Path) -> None:
+    repo = frozen
+    done(repo, "N06-design", "d")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (repo / f"{VERDICTS}/history").symlink_to(outside)
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "chore: a link (fixture)")
+    with pytest.raises(RefusedError) as err:
+        reopen(repo, "N06-design", "fix", catalogue=CATALOGUE)
+    assert str(err.value) == (
+        f"{VERDICTS}/history is a symbolic link; plan reopen writes only regular files in the repository"
+    )
+    assert list(outside.iterdir()) == []
+    assert (repo / f"{VERDICTS}/N06-design.critic-verdict.json").is_file()
     assert node(repo, "N06-design")["status"] == "complete"

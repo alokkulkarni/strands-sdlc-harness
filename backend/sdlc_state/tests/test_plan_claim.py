@@ -530,3 +530,22 @@ def test_git_reads_a_glob_output_as_a_glob_and_a_plain_one_literally() -> None:
         ":(exclude,literal).harness/",
     ]
     assert output_pathspecs(["docs/a.md"]) == [":(literal)docs/a.md"]
+
+
+# security review (CLAUDE.md 19 and 21, repository content is data): a committed link at plan.json, or at the change's
+# folder above it, never sends the plan write outside the repository; a refused write writes nothing
+@pytest.mark.parametrize("linked", [PLAN, ".harness/changes/CHG-0001"])
+def test_the_plan_write_never_writes_through_a_link(change: Callable[..., Path], tmp_path: Path, linked: str) -> None:
+    repo = change()
+    outside = tmp_path / "outside"
+    (repo / linked).rename(outside)
+    (repo / linked).symlink_to(outside)
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "chore: a link (fixture)")
+    before = {p: p.read_bytes() for p in [outside, *outside.rglob("*")] if p.is_file()}
+    head = git(repo, "rev-parse", "HEAD")
+    with pytest.raises(RefusedError) as err:
+        take(repo, "N01-clarify", run_id="r")
+    assert str(err.value) == f"{linked} is a symbolic link; the plan write writes only regular files in the repository"
+    assert {p: p.read_bytes() for p in [outside, *outside.rglob("*")] if p.is_file()} == before
+    assert git(repo, "rev-parse", "HEAD") == head
