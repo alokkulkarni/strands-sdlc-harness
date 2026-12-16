@@ -5,9 +5,10 @@ Ported from sdlc-harness `21adf8c`: `packages/cli/test/gates.test.ts`, `gates-re
 `m13-edges.test.ts`, `gate-binding.test.ts` and `approved-wording.test.ts`, each case citing its upstream line. GitHub
 is `FakeGitHub` (D-50). Not here, each with where it goes:
 
-- the halves that run `gate verify` or `freeze` (gates.test.ts:1230's and 1415's verify, 1452, 1526, 1550, 1575):
-  `test_gate_verify.py` and the freeze port. regulated.test.ts:215's, 271's, 296's and 1179's gate verify halves are
-  here (`spec_failures`); 1179's other checks are asserted on `approval_problems`, the function gate verify calls;
+- the halves that run `freeze` (gates.test.ts:1452) and 1230's gate verify: `test_freeze.py`, `test_gate_verify.py`.
+  The gate verify halves of 1415, 1475, 1526, 1550 and 1575 are here (`verify_failures`), and so are
+  regulated.test.ts:215's, 271's, 296's and 1179's (`spec_failures`); 1179's other checks are asserted on
+  `approval_problems`, the function gate verify calls;
 - a Jira approval (gate-jira.test.ts; gates.test.ts:1475's Jira line is the key only): refused naming M13;
 - a gate given on a phase PR (`gateCuts`, `gatePr`): three-level branching, PR 7;
 - the CLI and definition text scans (approved-wording.test.ts:97, 137): the `sdlc` CLI (PR 8) and its definitions;
@@ -352,8 +353,17 @@ def test_a_reviewed_commit_whose_plan_is_not_json_or_a_node_missing_there_does_n
         approve(repo, commit=without)
 
 
-# gates.test.ts:1415 (plan complete's half; gate verify's is PR 5's)
-def test_plan_complete_refuses_a_committed_approval_that_predates_its_gate_or_that_another_node_cites(
+def verify_failures(repo: Path, gate: str | None = GATE) -> list[str]:
+    """gate verify's failures (upstream's `gate verify --gate spec-freeze-approval --json`)."""
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub(), gate=gate)
+
+
+def matching(pattern: str, failures: list[str]) -> list[str]:
+    return [f for f in failures if re.search(pattern, f)]
+
+
+# gates.test.ts:1415
+def test_gate_verify_and_plan_complete_refuse_an_approval_that_predates_its_gate_or_that_another_node_cites(
     tmp_path: Path,
 ) -> None:
     repo = drafted(tmp_path)
@@ -361,6 +371,10 @@ def test_plan_complete_refuses_a_committed_approval_that_predates_its_gate_or_th
     through_spec(repo)
     put(repo, FILE, json.dumps(approval(early)))
     commit_all(repo, "chore: an approval of an earlier commit (fixture)")
+    failures = verify_failures(repo)
+    assert matching(r"N04-spec-freeze\.spec-freeze-approval: at the reviewed commit .* not yet waiting", failures), (
+        failures
+    )
     with pytest.raises(RefusedError, match=r"spec-freeze-approval: at the reviewed commit .* not yet waiting"):
         complete(repo, FREEZE, catalogue=CATALOGUE)
     # the same review cited by another node's verdict (here in its history) counts for that node only
@@ -368,20 +382,38 @@ def test_plan_complete_refuses_a_committed_approval_that_predates_its_gate_or_th
     history = f"{CHG}/verdicts/history/N03-spec.critic-verdict.attempt-1.json"
     put(repo, history, json.dumps(approval(early, node="N03-spec", gate="critic-verdict")))
     commit_all(repo, "chore: the review cited twice (fixture)")
+    twice = verify_failures(repo)
+    assert matching(
+        r"the approval https://github\.com/o/r/pull/1#pullrequestreview-1 is already recorded for N03-spec: "
+        r"one approval satisfies one gate node",
+        twice,
+    ), twice
     with pytest.raises(RefusedError, match="already recorded for N03-spec"):
         complete(repo, FREEZE, catalogue=CATALOGUE)
 
 
-# gates.test.ts:1475 (gate record's half; the run and Jira lines are approval_key's, gate-binding.test.ts)
+# gates.test.ts:1475. Its Jira line is approval_key's here (gate-binding.test.ts): the verdict rules refuse a Jira
+# reference until M13, so gate verify never reaches the binding rule with one.
 def test_one_approval_one_gate_the_same_review_written_another_way_is_still_the_same(tmp_path: Path) -> None:
     repo = drafted(tmp_path)
     through_spec(repo)
+    at = head(repo)
     history = f"{CHG}/verdicts/history/N03-spec.critic-verdict.attempt-1.json"
-    put(repo, history, json.dumps(approval(head(repo), node="N03-spec", gate="critic-verdict")))
+
+    def cited(ref: str) -> str:
+        return json.dumps(approval(at, ref, node="N03-spec", gate="critic-verdict"))
+
+    put(repo, history, cited(REF))
     commit_all(repo, "chore: a review cited by another node (fixture)")
-    # another case for owner and repository, a padded PR number and review ID
+    # gate record: another case for owner and repository, a padded PR number and review ID
     with pytest.raises(RefusedError, match=r"is already recorded for N03-spec: one approval satisfies one gate node"):
         approve(repo, ref="https://github.com/O/R/pull/01#pullrequestreview-01")
+    # gate verify: an Actions run the same way
+    put(repo, history, cited("https://github.com/O/r/actions/runs/042"))
+    put(repo, FILE, json.dumps(approval(head(repo), "https://github.com/o/r/actions/runs/42")))
+    commit_all(repo, "chore: the same approval, written another way (fixture)")
+    failures = verify_failures(repo)
+    assert matching(r"N04-spec-freeze\.spec-freeze-approval: .* is already recorded for N03-spec", failures), failures
 
 
 # gates.test.ts:1515
@@ -392,6 +424,58 @@ def test_refuses_while_a_verdict_of_the_change_cannot_be_read(tmp_path: Path) ->
     commit_all(repo, "chore: a broken verdict (fixture)")
     with pytest.raises(RefusedError, match=r"history/N03-spec\.critic-verdict\.attempt-1\.json cannot be read"):
         approve(repo)
+
+
+# gates.test.ts:1526
+def test_gate_verify_reports_an_unreadable_history_verdict_once_with_or_without_human_verdicts(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    broken = f"{CHG}/verdicts/history/N03-spec.critic-verdict.attempt-1.json"
+    put(repo, broken, "{")
+    commit_all(repo, "chore: a broken history verdict (fixture)")
+
+    def unreadable() -> list[str]:
+        return [f for f in verify_failures(repo, None) if "attempt-1.json" in f]
+
+    assert unreadable() == [f"{broken}: cannot be read (DEV-099)"]
+    with pytest.raises(RefusedError):
+        approve(repo)
+    put(repo, FILE, json.dumps(approval(head(repo))))
+    commit_all(repo, "chore: a human verdict (fixture)")
+    assert len(unreadable()) == 1, unreadable()
+
+
+# gates.test.ts:1550
+def test_gate_verify_refuses_an_approval_of_a_commit_not_in_this_branch_whatever_its_plan_says(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    mine = branch(repo)
+    git(repo, "switch", "-q", "-c", "side")
+    put(repo, "side.txt", "a side commit\n")
+    side = commit_all(repo, "chore: a side commit (fixture)")
+    git(repo, "switch", "-q", mine)
+    put(repo, FILE, json.dumps(approval(side)))
+    commit_all(repo, "chore: an approval of a side commit (fixture)")
+    failures = verify_failures(repo)
+    assert matching(
+        r"N04-spec-freeze\.spec-freeze-approval: the reviewed commit [0-9a-f]{7} is not in this branch", failures
+    ), failures
+
+
+# gates.test.ts:1575
+def test_gate_verify_refuses_an_approval_whose_reviewed_commit_is_abbreviated_or_missing(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    put(repo, FILE, json.dumps(approval(git(repo, "rev-parse", "--short=7", "HEAD"))))
+    commit_all(repo, "chore: an approval naming an abbreviated commit (fixture)")
+    failures = verify_failures(repo)
+    assert matching(r"the approval names no reviewed commit \(a 40-hex commit id\)", failures), failures
+    bare = approval("0" * 40)
+    del bare["reviewedCommit"]
+    put(repo, FILE, json.dumps(bare))
+    commit_all(repo, "chore: an approval naming no commit (fixture)")
+    failures = verify_failures(repo)
+    assert matching(r"the approval names no reviewed commit", failures), failures
 
 
 # not upstream's: a verdict folder reached through a link is never read through (CLAUDE.md rules 19, 21)
