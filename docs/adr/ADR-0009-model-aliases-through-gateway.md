@@ -18,7 +18,7 @@ Anthropic API as a second provider (D-29), Claude Fable 5.2 through Bedrock's gl
 ## Decision
 - Agents name aliases (`harness/<alias>`): the carried role aliases. Each alias has one `strands` binding, which
   names a task route (`harness/fast`, `harness/reasoning`, `harness/coding`, `harness/policy-classifier`, and
-  `harness/bounded` for the bounded-task aliases) (D-32, D-41). The per-tool bindings go, so `governance/models.yaml`
+  `harness/bounded` for the bounded-task aliases) (D-32, D-41); `harness/economy` is a step-down target only (D-55). The per-tool bindings go, so `governance/models.yaml`
   becomes version 2 (D-45).
 - The gateway is LiteLLM with the Amazon Bedrock AgentCore Gateway behind it (D-27). LiteLLM keeps per-run keys,
   budgets, tags and MCP grants; each task route goes, through a SigV4 signing hop, to an AgentCore rule that picks
@@ -33,7 +33,8 @@ Anthropic API as a second provider (D-29), Claude Fable 5.2 through Bedrock's gl
 - Near the plan budget, a node dispatched after the plan's tally reaches 80% runs on the task route
   `harness/economy` (Sonnet 5.5, then Sonnet 4.6) when its alias opts in and its eval score on that route meets the
   register's threshold (D-55, SDD §6.7). A running node never switches model. Reviewers, the policy classifier, the
-  orchestrator, the release manager and pins never step down.
+  orchestrator, the release manager, aliases on `harness/fast` and `harness/bounded`, and pins never step down. A
+  change of the economy rule reruns the economy evals of every alias that opts in.
 - Each task route carries its chain's dearest price at the gateway; the runtime's own tally prices each call at the
   model that served it and decides `paused-budget` (D-33, SDD §6.7).
 - The worker mints one gateway key per run, limited to the agent's models and MCP grants and to the run budget, and
