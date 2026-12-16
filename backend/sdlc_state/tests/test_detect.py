@@ -162,3 +162,10 @@ def test_reads_a_marker_only_when_it_is_a_small_regular_file(tmp_path: Path) -> 
         Module("big", "package.json", "other", None),
         Module("fifo", "package.json", "other", None),
     ]
+
+
+def test_a_package_json_nested_too_deep_to_read_is_other(tmp_path: Path) -> None:
+    # a committed file is data: JSON nested past the reader's depth is "not JSON", never a crash
+    repo = scratch(tmp_path)
+    put(repo, "web/package.json", "[" * 100_000 + "]" * 100_000)
+    assert detect(repo).modules == [Module("web", "package.json", "other", None)]

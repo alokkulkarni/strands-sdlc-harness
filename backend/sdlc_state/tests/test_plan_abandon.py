@@ -17,12 +17,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
-from scratch import STATE, git, onboarded, read
+from scratch import STATE, configure, git, onboarded, read
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_abandon import Abandoned, PullRequest, abandon
 from sdlc_state.plan_claim import claim
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
-from sdlc_state.plan_dag import iso, plan_status
+from sdlc_state.plan_dag import iso, plan_next, plan_status
 from sdlc_state.plan_md import plan_md
 from sdlc_state.state import Write, write_state
 from test_plan_claim import CATALOGUE, plan
@@ -225,6 +225,23 @@ def test_refuses_a_live_lease_on_the_entry_and_drops_the_expired_ones(change: Ca
     assert "running" not in entry(repo)
 
 
+def test_a_live_lease_another_clone_pushed_refuses_before_the_entry_is_written(
+    change: Callable[..., Path], tmp_path: Path
+) -> None:
+    # carried SH-02 §6: decided on the plan as the plan writer's fetch has it, not on this checkout's copy
+    repo = change(remote=True)
+    branch = plan(repo)["branch"]
+    git(repo, "push", "-q", "-u", "origin", branch)
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(tmp_path / "scratch-True" / "origin.git"), str(other))
+    configure(other, "Other", "other@example.invalid")
+    git(other, "switch", "-q", branch)
+    claim(other, "N01-clarify", run_id="r1", executor="claude-code", catalogue=CATALOGUE, now=lambda: NOW)
+    assert plan(repo)["nodes"][0]["status"] == "pending"  # this checkout has not pulled the claim
+    nothing_written(repo, lambda: run(repo), "N01-clarify is running under r1 until")
+    assert entry(repo)["status"] != "abandoned"
+
+
 # --- who may ---------------------------------------------------------------------------------------------------------
 
 
@@ -358,6 +375,14 @@ def test_afterwards_every_plan_write_and_plan_md_refuse_naming_the_record(change
         f"{CHANGE} is abandoned \\(plan.json\\)",
     )
     nothing_written(repo, lambda: plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o1"), "abandoned")
+
+
+def test_afterwards_plan_next_refuses(change: Callable[..., Path]) -> None:
+    # carried SH-02 §6 names plan next first among the commands an abandoned change refuses
+    repo = change()
+    run(repo)
+    with pytest.raises(RefusedError, match=f"^{CHANGE} is abandoned \\(plan.json\\)"):
+        plan_next(repo)
 
 
 def test_an_entry_abandoned_before_its_plan_half_already_refuses_every_claim(change: Callable[..., Path]) -> None:
