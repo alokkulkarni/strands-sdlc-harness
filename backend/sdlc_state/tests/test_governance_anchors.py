@@ -3,7 +3,9 @@
 Ported from sdlc-harness `21adf8c` `packages/cli/test/governance.test.ts`. Upstream reaches most anchors through
 `harness gate record`, `gate verify` (PR 5) or `harness merge` (PR 8); here each case calls `governance()` itself, the
 function those commands share, and then records the approval as upstream does (`gate record`, PR 4 of M04); the
-`gate verify` and `merge` halves move with those commands (`plan/port-ledger-m04.md`).
+`gate verify` and `merge` halves move with those commands (`plan/port-ledger-m04.md`). `governance-units.test.ts` 9 and
+23 (`requesterGap`, spike b2) and `feature-jira.test.ts` 799 (plan validate's half; the requester is edited on the
+state branch, since `feature start` is M13's) are here too.
 """
 
 from __future__ import annotations
@@ -20,8 +22,9 @@ from scratch import IDENTITY, STATE, git, onboarded, put, read
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError
 from sdlc_state.gate_record import Recorded, RecordOptions, gate_record
-from sdlc_state.governance import Governance, base_ref, gate_approvers, governance, squad_at
+from sdlc_state.governance import Governance, base_ref, gate_approvers, governance, requester_gap, squad_at
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
+from sdlc_state.plan_dag import plan_validate
 from sdlc_state.templates import GateOwners
 
 REPO = Path(__file__).resolve().parents[3]
@@ -473,3 +476,48 @@ def test_without_a_remote_the_local_branch_is_read_a_missing_one_refuses(tmp_pat
     assert base_ref(repo, "main") == "refs/heads/main"
     with pytest.raises(RefusedError, match=r"release/9 does not exist"):
         base_ref(repo, "release/9")
+
+
+# --- spike b2: approver ≠ requester only between like and like (governance-units.test.ts) ----------------------------
+
+
+# governance-units.test.ts 9
+def test_requester_gap_names_what_cannot_be_compared_and_nothing_when_it_can() -> None:
+    assert requester_gap("@dev", ["@po", "@tl"]) is None
+    assert requester_gap("jira:abc", ["jira:po"]) is None
+    assert requester_gap("", ["@po"]) == "(none) is neither a GitHub login nor a jira: account"
+    assert requester_gap("dev@example.com", ["@po"]) == "dev@example.com is neither a GitHub login nor a jira: account"
+    assert requester_gap("@dev", ["jira:po"]) == "jira:po is a Jira account"
+    assert requester_gap("jira:abc", ["@po"]) == "@po is a GitHub login"
+    # regulated: a team among the owners could be the requester
+    assert (requester_gap("@dev", ["@org/team"], strict=True) or "").startswith("@org/team is a team or an email")
+    assert requester_gap("@dev", ["@org/team"]) is None
+
+
+# governance-units.test.ts 23 (carried owner decision 59)
+def test_regulated_jira_owners_are_contacts_and_a_jira_requester_is_never_comparable() -> None:
+    assert requester_gap("@dev", ["@po", "jira:po"], strict=True) is None
+    assert requester_gap("@dev", ["jira:po"], strict=True) is None
+    assert (requester_gap("jira:abc", ["jira:po"], strict=True) or "").startswith(
+        "jira:abc is a Jira account: the regulated profile compares GitHub logins only"
+    )
+    assert requester_gap("jira:abc", ["@po", "jira:po"], strict=True) == "@po is a GitHub login"
+    # lite is unchanged
+    assert requester_gap("@dev", ["@po", "jira:po"]) == "jira:po is a Jira account"
+    assert requester_gap("jira:abc", ["jira:po"]) is None
+
+
+# feature-jira.test.ts 799, at the library level: the requester is edited on the state branch, as upstream's fixture
+def test_plan_validate_fails_a_regulated_plan_whose_requester_is_a_jira_account(planned: Callable[..., Path]) -> None:
+    repo = planned(profile="regulated", requester="@tl")
+    assert plan_validate(repo, catalogue=CATALOGUE).ok
+    change = git(repo, "branch", "--show-current")
+    git(repo, "fetch", "-q", "origin", STATE)
+    git(repo, "switch", "-q", "-c", "state-edit", "FETCH_HEAD")
+    record = json.loads(read(repo, "features/CHG-0001.json"))
+    put(repo, "features/CHG-0001.json", json.dumps({**record, "requestedBy": "jira:acc-tl"}))
+    commit_all(repo, "chore: requester (fixture)")
+    git(repo, "push", "-q", "origin", f"HEAD:{STATE}")
+    git(repo, "switch", "-q", change)
+    messages = [i.message for i in plan_validate(repo, catalogue=CATALOGUE).issues]
+    assert any("requester jira:acc-tl cannot be compared with approver @po" in m for m in messages), messages
