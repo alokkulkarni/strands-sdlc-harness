@@ -22,7 +22,7 @@ model_list:
       model: anthropic/harness-reasoning
       input_cost_per_token: 0.000003
       output_cost_per_token: 0.000015
-  # Complex coding: Opus 5.5 first, then Fable 5.2 (global, D-30), then Sonnet 4.6.
+  # Complex coding: Opus 5.5 first, then Sonnet 5.5, then Sonnet 4.6 (D-58: Fable 5.2 by pin only).
   - model_name: harness/coding
     litellm_params:
       <<: *router
@@ -50,7 +50,8 @@ model_list:
     litellm_params:
       <<: *router
       model: anthropic/bedrock/eu.anthropic.claude-opus-5-5
-  # D-30: Bedrock offers Fable 5.2 only as a global cross-region profile (any AWS commercial region).
+  # D-30: Bedrock offers Fable 5.2 only as a global cross-region profile (any AWS commercial region). D-58: pin only;
+  # Bedrock serves it only under the aws_review data-retention mode, which this account does not set (400).
   - model_name: harness/pin/claude-fable-5-2
     litellm_params:
       <<: *router

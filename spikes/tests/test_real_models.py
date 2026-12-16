@@ -87,11 +87,14 @@ def served(headers: dict[str, str], provider: str = "bedrock") -> str:
 
 
 def refused(key: str, alias: str) -> bool:
-    """True only for the account's refusal of the model (403); any other error fails the test."""
+    """True only for the account's refusal of the model: 403 (no access), or 400 for a model that needs a data-retention
+    mode the account does not set (D-58); any other error fails the test."""
     try:
         chat(key, alias)
     except urllib.error.HTTPError as error:
-        assert error.code == 403, f"{alias}: expected served or 403, got {error.code}"
+        body = error.read().decode(errors="replace")
+        retention = error.code == 400 and "data retention mode" in body
+        assert error.code == 403 or retention, f"{alias}: expected served, 403 or a data-retention 400, got {error.code}"
         return True
     return False
 
@@ -163,7 +166,7 @@ def test_each_task_alias_is_served_by_a_model_in_its_rule_chain(key, alias):
 def test_a_pin_is_served_by_exactly_the_pinned_model(key, pin):
     if pin in RULES.get("unavailable", {}):
         assert refused(key, pin), f"{pin} is listed unavailable but was served: update router_rules.json"
-        print(f"S-19 {pin}: refused 403 as listed ({RULES['unavailable'][pin]})")
+        print(f"S-19 {pin}: refused as listed ({RULES['unavailable'][pin]})")
         return
     _, headers = chat(key, pin)
     assert served(headers) == base_name(RULES["pins"][pin])
