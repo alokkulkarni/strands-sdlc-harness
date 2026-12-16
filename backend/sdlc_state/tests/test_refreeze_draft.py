@@ -695,3 +695,82 @@ def test_plan_complete_refuses_a_phase_3_verdict_recorded_against_an_earlier_fre
     frz(repo, supersede=True)
     with pytest.raises(Exception, match="stale"):
         complete(repo, "N06-design", catalogue=CATALOGUE, run_id="d")
+
+
+# beyond upstream: the edges of the draft flow
+def test_the_solution_architecture_read_as_data_a_link_or_an_oversized_file_is_refused(
+    change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sdlc_state.refreeze_draft as refreeze
+
+    repo = frozen(change)
+    put(repo, "elsewhere.md", "# Solution\n")
+    (repo / DOC).parent.mkdir(parents=True)
+    os.symlink("../../elsewhere.md", repo / DOC)
+    draft(repo, {"sdd.md": "# SDD v2\n"})
+    review_and_approve(repo)
+    assert refused(repo) == f"{DOC} is a symbolic link or not a regular file"
+    (repo / DOC).unlink()
+    put(repo, DOC, f"# Solution\n\n{'x' * 200}\n")
+    commit(repo, "docs: a long architecture")
+    review_and_approve(repo, "c2")
+    monkeypatch.setattr(refreeze, "MAX_FILE_BYTES", 100)
+    assert refused(repo) == f"{DOC} is over 100 bytes: a spec file is kilobytes"
+
+
+def test_a_critic_review_that_names_no_commit_does_not_bind_the_draft(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    path = f"{CHG}/verdicts/N03-spec.critic-verdict.json"
+    draft(repo, {"sdd.md": "# SDD v2\n"})
+    review_and_approve(repo)
+    put(repo, path, json.dumps({k: v for k, v in json.loads(read(repo, path)).items() if k != "reviewedCommit"}))
+    commit(repo, "chore: edited by hand")
+    assert refused(repo) == f"N03-spec's critic review names no commit of this branch that holds the draft {DRAFT}/"
+
+
+def test_a_draft_path_with_a_backslash_is_not_a_plain_path(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    draft(repo, {"adr/a\\b.md": "# A\n"})
+    review_and_approve(repo)
+    assert refused(repo) == (
+        f"the draft {DRAFT}/: adr/a\\b.md is not a plain path: a draft path has no empty, ., .. or .git segment"
+    )
+
+
+def test_a_draft_that_leaves_the_stamped_files_alone_keeps_their_chain(change: Callable[..., Path]) -> None:
+    repo = frozen(change, stamped=True)
+    draft(repo, {"adr/ADR-0002-b.md": "# ADR 2\n"})
+    review_and_approve(repo)
+    frz(repo, supersede=True)
+    assert read(repo, f"{SPEC}/adr/ADR-0002-b.md") == "# ADR 2\n"
+
+
+def test_a_drafted_file_whose_own_upstream_is_stale_is_stamped_again_in_the_draft(change: Callable[..., Path]) -> None:
+    repo = frozen(change, stamped=True)
+    draft(repo, {"sdd.md": front("sdd", "# SDD v2\n", (f"{SPEC}/requirements.md", "a" * 64))})
+    review_and_approve(repo)
+    assert refused(repo) == (
+        f"once the draft is applied, {SPEC}/sdd.md would name {SPEC}/requirements.md at a stale upstream hash: stamp "
+        "it again in the draft, then have the draft reviewed and approved again"
+    )
+
+
+def test_a_failed_commit_removes_a_file_the_draft_added_and_puts_it_back_in_the_draft(
+    change: Callable[..., Path],
+) -> None:
+    repo = frozen(change)
+    draft(repo, {"adr/ADR-0002-b.md": "# ADR 2\n"})
+    review_and_approve(repo)
+    put(repo, ".git/index.lock", "")
+    with pytest.raises(Exception, match=r"index\.lock"):
+        frz(repo, supersede=True)
+    (repo / ".git/index.lock").unlink()
+    assert not (repo / f"{SPEC}/adr/ADR-0002-b.md").exists()
+    assert read(repo, f"{DRAFT}/adr/ADR-0002-b.md") == "# ADR 2\n"
+
+
+def test_a_blob_read_that_git_refuses_raises(change: Callable[..., Path]) -> None:
+    from sdlc_state.git import GitError, safe_git_bytes
+
+    with pytest.raises(GitError, match="cat-file"):
+        safe_git_bytes(change(), ["cat-file", "blob", "nope"])
