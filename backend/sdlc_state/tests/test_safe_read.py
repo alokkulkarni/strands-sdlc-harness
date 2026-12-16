@@ -44,3 +44,12 @@ def test_a_failing_read_still_reports_gits_own_reason(big: Path) -> None:
     with pytest.raises(GitError) as err:
         safe_git(big, ["cat-file", "blob", "HEAD:missing.bin"])
     assert "missing.bin" in str(err.value)
+
+
+# critic review (PR 5a): the bound keeps safe_git's text reading as it was, so no caller sees a stray \r
+def test_safe_git_reads_text_with_universal_newlines_and_safe_git_bytes_byte_for_byte(big: Path) -> None:
+    (big / "crlf.txt").write_bytes(b"a\r\nb\rc\n")
+    git(big, "add", "-A")
+    git(big, *IDENTITY, "commit", "-q", "-m", "chore: line endings")
+    assert safe_git(big, ["cat-file", "blob", "HEAD:crlf.txt"]) == "a\nb\nc"
+    assert safe_git_bytes(big, ["cat-file", "blob", "HEAD:crlf.txt"]) == b"a\r\nb\rc\n"
