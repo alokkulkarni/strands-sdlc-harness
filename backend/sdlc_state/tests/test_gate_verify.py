@@ -496,3 +496,13 @@ def test_a_symbolic_link_in_the_spec_folder_fails_spec_integrity(change: Callabl
     assert verify(repo, gate="spec-integrity") == [
         f"spec-integrity: {SPEC}/notes.md is a symbolic link: the spec folder holds only regular files and folders"
     ]
+
+
+def test_a_migrations_complete_cutover_fails_its_parallel_run_check_until_m11(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    add(repo, "N09-cutover", "characterisation-tester", "7", ["equivalence"], status="complete")
+    put_verdict(repo, "N09-cutover", "equivalence", **tool("characterisation-tester"), reviewedCommit=head(repo))
+    expected = "N09-cutover.equivalence: the parallel-run approval is checked from M11 (D-52)"
+    assert expected not in verify(repo, gate="equivalence")  # not a migration
+    edit(repo, lambda p: p.update(mode="migration"))
+    assert expected in verify(repo, gate="equivalence")
