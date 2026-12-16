@@ -12,6 +12,7 @@ DEV-248, PR 5).
 
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 import subprocess
@@ -22,7 +23,7 @@ from typing import Any
 from sdlc_core.load import DataError, parse_json
 
 from sdlc_state.catalogue import Catalogue
-from sdlc_state.diagram_export import MANIFEST, export_check
+from sdlc_state.diagram_export import MANIFEST, MAX_MANIFEST_BYTES, export_check, read_regular
 from sdlc_state.diagram_lint import _JS_SPACE_CLASS, _head
 from sdlc_state.errors import RefusedError
 from sdlc_state.git import _GIT, _NO_HOOKS, GitError, _own_env, ref_exists
@@ -159,7 +160,8 @@ def export_problems(root: Path | str, a: ActivePlan, node: Node) -> list[str]:
         *_paths(_git(root, ["diff", "--name-only", "--no-renames", "-z", fork, "--", *specs], env=PATHSPEC_ENV)),
         *_paths(_git(root, ["ls-files", "-z", "--others", "--exclude-standard", "--", *specs], env=PATHSPEC_ENV)),
     ]
-    drawio = sorted(f for f in set(touched) if f.endswith(".drawio") and (root / f).exists())
+    # a link is judged (and refused), never skipped as a removed diagram
+    drawio = sorted(f for f in set(touched) if f.endswith(".drawio") and os.path.lexists(root / f))
     if not drawio:
         return []
     # the manifest beside each diagram's exports: png/ and pdf/ beside the file, or beside its drawio/
@@ -180,10 +182,13 @@ def export_problems(root: Path | str, a: ActivePlan, node: Node) -> list[str]:
 
 
 def _unreadable(manifest: Path) -> bool:
-    if not manifest.exists():
-        return False
+    """Whether a manifest that is there is not a JSON object read within its limit: a link, a FIFO or a device is
+    unreadable, never read through."""
     try:
-        return not isinstance(parse_json(manifest.read_bytes().decode("utf-8", "replace")), dict)
+        data = read_regular(manifest, MAX_MANIFEST_BYTES)
+        return data is None or not isinstance(parse_json(data.decode("utf-8", "replace")), dict)
+    except FileNotFoundError:
+        return False
     except (OSError, DataError):
         return True
 
