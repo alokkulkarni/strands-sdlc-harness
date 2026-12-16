@@ -9,7 +9,7 @@ hook's records are written by the tests (`gate_hooks`). Not here, each with wher
   verify, PR 5;
 - a passing tests-red-first's record-time re-check (gate-integrity.test.ts:211's "no red commit", gates.test.ts:835,
   899): PR 5; here it is refused naming PR 5. characterisation-green and equivalence: M11; delivery-valid: M10;
-- the clarified re-check (gates.test.ts:223, 620; gates-edges.test.ts:268's first half): wired by its own port;
+- the clarified re-check's gate verify halves (gates.test.ts:620; gates-edges.test.ts:268's first half): PR 5;
 - `--file` (`verdictFile`; gate-integrity.test.ts:275 and 506's second half): the `sdlc gate record` command (PR 8);
 - the message naming `harness evidence attach` (gate-integrity.test.ts:211): evidence attach is not ported, so the
   unknown-key refusal does not name it;
@@ -42,7 +42,7 @@ from gate_hooks import (
     verdict,
 )
 from github_fake import FakeGitHub
-from scratch import IDENTITY, git, read
+from scratch import IDENTITY, git, put, read
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_record import RecordOptions, gate_record
 from sdlc_state.verdict_shape import verdict_shape
@@ -103,6 +103,24 @@ def test_records_a_tool_attestation_with_a_minted_squad_session_it_reuses(repo: 
     record(repo, "N01-clarify", "clarified", tool("orchestrator"))
     assert verdict(repo, "N01-clarify", "clarified")["reviewer"]["session"]["squadSessionId"] == sqs
     assert read(repo, f"{CHG}/verdicts/N01-clarify.clarified.json").endswith("}\n")
+
+
+# gates.test.ts:223 (M05g smoke)
+def test_a_passing_clarified_needs_clarifications_md_to_pass_its_re_check_when_it_is_recorded(repo: Path) -> None:
+    attest = tool("orchestrator")
+    file = f"{CHG}/clarifications.md"
+    (repo / file).unlink()
+    with pytest.raises(RefusedError, match=r"clarifications\.md is missing"):
+        record(repo, "N01-clarify", "clarified", attest)
+    put(repo, file, "# Clarifications\n\nNo questions.\n")
+    with pytest.raises(RefusedError, match="has no questions"):
+        record(repo, "N01-clarify", "clarified", attest)
+    put(repo, file, "# Clarifications\n\n## Q1. Where?\n\n**Answer:**\n")
+    with pytest.raises(RefusedError, match="Q1 is neither answered nor waived"):
+        record(repo, "N01-clarify", "clarified", attest)
+    assert not (repo / f"{CHG}/verdicts/N01-clarify.clarified.json").exists()
+    put(repo, file, "# Clarifications\n\n## Q1. Where?\n\n**Answer:** At the end.\n")
+    record(repo, "N01-clarify", "clarified", attest)
 
 
 # gates.test.ts:246

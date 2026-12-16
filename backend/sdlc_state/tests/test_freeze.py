@@ -11,7 +11,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` (`freeze`, `walk`
 - `solution-arch.test.ts` 313, 323 and 346 (the freeze halves; the verify halves are PR 5's);
 - `chain.test.ts` 454, 520, 617 (the halves read in this repository: a malformed `dependsOn` and invalid frontmatter)
   and 560 (the freeze half, without the provider repository);
-- `regulated.test.ts` 215, 285: a regulated freeze is refused here (see below).
+- `regulated.test.ts` 215 and 285 (the freeze halves; GitHub is `FakeGitHub`, D-50; 215's verify half is PR 5's).
 
 Upstream's cases that a draft applies are in `test_refreeze_draft.py`; the freeze that reopens phase 3+ nodes is
 `test_readiness.py`'s. Halves left out, and where they go:
@@ -21,8 +21,6 @@ Upstream's cases that a draft applies are in `test_refreeze_draft.py`; the freez
 - `dependsOn` resolved on a provider repository (chain 418, 434, 473, 501, 538, 639, 656, 671 and the provider halves
   of 454, 520, 617): multi-repository changes, M16. A spec whose `dependsOn` names another repository's file is refused
   until then;
-- the approval read from GitHub in the regulated profile (`approvalProblems`, regulated 215, 232, 271, 285, 296, 1043,
-  1179, 1312): not placed in the build plan yet. Until it is, a regulated freeze is refused (fails closed).
 
 Messages drop upstream's hints to `harness gate record` and `harness freeze` (D-51 gives them no `sdlc` command).
 Beyond upstream: the walk of the spec folder refuses a symbolic link (upstream followed it), and the record and its
@@ -39,11 +37,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from gate_hooks import github_origin
+from github_fake import FakeGitHub
 from scratch import IDENTITY, git, onboarded, put, read
 from sdlc_core.schemas import validate_schema
 from sdlc_state.errors import RefusedError
 from sdlc_state.freeze import freeze
 from sdlc_state.gate_binding import approval_key
+from sdlc_state.github import PullRequest, Review
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
@@ -133,8 +134,8 @@ def ready(change: Callable[..., Path], **options: Any) -> Path:
     return repo
 
 
-def frz(repo: Path, **options: Any) -> list[str]:
-    return freeze(repo, catalogue=CATALOGUE, **options)
+def frz(repo: Path, github: FakeGitHub | None = None, **options: Any) -> list[str]:
+    return freeze(repo, catalogue=CATALOGUE, github=github or FakeGitHub(), **options)
 
 
 def refused(repo: Path, **options: Any) -> str:
@@ -543,11 +544,11 @@ def test_never_freezes_plan_md_plan_or_conformance_md_also_on_a_re_freeze(change
     ]
 
 
-# regulated.test.ts 215, 285: the approval is read from GitHub there, which this harness cannot do yet (fails closed)
-def test_a_regulated_freeze_is_refused_until_the_approval_can_be_read_from_github(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _shop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A regulated change requested by @dev, its spec reviewed and @po's approval recorded by PR #7's review 101 at
+    HEAD; origin is acme/shop on GitHub (upstream's `regulatedChange` and `approve`)."""
     repo, _ = onboarded(tmp_path / "regulated", remote=False, profile="regulated")
+    github_origin(repo, "git@github.com:acme/shop.git")
     monkeypatch.setenv("GITHUB_ACTOR", "dev")
     plan_create(repo, PlanCreateOptions(title="Statements"), catalogue=CATALOGUE)
     put(repo, f"{SPEC}/requirements.md", "# R\n")
@@ -555,11 +556,37 @@ def test_a_regulated_freeze_is_refused_until_the_approval_can_be_read_from_githu
     commit(repo, "docs(spec): draft")
     through_spec(repo)
     review(repo, "N03-spec", "spec-author")
-    approve(repo)
-    assert refused(repo) == (
-        "the approval does not count: the regulated profile reads the approval from GitHub, which this harness "
-        "cannot do yet"
-    )
+    approve(repo, ref=SHOP_REF)
+    return repo
+
+
+SHOP_REF = "https://github.com/acme/shop/pull/7#pullrequestreview-101"
+
+
+def _github(repo: Path, login: str) -> FakeGitHub:
+    """GitHub whose PR #7 is the change's own, with `login`'s approving review 101 of HEAD."""
+    a = active_plan(repo, None)
+    seven = PullRequest(7, a.plan["branch"], a.plan["baseBranch"], "open", False, head_repo="acme/shop")
+    return FakeGitHub(prs=[seven], reviews_of={7: [Review(101, login, "APPROVED", head(repo), "", SHOP_REF)]})
+
+
+# regulated.test.ts:215 (the freeze half)
+def test_a_regulated_freeze_accepts_a_named_approver_whose_approving_review_github_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _shop(tmp_path, monkeypatch)
+    frz(repo, _github(repo, "PO"))  # logins compare case-insensitively
+    assert {k: json.loads(read(repo, RECORD))[k] for k in ("approvedBy", "approvalReference", "requestedBy")} == {
+        "approvedBy": "@po",
+        "approvalReference": SHOP_REF,
+        "requestedBy": "@dev",
+    }
+
+
+# regulated.test.ts:285
+def test_freeze_re_reads_the_approval_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _shop(tmp_path, monkeypatch)
+    assert "is by @rel, not @po" in refused(repo, github=_github(repo, "rel"))
     assert plan(repo)["specFreeze"] is None
 
 
