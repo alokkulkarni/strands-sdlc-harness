@@ -388,7 +388,7 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     issues = [*verdict_issues(a, gov, node, verdict, catalogue=catalogue), *session_problems]
     # carried REQ-GOV-002: in the regulated profile the approver and the decision come from GitHub, not the verdict
     if o.human and gov and catalogue.is_regulated(gov.profile) and not issues:
-        issues += approval_problems(a.root, github, verdict, a.plan["branch"])
+        issues += approval_problems(a.root, github, verdict, a.plan["branch"], a.plan["baseBranch"])
     # carried DEV-099: the approval is bound to this gate node (given while it waited; never another node's)
     if not issues:
         issues += binding_problems(a, node, verdict)

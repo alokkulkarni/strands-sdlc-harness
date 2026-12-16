@@ -57,6 +57,7 @@ class WorkflowRun:
     path: str  # the workflow file, `.github/workflows/<name>.yml`
     head_repo: str  # owner/repo of the code it ran ("" when that repository is deleted)
     approved_by: tuple[str, ...]  # the logins whose environment approval of it is `approved`
+    actor: str = ""  # the login that triggered it ("" when GitHub names none)
 
 
 class GitHub(Protocol):

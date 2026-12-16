@@ -172,10 +172,19 @@ def _withdrawn_by(root: Path, github: GitHub, commit: str, later: Sequence[Revie
 
 
 def _review_problems(
-    root: Path, github: GitHub, slug: str, reference: str, n: str, review_id: str, who: str, commit: str, branch: str
+    root: Path,
+    github: GitHub,
+    slug: str,
+    reference: str,
+    n: str,
+    review_id: str,
+    who: str,
+    commit: str,
+    change: tuple[str, str],
 ) -> list[str]:
-    """A review on the change's own PR, still standing: the approver's latest decisive review there is this approval,
-    or an approval of a commit that contains it (carried DEV-099)."""
+    """A review on the change's own PR (`change`: its branch into its base), still standing: the approver's latest
+    decisive review there is this approval, or an approval of a commit that contains it (carried DEV-099)."""
+    branch, base_branch = change
     try:
         pr = github.pull_request(root, n)
     except Exception as err:  # whatever the GitHub client raises, the approval does not count
@@ -188,6 +197,9 @@ def _review_problems(
             f"PR #{n} is from {pr.head or 'nowhere'}, not the change's branch {branch}: an approval counts on the "
             "change's own PR"
         )
+    # stricter than upstream's attest.ts: into the change's base too, as --pr's pr_approval requires
+    if pr.base != base_branch:
+        problems.append(f"PR #{n} is into {pr.base or 'nothing'}, not the change's base {base_branch}")
     if same_login(pr.author, who):
         problems.append(f"{who} authored PR #{n}: the PR's author never approves it")
     try:
@@ -230,6 +242,9 @@ def _run_problems(
     problems: list[str] = []
     if not any(same_login(x, who) for x in run.approved_by):
         problems.append(f"no approval by {who} on {reference}")
+    # stricter than upstream's attest.ts: as a PR's author never approves it, the run's actor never approves it
+    if same_login(run.actor, who):
+        problems.append(f"{who} triggered the run {reference}: the run's actor never approves it")
     if run.head_repo.lower() != slug.lower():
         whose = f"{run.head_repo}'s" if run.head_repo else "a deleted repository's"
         problems.append(f"the run {reference} ran {whose} code, not this repository's")
@@ -248,12 +263,13 @@ def _run_problems(
     return problems
 
 
-def approval_problems(root: Path, github: GitHub, v: dict[str, Any], branch: str) -> list[str]:
+def approval_problems(root: Path, github: GitHub, v: dict[str, Any], branch: str, base_branch: str) -> list[str]:
     """A person's approval as GitHub has it (REQ-GOV-002): a review on the change's own PR (its head the change's
-    branch in this repository), not authored by the approver, by the verdict's approver, APPROVED, at the recorded
-    commit and still standing; or an environment approval by the approver on a run of a harness workflow on this
-    repository's code, of the change's branch and commit. Used in the regulated profile (any profile not known to be
-    lite); the lite profile trusts the recorded reference (a residual)."""
+    branch in this repository, its base the change's base), not authored by the approver, by the verdict's approver,
+    APPROVED, at the recorded commit and still standing; or an environment approval by the approver, not the run's
+    actor, on a run of a harness workflow on this repository's code, of the change's branch and commit. Used in the
+    regulated profile (any profile not known to be lite); the lite profile trusts the recorded reference (a
+    residual)."""
     reference = v["reviewer"].get("reference") or ""
     slug = origin_repo(root)
     if not slug:
@@ -265,5 +281,5 @@ def approval_problems(root: Path, github: GitHub, v: dict[str, Any], branch: str
         return [f"the approval is on {m[1]}/{m[2]}, not this repository ({slug})"]
     who, commit = v["reviewer"]["id"], v.get("reviewedCommit") or ""
     if m.re is _REVIEW:
-        return _review_problems(root, github, slug, reference, m[3], m[4], who, commit, branch)
+        return _review_problems(root, github, slug, reference, m[3], m[4], who, commit, (branch, base_branch))
     return _run_problems(root, github, slug, reference, m[3], who, commit, branch)
