@@ -6,7 +6,7 @@ asks `build_node_problems` (prefixed `${id}: `, as upstream) and `plan claim` as
 the library directly. Not here: 971 (dispatch to copilot-cloud, a later milestone) and the three-level (D-48)
 branches. Upstream extends the plan with `harness plan extend`, which is not ported yet: the
 fixture adds a phase 4 node and two build nodes by hand, as `plan extend` lays them out (java at the root, the React app
-in web/). The DEV-181 cases (`plan-reopen.test.ts` 350, 378) are ported at the library level here: their code is
+in web/). The DEV-181 cases (`plan-reopen.test.ts` 351, 391) are ported at the library level here: their code is
 `build_node_problems`'s.
 """
 
@@ -803,11 +803,11 @@ def test_a_complete_build_node_keeps_its_own_refusal_the_how_to_points_at_a_pull
     assert "; if another checkout committed it, pull first" in refused_claim(repo2, REACT)
 
 
-# --- a reopened build node (DEV-181), the library half of plan-reopen.test.ts 350 and 378 -----------------------------
+# --- a reopened build node (DEV-181), the library half of plan-reopen.test.ts 351 and 391 -----------------------------
 
 
 def test_a_reopened_build_node_leaves_out_the_commits_made_while_it_was_complete(extended: Callable[..., Path]) -> None:
-    """plan-reopen.test.ts 350 and 378: the claim and complete commits stand for plan reopen's (fixture subjects)."""
+    """plan-reopen.test.ts 351 and 391: the claim and complete commits stand for plan reopen's (fixture subjects)."""
     repo = extended()
     md(repo)
     node_id = claimed(repo)

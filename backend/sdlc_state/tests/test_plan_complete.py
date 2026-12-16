@@ -2,7 +2,7 @@
 REQ-GOV-006; carried SDD 02 §3, §5).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/plan-dag.test.ts` 255, 280, 294, 311, `plan-dag-edges.test.ts`
-188, 195, `plan-dag-review.test.ts` 122, 130, `run-integrity.test.ts` 497 (the plan half), `gates-review.test.ts` 181
+188, 195, `plan-dag-review.test.ts` 122, 130, `run-integrity.test.ts` 498 (the plan half), `gates-review.test.ts` 181
 (complete's half) and `gates.test.ts` 469 (complete's half), 664, 697, 748, 771. Verdicts are written as files: gate
 record comes in PR 4. `plan/port-ledger-m04.md` maps every case.
 """
@@ -275,7 +275,7 @@ def test_a_failed_review_is_not_lost_when_the_plan_cannot_be_written(change: Cal
     assert node(repo, "N01-clarify")["attempts"] == 0
 
 
-# run-integrity.test.ts 497 (the plan half: the harness-state lease is M13's)
+# run-integrity.test.ts 498 (the plan half: the harness-state lease is M13's)
 def test_complete_refuses_the_run_whose_expired_lease_another_run_reclaimed(change: Callable[..., Path]) -> None:
     repo = change()
     edit(repo, done("N01-clarify"), "chore: phase 0 (fixture)")
