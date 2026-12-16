@@ -39,7 +39,7 @@ from test_conformance import (
 from test_plan_claim import CATALOGUE, plan
 
 REGISTER = f"{CHG}/conformance.json"
-pytestmark = pytest.mark.usefixtures("person_env")
+pytestmark = pytest.mark.usefixtures("person_env", "no_actor")
 
 
 @pytest.fixture
@@ -337,3 +337,26 @@ def test_change_rows_are_accepted_like_any_divergence(ready: Callable[..., Path]
     commit(repo, "docs: register")
     found = accepted(repo, github(repo))
     assert any(f.startswith("conformance-accepted: ") and "product owner" in f for f in found), found
+
+
+class _NoReviews(FakeGitHub):
+    def reviews(self, root: Path, number: int) -> list[Review]:
+        raise RuntimeError("HTTP 502: the reviews could not be read")
+
+
+# conformance.test.ts 569 (upstream reads the PR and its reviews in one call): reviews it cannot read are reported alike
+def test_reports_the_change_prs_reviews_it_cannot_read(ready: Callable[..., Path]) -> None:
+    repo = ready()
+    build(repo, PARTIAL_ROWS)
+    commit(repo, "docs: register")
+    assert accepted(repo, _NoReviews(prs=github(repo).prs)) == [
+        "conformance-accepted: cannot read the change PR: HTTP 502: the reviews could not be read"
+    ]
+
+
+# not upstream's: a register any JSON parser reads has a content hash, a lone surrogate in a string included
+def test_register_hash_is_none_only_for_a_file_that_is_not_a_json_object() -> None:
+    assert register_hash('{"a": "\\ud800"}') is not None
+    assert register_hash('{"a": 1, "generatedAt": "x"}') == register_hash('{"generatedAt": "y", "a": 1}')
+    assert register_hash("[1]") is None
+    assert register_hash(b"\xff") is None
