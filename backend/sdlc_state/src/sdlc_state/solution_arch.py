@@ -2,10 +2,11 @@
 REQ-DOC-004).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/solution-arch.ts` (`solutionArchNode`, `missingBase`,
-`firstChangeConflict`, `drawioNodeProblems`, `safeGitEnv`) and `diff-hash.ts` (`baseRefOf`, `forkPoint`, `rawGit`);
-`lintLine` is `diagram_lint.lint_line`. `plan complete` refuses a drawio-architect node with
-`<node id> cannot complete: ` and the problems joined by `; `, without spending an attempt. Not ported here: the freeze
-and gate verify checks, the render (carried D-44 (13)) and `harness docs render`, which come with their commands.
+`firstChangeConflict`, `drawioNodeProblems`, `safeGitEnv`, and the freeze's `architectureCovered` and
+`freezeArchitectureProblems`) and `diff-hash.ts` (`baseRefOf`, `forkPoint`, `rawGit`); `lintLine` is
+`diagram_lint.lint_line`. `plan complete` refuses a drawio-architect node with `<node id> cannot complete: ` and the
+problems joined by `; `, without spending an attempt. Not ported here: gate verify's checks, the render (carried D-44
+(13)) and `harness docs render`, which come with their commands.
 `plan_complete` calls this module, so its helpers are imported where they are used, never at the top (a cycle).
 """
 
@@ -31,6 +32,7 @@ __all__ = [
     "drawio_node_problems",
     "first_change_conflict",
     "fork_point",
+    "freeze_architecture_problems",
     "lint_line",
     "missing_base",
     "solution_arch_node",
@@ -142,6 +144,45 @@ def _has(root: Path, rev: str) -> bool:
     except GitError:
         return False
     return True
+
+
+def _architecture_covered(root: Path, commit: str | None) -> bool:
+    """Whether `commit` is in HEAD's history and nothing under docs/architecture/ changed after it."""
+    if not commit or not _COMMIT.fullmatch(commit) or not _ok(root, ["merge-base", "--is-ancestor", commit, "HEAD"]):
+        return False
+    return safe_git(root, ["rev-list", f"{commit}..HEAD", "--", f"{ARCHITECTURE_DIR}/"]) == ""
+
+
+def freeze_architecture_problems(
+    root: Path | str,
+    plan: Mapping[str, Any],
+    *,
+    approval: str | None,
+    spec: str | None,
+    arch: str | None,
+    arch_passes: bool,
+) -> list[str]:
+    """The freeze's refusals in a plan with a solution-arch node (SDD 02 §7, D-44 (5)): docs/architecture/ uncommitted,
+    or changed after the approval's reviewed commit (`approval`), the solution-arch node's passing review (`arch`) or
+    the spec node's passing review (`spec`, None when it has none). The architecture is bound, never frozen."""
+    root = Path(root)
+    node = solution_arch_node(plan)
+    if not node:
+        return []
+    if safe_git(root, ["status", "--porcelain", "--", f"{ARCHITECTURE_DIR}/"]):
+        return [
+            f"commit {ARCHITECTURE_DIR}/ before freezing: the approval covers the solution architecture as committed"
+        ]
+    out: list[str] = []
+    if not _architecture_covered(root, approval):
+        out.append(f"{ARCHITECTURE_DIR}/ changed after the approval; record a new spec-freeze-approval")
+    if not arch_passes:
+        out.append(f"{node['id']}'s passing critic review is missing")
+    elif not _architecture_covered(root, arch):
+        out.append(f"{ARCHITECTURE_DIR}/ changed after {node['id']}'s critic review; record a new review")
+    if spec is not None and not _architecture_covered(root, spec):
+        out.append(f"{ARCHITECTURE_DIR}/ changed after the spec's critic review; record a new review of the spec")
+    return out
 
 
 def drawio_node_problems(root: Path | str, a: ActivePlan, node: Mapping[str, Any]) -> list[str]:
