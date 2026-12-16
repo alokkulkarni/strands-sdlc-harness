@@ -8,8 +8,8 @@ approval nor the spec's critic review predates the last commit to the spec. A re
 record moves to `history/spec-freeze-<n>.json` and the new one names it in `supersedes`. The record and the plan are
 written by the plan write, in one commit.
 
-Not carried yet: a `dependsOn` on another repository's file is refused (multi-repository changes, M16), and so is a
-regulated freeze, whose approval upstream reads from GitHub (`approvalProblems`, not yet placed). The walk of the spec
+In the regulated profile the approval is read again from GitHub (`approvals.approval_problems`, REQ-GOV-002). Not
+carried yet: a `dependsOn` on another repository's file is refused (multi-repository changes, M16). The walk of the spec
 folder refuses a symbolic link rather than follow it (stricter than upstream).
 """
 
@@ -26,10 +26,12 @@ from typing import Any
 from sdlc_core.load import DataError, parse_json
 from sdlc_core.schemas import validate_schema
 
+from sdlc_state.approvals import approval_problems
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
 from sdlc_state.gate_binding import binding_problems
 from sdlc_state.git import GitError, git, safe_git
+from sdlc_state.github import GitHub
 from sdlc_state.governance import governance
 from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
@@ -198,8 +200,11 @@ def _review_issues(
     return verdict_issues(a, None, node, v, catalogue=catalogue, file=path)
 
 
-def freeze(root: Path | str, change: str | None = None, *, catalogue: Catalogue, supersede: bool = False) -> list[str]:
-    """Freezes the active change's spec, or with `supersede` re-freezes it; returns the frozen files."""
+def freeze(
+    root: Path | str, change: str | None = None, *, catalogue: Catalogue, github: GitHub, supersede: bool = False
+) -> list[str]:
+    """Freezes the active change's spec, or with `supersede` re-freezes it; returns the frozen files. GitHub (D-50) is
+    read for the approval in the regulated profile."""
     a0 = active_plan(root, change)
     spec = spec_folder(a0.change_id)
     if git(a0.root, ["status", "--porcelain", "--", spec]):
@@ -225,7 +230,7 @@ def freeze(root: Path | str, change: str | None = None, *, catalogue: Catalogue,
         gov = governance(root, a.change_id, a.plan, catalogue=catalogue)
         issues = verdict_issues(a, gov, node, approval, catalogue=catalogue, file=approval_path)
         if not issues and catalogue.is_regulated(gov.profile):
-            issues.append("the regulated profile reads the approval from GitHub, which this harness cannot do yet")
+            issues += approval_problems(root, github, approval, a.plan["branch"], a.plan["baseBranch"])
         if not issues:  # carried DEV-099: given while the freeze gate waited, and no other node's
             issues += binding_problems(a, node, approval)
         if issues:

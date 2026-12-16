@@ -14,7 +14,7 @@ bound to its gate node (`gate_binding.binding_problems`, DEV-099). GitHub is rea
 Refused, not ported, each until its re-check comes (a passing attestation is re-checked before it is written):
 tests-red-first (PR 5), characterisation-green and equivalence (M11), delivery-valid (M10). Three-level plans (their
 node and phase PRs: `writerHead`, `gateCuts`, `gatePr`, `approvalChange`) are refused until PR 7. A Jira approval
-(`jiraApproval`) is refused until Jira comes (M13). The clarified re-check is wired by its own port.
+(`jiraApproval`) is refused until Jira comes (M13). A passing clarified is re-checked against the clarifications file.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from sdlc_core.schemas import validate_schema
 
 from sdlc_state.approvals import approval_problems, pr_approval
 from sdlc_state.catalogue import Catalogue
+from sdlc_state.clarifications import clarified_problems
 from sdlc_state.diff_hash import review_diff_hash
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_binding import JIRA, binding_problems
@@ -392,6 +393,9 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     # carried DEV-099: the approval is bound to this gate node (given while it waited; never another node's)
     if not issues:
         issues += binding_problems(a, node, verdict)
+    # phase 0 is checked when it passes: nothing after it builds on unanswered questions (carried M05g smoke)
+    if o.gate == "clarified" and verdict["verdict"] == "pass":
+        issues += clarified_problems(a.root, a.change_id, node["id"])
     deferred = DEFERRED_RECHECK.get(o.gate)
     if (
         deferred
