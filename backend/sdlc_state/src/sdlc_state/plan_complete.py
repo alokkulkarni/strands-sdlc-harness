@@ -25,10 +25,12 @@ from sdlc_state.conformance import register_problems
 from sdlc_state.errors import RefusedError
 from sdlc_state.git import git, git_ok
 from sdlc_state.governance import Governance, governance
+from sdlc_state.node_outputs import output_problems
 from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_dag import CHANGES, ActivePlan, next_nodes
 from sdlc_state.plan_md import build_node_problems
 from sdlc_state.plan_write import Change, by_id, write_plan
+from sdlc_state.solution_arch import drawio_node_problems
 from sdlc_state.verdicts import read_verdict, stale_issue, verdict_issues
 
 # git reads pathspec magic only when the environment does not turn it off (GIT_LITERAL_PATHSPECS and kin)
@@ -168,11 +170,17 @@ def _changed_outputs(a: ActivePlan, node: Mapping[str, Any]) -> list[str]:
     return [f for f in listed.split("\0") if f and not _OS_JUNK.search(f)]
 
 
-def _not_passed(a: ActivePlan, node: dict[str, Any], problems: list[GateProblem]) -> Change[dict[str, Any]]:
+def _summary(node_id: str, drawio: list[str], problems: list[GateProblem]) -> str:
+    return f"{node_id} cannot complete: {'; '.join([*drawio, *(f'{p.gate}: {p.detail}' for p in problems)])}"
+
+
+def _not_passed(
+    a: ActivePlan, node: dict[str, Any], problems: list[GateProblem], drawio: list[str]
+) -> Change[dict[str, Any]]:
     """The failing reviews spend one attempt and go to `verdicts/history/`; the node blocks at its last attempt. The
-    write lands, then refuses with the findings."""
+    write lands, then refuses with the findings (and the layout lint's, which never loses a failed review)."""
     failed = [p for p in problems if p.kind == "failed"]
-    summary = f"{node['id']} cannot complete: {'; '.join(f'{p.gate}: {p.detail}' for p in problems)}"
+    summary = _summary(node["id"], drawio, problems)
     node["attempts"] = node.get("attempts", 0) + 1
     history = a.root / CHANGES / a.change_id / "verdicts/history"
     moves = [
@@ -247,18 +255,32 @@ def complete(
             why = build_node_problems(a.root, a.change_id, node_id, a.plan["baseBranch"], build)
             if why:
                 raise RefusedError("; ".join(f"{node_id}: {p}" for p in why))
+        # D-44 (7), (12), carried SDD 07 §6: a drawio-architect node's changed .drawio files pass the layout lint. Read
+        # here, refused only after the gates (carried DEV-189): a failed review is counted and archived first; an error
+        # reading the diagrams is a lint problem too, so it never loses a failed review either
+        try:
+            drawio = drawio_node_problems(a.root, a, node)
+        except Exception as err:
+            drawio = [f"the diagrams could not be linted: {err}"]
         gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue) if human else None
         problems = gate_problems(a, gov, node, catalogue) or coverage_problems(a, node)
         if problems:
             if not any(p.kind == "failed" for p in problems):
-                summary = "; ".join(f"{p.gate}: {p.detail}" for p in problems)
-                raise RefusedError(f"{node_id} cannot complete: {summary}")
-            return _not_passed(a, node, problems)
+                raise RefusedError(_summary(node_id, drawio, problems))
+            return _not_passed(a, node, problems, drawio)
+        # the layout lint refuses a node whose gates pass, never spending an attempt (no review failed)
+        if drawio:
+            raise RefusedError(_summary(node_id, drawio, []))
         # carried DEV-211: the phase 6 validator node completes only with a current conformance register, so the gate
         # is caught at the node, not at merge; refused without spending an attempt (no review failed)
         register = register_problems(a.root, a, node)
         if register:
             raise RefusedError(f"{node_id} cannot complete: {'; '.join(register)}")
+        # carried DEV-170, DEV-171: the node's Harness-Node commits stay in its outputs and its diagrams' exports are
+        # current; refused without spending an attempt
+        stray = output_problems(a.root, a, node, catalogue=catalogue)
+        if stray:
+            raise RefusedError("; ".join(f"{node_id}: {p}" for p in stray))
         passing = [verdict_path(a.change_id, node_id, g) for g in node["gates"]]
         node["status"] = "complete"
         # the claim lives only while running: the executor the node ran on stays for the evidence
