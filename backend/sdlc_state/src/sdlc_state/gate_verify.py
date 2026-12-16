@@ -18,6 +18,7 @@ from sdlc_state.approvals import approval_problems
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.chain import stale_upstreams
 from sdlc_state.clarifications import clarified_problems
+from sdlc_state.conformance import conformance_accepted
 from sdlc_state.diff_hash import diff_stale_issue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.freeze import _freeze_record, _unfrozen, is_spec_file, spec_folder, walk
@@ -48,9 +49,10 @@ def gate_verify(
     github: GitHub,
     gate: str | None = None,
     skip: Iterable[str] = (),
+    pr: int | None = None,
 ) -> list[str]:
     """Every failure of the change's gates, one line each; [] when they all hold. `gate` selects one gate's checks,
-    `skip` leaves gates out."""
+    `skip` leaves gates out, `pr` names the change PR (by default, the open pull request from the change's branch)."""
     a = active_plan(root, change)
     plan = a.plan
     skipped = set(skip)
@@ -101,6 +103,9 @@ def gate_verify(
             failures.append(f"spec-integrity: {conflict}")
     if want("chain"):
         failures += [f"chain: {p}" for p in render_problems(a.root, a)]
+    if want("conformance-accepted") and gov:
+        found = conformance_accepted(a.root, a, gov, github, catalogue=catalogue, pr=pr)
+        failures += [f"conformance-accepted: {p}" for p in found]
     if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete"):
         failures.append("evidence-complete: the evidence pack comes in M04 PR 5b (D-52)")
     if plan.get("branching") == "three-level" and want("branching") and gov:
