@@ -187,6 +187,14 @@ def _no_inputs(root: Path, spec: str) -> None:
         )
 
 
+def _review_issues(
+    a: ActivePlan, node_id: str | None, v: dict[str, Any], path: str | None, catalogue: Catalogue
+) -> list[str]:
+    """A critic review's problems under the verdict rules (carried SDD 02 §3, §5), as gate record would judge it."""
+    node = next((n for n in a.plan["nodes"] if n["id"] == node_id), None)
+    return verdict_issues(a, None, node, v, catalogue=catalogue, file=path)
+
+
 def freeze(root: Path | str, change: str | None = None, *, catalogue: Catalogue, supersede: bool = False) -> list[str]:
     """Freezes the active change's spec, or with `supersede` re-freezes it; returns the frozen files."""
     a0 = active_plan(root, change)
@@ -263,13 +271,22 @@ def freeze(root: Path | str, change: str | None = None, *, catalogue: Catalogue,
         if not _covers(root, approval.get("reviewedCommit"), a.change_id):
             stale.append("the spec changed after the approval; record a new spec-freeze-approval")
         critic_passes = critic is not None and critic["verdict"] == "pass"
+        # stricter than upstream (a security review): both reviews pass the verdict rules on every freeze
+        critic_issues = _review_issues(a, spec_node, critic, critic_path, catalogue) if critic and critic_passes else []
         if not critic_passes:
             stale.append(f"{spec_node}'s passing critic review is missing")
+        elif critic_issues:
+            stale.append(f"{spec_node}'s critic review does not count: {'; '.join(critic_issues)}")
         elif not _covers(root, (critic or {}).get("reviewedCommit"), a.change_id):
             stale.append(f"the spec changed after {spec_node}'s critic review; record a new review")
         # carried D-44 (5): the solution architecture is bound by the approval and the reviews, never frozen
         arch = solution_arch_node(a.plan)
-        arch_review = read_verdict(root, f"{verdicts}/{arch['id']}.critic-verdict.json") if arch else None
+        arch_path = f"{verdicts}/{arch['id']}.critic-verdict.json" if arch else None
+        arch_review = read_verdict(root, arch_path) if arch_path else None
+        if arch and arch_review is not None and arch_review["verdict"] == "pass":
+            arch_issues = _review_issues(a, arch["id"], arch_review, arch_path, catalogue)
+            if arch_issues:
+                stale.append(f"{arch['id']}'s critic review does not count: {'; '.join(arch_issues)}")
         stale += freeze_architecture_problems(
             root,
             a.plan,
