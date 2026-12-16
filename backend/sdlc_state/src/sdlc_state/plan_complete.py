@@ -23,6 +23,7 @@ from sdlc_core.schemas import validate_schema
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.conformance import register_problems
 from sdlc_state.errors import RefusedError
+from sdlc_state.gate_binding import binding_problems
 from sdlc_state.git import git, git_ok
 from sdlc_state.governance import Governance, governance
 from sdlc_state.node_outputs import output_problems
@@ -158,6 +159,20 @@ def coverage_problems(a: ActivePlan, node: Mapping[str, Any]) -> list[GateProble
     return out
 
 
+def binding_holds(a: ActivePlan, node: Mapping[str, Any]) -> list[GateProblem]:
+    """Carried DEV-099: a human gate's passing approval is bound to this node: given while it waited, and no other
+    node's."""
+    if node.get("kind") != "human-gate":
+        return []
+    out = []
+    for gate in node["gates"]:
+        file = verdict_path(a.change_id, node["id"], gate)
+        v = read_verdict(a.root, file)
+        if v and v["verdict"] == "pass":
+            out += [GateProblem(gate, "invalid", detail, file) for detail in binding_problems(a, node, v)]
+    return out
+
+
 def _changed_outputs(a: ActivePlan, node: Mapping[str, Any]) -> list[str]:
     """The node's outputs that differ from HEAD (new, modified or deleted), inside the repository, never an operating
     system's stray file."""
@@ -286,7 +301,7 @@ def complete(
         except Exception as err:
             drawio = [f"the diagrams could not be linted: {err}"]
         gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue) if human else None
-        problems = gate_problems(a, gov, node, catalogue) or coverage_problems(a, node)
+        problems = gate_problems(a, gov, node, catalogue) or coverage_problems(a, node) or binding_holds(a, node)
         if problems:
             if not any(p.kind == "failed" for p in problems):
                 raise RefusedError(_summary(node_id, drawio, problems))
