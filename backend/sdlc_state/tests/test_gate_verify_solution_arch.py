@@ -232,3 +232,26 @@ def test_a_freeze_record_that_is_not_in_head_fails_the_post_freeze_check(change:
         f"spec-integrity: {RECORD} is not in HEAD: restore the freeze record (the post-freeze check is judged from "
         "the commit that wrote it)"
     ) in found, found
+
+
+# not upstream's (CLAUDE.md rule 19): recomputing a merge never runs a merge driver the change's .gitattributes names
+def test_recomputing_a_merge_never_runs_a_merge_driver_the_change_names(change: Callable[..., Path]) -> None:
+    repo = designed(change)
+    branch = git(repo, "branch", "--show-current")
+    git(repo, "switch", "-q", "develop")
+    put(repo, "notes.md", "1\n2\n3\n4\n5\n6\n")
+    commit(repo, "docs: notes")
+    git(repo, "switch", "-q", branch)
+    merge(repo, "develop")
+    put(repo, ".gitattributes", "notes.md merge=planted\n")
+    put(repo, "notes.md", "1\n2\n3\n4\n5\nsix\n")
+    commit(repo, "docs: this change's notes")
+    git(repo, "switch", "-q", "develop")
+    put(repo, "notes.md", "one\n2\n3\n4\n5\n6\n")
+    commit(repo, "docs: another change's notes")
+    git(repo, "switch", "-q", branch)
+    merge(repo, "develop")
+    ran = repo.parent / "driver-ran"
+    git(repo, "config", "merge.planted.driver", f"touch {ran}")
+    assert verify(repo, "spec-integrity") == []
+    assert not ran.exists()
