@@ -168,6 +168,7 @@ def test_rejects_a_committed_human_verdict_whose_approver_exists_only_on_the_cha
     repo = drafted(change)
     squad = repo / ".harness/squads/default.yaml"
     squad.write_text(squad.read_text().replace("productOwners: [", "productOwners: ['@eve', "))
+    assert "productOwners: ['@eve', " in squad.read_text()
     commit(repo, "chore: eve approves (on this branch only)")
     edit(repo, lambda p: [n["approvers"].append("@eve") for n in p["nodes"] if n["id"] == "N04-spec-freeze"])
     put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", **human("@eve", reviewedCommit=head(repo)))
@@ -296,11 +297,13 @@ def test_the_chain_check_runs_in_gate_verify(change: Callable[..., Path]) -> Non
 
 def test_gate_selects_one_gates_checks_and_skip_leaves_them_out(change: Callable[..., Path]) -> None:
     repo = frozen(change)
+    put_verdict(repo, "N01-clarify", "clarified")
+    review(repo, "N02-requirements", "requirements-analyst")
+    assert verify(repo) == []
     put(repo, f"{SPEC}/sdd.md", "changed\n")
-    changed = [f for f in verify(repo) if f.startswith("spec-integrity: ")]
-    assert len(changed) == 1
     assert verify(repo, gate="chain") == []
-    assert not set(changed) & set(verify(repo, skip=["spec-integrity"]))
+    assert verify(repo, skip=["spec-integrity"]) == []
+    assert len(verify(repo)) == 1
 
 
 # --- D-52: a later PR's or milestone's check fails where upstream's would run (owner, 2026-12-16) ----------------
