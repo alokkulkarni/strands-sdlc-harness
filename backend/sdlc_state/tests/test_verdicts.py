@@ -320,6 +320,22 @@ def test_a_phase_3_review_recorded_against_an_earlier_freeze_is_stale(tmp_path: 
     assert freeze_hash(ctx(tmp_path, spec_freeze=".harness/changes/CHG-0001/missing.json")) is None
 
 
+# beyond upstream (CLAUDE.md rules 19, 21): the freeze record and the feature record are never read through a link
+def test_a_linked_freeze_record_or_feature_record_is_not_read(tmp_path: Path) -> None:
+    change = tmp_path / ".harness/changes/CHG-0001"
+    change.mkdir(parents=True)
+    (tmp_path / "elsewhere.json").write_bytes(b'{"requestedBy": "@dev"}\n')
+    (change / "spec-freeze.json").symlink_to(tmp_path / "elsewhere.json")
+    (change / "feature.json").symlink_to(tmp_path / "elsewhere.json")
+    a = ctx(tmp_path, spec_freeze=".harness/changes/CHG-0001/spec-freeze.json")
+    assert freeze_hash(a) is None
+    assert requester(a) is None
+    design = {"id": "N05-design", "kind": "agent", "agent": "drawio-architect", "phase": "3"}
+    assert stale_issue(a, design, verdict("N05-design", "critic-verdict", review())) == (
+        "stale: the freeze record .harness/changes/CHG-0001/spec-freeze.json cannot be read"
+    )
+
+
 def test_read_verdict_returns_only_a_schema_valid_verdict(tmp_path: Path) -> None:
     file = tmp_path / "v.json"
     v = verdict("N01-clarify", "clarified", {"kind": "tool", "id": "orchestrator"})
