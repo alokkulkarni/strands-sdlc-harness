@@ -4,10 +4,11 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/solution-arch.test.ts`: th
 395 and 820 (513's is `test_solution_arch.py`'s, beside its plan complete half). Upstream's `underRelease` assertions
 are left out: gate verify under a release comes with releases (M13).
 
-The render check (`renderProblems`) reads the PDF and DOCX that `docs render` records in the change's evidence. `docs
-render` is not placed in the build plan yet, so where upstream's check would run (the change touched docs/architecture/)
-it fails, naming that (D-52); its refusal of a change with no solution.md (820) is ported. Upstream's hint "then
-harness freeze --supersede" names the re-freeze, a typed tool from M06 (D-51), as "the re-freeze (--supersede)".
+The render check (`renderProblems`) reads the PDF and DOCX that `docs render` records in the change's evidence index;
+both come with the evidence pack in M04 PR 5b, so where upstream's check would run (the change touched
+docs/architecture/) it fails, naming that (D-52); its refusal of a change with no solution.md (820) is ported.
+Upstream's hint "then harness freeze --supersede" names the re-freeze, a typed tool from M06 (D-51), as "the re-freeze
+(--supersede)".
 """
 
 from __future__ import annotations
@@ -28,10 +29,7 @@ POST_FREEZE = (
     "changes docs/architecture/ after the freeze: the approval covered the architecture as frozen; re-freeze: new "
     "critic reviews of the solution-arch and spec nodes, a new spec-freeze-approval, then the re-freeze (--supersede)"
 )
-RENDER = (
-    "chain: docs/architecture/ changed in this change; its render check, docs render, is not placed in the build plan "
-    "yet (D-52)"
-)
+RENDER = "chain: docs/architecture/ changed in this change; its render check comes with docs render in M04 PR 5b (D-52)"
 pytestmark = pytest.mark.usefixtures("no_actor")
 _refs = iter(range(2, 1_000_000))
 
@@ -187,3 +185,50 @@ def test_a_change_that_touches_docs_architecture_fails_its_render_check_until_do
     commit(repo, "docs: architecture")
     assert verify(repo, "chain") == [RENDER]
     assert RENDER not in verify(repo, "spec-integrity")
+
+
+# solution-arch.test.ts 490, gate verify's reading: a base that is not here fails each check that compares with it
+def test_the_architecture_checks_fail_when_the_base_is_not_here(change: Callable[..., Path]) -> None:
+    from test_plan_claim import edit
+
+    repo = designed(change)
+    edit(repo, lambda p: p.update(baseBranch="gone"), "chore: base gone (fixture)")
+    missing = (
+        "gone is not here: fetch it (git fetch origin gone) so the solution architecture's checks can compare this "
+        "change with it"
+    )
+    assert f"spec-integrity: {missing}" in verify(repo, "spec-integrity")
+    assert f"chain: {missing}" in verify(repo, "chain")
+
+
+# not upstream's (CLAUDE.md rule 21): a merge git cannot recompute is reported, never read as unchanged
+def test_a_merge_git_cannot_recompute_fails_the_post_freeze_check(
+    change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sdlc_state.solution_arch as solution_arch
+
+    repo = designed(change)
+    branch = git(repo, "branch", "--show-current")
+    git(repo, "switch", "-q", "develop")
+    put(repo, "README.md", "# product\n\nanother change\n")
+    commit(repo, "docs: another change")
+    git(repo, "switch", "-q", branch)
+    merge(repo, "develop")
+    merged = head(repo)[:12]
+    monkeypatch.setattr(solution_arch, "_merge_tree", lambda root, parents: None)
+    assert verify(repo, "spec-integrity") == [
+        f"spec-integrity: git cannot recompute merge {merged} to judge whether it changes docs/architecture/: fetch "
+        "the full history (git fetch --unshallow) and use git 2.38 or later"
+    ]
+
+
+# not upstream's (CLAUDE.md rule 21): the post-freeze check is judged from the commit that wrote the record
+def test_a_freeze_record_that_is_not_in_head_fails_the_post_freeze_check(change: Callable[..., Path]) -> None:
+    repo = designed(change)
+    git(repo, "rm", "-q", "-f", RECORD)
+    commit(repo, "chore: lose the record (fixture)")
+    found = verify(repo, "spec-integrity")
+    assert (
+        f"spec-integrity: {RECORD} is not in HEAD: restore the freeze record (the post-freeze check is judged from "
+        "the commit that wrote it)"
+    ) in found, found
