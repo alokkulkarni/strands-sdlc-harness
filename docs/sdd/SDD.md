@@ -706,7 +706,7 @@ Bedrock AgentCore Gateway, whose rules pick the model for each task and fall bac
 calls to AgentCore's inference endpoint, so a signing hop (SigV4) sits between them. Targets: Bedrock, and the
 Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCore token vault, D-29).
 
-| Task route | Chain (D-31, D-55, D-58; order is the author's choice, economy's the owner's) | Served on 2026-12-16 (S-19 rerun) |
+| Task route | Chain (order is the author's (D-31), except reasoning and coding (D-58) and economy (D-55), the owner's) | Served on 2026-12-16 (S-19 rerun) |
 |------------|--------------------------------------------------|-----------------------------------|
 | `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 5.5 |
 | `harness/reasoning` | Opus 5.5 → Sonnet 5.5 → Sonnet 4.6 | Opus 5.5 |
@@ -744,8 +744,9 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
 - **Changes (D-32, D-35).** A task route's rule changes by PR from the repository, gated like a `models.yaml`
   change: the evals of every alias bound to that route pass and a platform approver approves (REQ-MDL-004).
 - **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile or in-Region in `eu-west-2` (the
-  `harness/bounded` models, D-41). Fable 5.2, which Bedrock offers only as a global profile (D-30), is in no chain and is reached by pin only (D-58). `router_rules.json` in the spike, checked by an offline test, lists each exception with
-  its decision.
+  `harness/bounded` models, D-41). Fable 5.2, which Bedrock offers only as a global profile (D-30), is in no chain
+  and is reached by pin only (D-58). `router_rules.json` in the spike, checked by an offline test, lists each
+  exception with its decision, and the test refuses any of them in a chain.
 
 **The policy classifier** (smart profile, §9.4) is the alias `harness/policy-classifier` in `governance/models.yaml`,
 with a `strands` binding like any other, and is changed the same way: its evals pass and a platform approver signs the

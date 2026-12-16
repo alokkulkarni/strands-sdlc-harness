@@ -157,8 +157,8 @@
       "files": {
         "docs/requirements/requirements.md": "db176cc6fee75b94e3e99ae4715a8580efea57b3d57daa82c44073c5e77a235e",
         "docs/requirements/carry-over.md": "abc1153d17df0d559f9c5c460c5a85650f2e9c4c87eaf1a086417b98d99feb65",
-        "docs/requirements/clarifications-log.md": "00678a0bdc26705fd033070767d710be076cc6da6e54a62c61892ef0692db48e",
-        "docs/sdd/SDD.md": "e59e9dcc09bbea2f7b2c6f464d88bd36c2d5be80c5da782633efd38d0c17d245",
+        "docs/requirements/clarifications-log.md": "6fb031d9231b2c2db591124e975fa8d76912a1431c869b28677e753e5753f705",
+        "docs/sdd/SDD.md": "5acaf99c952c93541367d2a04cb7907807e8cabdd5e236e8ff93c1e42518b2d8",
         "docs/sdd/command-map.md": "8e4fe24e4dc7a0af7e4e3d939877d18dcf6b0c5252006f1ee1af85e944970d30",
         "docs/sdd/carried/SH-01-agents-catalogue.md": "9f252e92cc154f9f29cc1e730f4539c1d7337288239dc5116a8ea3faa4516e54",
         "docs/sdd/carried/SH-02-orchestration-and-state.md": "e27abf7b80e60d17a798928ea4851f3cd118480994bb9c9a29a539bb718bd4e6",
