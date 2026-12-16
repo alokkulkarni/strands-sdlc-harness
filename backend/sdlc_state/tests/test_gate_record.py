@@ -335,11 +335,12 @@ def test_refuses_a_citations_reviewed_commit_that_is_not_head_or_behind_it(repo:
 
 
 # New (PR 4): a passing attestation whose record-time re-check is not ported yet is refused, naming where it comes
-# (tests-red-first: PR 5; characterisation-green and equivalence: M11; delivery-valid: M10); a failing one is recorded.
+# (tests-red-first: M04 PR 5b, with its attached report; characterisation-green and equivalence: M11; delivery-valid:
+# M10); a failing one is recorded.
 @pytest.mark.parametrize(
     ("agent", "gate", "where"),
     [
-        ("backend-qa", "tests-red-first", "PR 5"),
+        ("backend-qa", "tests-red-first", "M04 PR 5b"),
         ("characterisation-tester", "characterisation-green", "M11"),
         ("characterisation-tester", "equivalence", "M11"),
         ("release-manager", "delivery-valid", "M10"),
