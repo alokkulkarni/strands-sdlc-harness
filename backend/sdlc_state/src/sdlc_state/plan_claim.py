@@ -80,21 +80,25 @@ def claim_refusal(
     pinned = node.get("executor") if node.get("executor") not in (None, "any") else None
     if pinned and executor and executor != pinned:
         return RefusedError(f"{node_id} is pinned to {pinned}")
+    from sdlc_state.readiness import readiness  # readiness reads verdicts, which read this module
+
+    view = readiness(a)  # carried DEV-180: a node a re-freeze reopened reads as pending
+    seen = by_id(view, node_id)
     claim = node.get("claim") or {}
     live = node["status"] == "running" and live_until(node, now)
     if live and claim.get("runId") != run_id:
         return RefusedError(f"{node_id} is held by {claim.get('runId')} until {claim.get('leaseUntil')}")
     stale = node["status"] == "running" and not live
-    done = {n["id"] for n in a.plan["nodes"] if n["status"] == "complete"}
+    done = {n["id"] for n in view["nodes"] if n["status"] == "complete"}
     parents_done = all(d in done for d in node.get("dependsOn") or [])
-    waits = [] if live else phase4_waits(a.plan, node)
-    waits_only = node["status"] in ("pending", "ready") and parents_done and bool(waits)
-    if node["status"] == "complete":
+    waits = [] if live else phase4_waits(view, node)
+    waits_only = seen["status"] in ("pending", "ready") and parents_done and bool(waits)
+    if seen["status"] == "complete":
         return RefusedError(
             f"{node_id} is already complete: there is nothing to claim (plan next lists the nodes ready to claim)"
         )
-    if not live and not stale and not waits_only and node_id not in {n["id"] for n in next_nodes(a.plan, now)}:
-        return RefusedError(f"{node_id} is not ready (status {node['status']}; its parents must be complete)")
+    if not live and not stale and not waits_only and node_id not in {n["id"] for n in next_nodes(view, now)}:
+        return RefusedError(f"{node_id} is not ready (status {seen['status']}; its parents must be complete)")
     if waits:
         held = ", ".join(f"{n['id']} is {n['status']}" for n in waits)
         return RefusedError(

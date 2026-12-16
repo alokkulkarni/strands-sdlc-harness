@@ -30,6 +30,7 @@ from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_dag import CHANGES, ActivePlan, next_nodes
 from sdlc_state.plan_md import build_node_problems
 from sdlc_state.plan_write import Change, by_id, write_plan
+from sdlc_state.readiness import REFREEZE, readiness, reopen_reason
 from sdlc_state.repo_files import MAX_FILE_BYTES, no_link, read_text
 from sdlc_state.solution_arch import drawio_node_problems
 from sdlc_state.verdicts import read_verdict, stale_issue, verdict_issues
@@ -248,7 +249,26 @@ def complete(
             )
         # a human gate is never claimed: it completes from its recorded approval once its parents are done
         human = node.get("kind") == "human-gate"
-        ready = human and any(n["id"] == node_id for n in next_nodes(a.plan))
+        view = readiness(a)
+        ready = human and any(n["id"] == node_id for n in next_nodes(view))
+        # carried DEV-180: a node that ran across a re-freeze waits for a parent the re-freeze opened again (no attempt
+        # spent); DEV-250: each parent with the reason it is open again
+        opened = [
+            d
+            for d in node["dependsOn"]
+            if by_id(a.plan, d)["status"] == "complete" and by_id(view, d)["status"] != "complete"
+        ]
+        if opened:
+            why = [
+                f"{d} is open again after the re-freeze"
+                if (reason := reopen_reason(a, by_id(a.plan, d))) == REFREEZE
+                else f"{d} is open again ({reason})"
+                for d in opened
+            ]
+            raise RefusedError(
+                f"{node_id} cannot complete: {', '.join(why)}; complete {'them' if len(opened) > 1 else 'it'} first, "
+                f"then review {node_id} again"
+            )
         if node["status"] not in ("running", "awaiting-gates") and not ready:
             raise RefusedError(f"{node_id} is {node['status']}; only a running node can complete")
         # a build node shows its plan first and records its departures (carried SDD 02 §13); a phase-5 human gate is

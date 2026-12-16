@@ -1,9 +1,9 @@
 """plan validate, next and status, and the active change (REQ-ORC-003, REQ-ORC-004, REQ-SQD-005; carried SDD 02 §2, §3).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts`: what the plan alone decides, and the lease clock: a
-running node whose claim's lease has ended is ready again. Each later M04 PR brings what its upstream cases add
-(`plan/port-ledger-m04.md`): a node a verdict or a re-freeze reopened reads as pending (PR 4); a node worktree's change,
-phase waits and the views of a merged change (PR 7). A run's HARNESS_CHANGE_ID comes with runs (M06).
+running node whose claim's lease has ended is ready again; a node a verdict or a re-freeze reopened reads as pending
+(`readiness`). Each later M04 PR brings what its upstream cases add (`plan/port-ledger-m04.md`): a node worktree's
+change, phase waits and the views of a merged change (PR 7). A run's HARNESS_CHANGE_ID comes with runs (M06).
 """
 
 from __future__ import annotations
@@ -289,8 +289,8 @@ def lease_expired(node: Mapping[str, Any], now: datetime) -> bool:
 
 def next_nodes(plan: Mapping[str, Any], now: datetime | None = None) -> list[Mapping[str, Any]]:
     """Nodes whose parents are all complete (REQ-ORC-004); phase 3 to 8 only once the spec is frozen. A running node
-    whose lease has expired at `now` is ready too: claim takes it over. A parent's passing gates join the rule with
-    verdicts (PR 4 of M04)."""
+    whose lease has expired at `now` is ready too: claim takes it over. Callers pass `readiness(a)`, so a node a
+    re-freeze reopened is neither done nor skipped (carried DEV-180)."""
     at = now or datetime.now(UTC)
     done = {n["id"] for n in plan["nodes"] if n["status"] == "complete"}
     return [
@@ -310,8 +310,10 @@ def plan_next(root: Path | str, change: str | None = None, now: datetime | None 
     problem = abandoned_problem(a.root, a.change_id, a.plan)
     if problem:
         raise RefusedError(problem)
+    from sdlc_state.readiness import readiness  # readiness reads verdicts, which read the plan
+
     at = now or datetime.now(UTC)
-    ready = next_nodes(a.plan, at)
+    ready = next_nodes(readiness(a), at)  # carried DEV-180: a node a re-freeze reopened is ready again
     expired = [
         {"id": n["id"], "runId": n["claim"]["runId"], "leaseUntil": n["claim"]["leaseUntil"]}
         for n in ready
@@ -351,28 +353,29 @@ def abandoned_problem(root: Path | str, change_id: str, plan: Mapping[str, Any])
 
 def plan_status(root: Path | str, change: str | None = None, now: datetime | None = None) -> PlanStatus:
     """`plan status`: the active change's nodes and their count by status; a running node whose lease expired says
-    so."""
+    so. A node a re-freeze reopened shows as pending, with the reason (carried DEV-180, DEV-250)."""
+    from sdlc_state.readiness import readiness, reopen_reason  # readiness reads verdicts, which read the plan
+
     a = active_plan(root, change)
     at = now or datetime.now(UTC)
+    view = readiness(a)
     counts: dict[str, int] = {}
-    for n in a.plan["nodes"]:
+    for n in view["nodes"]:
         counts[n["status"]] = counts.get(n["status"], 0) + 1
-    return PlanStatus(
-        a.change_id,
-        a.plan["branch"],
-        a.plan.get("status"),
-        a.plan["specFreeze"],
-        counts,
-        [
+    shown = []
+    for n, was in zip(view["nodes"], a.plan["nodes"], strict=True):
+        why = reopen_reason(a, was) if n["status"] != was["status"] else None
+        shown.append(
             {
                 "id": n["id"],
                 "phase": n["phase"],
                 "status": n["status"],
+                **({"reopened": True, "reopenedBecause": why} if why else {}),
                 **({"leaseExpired": True} if lease_expired(n, at) else {}),
             }
-            for n in a.plan["nodes"]
-        ],
-        _abandonment(a),
+        )
+    return PlanStatus(
+        a.change_id, a.plan["branch"], a.plan.get("status"), a.plan["specFreeze"], counts, shown, _abandonment(a)
     )
 
 
