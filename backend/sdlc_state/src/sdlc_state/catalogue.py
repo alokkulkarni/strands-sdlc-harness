@@ -1,4 +1,4 @@
-"""What a state operation needs from `definitions/`: each agent's gates and which profiles are regulated.
+"""What a state operation needs from `definitions/`: each agent's gates, the regulated profiles, the templates.
 
 sdlc-harness `21adf8c` bundles these as its generated `CATALOGUE`; here the caller loads them from the definitions
 directory once and passes them in.
@@ -7,7 +7,7 @@ directory once and passes them in.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sdlc_core.definitions import load_agents, load_profiles
@@ -19,6 +19,8 @@ class Catalogue:
     agents: Mapping[str, AgentGates]
     # profiles whose approver may be the requester (`approverMustDifferFromRequester: false`)
     unregulated: frozenset[str]
+    # `definitions/templates/*.md` by file name (`plan.md`, `plan-node.md`): upstream's generated TEMPLATES
+    templates: Mapping[str, str] = field(default_factory=dict)
 
     def is_regulated(self, profile: str | None) -> bool:
         """Regulated unless the profile says otherwise: an unknown profile is regulated (fails closed)."""
@@ -32,4 +34,7 @@ def load_catalogue(definitions: Path) -> Catalogue:
         agents[a.id] = AgentGates(tuple(gates.get("mustPass") or ()), tuple(gates.get("produces") or ()))
     profiles = load_profiles(definitions / "profiles")
     unregulated = frozenset(n for n, p in profiles.items() if p.get("approverMustDifferFromRequester") is False)
-    return Catalogue(agents, unregulated)
+    templates = {
+        p.name: p.read_text(encoding="utf-8") for p in sorted((definitions / "templates").glob("*.md")) if p.is_file()
+    }
+    return Catalogue(agents, unregulated, templates)
