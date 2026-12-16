@@ -4,7 +4,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` (`freeze`, `walk`
 `freezeRecord`), `gate-binding.ts` (`bindingProblems`, the two-level rules), `solution-arch.ts`
 (`freezeArchitectureProblems`, `architectureCovered`) and `workspace.ts` (`dependsOnOf`). The cases:
 
-- `gates.test.ts` 434, 442, 535, 1338, 1452;
+- `gates.test.ts` 434, 442, 535, 1338, 1452, 1475 (its GitHub half) and 1393 (the binding rule's half);
 - `gates-review.test.ts` 254, 260, 269, 280, 477;
 - `gates-rereview.test.ts` 166, 184, 224 and 280 (the freeze half; the verify half is PR 5's);
 - `gates-edges.test.ts` 112;
