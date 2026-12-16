@@ -27,6 +27,7 @@ from sdlc_state.github import GitHub
 from sdlc_state.governance import Governance, governance
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
+from sdlc_state.readiness import output_stale_issue
 from sdlc_state.refreeze_draft import draft_root, file_sha256, next_supersede
 from sdlc_state.verdicts import is_attestation_gate, read_verdict, stale_issue, verdict_issues
 
@@ -177,6 +178,9 @@ def _verdicts(
         stale = stale_issue(a, node, v)
         if stale:
             out.append(f"{label} is {stale}")
+        moved = output_stale_issue(a, node, v)  # carried DEV-208 (5)
+        if moved:
+            out.append(f"{label} is {moved}")
         if is_attestation_gate(node, v["gate"], catalogue) or v["gate"] == "delivery-valid":
             out += _attestation(a, v)
         if node and v["verdict"] == "pass" and gov:
