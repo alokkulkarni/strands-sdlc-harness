@@ -827,7 +827,7 @@ def register_hash(text: str | bytes) -> str | None:
     if not isinstance(parsed, dict):
         return None
     content = {k: v for k, v in parsed.items() if k != "generatedAt"}
-    canonical = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    canonical = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -944,7 +944,7 @@ def conformance_accepted(
     try:
         reviews = github.reviews(root, change_pr.number)
     except Exception as err:  # whatever the GitHub client raises, the check fails closed
-        return [f"cannot read the change PR's reviews: {err}"]
+        return [f"cannot read the change PR: {err}"]
     named = requester(a) or ""
     requesters = [_login(w) for w in (gov.requester, named) if w]
     approvers, notes = current_approvals(root, reviews, p.json, current)
