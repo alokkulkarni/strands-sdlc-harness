@@ -18,6 +18,7 @@ from sdlc_state.approvals import approval_problems
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.chain import stale_upstreams
 from sdlc_state.clarifications import clarified_problems
+from sdlc_state.diff_hash import diff_stale_issue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.freeze import _freeze_record, _unfrozen, is_spec_file, spec_folder, walk
 from sdlc_state.gate_binding import binding_problems
@@ -181,6 +182,10 @@ def _verdicts(
         moved = output_stale_issue(a, node, v)  # carried DEV-208 (5)
         if moved:
             out.append(f"{label} is {moved}")
+        # carried DEV-208 (merge-in): the reviewed diff recomputed; a merge-in that changed the node's paths is stale
+        diff = diff_stale_issue(a.root, a.change_id, a.plan["baseBranch"], node, v)
+        if diff:
+            out.append(f"{label}{' is ' if diff.startswith('stale') else ': '}{diff}")
         if is_attestation_gate(node, v["gate"], catalogue) or v["gate"] == "delivery-valid":
             out += _attestation(a, v)
         if node and v["verdict"] == "pass" and gov:
