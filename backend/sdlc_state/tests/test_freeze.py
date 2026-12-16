@@ -6,18 +6,19 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` (`freeze`, `walk`
 
 - `gates.test.ts` 434, 442, 535, 1338, 1452, 1475 (its GitHub half) and 1393 (the binding rule's half);
 - `gates-review.test.ts` 254, 260, 269, 280, 477;
-- `gates-rereview.test.ts` 166, 184, 224 and 280 (the freeze half; the verify half is PR 5's);
+- `gates-rereview.test.ts` 166, 184, 224 and 280;
 - `gates-edges.test.ts` 112;
 - `solution-arch.test.ts` 313, 323 and 346 (the freeze halves; the verify halves are PR 5's);
 - `chain.test.ts` 454, 520, 617 (the halves read in this repository: a malformed `dependsOn` and invalid frontmatter)
   and 560 (the freeze half, without the provider repository);
-- `regulated.test.ts` 215 and 285 (the freeze halves; GitHub is `FakeGitHub`, D-50; 215's verify half is PR 5's).
+- `regulated.test.ts` 215 and 285 (the freeze halves; GitHub is `FakeGitHub`, D-50; 215's verify half is
+  `test_gate_approvals.py`'s).
 
 Upstream's cases that a draft applies are in `test_refreeze_draft.py`; the freeze that reopens phase 3+ nodes is
 `test_readiness.py`'s. Halves left out, and where they go:
 
-- the `gate verify` halves (spec-integrity, chain), PR 5; gates 478, 498, gates-review 379, gates-edges 290,
-  solution-arch 377, 395 are gate verify's alone;
+- the `gate verify` halves: `test_gate_verify.py` (gates 478, 498, gates-review 379, gates-edges 290 are gate verify's
+  alone) and `test_refreeze_draft.py`; solution-arch's, with solution-arch 377 and 395, are M04 PR 5a's;
 - `dependsOn` resolved on a provider repository (chain 418, 434, 473, 501, 538, 639, 656, 671 and the provider halves
   of 454, 520, 617): multi-repository changes, M16. A spec whose `dependsOn` names another repository's file is refused
   until then;
@@ -368,10 +369,17 @@ def test_commits_to_plan_md_after_the_approval_do_not_make_it_stale(change: Call
     assert frz(repo) == [f"{SPEC}/contracts/api.yaml", f"{SPEC}/requirements.md", f"{SPEC}/sdd.md"]
 
 
-# gates-rereview.test.ts 280 (the freeze half)
+# gates-rereview.test.ts 280
 def test_freeze_refuses_when_the_plan_points_at_a_freeze_record_that_is_gone(change: Callable[..., Path]) -> None:
+    from github_fake import FakeGitHub
+    from sdlc_state.gate_verify import gate_verify
+
     repo = ready(change)
     frz(repo)
+    # gate verify flags a record of another change
+    put(repo, RECORD, json.dumps({**json.loads(read(repo, RECORD)), "changeId": "CHG-0009"}))
+    found = gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub(), gate="spec-integrity")
+    assert any("not a valid freeze record" in f for f in found), found
     git(repo, "rm", "-q", "-f", RECORD)
     commit(repo, "chore: lose the record")
     assert refused(repo, supersede=True) == f"the freeze record {RECORD} is missing; restore it before re-freezing"
