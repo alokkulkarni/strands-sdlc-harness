@@ -46,7 +46,7 @@ from sdlc_state.verdicts import APPROVAL_REF_HELP, approval_ref, freeze_hash, is
 PLACEHOLDER_SQS = "SQS-default-00000000000000000000000000"
 # a passing attestation of these gates is re-checked before it is written; until that check is ported it is refused
 DEFERRED_RECHECK = {
-    "tests-red-first": "PR 5",
+    "tests-red-first": "M04 PR 5b",
     "characterisation-green": "M11",
     "equivalence": "M11",
     "delivery-valid": "M10",

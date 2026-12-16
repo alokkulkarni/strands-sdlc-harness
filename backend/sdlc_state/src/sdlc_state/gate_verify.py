@@ -22,7 +22,7 @@ from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.freeze import _freeze_record, _unfrozen, is_spec_file, spec_folder, walk
 from sdlc_state.gate_binding import binding_problems
 from sdlc_state.gate_record import DEFERRED_RECHECK
-from sdlc_state.git import GitError
+from sdlc_state.git import GitError, git_ok, ref_exists, safe_git
 from sdlc_state.github import GitHub
 from sdlc_state.governance import Governance, governance
 from sdlc_state.plan_create import load_config
@@ -32,6 +32,8 @@ from sdlc_state.verdicts import is_attestation_gate, read_verdict, stale_issue, 
 
 # upstream's POST_MERGE_PREFIX: a merged change's post-merge plan runs on `docs/<change branch>`
 POST_MERGE_PREFIX = "docs/"
+# the reverse-engineered rules register (upstream's `.harness/re` products, `rules/register.json`)
+RULES_REGISTER = ".harness/re/rules/register.json"
 
 
 def gate_verify(
@@ -61,6 +63,10 @@ def gate_verify(
     except (RefusedError, GitError, UsageError) as err:
         failures.append(f"governance: {err}")
     failures += _verdicts(a, gov, catalogue, github, want)
+    if want("sme-rule-confirmation") and os.path.lexists(a.root / RULES_REGISTER):
+        failures.append("rules: sme-confirmed rules are checked from M11 (D-52)")
+    if want("citations") and any(n.get("agent") == "dependency-analyst" for n in plan["nodes"]):
+        failures.append("dependencies: the dependency scan's freshness is checked from M11 (D-52)")
     vdir = f"{CHANGES}/{a.change_id}/verdicts"
     for node in plan["nodes"]:
         if node["status"] != "complete":
@@ -73,6 +79,8 @@ def gate_verify(
                 failures.append(f"{node['id']} is complete but {g} is {v['verdict']}")
     if plan.get("intent") and want("intent-accepted") and gov:
         failures.append("intent-accepted: intents come in M13 (D-52)")
+    if want("recipe"):
+        failures += _recipe(a)
     if want("chain"):
         failures += [f"chain: {p}" for p in stale_upstreams(a.root, a.change_id)]
     if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete"):
@@ -171,6 +179,29 @@ def _verdicts(
             out.append(f"{label} is {stale}")
         if is_attestation_gate(node, v["gate"], catalogue) or v["gate"] == "delivery-valid":
             out += _attestation(a, v)
+        if node and v["verdict"] == "pass" and gov:
+            out += [f"{label}: {what} is checked from M11 (D-52)" for what in _m11_checks(a, node, v)]
+    return out
+
+
+def _m11_checks(a: ActivePlan, node: Mapping[str, Any], v: Mapping[str, Any]) -> list[str]:
+    """The re-checks of a passing verdict that come in M11: the SMEs' parallel-run approval (on the approval, and on a
+    migration's complete cutover), the SMEs' plan approval and the validator's citation sample."""
+    human = node.get("kind") == "human-gate"
+    cutover = not human and node.get("agent") == "characterisation-tester" and node["phase"] == "7"
+    out = []
+    if (human and "parallel-run-approval" in node["gates"]) or (
+        cutover
+        and "equivalence" in node["gates"]
+        and node["status"] == "complete"
+        and v["gate"] == "equivalence"
+        and a.plan["mode"] == "migration"
+    ):
+        out.append("the parallel-run approval")
+    if human and "sme-plan-approval" in node["gates"]:
+        out.append("the SME plan approval")
+    if v["gate"] == "citations":
+        out.append("the citation sample")
     return out
 
 
@@ -181,10 +212,69 @@ def _attestation(a: ActivePlan, v: Mapping[str, Any]) -> list[str]:
         case "clarified":
             return clarified_problems(a.root, a.change_id, v["node"])
         case "tests-red-first":
-            return [] if v.get("reviewedCommit") else [f"{label}: no red commit (reviewedCommit)"]
+            return _red_first(a, v, label)
+        case "validator":
+            attached = (a.root / CHANGES / a.change_id / "traceability.json").exists()
+            return [] if attached else [f"{label}: traceability.json is not attached"]
+        case "security":
+            return [f"{label}: its scan reports are checked from M04 PR 5b (D-52)"]
+        case "docs-valid":
+            return [f"{label}: its re-check, docs validate, is not placed in the build plan yet (D-52)"]
         case g if g in DEFERRED_RECHECK:
             return [f"{label}: its re-check comes in {DEFERRED_RECHECK[g]} (D-52)"]
     return []
+
+
+def _red_first(a: ActivePlan, v: Mapping[str, Any], label: str) -> list[str]:
+    """tests-red-first names its red commit: a commit of this branch, not of the base it came from; then the attached
+    report shows a failing test (M04 PR 5b)."""
+    red = v.get("reviewedCommit")
+    if not red:
+        return [f"{label}: no red commit (reviewedCommit)"]
+    if not (git_ok(a.root, ["cat-file", "-e", f"{red}^{{commit}}"]) and _ancestor(a.root, red, "HEAD")):
+        return [f"{label}: red commit {red[:7]} is not in this branch"]
+    branch = a.plan["baseBranch"]
+    remote = f"refs/remotes/origin/{branch}"
+    base = remote if ref_exists(a.root, remote) else f"refs/heads/{branch}"
+    if ref_exists(a.root, base) and _ancestor(a.root, red, base):
+        return [f"{label}: red commit {red[:7]} is from {branch}, not this change"]
+    return [f"{label}: its attached test report is checked from M04 PR 5b (D-52)"]
+
+
+def _ancestor(root: Path, commit: str, of: str) -> bool:
+    return git_ok(root, ["merge-base", "--is-ancestor", commit, of])
+
+
+def _recipe(a: ActivePlan) -> list[str]:
+    """An upgrade-engineer build node's recipe is re-checked where it ran, and on a complete one of a Maven project
+    (M11)."""
+    out = []
+    for node in a.plan["nodes"]:
+        if node.get("agent") != "upgrade-engineer" or node["phase"] != "5":
+            continue
+        ran = os.path.lexists(a.root / CHANGES / a.change_id / "evidence/recipe" / node["id"])
+        if ran or (node["status"] == "complete" and _maven(a.root, a.plan["baseBranch"])):
+            out.append(f"recipe: {node['id']}'s recipe re-check comes in M11 (D-52)")
+    return out
+
+
+def _maven(root: Path, branch: str) -> bool:
+    """A root pom.xml where the change forked from its base (upstream's `needsRecipe`); HEAD's without a base ref."""
+    for ref in (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}"):
+        if ref_exists(root, ref):
+            try:
+                fork = safe_git(root, ["merge-base", "HEAD", ref])
+            except GitError:
+                fork = ref
+            return _blob(root, f"{fork}:pom.xml")
+    return _blob(root, "HEAD:pom.xml")
+
+
+def _blob(root: Path, spec: str) -> bool:
+    try:
+        return safe_git(root, ["cat-file", "-t", spec]) == "blob"
+    except GitError:
+        return False
 
 
 def _enforcement(root: Path, catalogue: Catalogue) -> list[str]:
