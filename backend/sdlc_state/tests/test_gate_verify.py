@@ -377,3 +377,122 @@ def test_verify_reads_the_plan_and_verdicts_it_is_given_not_another_changes(chan
     put(repo, ".harness/changes/CHG-0002/verdicts/broken.json", "{")
     assert verify(repo) == []
     assert json.loads(read(repo, PLAN))["changeId"] == "CHG-0001"
+
+
+def add(repo: Path, node_id: str, agent: str | None, phase: str, gates: list[str], **extra: Any) -> None:
+    """A node appended to the plan, after the freeze node; a human-gate node when `agent` is None."""
+    kind = {"kind": "agent", "agent": agent} if agent else {"kind": "human-gate", "approvers": ["@sme"]}
+    node = {"id": node_id, **kind, "phase": phase, "inputs": [], "outputs": [], "dependsOn": ["N04-spec-freeze"]}
+    edit(repo, lambda p: p["nodes"].append({**node, "gates": gates, "status": "pending", **extra}))
+
+
+def tool(agent: str) -> dict[str, Any]:
+    return {"reviewer": {"kind": "tool", "id": agent}}
+
+
+# gates-edges.test.ts:170 (security's scan reports are M04 PR 5b's)
+def test_security_and_validator_attestations_need_their_attached_reports(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    add(repo, "N05-security", "security-reviewer", "6", ["security"])
+    add(repo, "N06-validate", "validator", "6", ["validator"])
+    put_verdict(repo, "N05-security", "security", **tool("security-reviewer"))
+    put_verdict(repo, "N06-validate", "validator", **tool("validator"))
+    failures = verify(repo)
+    assert "N05-security.security: its scan reports are checked from M04 PR 5b (D-52)" in failures
+    assert "N06-validate.validator: traceability.json is not attached" in failures
+    put(repo, f"{CHG}/traceability.json", "{}\n")
+    assert not [f for f in verify(repo) if f.startswith("N06-validate.")]
+
+
+# gates.test.ts:835 and 899, their red-commit halves (the attached report is M04 PR 5b's)
+def test_a_red_first_attestation_names_a_red_commit_of_this_change(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    add(repo, "N06-tests", "backend-qa", "4", ["tests-red-first"])
+
+    def red_first(commit: str) -> list[str]:
+        put_verdict(repo, "N06-tests", "tests-red-first", **tool("backend-qa"), reviewedCommit=commit)
+        return verify(repo, gate="tests-red-first")
+
+    assert red_first("0" * 40) == ["N06-tests.tests-red-first: red commit 0000000 is not in this branch"]
+    base = git(repo, "rev-parse", "develop")
+    assert red_first(base) == [f"N06-tests.tests-red-first: red commit {base[:7]} is from develop, not this change"]
+    put(repo, "api/src/test/StatementsTest.java", "class StatementsTest {}\n")
+    commit(repo, "test(api): statements — red")
+    assert red_first(head(repo)) == [
+        "N06-tests.tests-red-first: its attached test report is checked from M04 PR 5b (D-52)"
+    ]
+
+
+def test_a_docs_valid_attestation_fails_until_its_check_is_placed(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    add(repo, "N08-docs", "okf-documenter", "8", ["docs-valid"])
+    put_verdict(repo, "N08-docs", "docs-valid", **tool("okf-documenter"))
+    assert verify(repo, gate="docs-valid") == [
+        "N08-docs.docs-valid: its re-check, docs validate, is not placed in the build plan yet (D-52)"
+    ]
+
+
+def test_an_upgrade_build_node_fails_recipe_where_its_recipe_is_checked(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    add(repo, "N07-upgrade", "upgrade-engineer", "5", ["critic-verdict"], status="complete")
+    assert verify(repo, gate="recipe") == []  # no recipe run, not a Maven project
+    expected = ["recipe: N07-upgrade's recipe re-check comes in M11 (D-52)"]
+    put(repo, f"{CHG}/evidence/recipe/N07-upgrade/run.log", "ran\n")
+    assert verify(repo, gate="recipe") == expected
+    (repo / f"{CHG}/evidence/recipe/N07-upgrade/run.log").unlink()
+    branch = plan(repo)["branch"]
+    git(repo, "switch", "-q", "develop")
+    put(repo, "pom.xml", "<project/>\n")
+    commit(repo, "build: maven")
+    git(repo, "switch", "-q", branch)
+    git(repo, *IDENTITY, "merge", "-q", "--no-edit", "develop")
+    assert verify(repo, gate="recipe") == expected
+
+
+def test_the_dependency_scan_and_the_rules_register_fail_until_m11(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    add(repo, "N02-deps", "dependency-analyst", "B2", [])
+    put(repo, ".harness/re/rules/register.json", '{"rules": []}\n')
+    failures = verify(repo)
+    assert "dependencies: the dependency scan's freshness is checked from M11 (D-52)" in failures
+    assert "rules: sme-confirmed rules are checked from M11 (D-52)" in failures
+    assert verify(repo, skip=["citations", "sme-rule-confirmation"]) == []
+
+
+@pytest.mark.parametrize(
+    ("node_id", "agent", "gate", "what"),
+    [
+        ("N07-parallel-run", None, "parallel-run-approval", "the parallel-run approval"),
+        ("N02-sme-plan", None, "sme-plan-approval", "the SME plan approval"),
+        ("N06-citations", "validator", "citations", "the citation sample"),
+    ],
+)
+def test_a_passing_verdict_whose_later_check_comes_in_m11_fails(
+    change: Callable[..., Path], node_id: str, agent: str | None, gate: str, what: str
+) -> None:
+    repo = drafted(change)
+    add(repo, node_id, agent, "7" if agent is None else "6", [gate])
+    put_verdict(repo, node_id, gate, **(tool(agent) if agent else human("@sme", reviewedCommit=head(repo))))
+    assert f"{node_id}.{gate}: {what} is checked from M11 (D-52)" in verify(repo, gate=gate)
+
+
+# fail closed: governance that cannot be read is a failure, and the approvals that need it are not checked
+def test_governance_that_cannot_be_read_fails_and_leaves_the_approvals_unchecked(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", **human("@eve", reviewedCommit=head(repo)))
+    config = repo / ".harness/config.yaml"
+    profile = next(line for line in config.read_text().splitlines() if line.startswith("profile: "))
+    other = "profile: regulated" if "lite" in profile else "profile: lite"
+    config.write_text(config.read_text().replace(profile, other))
+    commit(repo, "chore: another profile on the change branch")
+    failures = verify(repo)
+    assert [f for f in failures if f.startswith("governance: ")], failures
+    assert not [f for f in failures if f.startswith("N04-spec-freeze.")], failures
+
+
+def test_a_symbolic_link_in_the_spec_folder_fails_spec_integrity(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    (repo / SPEC / "notes.md").symlink_to("requirements.md")
+    assert verify(repo, gate="spec-integrity") == [
+        f"spec-integrity: {SPEC}/notes.md is a symbolic link: the spec folder holds only regular files and folders"
+    ]
