@@ -5,7 +5,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` (`readClarificati
 section has a non-empty `**Answer:**` or `**Waived:**` line anywhere in its section (subheadings included). A question
 heading at another level or in another style is reported with the format to use, never skipped; fenced code blocks are
 not read. `clarified_problems` is the `clarified` gate's re-check, which gate record runs before it writes a passing
-verdict and gate verify (PR 5) on every committed one; the open questions are what gate verify's note counts.
+verdict and gate verify on every committed one; the open questions are what gate verify's note counts.
 """
 
 from __future__ import annotations

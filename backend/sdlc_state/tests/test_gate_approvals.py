@@ -5,9 +5,10 @@ Ported from sdlc-harness `21adf8c`: `packages/cli/test/gates.test.ts`, `gates-re
 `m13-edges.test.ts`, `gate-binding.test.ts` and `approved-wording.test.ts`, each case citing its upstream line. GitHub
 is `FakeGitHub` (D-50). Not here, each with where it goes:
 
-- the halves that run `gate verify` or `freeze` (gates.test.ts:1230's and 1415's verify, 1452, 1526, 1550, 1575;
-  regulated.test.ts:1179's verify checks, here asserted on `approval_problems`, the function gate verify calls): PR 5
-  and the freeze port;
+- the halves that run `freeze` (gates.test.ts:1452) and 1230's gate verify: `test_freeze.py`, `test_gate_verify.py`.
+  The gate verify halves of 1415, 1475, 1526, 1550 and 1575 are here (`verify_failures`), and so are
+  regulated.test.ts:215's, 271's, 296's and 1179's (`spec_failures`); 1179's other checks are asserted on
+  `approval_problems`, the function gate verify calls;
 - a Jira approval (gate-jira.test.ts; gates.test.ts:1475's Jira line is the key only): refused naming M13;
 - a gate given on a phase PR (`gateCuts`, `gatePr`): three-level branching, PR 7;
 - the CLI and definition text scans (approved-wording.test.ts:97, 137): the `sdlc` CLI (PR 8) and its definitions;
@@ -40,6 +41,7 @@ from scratch import IDENTITY, git, put, read
 from sdlc_state.approvals import approval_problems
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_binding import approval_key
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.github import PullRequest, Review, WorkflowRun
 from sdlc_state.plan_complete import complete
 
@@ -351,8 +353,17 @@ def test_a_reviewed_commit_whose_plan_is_not_json_or_a_node_missing_there_does_n
         approve(repo, commit=without)
 
 
-# gates.test.ts:1415 (plan complete's half; gate verify's is PR 5's)
-def test_plan_complete_refuses_a_committed_approval_that_predates_its_gate_or_that_another_node_cites(
+def verify_failures(repo: Path, gate: str | None = GATE) -> list[str]:
+    """gate verify's failures (upstream's `gate verify --gate spec-freeze-approval --json`)."""
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub(), gate=gate)
+
+
+def matching(pattern: str, failures: list[str]) -> list[str]:
+    return [f for f in failures if re.search(pattern, f)]
+
+
+# gates.test.ts:1415
+def test_gate_verify_and_plan_complete_refuse_an_approval_that_predates_its_gate_or_that_another_node_cites(
     tmp_path: Path,
 ) -> None:
     repo = drafted(tmp_path)
@@ -360,6 +371,10 @@ def test_plan_complete_refuses_a_committed_approval_that_predates_its_gate_or_th
     through_spec(repo)
     put(repo, FILE, json.dumps(approval(early)))
     commit_all(repo, "chore: an approval of an earlier commit (fixture)")
+    failures = verify_failures(repo)
+    assert matching(r"N04-spec-freeze\.spec-freeze-approval: at the reviewed commit .* not yet waiting", failures), (
+        failures
+    )
     with pytest.raises(RefusedError, match=r"spec-freeze-approval: at the reviewed commit .* not yet waiting"):
         complete(repo, FREEZE, catalogue=CATALOGUE)
     # the same review cited by another node's verdict (here in its history) counts for that node only
@@ -367,20 +382,38 @@ def test_plan_complete_refuses_a_committed_approval_that_predates_its_gate_or_th
     history = f"{CHG}/verdicts/history/N03-spec.critic-verdict.attempt-1.json"
     put(repo, history, json.dumps(approval(early, node="N03-spec", gate="critic-verdict")))
     commit_all(repo, "chore: the review cited twice (fixture)")
+    twice = verify_failures(repo)
+    assert matching(
+        r"the approval https://github\.com/o/r/pull/1#pullrequestreview-1 is already recorded for N03-spec: "
+        r"one approval satisfies one gate node",
+        twice,
+    ), twice
     with pytest.raises(RefusedError, match="already recorded for N03-spec"):
         complete(repo, FREEZE, catalogue=CATALOGUE)
 
 
-# gates.test.ts:1475 (gate record's half; the run and Jira lines are approval_key's, gate-binding.test.ts)
+# gates.test.ts:1475. Its Jira line is approval_key's here (gate-binding.test.ts): the verdict rules refuse a Jira
+# reference until M13, so gate verify never reaches the binding rule with one.
 def test_one_approval_one_gate_the_same_review_written_another_way_is_still_the_same(tmp_path: Path) -> None:
     repo = drafted(tmp_path)
     through_spec(repo)
+    at = head(repo)
     history = f"{CHG}/verdicts/history/N03-spec.critic-verdict.attempt-1.json"
-    put(repo, history, json.dumps(approval(head(repo), node="N03-spec", gate="critic-verdict")))
+
+    def cited(ref: str) -> str:
+        return json.dumps(approval(at, ref, node="N03-spec", gate="critic-verdict"))
+
+    put(repo, history, cited(REF))
     commit_all(repo, "chore: a review cited by another node (fixture)")
-    # another case for owner and repository, a padded PR number and review ID
+    # gate record: another case for owner and repository, a padded PR number and review ID
     with pytest.raises(RefusedError, match=r"is already recorded for N03-spec: one approval satisfies one gate node"):
         approve(repo, ref="https://github.com/O/R/pull/01#pullrequestreview-01")
+    # gate verify: an Actions run the same way
+    put(repo, history, cited("https://github.com/O/r/actions/runs/042"))
+    put(repo, FILE, json.dumps(approval(head(repo), "https://github.com/o/r/actions/runs/42")))
+    commit_all(repo, "chore: the same approval, written another way (fixture)")
+    failures = verify_failures(repo)
+    assert matching(r"N04-spec-freeze\.spec-freeze-approval: .* is already recorded for N03-spec", failures), failures
 
 
 # gates.test.ts:1515
@@ -391,6 +424,58 @@ def test_refuses_while_a_verdict_of_the_change_cannot_be_read(tmp_path: Path) ->
     commit_all(repo, "chore: a broken verdict (fixture)")
     with pytest.raises(RefusedError, match=r"history/N03-spec\.critic-verdict\.attempt-1\.json cannot be read"):
         approve(repo)
+
+
+# gates.test.ts:1526
+def test_gate_verify_reports_an_unreadable_history_verdict_once_with_or_without_human_verdicts(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    broken = f"{CHG}/verdicts/history/N03-spec.critic-verdict.attempt-1.json"
+    put(repo, broken, "{")
+    commit_all(repo, "chore: a broken history verdict (fixture)")
+
+    def unreadable() -> list[str]:
+        return [f for f in verify_failures(repo, None) if "attempt-1.json" in f]
+
+    assert unreadable() == [f"{broken}: cannot be read (DEV-099)"]
+    with pytest.raises(RefusedError):
+        approve(repo)
+    put(repo, FILE, json.dumps(approval(head(repo))))
+    commit_all(repo, "chore: a human verdict (fixture)")
+    assert len(unreadable()) == 1, unreadable()
+
+
+# gates.test.ts:1550
+def test_gate_verify_refuses_an_approval_of_a_commit_not_in_this_branch_whatever_its_plan_says(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    mine = branch(repo)
+    git(repo, "switch", "-q", "-c", "side")
+    put(repo, "side.txt", "a side commit\n")
+    side = commit_all(repo, "chore: a side commit (fixture)")
+    git(repo, "switch", "-q", mine)
+    put(repo, FILE, json.dumps(approval(side)))
+    commit_all(repo, "chore: an approval of a side commit (fixture)")
+    failures = verify_failures(repo)
+    assert matching(
+        r"N04-spec-freeze\.spec-freeze-approval: the reviewed commit [0-9a-f]{7} is not in this branch", failures
+    ), failures
+
+
+# gates.test.ts:1575
+def test_gate_verify_refuses_an_approval_whose_reviewed_commit_is_abbreviated_or_missing(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    put(repo, FILE, json.dumps(approval(git(repo, "rev-parse", "--short=7", "HEAD"))))
+    commit_all(repo, "chore: an approval naming an abbreviated commit (fixture)")
+    failures = verify_failures(repo)
+    assert matching(r"the approval names no reviewed commit \(a 40-hex commit id\)", failures), failures
+    bare = approval("0" * 40)
+    del bare["reviewedCommit"]
+    put(repo, FILE, json.dumps(bare))
+    commit_all(repo, "chore: an approval naming no commit (fixture)")
+    failures = verify_failures(repo)
+    assert matching(r"the approval names no reviewed commit", failures), failures
 
 
 # not upstream's: a verdict folder reached through a link is never read through (CLAUDE.md rules 19, 21)
@@ -416,6 +501,32 @@ def test_a_verdict_history_that_is_not_a_folder_cannot_be_read(tmp_path: Path) -
         RefusedError, match=r"verdicts/history cannot be read: one approval, one gate cannot be checked"
     ):
         approve(repo)
+
+
+# not upstream's (CLAUDE.md rule 21): gate verify reports a history folder it cannot read, as gate record refuses it
+def test_gate_verify_reports_a_verdict_history_it_cannot_read(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    put(repo, f"{CHG}/verdicts/history", "not a folder\n")
+    commit_all(repo, "chore: a history that is a file (fixture)")
+    assert f"{CHG}/verdicts/history: cannot be read (DEV-099)" in verify_failures(repo, None)
+
+
+# not upstream's (CLAUDE.md rules 19, 21): a verdicts folder gate verify cannot read is reported, never read as empty
+# or through a link (upstream's readdir throws on a file and follows a link)
+def test_gate_verify_reports_a_verdicts_folder_it_cannot_read(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    put(repo, f"{CHG}/verdicts", "not a folder\n")
+    assert f"{CHG}/verdicts: cannot be read (DEV-099)" in verify_failures(repo, None)
+    (repo / f"{CHG}/verdicts").unlink()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / f"{FREEZE}.{GATE}.json").write_text(json.dumps(approval(head(repo))))
+    (repo / f"{CHG}/verdicts").symlink_to(elsewhere)
+    found = verify_failures(repo, None)
+    assert f"{CHG}/verdicts: cannot be read (DEV-099)" in found, found
+    assert not [f for f in found if f.startswith(f"{FREEZE}.{GATE}")], found
 
 
 # --- gates-rereview.test.ts, gates-review.test.ts, plan-dag.test.ts ------------------------------------------------
@@ -482,6 +593,12 @@ def approve7(repo: Path, github: FakeGitHub, review_id: int = 101, **over: Any) 
     return approve(repo, "@tl", ref=_ref7(review_id), github=github, **over)
 
 
+def spec_failures(repo: Path, github: FakeGitHub) -> list[str]:
+    """gate verify --gate spec-freeze-approval's failures of the freeze node (upstream's `spec()`)."""
+    failures = gate_verify(repo, None, catalogue=CATALOGUE, github=github, gate=GATE)
+    return [f for f in failures if f.startswith(FREEZE)]
+
+
 # regulated.test.ts:207
 def test_refuses_the_requesters_own_approval_even_though_github_shows_their_approving_review(tmp_path: Path) -> None:
     repo = drafted(tmp_path, profile="regulated", requester="po")
@@ -491,10 +608,12 @@ def test_refuses_the_requesters_own_approval_even_though_github_shows_their_appr
         approve(repo, "@po", ref=_ref7(101), github=shop(repo, _line(101, "po", head(repo))))
 
 
-# regulated.test.ts:215 (gate record's half; the freeze and gate verify halves come with them)
+# regulated.test.ts:215 (gate record's and gate verify's halves; the freeze half comes with the freeze port)
 def test_accepts_a_named_approver_whose_approving_review_github_shows(regulated: Path) -> None:
-    approve7(regulated, shop(regulated, _line(101, "TL", head(regulated))))  # logins compare case-insensitively
+    gh = shop(regulated, _line(101, "TL", head(regulated)))  # logins compare case-insensitively
+    approve7(regulated, gh)
     assert verdict(regulated, FREEZE, GATE)["reviewer"] == {"kind": "human", "id": "@tl", "reference": _ref7(101)}
+    assert spec_failures(regulated, gh) == []
 
 
 # regulated.test.ts:232
@@ -529,17 +648,23 @@ def test_reads_the_approvers_identity_from_github_forged_unapproved_stale_or_for
     nothing_written(regulated)
 
 
-# regulated.test.ts:296 (gate record's half; the gate verify half later in M04, PR 5)
+# regulated.test.ts:296
 def test_an_environment_approval_on_an_actions_run_is_read_from_github_as_well(regulated: Path) -> None:
     run = WorkflowRun(head(regulated), branch(regulated), ".github/workflows/harness-run.yml", "acme/shop", ("tl",))
     approve(regulated, "@tl", ref="https://github.com/acme/shop/actions/runs/555", github=FakeGitHub(runs={"555": run}))
     assert verdict(regulated, FREEZE, GATE)["reviewer"]["reference"].endswith("/actions/runs/555")
+    rejected = FakeGitHub(runs={"555": WorkflowRun(run.head_sha, run.head_branch, run.path, run.head_repo, ())})
+    assert any(re.search(r"no approval by @tl on .*actions/runs/555", f) for f in spec_failures(regulated, rejected))
 
 
-# regulated.test.ts:271, 285 (gate record's step; their gate verify and freeze re-reads later in M04, PR 5 and freeze)
+# regulated.test.ts:271, 285 (gate record's step, 271's gate verify re-read; 285's freeze re-read: the freeze port)
 def test_a_recorded_approval_is_read_again_from_github(regulated: Path) -> None:
     at = head(regulated)
     approve7(regulated, shop(regulated, _line(101, "tl", at)))
+    assert any(
+        re.search(r"^N04-spec-freeze\.spec-freeze-approval: the review .* is DISMISSED, not an approval", f)
+        for f in spec_failures(regulated, shop(regulated, _line(101, "tl", at, "DISMISSED")))
+    )
     spec = verdict(regulated, FREEZE, GATE)
     dismissed = approval_problems(
         regulated, shop(regulated, _line(101, "tl", at, "DISMISSED")), spec, branch(regulated), "develop"
@@ -626,7 +751,7 @@ def test_a_later_changes_requested_withdraws_an_approval_a_later_approved_of_the
         approve7(regulated, shop(regulated, _line(102, "po", at)))
 
 
-# regulated.test.ts:1179 (gate record's half; its gate verify checks are asserted on approval_problems)
+# regulated.test.ts:1179 (gate record's half, and gate verify's: spec_failures, with approval_problems for each history)
 def test_sequential_gates_one_approver_a_later_approval_of_a_descendant_keeps_the_earlier_of_another_withdraws(
     regulated: Path,
 ) -> None:
@@ -665,6 +790,7 @@ def test_sequential_gates_one_approver_a_later_approval_of_a_descendant_keeps_th
 
     # the spec approval at c1 still stands: c2 contains it
     assert approval_problems(regulated, gh, spec, branch(regulated), "develop") == []
+    assert spec_failures(regulated, gh) == []
     # an approval of a commit that does not contain c1 withdraws it
     tree = git(regulated, "rev-parse", "HEAD^{tree}")
     other = git(regulated, *IDENTITY, "commit-tree", tree, "-p", f"{c1}^", "-m", "elsewhere (fixture)")
@@ -673,6 +799,11 @@ def test_sequential_gates_one_approver_a_later_approval_of_a_descendant_keeps_th
         re.search(r"@tl's latest review on PR #7 is APPROVED \(review 103\): the approval .*-101 was withdrawn", p)
         for p in withdrawn
     ), withdrawn
+    reviews = (_line(101, "tl", c1), _line(102, "tl", c2), _line(103, "tl", other))
+    assert any(
+        "(review 103)" in f and "withdrawn" in f
+        for f in spec_failures(regulated, shop(regulated, *reviews, compares={(c1, c2): "ahead"}))
+    )
     # a later approval of a commit this clone does not have counts when GitHub says it contains c1
     gone = "ab" * 20
     assert problems(_line(101, "tl", c1), _line(104, "tl", gone), **{f"to_{gone}": "ahead"}) == []

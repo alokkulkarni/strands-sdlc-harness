@@ -2,7 +2,7 @@
 REQ-ORC-005; carried SDD 02 §13, DEV-114, DEV-195, DEV-207).
 
 Ported from sdlc-harness `21adf8c`, the read halves at the library level (`evidence build` and `evidence attach`, whose
-cases these are upstream, come with M04 PR 5): `trace-rereview.test.ts` 232 and 244 and `evidence-review.test.ts` 250
+cases these are upstream, come with M04 PR 5b): `trace-rereview.test.ts` 232 and 244 and `evidence-review.test.ts` 250
 (`currentTraceability`), `evidence.test.ts` 265 and `evidence-replaces.test.ts` 247 and 350 (`readIndex`, through
 `replacedAttachments`). The index and its records are written as `evidence attach` leaves them. The rest are coverage
 top-ups of the index's own rules, each marked.

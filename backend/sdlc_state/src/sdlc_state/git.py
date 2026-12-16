@@ -13,8 +13,10 @@ import re
 import secrets
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import IO, cast
 
 _GIT = shutil.which("git") or "git"
 # Every githooks(5) event, each turned off with hook.<event>.enabled=false: core.hooksPath does not reach hooks defined
@@ -141,21 +143,32 @@ def safe_env() -> dict[str, str]:
     }
 
 
-def safe_git_bytes(root: Path | str, args: Sequence[str]) -> bytes:
-    """git with SAFE_GIT and safe_env(); stdout as bytes, untrimmed (a blob as committed, byte for byte)."""
-    done = subprocess.run(  # noqa: S603 - an argument list, never a shell
-        [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), capture_output=True, check=False
-    )
-    if done.returncode != 0:
-        raise GitError(args, done.stderr.decode("utf-8", "replace"))
-    return done.stdout
+# upstream safeGit's maxBuffer: the most output a safe read holds, unless its caller passes its own limit
+MAX_SAFE_READ = 8 * 1024 * 1024
 
 
-def safe_git(root: Path | str, args: Sequence[str]) -> str:
-    """git with SAFE_GIT and safe_env(); trimmed stdout. Raises GitError on a non-zero exit."""
-    done = subprocess.run(  # noqa: S603 - an argument list, never a shell
-        [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), capture_output=True, encoding="utf-8", check=False
-    )
-    if done.returncode != 0:
-        raise GitError(args, done.stderr)
-    return done.stdout.strip()
+def safe_git_bytes(root: Path | str, args: Sequence[str], *, limit: int = MAX_SAFE_READ) -> bytes:
+    """git with SAFE_GIT and safe_env(); stdout as bytes, untrimmed (a blob as committed, byte for byte). Raises
+    GitError on a non-zero exit, and when git prints more than `limit` bytes (git is stopped; no more is read)."""
+    with (
+        tempfile.TemporaryFile() as err,
+        subprocess.Popen(  # noqa: S603 - an argument list, never a shell
+            [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), stdout=subprocess.PIPE, stderr=err
+        ) as child,
+    ):
+        out = cast("IO[bytes]", child.stdout).read(limit + 1)  # stdout=PIPE: always a pipe
+        if len(out) > limit:
+            child.kill()
+            child.wait()
+            raise GitError(args, f"git printed more than {limit} bytes")
+        if child.wait() != 0:
+            err.seek(0)
+            raise GitError(args, err.read().decode("utf-8", "replace"))
+    return out
+
+
+def safe_git(root: Path | str, args: Sequence[str], *, limit: int = MAX_SAFE_READ) -> str:
+    """git with SAFE_GIT and safe_env(); trimmed stdout as text, \r\n and \r read as \n (as a text-mode read does).
+    Raises GitError on a non-zero exit, and when git prints more than `limit` bytes."""
+    text = safe_git_bytes(root, args, limit=limit).decode("utf-8")
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()

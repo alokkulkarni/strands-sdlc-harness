@@ -5,8 +5,10 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/solution-arch.ts` (`solutio
 `firstChangeConflict`, `drawioNodeProblems`, `safeGitEnv`, and the freeze's `architectureCovered` and
 `freezeArchitectureProblems`) and `diff-hash.ts` (`baseRefOf`, `forkPoint`, `rawGit`); `lintLine` is
 `diagram_lint.lint_line`. `plan complete` refuses a drawio-architect node with `<node id> cannot complete: ` and the
-problems joined by `; `, without spending an attempt. Not ported here: gate verify's checks, the render (carried D-44
-(13)) and `harness docs render`, which come with their commands.
+problems joined by `; `, without spending an attempt. gate verify's checks are `postFreezeArchitecture`,
+`firstChangeConflict` and `renderProblems` (`post_freeze_architecture`, `render_problems`). The render itself (carried
+D-44 (13), `docs render`) comes with the evidence pack in M04 PR 5b: until then, where upstream's render check runs (the
+change touched docs/architecture/), `render_problems` fails naming where it comes (D-52).
 `plan_complete` calls this module, so its helpers are imported where they are used, never at the top (a cycle).
 """
 
@@ -35,11 +37,16 @@ __all__ = [
     "freeze_architecture_problems",
     "lint_line",
     "missing_base",
+    "post_freeze_architecture",
+    "render_problems",
     "solution_arch_node",
 ]
 
 SOLUTION_DOC = f"{ARCHITECTURE_DIR}/solution.md"
 _COMMIT = re.compile(r"[0-9a-f]{7,40}")
+_FULL = re.compile(r"[0-9a-f]{40,64}")
+# upstream's maxBuffer for the commits after the freeze
+_REV_LIST_LIMIT = 64 * 1024 * 1024
 
 
 def solution_arch_node(plan: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -136,6 +143,115 @@ def first_change_conflict(root: Path | str, plan: Mapping[str, Any]) -> str | No
         f"{base_branch} has a commit touching {ARCHITECTURE_DIR}/ ({ahead[:12]}) that this change does not contain, "
         f"and this change created {SOLUTION_DOC}: merge the up-to-date {base_branch} and amend the document instead"
     )
+
+
+def _merge_tree(root: Path, parents: Sequence[str]) -> str | None:
+    """The tree git makes on its own from a two-parent merge (`merge-tree --write-tree`, which exits 1 on a conflict
+    and still prints it), or None when git cannot recompute the merge (a shallow history, an old git). Beyond upstream
+    (CLAUDE.md rule 19): attributes come from the empty tree, so a merge driver the change's .gitattributes names never
+    runs; git's own merge decides."""
+    try:
+        empty = safe_git(root, ["hash-object", "-t", "tree", "/dev/null"])
+    except GitError:
+        return None
+    done = subprocess.run(  # noqa: S603 - an argument list, never a shell
+        [_GIT, *SAFE_GIT, f"--attr-source={empty}", "merge-tree", "--write-tree", "--no-messages", *parents],
+        cwd=root,
+        env=safe_env(),
+        capture_output=True,
+        check=False,
+    )
+    tree = re.match(r"[0-9a-f]{40,64}", done.stdout.decode("utf-8", "replace"))
+    return tree[0] if done.returncode in (0, 1) and tree else None
+
+
+def _changes_architecture(root: Path, commit: str, parents: Sequence[str]) -> bool | None:
+    """Whether a commit changes docs/architecture/ against every parent (git's TREESAME rule, as SDD 02 §13 applies
+    it): a single-parent commit when its diff touches a file there; a merge when its tree there differs from the merge
+    git makes on its own (a clean merge of the base does not count; a conflict resolved in the merge, or a hand edit
+    folded into it, does). A merge of more than two parents always counts; None when git cannot recompute the merge
+    (fail closed)."""
+    under = ["--", f"{ARCHITECTURE_DIR}/"]
+    if not parents:
+        return safe_git(root, ["diff-tree", "-r", "--root", "--name-only", commit, *under]) != ""
+    if len(parents) > 2:
+        return True
+    tree = parents[0] if len(parents) == 1 else _merge_tree(root, parents)
+    if tree is None:
+        return None
+    return safe_git(root, ["diff-tree", "-r", "--name-only", "--no-renames", tree, commit, *under]) != ""
+
+
+def post_freeze_architecture(root: Path | str, a: ActivePlan) -> list[str]:
+    """gate verify's post-freeze check (SDD 02 §7, D-44 (5)): the commits of this change from its latest freeze record
+    on (the freeze commit included) that change docs/architecture/ against every parent. The base's own commits are
+    not the change's."""
+    root = Path(root)
+    record = a.plan.get("specFreeze")
+    if not solution_arch_node(a.plan) or not record:
+        return []
+    try:
+        blob = safe_git(root, ["rev-parse", "--verify", "--quiet", f"HEAD:{record}"])
+    except GitError:
+        blob = ""
+    if not blob:
+        return [
+            f"{record} is not in HEAD: restore the freeze record (the post-freeze check is judged from the commit that "
+            "wrote it)"
+        ]
+    # the commit that first wrote the current record's bytes: a later edit and revert of the record does not move it
+    anchor = safe_git(root, ["log", "--reverse", "--format=%H", f"--find-object={blob}", "HEAD", "--", record])
+    anchor = anchor.split("\n")[0]
+    if not _FULL.fullmatch(anchor):
+        return [f"{record} is not committed: the freeze record binds the commit after it"]
+    base = base_ref_of(root, a.plan["baseBranch"])
+    if not base:
+        return [missing_base(a.plan["baseBranch"])]
+    lines = safe_git(root, ["rev-list", "--parents", "HEAD", "--not", base, f"{anchor}^@"], limit=_REV_LIST_LIMIT)
+    changed: list[str] = []
+    unknown: list[str] = []
+    for line in filter(None, lines.split("\n")):
+        commit, *parents = line.split(" ")
+        r = _changes_architecture(root, commit, parents)
+        if r is None:
+            unknown.append(commit)
+        elif r:
+            changed.append(commit)
+    return [
+        *(
+            f"git cannot recompute merge {c[:12]} to judge whether it changes {ARCHITECTURE_DIR}/: fetch the full "
+            "history (git fetch --unshallow) and use git 2.40 or later"
+            for c in unknown
+        ),
+        *(
+            f"{c[:12]} changes {ARCHITECTURE_DIR}/ after the freeze: the approval covered the architecture as frozen; "
+            "re-freeze: new critic reviews of the solution-arch and spec nodes, a new spec-freeze-approval, then the "
+            "re-freeze (--supersede)"
+            for c in changed
+        ),
+    ]
+
+
+def render_problems(root: Path | str, a: ActivePlan) -> list[str]:
+    """gate verify's render check (SDD 02 §13): when the head differs from its merge-base under docs/architecture/,
+    upstream asks for the PDF and DOCX `docs render` records in the change's evidence. `docs render` comes with the
+    evidence pack in M04 PR 5b, so until then this fails there (D-52); a change with no solution.md is refused as
+    upstream refuses it."""
+    root = Path(root)
+    base = base_ref_of(root, a.plan["baseBranch"])
+    if not base:
+        return [missing_base(a.plan["baseBranch"])]
+    fork = fork_point(root, base, "HEAD")
+    if not fork:
+        return [f"HEAD has no merge-base with {a.plan['baseBranch']}"]
+    if not safe_git(root, ["diff", "--name-only", "--no-renames", fork, "HEAD", "--", f"{ARCHITECTURE_DIR}/"]):
+        return []
+    if not _has(root, "HEAD"):
+        return [
+            f"{SOLUTION_DOC} is missing, so its render cannot be checked: write the solution architecture there "
+            f"(drawio-architect), or keep other files out of {ARCHITECTURE_DIR}/"
+        ]
+    return [f"{ARCHITECTURE_DIR}/ changed in this change; its render check comes with docs render in M04 PR 5b (D-52)"]
 
 
 def _has(root: Path, rev: str) -> bool:

@@ -2,7 +2,7 @@
 REQ-GOV-006).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/gate-binding.ts` (`bindingProblems`, `waitingAt`, `approvalKey`,
-`referenceIndex`). `gate record` applies it before writing a person's approval; `gate verify` and `plan complete` (PR 5)
+`referenceIndex`). `gate record` applies it before writing a person's approval; `gate verify` and `plan complete`
 apply it to committed ones. Not ported: rule A for a gate given on a phase PR (`waitingOnPhase`, three-level
 branching, PR 7) and `checkCommit: false` (`gate verify --release` and `smeReview`, which come with them).
 """
@@ -126,7 +126,9 @@ def _waiting_at(a: ActivePlan, node: Mapping[str, Any], commit: str) -> str | No
     return None
 
 
-def binding_problems(a: ActivePlan, node: Mapping[str, Any] | None, v: Mapping[str, Any]) -> list[str]:
+def binding_problems(
+    a: ActivePlan, node: Mapping[str, Any] | None, v: Mapping[str, Any], index: ReferenceIndex | None = None
+) -> list[str]:
     """A person's approval is bound to its gate node (carried DEV-099):
 
     - A: the commit the person reviewed is in this branch, and there the committed plan has the gate node with every
@@ -135,7 +137,8 @@ def binding_problems(a: ActivePlan, node: Mapping[str, Any] | None, v: Mapping[s
     - B: one approval satisfies one gate node: its reference (as a canonical key) recorded on another node of the
       change (current verdicts or their history) refuses it, and so does a verdict file that cannot be read.
 
-    Human verdicts on human-gate nodes only; anything else has no problem."""
+    Human verdicts on human-gate nodes only; anything else has no problem. `index` is the change's reference index when
+    the caller read it once (gate verify, which reports what it could not read itself)."""
     if not node or node.get("kind") != "human-gate" or v["reviewer"]["kind"] != "human":
         return []
     out: list[str] = []
@@ -147,7 +150,7 @@ def binding_problems(a: ActivePlan, node: Mapping[str, Any] | None, v: Mapping[s
     )
     if why:
         out.append(why)
-    index = reference_index(a.root, a.change_id)
+    index = index or reference_index(a.root, a.change_id)
     out += [f"{f} cannot be read: one approval, one gate cannot be checked" for f in index.unreadable]
     ref = v["reviewer"].get("reference")
     if ref:

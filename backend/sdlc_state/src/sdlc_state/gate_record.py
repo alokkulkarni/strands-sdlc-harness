@@ -12,9 +12,10 @@ A person's approval (`human`) cites a GitHub review or Actions run (`ref`), or i
 bound to its gate node (`gate_binding.binding_problems`, DEV-099). GitHub is reached through `github.GitHub` (D-50).
 
 Refused, not ported, each until its re-check comes (a passing attestation is re-checked before it is written):
-tests-red-first (PR 5), characterisation-green and equivalence (M11), delivery-valid (M10). Three-level plans (their
-node and phase PRs: `writerHead`, `gateCuts`, `gatePr`, `approvalChange`) are refused until PR 7. A Jira approval
-(`jiraApproval`) is refused until Jira comes (M13). A passing clarified is re-checked against the clarifications file.
+tests-red-first (M04 PR 5b, with its attached report), characterisation-green and equivalence (M11), delivery-valid
+(M10). Three-level plans (their node and phase PRs: `writerHead`, `gateCuts`, `gatePr`, `approvalChange`) are refused
+until PR 7. A Jira approval (`jiraApproval`) is refused until Jira comes (M13). A passing clarified is re-checked
+against the clarifications file.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ from sdlc_state.verdicts import APPROVAL_REF_HELP, approval_ref, freeze_hash, is
 PLACEHOLDER_SQS = "SQS-default-00000000000000000000000000"
 # a passing attestation of these gates is re-checked before it is written; until that check is ported it is refused
 DEFERRED_RECHECK = {
-    "tests-red-first": "PR 5",
+    "tests-red-first": "M04 PR 5b",
     "characterisation-green": "M11",
     "equivalence": "M11",
     "delivery-valid": "M10",
