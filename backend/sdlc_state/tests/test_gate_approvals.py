@@ -5,9 +5,9 @@ Ported from sdlc-harness `21adf8c`: `packages/cli/test/gates.test.ts`, `gates-re
 `m13-edges.test.ts`, `gate-binding.test.ts` and `approved-wording.test.ts`, each case citing its upstream line. GitHub
 is `FakeGitHub` (D-50). Not here, each with where it goes:
 
-- the halves that run `gate verify` or `freeze` (gates.test.ts:1230's and 1415's verify, 1452, 1526, 1550, 1575;
-  regulated.test.ts:1179's verify checks, here asserted on `approval_problems`, the function gate verify calls): PR 5
-  and the freeze port;
+- the halves that run `gate verify` or `freeze` (gates.test.ts:1230's and 1415's verify, 1452, 1526, 1550, 1575):
+  `test_gate_verify.py` and the freeze port. regulated.test.ts:215's, 271's, 296's and 1179's gate verify halves are
+  here (`spec_failures`); 1179's other checks are asserted on `approval_problems`, the function gate verify calls;
 - a Jira approval (gate-jira.test.ts; gates.test.ts:1475's Jira line is the key only): refused naming M13;
 - a gate given on a phase PR (`gateCuts`, `gatePr`): three-level branching, PR 7;
 - the CLI and definition text scans (approved-wording.test.ts:97, 137): the `sdlc` CLI (PR 8) and its definitions;
@@ -40,6 +40,7 @@ from scratch import IDENTITY, git, put, read
 from sdlc_state.approvals import approval_problems
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_binding import approval_key
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.github import PullRequest, Review, WorkflowRun
 from sdlc_state.plan_complete import complete
 
@@ -482,6 +483,12 @@ def approve7(repo: Path, github: FakeGitHub, review_id: int = 101, **over: Any) 
     return approve(repo, "@tl", ref=_ref7(review_id), github=github, **over)
 
 
+def spec_failures(repo: Path, github: FakeGitHub) -> list[str]:
+    """gate verify --gate spec-freeze-approval's failures of the freeze node (upstream's `spec()`)."""
+    failures = gate_verify(repo, None, catalogue=CATALOGUE, github=github, gate=GATE)
+    return [f for f in failures if f.startswith(FREEZE)]
+
+
 # regulated.test.ts:207
 def test_refuses_the_requesters_own_approval_even_though_github_shows_their_approving_review(tmp_path: Path) -> None:
     repo = drafted(tmp_path, profile="regulated", requester="po")
@@ -491,10 +498,12 @@ def test_refuses_the_requesters_own_approval_even_though_github_shows_their_appr
         approve(repo, "@po", ref=_ref7(101), github=shop(repo, _line(101, "po", head(repo))))
 
 
-# regulated.test.ts:215 (gate record's half; the freeze and gate verify halves come with them)
+# regulated.test.ts:215 (gate record's and gate verify's halves; the freeze half comes with the freeze port)
 def test_accepts_a_named_approver_whose_approving_review_github_shows(regulated: Path) -> None:
-    approve7(regulated, shop(regulated, _line(101, "TL", head(regulated))))  # logins compare case-insensitively
+    gh = shop(regulated, _line(101, "TL", head(regulated)))  # logins compare case-insensitively
+    approve7(regulated, gh)
     assert verdict(regulated, FREEZE, GATE)["reviewer"] == {"kind": "human", "id": "@tl", "reference": _ref7(101)}
+    assert spec_failures(regulated, gh) == []
 
 
 # regulated.test.ts:232
@@ -529,17 +538,23 @@ def test_reads_the_approvers_identity_from_github_forged_unapproved_stale_or_for
     nothing_written(regulated)
 
 
-# regulated.test.ts:296 (gate record's half; the gate verify half later in M04, PR 5)
+# regulated.test.ts:296
 def test_an_environment_approval_on_an_actions_run_is_read_from_github_as_well(regulated: Path) -> None:
     run = WorkflowRun(head(regulated), branch(regulated), ".github/workflows/harness-run.yml", "acme/shop", ("tl",))
     approve(regulated, "@tl", ref="https://github.com/acme/shop/actions/runs/555", github=FakeGitHub(runs={"555": run}))
     assert verdict(regulated, FREEZE, GATE)["reviewer"]["reference"].endswith("/actions/runs/555")
+    rejected = FakeGitHub(runs={"555": WorkflowRun(run.head_sha, run.head_branch, run.path, run.head_repo, ())})
+    assert any(re.search(r"no approval by @tl on .*actions/runs/555", f) for f in spec_failures(regulated, rejected))
 
 
-# regulated.test.ts:271, 285 (gate record's step; their gate verify and freeze re-reads later in M04, PR 5 and freeze)
+# regulated.test.ts:271, 285 (gate record's step, 271's gate verify re-read; 285's freeze re-read: the freeze port)
 def test_a_recorded_approval_is_read_again_from_github(regulated: Path) -> None:
     at = head(regulated)
     approve7(regulated, shop(regulated, _line(101, "tl", at)))
+    assert any(
+        re.search(r"^N04-spec-freeze\.spec-freeze-approval: the review .* is DISMISSED, not an approval", f)
+        for f in spec_failures(regulated, shop(regulated, _line(101, "tl", at, "DISMISSED")))
+    )
     spec = verdict(regulated, FREEZE, GATE)
     dismissed = approval_problems(
         regulated, shop(regulated, _line(101, "tl", at, "DISMISSED")), spec, branch(regulated), "develop"
@@ -665,6 +680,7 @@ def test_sequential_gates_one_approver_a_later_approval_of_a_descendant_keeps_th
 
     # the spec approval at c1 still stands: c2 contains it
     assert approval_problems(regulated, gh, spec, branch(regulated), "develop") == []
+    assert spec_failures(regulated, gh) == []
     # an approval of a commit that does not contain c1 withdraws it
     tree = git(regulated, "rev-parse", "HEAD^{tree}")
     other = git(regulated, *IDENTITY, "commit-tree", tree, "-p", f"{c1}^", "-m", "elsewhere (fixture)")
@@ -673,6 +689,11 @@ def test_sequential_gates_one_approver_a_later_approval_of_a_descendant_keeps_th
         re.search(r"@tl's latest review on PR #7 is APPROVED \(review 103\): the approval .*-101 was withdrawn", p)
         for p in withdrawn
     ), withdrawn
+    reviews = (_line(101, "tl", c1), _line(102, "tl", c2), _line(103, "tl", other))
+    assert any(
+        "(review 103)" in f and "withdrawn" in f
+        for f in spec_failures(regulated, shop(regulated, *reviews, compares={(c1, c2): "ahead"}))
+    )
     # a later approval of a commit this clone does not have counts when GitHub says it contains c1
     gone = "ab" * 20
     assert problems(_line(101, "tl", c1), _line(104, "tl", gone), **{f"to_{gone}": "ahead"}) == []
