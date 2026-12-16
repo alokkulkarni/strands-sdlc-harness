@@ -93,10 +93,9 @@
     "harness/coding": "harness-coding"
   },
   "unavailable": {
-    "harness/pin/claude-haiku-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
-    "harness/pin/claude-sonnet-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
-    "harness/pin/claude-opus-5-5": "Claude 5.5 model agreement NOT_AVAILABLE on the account (owner contacted AWS)",
-    "harness/pin/claude-fable-5-2": "Claude Fable 5.2 model agreement NOT_AVAILABLE on the account (owner contacted AWS)"
+    "harness/pin/claude-haiku-5-5": "Bedrock Marketplace subscription not complete: the first call needs aws-marketplace:Subscribe, which the gateway role does not have (2026-12-16)",
+    "harness/pin/claude-sonnet-5-5": "Bedrock Marketplace subscription not complete: the first call needs aws-marketplace:Subscribe, which the gateway role does not have (2026-12-16)",
+    "harness/pin/claude-fable-5-2": "Bedrock Marketplace subscription not complete: the first call needs aws-marketplace:Subscribe, which the gateway role does not have (2026-12-16)"
   },
   "outside_region": {
     "_comment": "NFR-008 destinations: models here are processed outside the EU and need an owner decision. Every other Bedrock model must be an eu.* profile.",
