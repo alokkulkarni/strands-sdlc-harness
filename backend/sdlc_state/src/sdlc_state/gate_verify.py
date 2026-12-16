@@ -162,16 +162,22 @@ def _verdicts(
 ) -> list[str]:
     """Every recorded verdict of the change against the verdict rules, attestations re-checked (carried SDD 02 §5)."""
     vdir = f"{CHANGES}/{a.change_id}/verdicts"
-    folder = a.root / vdir
-    names = sorted(f for f in os.listdir(folder) if f.endswith(".json")) if folder.is_dir() else []
     nodes = {n["id"]: n for n in a.plan["nodes"]}
     out: list[str] = []
     # carried DEV-099: every approval of the change read once; an unreadable history file is reported once here (the
     # loop below reports the top-level ones), not with every human verdict. Beyond upstream (CLAUDE.md rule 21): so is
-    # a history folder that cannot be read, as gate record refuses it
+    # a verdicts or history folder that cannot be read (a file, a link, or reached through one), as gate record refuses
+    # it; one is never listed, so never read as empty or through the link
     index = reference_index(a.root, a.change_id)
     history = f"{vdir}/history"
-    out += [f"{f}: cannot be read (DEV-099)" for f in index.unreadable if f == history or f.startswith(f"{history}/")]
+    out += [
+        f"{f}: cannot be read (DEV-099)"
+        for f in index.unreadable
+        if f in (vdir, history) or f.startswith(f"{history}/")
+    ]
+    folder = a.root / vdir
+    listed = vdir not in index.unreadable and folder.is_dir()
+    names = sorted(f for f in os.listdir(folder) if f.endswith(".json")) if listed else []
     refs = ReferenceIndex(nodes=index.nodes)
     for f in names:
         v = read_verdict(a.root, f"{vdir}/{f}")
