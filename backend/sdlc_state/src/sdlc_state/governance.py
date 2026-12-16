@@ -10,7 +10,8 @@ comes with gate verify (PR 5).
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,7 @@ from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
 from sdlc_state.git import has_remote, ref_exists
 from sdlc_state.plan_create import load_config
-from sdlc_state.platform import commit_reader, load_platform, mapping, usable_squad
+from sdlc_state.platform import commit_reader, is_login, load_platform, mapping, usable_squad
 from sdlc_state.refs import assert_branch_name
 from sdlc_state.state import fetch_branch, on_origin, state_file, state_tip
 from sdlc_state.templates import GateOwners
@@ -200,6 +201,43 @@ def governance(root: Path | str, change_id: str, plan: Mapping[str, Any] | None,
     # the change's squad as its record on the state branch names it (written when the change was planned)
     s = squad_at(root, owners_at, integration, record.squad, profile, catalogue=catalogue)
     return Governance(s.squad, s.owners, base, integration, record.requested_by, profile, s.roster, s.shared_agents)
+
+
+# the gates whose approver must not be the requester in the regulated profile and that a plan names (carried SDD 10 §5)
+REQUESTER_BOUND = frozenset({"spec-freeze-approval", "pr-approval"})
+_JIRA = re.compile(r"jira:[A-Za-z0-9:_.@-]{1,128}")
+
+
+def _kind(x: str) -> str:
+    return "jira" if _JIRA.fullmatch(x) else "login" if is_login(x) else "other"
+
+
+def requester_gap(requester: str, people: Sequence[str], *, strict: bool = False) -> str | None:
+    """Why approver ≠ requester cannot be checked between `requester` and `people` (carried spike b2: only like with
+    like), or None when it can: the requester is neither a GitHub login nor a `jira:` account, or one of the people is
+    the other kind (a `jira:` requester and a GitHub approver may be the same person). `strict` (regulated) also
+    returns one for a team or an email among the people: its members are not resolved, so it could be the requester.
+    In `strict`, `jira:` people are left out: a regulated approval is a GitHub review (carried owner decision 59), so
+    they are contacts, never approvers of the gates the rule binds."""
+    unresolved = next((p for p in people if _kind(p) == "other"), None) if strict else None
+    if unresolved is not None:
+        return (
+            f"{unresolved} is a team or an email: team owners can't be compared with a requester until teams are "
+            "resolved: list people"
+        )
+    k = _kind(requester)
+    if k == "other":
+        return f"{requester or '(none)'} is neither a GitHub login nor a jira: account"
+    approvers = [p for p in people if _kind(p) != "jira"] if strict else list(people)
+    other = next((p for p in approvers if _kind(p) not in ("other", k)), None)
+    if other is not None:
+        return f"{other} is {'a GitHub login' if _kind(other) == 'login' else 'a Jira account'}"
+    if strict and k == "jira":
+        return (
+            f"{requester} is a Jira account: the regulated profile compares GitHub logins only, as its approvals are "
+            "GitHub reviews (carried owner decision 59)"
+        )
+    return None
 
 
 def gate_approvers(gate: str, owners: GateOwners) -> list[str]:

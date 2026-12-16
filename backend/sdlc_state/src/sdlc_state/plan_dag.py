@@ -23,7 +23,7 @@ from sdlc_core.schemas import validate_schema
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git
-from sdlc_state.governance import Governance, gate_approvers, governance
+from sdlc_state.governance import REQUESTER_BOUND, Governance, gate_approvers, governance, requester_gap
 from sdlc_state.plan_create import load_config, same_login
 from sdlc_state.platform import is_login, mapping
 from sdlc_state.refs import assert_branch_name
@@ -226,6 +226,17 @@ def squad_plan_issues(root: Path, a: ActivePlan, catalogue: Catalogue) -> list[I
                             f"/nodes/{i}/approvers",
                             f"{n['id']}: approver {who} is the requester: the regulated profile needs another person "
                             "(carried SDD 10 §5)",
+                        )
+                    )
+                elif (
+                    regulated and gate in REQUESTER_BOUND and (gap := requester_gap(gov.requester, [who], strict=True))
+                ):
+                    out.append(
+                        Issue(
+                            "approver",
+                            f"/nodes/{i}/approvers",
+                            f"{n['id']}: requester {gov.requester} cannot be compared with approver {who} ({gap}): the "
+                            "regulated profile needs approver ≠ requester checked (carried spike b2)",
                         )
                     )
     return out
