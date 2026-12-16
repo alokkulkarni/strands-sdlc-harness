@@ -11,7 +11,8 @@ same outcome: the plan, the commit, the refusal's text and that a refusal writes
 
 Not ported, with the reason:
 - plan-extend-repos.test.ts, all but 238 (`covers`): platform mode (one node per repository and stack, `feature
-  start`, the platform's repos), which is M13; 451 and 464 (glob outputs, literalDir) are plan claim's.
+  start`, the platform's repos), which is M13 (owner, 2026-12-16); 451 and 464 (literalDir, outputPathspecs) are in
+  `test_plan_claim.py`.
 - greenfield-stacks.test.ts's `harness init --stacks` cases (init's own stacks option and its messages): init is the
   last M04 PR.
 - greenfield-roots.test.ts's "a CLI built from an older commit" cases (doctor's build stamp): there is no built CLI;
@@ -21,11 +22,10 @@ Not ported, with the reason:
 - plan-dag.test.ts 367's `afterMerge` assertions: the post-merge rules come with PR 7 (three-level plans), as do the
   three-level extend cases.
 - delivery-node.test.ts 361 and 368 (the delivery node in a three-level plan) with PR 7; 173's `isBuild` half (the
-  build-time overlaps, plan_dag's) and 594 (gate verify of a delivery-valid attestation): delivery verify is not ported.
-- delivery-extend.test.ts 363 (the delivery-report evidence kind): evidence attach's, with delivery verify.
-- root-files.test.ts 668 (outputPathspecs, as git reads the docs node's outputs): plan complete's.
+  build-time overlaps, plan_dag's) and 594 (gate verify of a delivery-valid attestation): delivery verify, M10.
+- delivery-extend.test.ts 363 (the delivery-report evidence kind): evidence attach's, with delivery verify (M10).
 - delivery-defs.test.ts's other cases (the release manager's, the stack skills' and the critic's delivery rubric, and
-  upgrade-engineer's base image): definitions content checked with delivery verify, not extend.
+  upgrade-engineer's base image): definitions content checked with delivery verify (M10), not extend.
 - equivalence.test.ts 256 onward and upgrade.test.ts 235 onward: plan next's lock, characterise and the recipe command.
 - Pure CLI argument parsing (`--root` given twice in one word, `--json` printing) and dispatch, merge, Host mode and
   the run's execution (later milestones).
@@ -48,8 +48,9 @@ from scratch import IDENTITY, git, onboarded, put, read
 from sdlc_core.plan import AgentGates
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.git import git as run_git
 from sdlc_state.plan_claim import claim, release
-from sdlc_state.plan_complete import complete
+from sdlc_state.plan_complete import PATHSPEC_ENV, complete, output_pathspecs
 from sdlc_state.plan_create import PlanCreateOptions, load_config, plan_create
 from sdlc_state.plan_dag import check_plan, is_build_node, plan_next
 from sdlc_state.plan_extend import (
@@ -1518,6 +1519,21 @@ def test_extend_gives_the_root_files_to_the_docs_node(frozen: Callable[..., Path
     inputs = node(repo, "validate")["inputs"]
     assert ".env.example" in inputs and "README.md" in inputs
     assert check_plan(plan(repo), CATALOGUE) == []
+
+
+def test_the_docs_nodes_outputs_take_in_its_root_files_as_git_reads_outputs(frozen: Callable[..., Path]) -> None:
+    # root-files.test.ts:668: a file not listed stays outside
+    repo = rooted(frozen, WITH_ROOT)
+    run(repo, *ROOTS)
+    docs = node(repo, "docs")
+    put(repo, ".env.example", "API_PORT=8080\n")
+    put(repo, "README.md", "# Statements\n")
+    put(repo, "LICENSE", "MIT\n")
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "docs: root files", "-m", f"Harness-Node: {docs['id']}")
+    specs = output_pathspecs(docs["outputs"])
+    tree = ["diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "HEAD", "--", *specs]
+    assert sorted(run_git(repo, tree, env=PATHSPEC_ENV).split("\n")) == [".env.example", "README.md"]
 
 
 def test_no_root_line_no_change(frozen: Callable[..., Path]) -> None:

@@ -21,7 +21,8 @@ import pytest
 from scratch import IDENTITY, configure, git, put, read
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat, lease_option, release
+from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat, lease_option, literal_dir, release
+from sdlc_state.plan_complete import output_pathspecs
 from sdlc_state.plan_dag import next_nodes, plan_next, plan_status
 
 REPO = Path(__file__).resolve().parents[3]
@@ -501,3 +502,31 @@ def test_a_lease_that_cannot_be_read_is_no_live_lease() -> None:
     for until in ("soon", 42):
         assert [n["id"] for n in next_nodes({"specFreeze": None, "nodes": [running(until)]}, now)] == ["N01-clarify"]
     assert next_nodes({"specFreeze": None, "nodes": [running("2026-01-01T10:00:01")]}, now) == []
+
+
+# --- plan-extend-repos.test.ts: glob outputs where the plan uses outputs as paths ------------------------------------
+
+
+def test_a_globs_directory_is_its_literal_prefix_a_plain_output_keeps_its_own() -> None:
+    # plan-extend-repos.test.ts:451
+    assert literal_dir("src/main/java/**/accounts/**") == "src/main/java/"
+    assert literal_dir("services/accounts/**") == "services/accounts/"
+    assert literal_dir("**/x") == ""
+    assert literal_dir("src/a?c/x") == "src/"
+    # only * and ? are pattern characters, as covers() reads them (owned paths have no [ ] classes)
+    assert literal_dir("src/[ab]/x") == "src/[ab]/"
+    assert literal_dir("tests/backend/") == "tests/backend/"
+    assert literal_dir("docs/a.md") == "docs/"
+
+
+def test_git_reads_a_glob_output_as_a_glob_and_a_plain_one_literally() -> None:
+    # plan-extend-repos.test.ts:464 (the review's coverage check and the complete commit)
+    assert output_pathspecs(["services/accounts/**", "docs/a b.md", "src/x?.java", "a[1].txt"]) == [
+        ":(glob)services/accounts/**",
+        ":(literal)docs/a b.md",
+        ":(glob)src/x?.java",
+        ":(literal)a[1].txt",
+        # a glob never names the harness's own files (the plan, verdicts) in the review check or the commit
+        ":(exclude,literal).harness/",
+    ]
+    assert output_pathspecs(["docs/a.md"]) == [":(literal)docs/a.md"]
