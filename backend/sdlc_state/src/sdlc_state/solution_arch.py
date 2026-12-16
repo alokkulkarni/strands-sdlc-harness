@@ -52,13 +52,19 @@ def solution_arch_node(plan: Mapping[str, Any]) -> Mapping[str, Any] | None:
     )
 
 
-def _raw(root: Path, args: Sequence[str]) -> str:
+def _raw(root: Path, args: Sequence[str], input: str | None = None) -> str:
     """git with SAFE_GIT and the safe environment, pathspec magic on whatever the environment says (the pathspec
-    settings `output_pathspecs` relies on); raw stdout, read leniently as Node reads it. Raises GitError."""
+    settings `output_pathspecs` relies on); `input` on stdin when given; raw stdout, read leniently as Node reads it.
+    Raises GitError."""
     from sdlc_state.plan_complete import PATHSPEC_ENV
 
     done = subprocess.run(  # noqa: S603 - an argument list, never a shell
-        [_GIT, *SAFE_GIT, *args], cwd=root, env={**safe_env(), **PATHSPEC_ENV}, capture_output=True, check=False
+        [_GIT, *SAFE_GIT, *args],
+        cwd=root,
+        input=input.encode("utf-8") if input is not None else None,
+        env={**safe_env(), **PATHSPEC_ENV},
+        capture_output=True,
+        check=False,
     )
     if done.returncode != 0:
         raise GitError(args, done.stderr.decode("utf-8", "replace"))

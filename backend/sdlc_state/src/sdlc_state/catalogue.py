@@ -26,6 +26,10 @@ class Catalogue:
     isolation: Mapping[str, str] = field(default_factory=dict)
     # agents whose command list grants `git commit` (carried DEV-170, `commits_itself`): they commit their own files
     committers: frozenset[str] = frozenset()
+    # each agent's model alias (its definition's `model`), which a review records when the verdict names none
+    models: Mapping[str, str] = field(default_factory=dict)
+    # agents whose role is `orchestrator`: it commits the others' files and merges their branches, never an author
+    orchestrators: frozenset[str] = frozenset()
 
     def is_regulated(self, profile: str | None) -> bool:
         """Regulated unless the profile says otherwise: an unknown profile is regulated (fails closed)."""
@@ -37,6 +41,8 @@ def load_catalogue(definitions: Path) -> Catalogue:
     plugins = {}
     isolation = {}
     committers = set()
+    models = {}
+    orchestrators = set()
     for a in load_agents(definitions / "agents"):
         gates = a.definition.get("gates") or {}
         agents[a.id] = AgentGates(tuple(gates.get("mustPass") or ()), tuple(gates.get("produces") or ()))
@@ -44,9 +50,22 @@ def load_catalogue(definitions: Path) -> Catalogue:
         isolation[a.id] = str(a.definition.get("isolation", "none"))
         if commits_itself(a.definition.get("bashAllow")):
             committers.add(a.id)
+        if isinstance(a.definition.get("model"), str):
+            models[a.id] = a.definition["model"]
+        if a.definition.get("role") == "orchestrator":
+            orchestrators.add(a.id)
     profiles = load_profiles(definitions / "profiles")
     unregulated = frozenset(n for n, p in profiles.items() if p.get("approverMustDifferFromRequester") is False)
     templates = {
         p.name: p.read_text(encoding="utf-8") for p in sorted((definitions / "templates").glob("*.md")) if p.is_file()
     }
-    return Catalogue(agents, unregulated, templates, plugins, isolation, committers=frozenset(committers))
+    return Catalogue(
+        agents,
+        unregulated,
+        templates,
+        plugins,
+        isolation,
+        committers=frozenset(committers),
+        models=models,
+        orchestrators=frozenset(orchestrators),
+    )
