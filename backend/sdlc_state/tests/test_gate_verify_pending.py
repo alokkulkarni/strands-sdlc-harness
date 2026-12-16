@@ -25,6 +25,7 @@ from scratch import put
 from sdlc_state.gate_verify import gate_verify, pending_gate_notes
 from test_gate_verify import frozen
 from test_plan_claim import CATALOGUE, edit
+from test_refreeze_draft import phase_0_2_verdicts
 
 pytestmark = pytest.mark.usefixtures("no_actor")
 FILE = ".harness/changes/CHG-0001/clarifications.md"
@@ -119,8 +120,9 @@ def test_a_node_awaiting_its_merge_passed_its_gates_and_is_not_named(change: Cal
 
 # gate-verify-pending.test.ts 141
 def test_a_recorded_verdict_or_a_check_no_node_carries_has_no_note(change: Callable[..., Path]) -> None:
-    assert notes(change(), "chain") == []
     repo = frozen(change)
+    phase_0_2_verdicts(repo)  # upstream's throughFreeze records them
+    assert notes(repo, "chain") == []
     for gate in ("clarified", "spec-freeze-approval"):
         assert verify(repo, gate) == []
         assert notes(repo, gate) == []
