@@ -9,6 +9,7 @@ branching, PR 7) and `checkCommit: false` (`gate verify --release` and `smeRevie
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -19,7 +20,7 @@ from sdlc_core.load import DataError, parse_json
 
 from sdlc_state.git import GitError, safe_git
 from sdlc_state.plan_dag import CHANGES, ActivePlan
-from sdlc_state.repo_files import linked_folder, listing
+from sdlc_state.repo_files import linked_folder
 from sdlc_state.verdicts import read_verdict
 
 # the largest plan.json read at a reviewed commit (a plan is kilobytes)
@@ -69,10 +70,18 @@ def reference_index(root: Path, change_id: str) -> ReferenceIndex:
     out = ReferenceIndex()
     top = f"{CHANGES}/{change_id}/verdicts"
     for sub in (top, f"{top}/history"):
+        # a folder that is there but cannot be listed is unreadable, never read as empty (fails closed); absent is empty
         if (root / sub).is_symlink() or linked_folder(root, root / sub):
             out.unreadable.append(sub)
             continue
-        for name in (n for n in listing(root, sub) if n.endswith(".json")):
+        try:
+            names = sorted(os.listdir(root / sub))
+        except FileNotFoundError:
+            continue
+        except OSError:
+            out.unreadable.append(sub)
+            continue
+        for name in (n for n in names if n.endswith(".json")):
             v = read_verdict(root, f"{sub}/{name}")
             if v is None:
                 out.unreadable.append(f"{sub}/{name}")
