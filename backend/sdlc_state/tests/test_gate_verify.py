@@ -1,0 +1,373 @@
+"""gate verify: spec integrity, every recorded verdict re-checked, complete nodes' verdicts (carried SDD 02 §5, §7).
+
+Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` `gateVerify`. `gate verify` is the `gate_verify` library
+function here; the `sdlc gate verify` command (its ok line, `--json` and exit codes) comes with the `sdlc` command in PR
+8, so a case asserts the failures the function returns. The cases:
+
+- `gates.test.ts` 478, 498, 1230, 1258, 1308;
+- `gates-review.test.ts` 379;
+- `gates-edges.test.ts` 149, 216, 268, 290;
+- `gate-integrity.test.ts` 186 (the failure; its ✗ line is the command's);
+- `regulated.test.ts` 563 (the enforcement check);
+- `chain.test.ts` 210 and 238 through gate verify (`test_chain.py` has the rest on `stale_upstreams`).
+
+Beyond upstream: the checks that come in a later PR or milestone fail where upstream's check would run (D-52, owner
+2026-12-16), each naming where it comes.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from github_fake import FakeGitHub
+from scratch import IDENTITY, git, put, read
+from sdlc_state.gate_verify import gate_verify
+from sdlc_state.plan_create import PlanCreateOptions, plan_create
+from test_freeze import CHG, SPEC, approve, commit, frz, head, review, through_spec
+from test_plan_claim import CATALOGUE, edit, plan
+from test_plan_complete import put_verdict
+
+PLAN = f"{CHG}/plan.json"
+REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
+SQS = "SQS-default-01JB8Z6Q4V9K3M2N7P5R8T0W1X"
+pytestmark = pytest.mark.usefixtures("no_actor")
+
+
+def verify(repo: Path, github: FakeGitHub | None = None, **options: Any) -> list[str]:
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=github or FakeGitHub(), **options)
+
+
+def drafted(change: Callable[..., Path]) -> Path:
+    """A change whose spec is written and committed (upstream's `change()` with its spec and clarifications)."""
+    repo = change()
+    put(repo, f"{SPEC}/requirements.md", "# Requirements\n\nREQ-X-001\n")
+    put(repo, f"{SPEC}/sdd.md", "# SDD\n")
+    put(repo, f"{SPEC}/contracts/api.yaml", "openapi: 3.1.0\n")
+    put(repo, f"{CHG}/clarifications.md", "# Clarifications\n\n## Q1. Scope?\n\n**Answer:** As written.\n")
+    commit(repo, "docs(spec): draft")
+    return repo
+
+
+def frozen(change: Callable[..., Path]) -> Path:
+    """Phases 0-2 done, the spec reviewed, approved and frozen (upstream's `throughSpec` and `approveAndFreeze`)."""
+    repo = drafted(change)
+    through_spec(repo)
+    review(repo, "N03-spec", "spec-author")
+    approve(repo)
+    frz(repo)
+    return repo
+
+
+def regulated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, requester: str = "dev", enforcement: str | None = "github"
+) -> Path:
+    """A regulated change requested by `requester`; with `enforcement`, the base branch records it (`sdlc init`
+    writes `github.enforcement` from branch protection, D-49)."""
+    from scratch import onboarded
+
+    repo, _ = onboarded(tmp_path, remote=False, profile="regulated")
+    if enforcement:
+        config = repo / ".harness/config.yaml"
+        config.write_text(f"{config.read_text()}github:\n  enforcement: {enforcement}\n")
+        commit(repo, "chore: branch protection (fixture)")
+    monkeypatch.setenv("GITHUB_ACTOR", requester)
+    plan_create(repo, PlanCreateOptions(title="X"), catalogue=CATALOGUE)
+    return repo
+
+
+# gates.test.ts:1258
+def test_a_complete_node_needs_its_passing_verdicts_and_verify_passes_when_everything_holds(
+    change: Callable[..., Path],
+) -> None:
+    repo = drafted(change)
+    assert verify(repo) == []
+    edit(repo, lambda p: p["nodes"][0].update(status="complete"))
+    assert "N01-clarify is complete but clarified has no verdict" in verify(repo)
+
+
+# gates.test.ts:478
+def test_an_edit_to_a_frozen_file_fails_spec_integrity(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    assert verify(repo, gate="spec-integrity") == []
+    put(repo, f"{SPEC}/sdd.md", "# SDD\nchanged after the freeze\n")
+    assert verify(repo, gate="spec-integrity") == [
+        f"spec-integrity: {SPEC}/sdd.md changed since the freeze: restore it and write the new version as a draft in "
+        "docs/proposals/CHG-0001/supersede-1/sdd.md, which a re-freeze applies once it is reviewed and approved"
+    ]
+    put(repo, f"{SPEC}/new.md", "unfrozen\n")
+    git(repo, "checkout", "--", f"{SPEC}/sdd.md")
+    assert verify(repo, gate="spec-integrity") == [f"spec-integrity: {SPEC}/new.md is not in the freeze"]
+    put(repo, f"{SPEC}/adr/ADR-0002-b.md", "# ADR 2\n")
+    assert (
+        f"spec-integrity: {SPEC}/adr/ADR-0002-b.md is not in the freeze: move it into the draft "
+        "docs/proposals/CHG-0001/supersede-1/adr/ADR-0002-b.md"
+    ) in verify(repo, gate="spec-integrity")
+
+
+# gates.test.ts:498
+def test_a_merged_changes_freeze_binds_nothing(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    branch = plan(repo)["branch"]
+    git(repo, "switch", "-q", "develop")
+    git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", "merge CHG-0001", branch)
+    put(repo, f"{SPEC}/sdd.md", "edited after merge\n")
+    commit(repo, "docs: later edit")
+    plan_create(repo, PlanCreateOptions(title="Next", requested_by="@dev"), catalogue=CATALOGUE)
+    assert verify(repo, gate="spec-integrity") == []
+
+
+# gates-review.test.ts:379
+def test_reports_a_cleared_spec_freeze_and_a_missing_or_malformed_record(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+
+    def cleared(p: Any) -> None:
+        p["specFreeze"] = None
+        next(n for n in p["nodes"] if n["id"] == "N04-spec-freeze")["status"] = "complete"
+
+    edit(repo, cleared)
+    assert "spec-integrity: N04-spec-freeze is complete but the plan has no spec freeze" in verify(repo)
+    git(repo, "revert", "--no-edit", "-q", "HEAD")
+    put(repo, f"{CHG}/spec-freeze.json", "{ broken")
+    assert f"spec-integrity: {CHG}/spec-freeze.json is not a valid freeze record" in verify(repo)
+
+
+# gates-edges.test.ts:290 (and refreeze-draft.test.ts:726's verify half)
+def test_a_frozen_file_that_disappears_is_reported(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    git(repo, "rm", "-q", f"{SPEC}/sdd.md")
+    assert verify(repo, gate="spec-integrity") == [
+        f"spec-integrity: {SPEC}/sdd.md is frozen but missing: restore it (a re-freeze never removes a frozen file)"
+    ]
+
+
+def human(who: str, reference: str | None = REF, **extra: Any) -> dict[str, Any]:
+    return {"reviewer": {"kind": "human", "id": who, **({"reference": reference} if reference else {})}, **extra}
+
+
+# gates.test.ts:1230
+def test_checks_human_verdicts_a_listed_approver_and_a_reference(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", **human("@eve", reviewedCommit=head(repo)))
+    eve = [f for f in verify(repo) if "N04-spec-freeze" in f]
+    assert len(eve) == 1 and eve[0].startswith(
+        "N04-spec-freeze.spec-freeze-approval: @eve is not an approver of N04-spec-freeze"
+    ), eve
+    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", **human("@po", None))
+    assert "N04-spec-freeze.spec-freeze-approval.json: not a valid verdict" in verify(repo)
+
+
+# gates.test.ts:1308
+def test_rejects_a_committed_human_verdict_whose_approver_exists_only_on_the_change_branch(
+    change: Callable[..., Path],
+) -> None:
+    repo = drafted(change)
+    squad = repo / ".harness/squads/default.yaml"
+    squad.write_text(squad.read_text().replace("productOwners: [", "productOwners: ['@eve', "))
+    commit(repo, "chore: eve approves (on this branch only)")
+    edit(repo, lambda p: [n["approvers"].append("@eve") for n in p["nodes"] if n["id"] == "N04-spec-freeze"])
+    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", **human("@eve", reviewedCommit=head(repo)))
+    commit(repo, "chore: a forged approval")
+    assert any("@eve is not an approver of N04-spec-freeze" in f for f in verify(repo)), verify(repo)
+
+
+# gates-edges.test.ts:149
+def test_reports_unreadable_verdicts_and_verdicts_for_unknown_node_gates_and_other_changes(
+    change: Callable[..., Path],
+) -> None:
+    repo = drafted(change)
+    put(repo, f"{CHG}/verdicts/broken.json", "{")
+    put_verdict(repo, "N01-clarify", "clarified", changeId="CHG-0002")
+    put_verdict(repo, "N02-requirements", "security", reviewer={"kind": "tool", "id": "security-reviewer"})
+    failures = verify(repo)
+    assert "broken.json: not a valid verdict" in failures
+    assert "N01-clarify.clarified: recorded for CHG-0002" in failures
+    assert "N02-requirements.security: the plan has no such node gate" in failures
+
+
+# gates-edges.test.ts:216
+def test_a_red_first_attestation_without_a_red_commit_and_a_complete_node_with_a_failing_verdict(
+    change: Callable[..., Path],
+) -> None:
+    repo = drafted(change)
+
+    def tests_node(p: Any) -> None:
+        p["nodes"].append(
+            {
+                "id": "N06-tests",
+                "kind": "agent",
+                "agent": "backend-qa",
+                "phase": "4",
+                "inputs": [],
+                "outputs": [],
+                "dependsOn": ["N04-spec-freeze"],
+                "gates": ["tests-red-first", "critic-verdict"],
+                "status": "pending",
+            }
+        )
+        p["nodes"][1]["status"] = "complete"
+
+    edit(repo, tests_node)
+    put_verdict(repo, "N06-tests", "tests-red-first", reviewer={"kind": "tool", "id": "backend-qa"})
+    session = {"squadSessionId": SQS, "changeId": "CHG-0001"}
+    put_verdict(
+        repo,
+        "N02-requirements",
+        "critic-verdict",
+        "changes-required",
+        reviewer={
+            "kind": "agent",
+            "id": "critic",
+            "modelAlias": "harness/critic",
+            "session": {**session, "agent": "critic", "agentRunId": "c1"},
+        },
+        authors=[{**session, "agent": "requirements-analyst", "agentRunId": "a1"}],
+    )
+    failures = verify(repo)
+    assert "N06-tests.tests-red-first: no red commit (reviewedCommit)" in failures
+    assert "N02-requirements is complete but critic-verdict is changes-required" in failures
+
+
+# gate-integrity.test.ts:186
+def test_a_recorded_verdict_that_is_not_pass_fails_its_gate_while_the_node_runs(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    session = {"squadSessionId": SQS, "changeId": "CHG-0001"}
+    put_verdict(
+        repo,
+        "N02-requirements",
+        "critic-verdict",
+        "changes-required",
+        reviewer={
+            "kind": "agent",
+            "id": "critic",
+            "modelAlias": "harness/critic",
+            "session": {**session, "agent": "critic", "agentRunId": "c1"},
+        },
+        authors=[{**session, "agent": "requirements-analyst", "agentRunId": "a1"}],
+        findings=[{"severity": "major", "message": "AC-2 is untestable"}],
+    )
+    expected = (
+        "N02-requirements.critic-verdict: the verdict is changes-required (1 finding, recorded 2026-10-24T12:00:00Z): "
+        "fix the findings and record critic-verdict on N02-requirements again"
+    )
+    assert expected in verify(repo)
+    assert expected in verify(repo, gate="critic-verdict")
+
+
+# gates-edges.test.ts:268
+def test_clarifications_without_questions_and_a_regulated_requesters_own_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = regulated(tmp_path, monkeypatch, requester="po")
+    put_verdict(repo, "N01-clarify", "clarified")
+    put(repo, f"{CHG}/clarifications.md", "# Clarifications\n\nNone yet.\n")
+    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", **human("@po", reviewedCommit=head(repo)))
+    failures = verify(repo)
+    assert "N01-clarify.clarified: clarifications.md has no questions (## Q1. …)" in failures
+    assert "N04-spec-freeze.spec-freeze-approval: the requester @po cannot approve in the regulated profile" in failures
+
+
+# regulated.test.ts:563
+def test_the_regulated_profile_fails_until_the_base_branch_records_enforcement_github(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = (
+        "enforcement: profile regulated requires enforcement: github (REQ-GOV-008), not harness-fallback; set up "
+        "branch protection and environment reviewers, then run sdlc init"
+    )
+    assert expected in verify(regulated(tmp_path / "a", monkeypatch, enforcement=None), gate="spec-integrity")
+    assert verify(regulated(tmp_path / "b", monkeypatch), gate="spec-integrity") == []
+
+
+# chain.test.ts:210 and 238, through gate verify (`--gate chain` selects the check alone)
+def test_the_chain_check_runs_in_gate_verify(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    put(repo, f"{SPEC}/plan.md", "---\nstage: plan\nupstream:\n  - path: x.md\n---\n\n# Plan\n")
+    commit(repo, "docs: broken chain metadata")
+    expected = f"chain: {SPEC}/plan.md has an invalid upstream list: each entry is {{path, sha256}}"
+    assert verify(repo, gate="chain") == [expected]
+    assert expected in verify(repo)
+    assert expected not in verify(repo, skip=["chain"])
+
+
+def test_gate_selects_one_gates_checks_and_skip_leaves_them_out(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    put(repo, f"{SPEC}/sdd.md", "changed\n")
+    assert verify(repo, gate="chain") == []
+    assert verify(repo, skip=["spec-integrity"]) == []
+    assert len(verify(repo)) == 1
+
+
+# --- D-52: a later PR's or milestone's check fails where upstream's would run (owner, 2026-12-16) ----------------
+
+
+def test_a_three_level_plan_fails_until_three_level_branching_comes(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    edit(repo, lambda p: p.update(branching="three-level"))
+    assert "branching: three-level changes come with three-level branching (M04 PR 7, D-52)" in verify(repo)
+
+
+def test_a_post_merge_plan_fails_until_the_post_merge_views_come(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    edit(repo, lambda p: p.update(branch="docs/CHG-0001-statements"))
+    assert verify(repo) == [
+        "post-merge: a merged change's post-merge plan is verified from M04 PR 7 (D-52)",
+    ]
+
+
+def test_a_plan_with_an_intent_fails_intent_accepted_until_intents_come(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    edit(repo, lambda p: p.update(intent="INT-0001"))
+    assert "intent-accepted: intents come in M13 (D-52)" in verify(repo)
+    assert "intent-accepted: intents come in M13 (D-52)" not in verify(repo, gate="spec-integrity")
+
+
+def test_the_regulated_profile_fails_evidence_complete_until_the_evidence_pack_comes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = regulated(tmp_path, monkeypatch)
+    assert verify(repo) == ["evidence-complete: the evidence pack comes in M04 PR 5b (D-52)"]
+    assert verify(repo, skip=["evidence-complete"]) == []
+
+
+@pytest.mark.parametrize(
+    ("gate", "agent", "where"),
+    [
+        ("characterisation-green", "characterisation-tester", "M11"),
+        ("equivalence", "characterisation-tester", "M11"),
+        ("delivery-valid", "delivery-engineer", "M10"),
+    ],
+)
+def test_a_passing_attestation_whose_re_check_comes_later_fails(
+    change: Callable[..., Path], gate: str, agent: str, where: str
+) -> None:
+    repo = drafted(change)
+
+    def node(p: Any) -> None:
+        p["nodes"].append(
+            {
+                "id": "N09-later",
+                "kind": "agent",
+                "agent": agent,
+                "phase": "7",
+                "inputs": [],
+                "outputs": [],
+                "dependsOn": ["N04-spec-freeze"],
+                "gates": [gate],
+                "status": "pending",
+            }
+        )
+
+    edit(repo, node)
+    put_verdict(repo, "N09-later", gate, reviewer={"kind": "tool", "id": agent}, reviewedCommit=head(repo))
+    assert f"N09-later.{gate}: its re-check comes in {where} (D-52)" in verify(repo)
+
+
+def test_verify_reads_the_plan_and_verdicts_it_is_given_not_another_changes(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    put(repo, ".harness/changes/CHG-0002/verdicts/broken.json", "{")
+    assert verify(repo) == []
+    assert json.loads(read(repo, PLAN))["id"] == "CHG-0001"
