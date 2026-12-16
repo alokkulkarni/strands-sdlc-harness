@@ -24,6 +24,13 @@ def test_every_bedrock_model_is_an_eu_profile_or_has_an_owner_decision() -> None
     assert not outside, f"processed outside the EU with no recorded decision (NFR-008): {outside}"
 
 
+def test_no_chain_routes_outside_the_eu() -> None:
+    """D-58: a model processed outside the EU (Fable 5.2's global profile) is reached by pin only, never in a chain."""
+    approved = {k for k in RULES["outside_region"] if not k.startswith("_")}
+    for alias, chain in CHAINS.items():
+        assert not approved & set(chain), f"{alias}: {sorted(approved & set(chain))} is pin-only (D-58)"
+
+
 def test_every_outside_region_entry_names_its_decision() -> None:
     for model, why in RULES["outside_region"].items():
         if not model.startswith("_"):

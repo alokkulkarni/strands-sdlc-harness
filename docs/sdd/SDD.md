@@ -299,6 +299,31 @@ What M01 S-14 measured at the gateway (LiteLLM v1.104.3):
 - Budgets for parallel agents leave room for their reservations (calls in flight × `max_tokens` × output price), and
   each alias sets a realistic `max_tokens`.
 
+**Step-down near the plan budget (D-55, REQ-RUN-018).** Once a plan's spend tally reaches 80% of its budget, each
+node dispatched after that runs on `harness/economy` (§12) when its alias opts in (`bindings.strands.stepDown: true`)
+and its score `governance.evalScores.economy` meets `defaults.evalThreshold`; otherwise it runs on its alias's own
+route. A running node keeps its model, since prompt caches and earlier thinking belong to one model and evals score
+whole nodes. The run record names the route the run used, and the run key covers it (§12). The critic, validator,
+security reviewer and policy classifier never step down, and neither do aliases on `harness/fast` and
+`harness/bounded`, which are already the cheapest. *Author's reading:* nor do the orchestrator, the release manager,
+pins or plans without a budget. Every economy score starts at 0.0, so nothing steps down until M10's evals score it.
+
+**Turn and tool-call limits (D-56, REQ-RUN-017).** Each agent definition sets `limits.maxTurns` and
+`limits.maxToolCalls`. *Author's reading:* the first counts model calls in a run, the second tool calls with denied
+ones included. The policy engine counts both from the run's events and keeps them across a resume. At either limit
+the run gets one last model call whose tool calls may only be read and state tools, so the agent can record where it
+stopped; then the run and its node end `paused-limit`, and the plan goes on with its other nodes. A person resumes
+the node by raising its `limits` in `plan.json`, a committed and audited plan change. A limit never changes the
+model. Starting values per role (*author's reading*; M10 reviews them against eval traces' step counts):
+
+| Role (agents) | `maxTurns` | `maxToolCalls` |
+|---------------|-----------:|---------------:|
+| reviewer (critic, validator, security reviewer) | 60 | 200 |
+| mapper, documenter | 80 | 300 |
+| analyst, author, designer | 100 | 300 |
+| coder, tester, release | 150 | 500 |
+| orchestrator | 300 | 1000 |
+
 ### 6.8 Per-run MCP servers
 
 `code-intel` reads the worktree and `.harness/re/`, so it runs inside the run's container as a stdio MCP server:
@@ -669,7 +694,8 @@ records a manual keyboard and screen-reader pass (REQ-CON-011).
 ## 12. Models and the gateway
 
 Each alias in `governance/models.yaml` (version 2, D-45) has one `strands` binding, which names its task route (D-32, D-41). For each
-run the worker mints a gateway key limited to the agent's alias models, its MCP grants (so the gateway enforces MCP
+run the worker mints a gateway key limited to the agent's alias models (its route, `harness/economy` instead when the run
+steps down, D-55, a pin when one is set, and in the smart profile `harness/policy-classifier`), its MCP grants (so the gateway enforces MCP
 access per role, carried REQ-MCP-002/003 and REQ-SEC-005), and the run budget, and revokes it at run end
 (REQ-SEC-008; M01 S-14). The worker asks the key broker for each key (§10.1); it never holds the gateway admin key. The runtime builds the Strands model against the gateway with Strands' `LiteLLMModel` in proxy mode (M01
 S-05), building the run key, spend tags and `traceparent` into each call's headers. Provider endpoints are not on
@@ -680,17 +706,19 @@ Bedrock AgentCore Gateway, whose rules pick the model for each task and fall bac
 calls to AgentCore's inference endpoint, so a signing hop (SigV4) sits between them. Targets: Bedrock, and the
 Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCore token vault, D-29).
 
-| Task route | Chain (D-30, D-31; order is the author's choice) | Served while Bedrock refuses Claude 5.x |
-|------------|--------------------------------------------------|-----------------------------------------|
-| `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 4.5 |
-| `harness/reasoning` | Fable 5.2 (global profile, D-30) → Opus 5.5 → Sonnet 4.6 | Sonnet 4.6 |
-| `harness/coding` | Opus 5.5 → Fable 5.2 (global) → Sonnet 4.6 | Sonnet 4.6 |
-| `harness/bounded` (D-41) | Nova Pro → Qwen3 Coder, in `eu-west-2` | Nova Pro |
+| Task route | Chain (order is the author's (D-31), except reasoning and coding (D-58) and economy (D-55), the owner's) | Served on 2026-12-16 (S-19 rerun) |
+|------------|--------------------------------------------------|-----------------------------------|
+| `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 5.5 |
+| `harness/reasoning` | Opus 5.5 → Sonnet 5.5 → Sonnet 4.6 | Opus 5.5 |
+| `harness/coding` | Opus 5.5 → Sonnet 5.5 → Sonnet 4.6 | Opus 5.5 |
+| `harness/bounded` (D-41) | Nova Pro → Qwen3 Coder, in `eu-west-2` | not in S-19 (Nova Pro in M01) |
+| `harness/economy` (D-55) | Sonnet 5.5 → Sonnet 4.6, EU profiles | — (the rule is created in M06) |
 
 - **Role aliases and task routes** (D-32). The register keeps the carried role aliases
   (`harness/orchestrator`, `harness/critic`, `harness/coder` and the rest, REQ-MDL-001), and each alias's `strands`
   binding names one task route above (D-41 assigns them; the `tasks/*` aliases of the `model-tasks` server use
-  `harness/bounded`, carried REQ-MDL-006). A change of chain is a change of every alias bound to that route, with
+  `harness/bounded`, carried REQ-MDL-006). `harness/economy` is bound to no alias: it is only a step-down target
+  (D-55, §6.7), so a change of its rule reruns the economy evals of every alias that opts in. A change of chain is a change of every alias bound to that route, with
   their evals (REQ-MDL-004).
 - **Pins (D-28, D-29).** `harness/pin/<model>` addresses one Bedrock model and `harness/pin/anthropic/<model>` one
   Anthropic API model, with no fallback. A person overrides the model per run or per agent only with a pin the
@@ -699,7 +727,8 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
 - **Fallback.** A rule falls back on 403, 429 and 5xx, a connection error, a first-byte timeout (20 s) or no route,
   with a circuit breaker; at most two fallback models per rule. A 400 is not a fallback trigger: Claude 5.x models
   refuse forced `tool_choice`, sampling parameters and disabled thinking with a 400, which Strands' tool calls and
-  structured output avoid (M01 S-19).
+  structured output avoid (M01 S-19). A model that needs a data-retention mode the account does not set also
+  answers 400, so such a model is reached by pin only: Fable 5.2, which needs `aws_review` (D-58).
 - **The served model.** LiteLLM replaces the answer's `model` with the alias, hiding a fallback. The signing hop
   copies the served model and provider into response headers (`x-harness-served-model`,
   `x-harness-served-provider`), and the runtime reads them from LiteLLM's success logging for each call
@@ -715,8 +744,9 @@ Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCo
 - **Changes (D-32, D-35).** A task route's rule changes by PR from the repository, gated like a `models.yaml`
   change: the evals of every alias bound to that route pass and a platform approver approves (REQ-MDL-004).
 - **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile or in-Region in `eu-west-2` (the
-  `harness/bounded` models, D-41), except Fable 5.2, which Bedrock offers only as a global profile (D-30). `router_rules.json` in the spike, checked by an offline test, lists each exception with
-  its decision.
+  `harness/bounded` models, D-41). Fable 5.2, which Bedrock offers only as a global profile (D-30), is in no chain
+  and is reached by pin only (D-58). `router_rules.json` in the spike, checked by an offline test, lists each
+  exception with its decision, and the test refuses any of them in a chain.
 
 **The policy classifier** (smart profile, §9.4) is the alias `harness/policy-classifier` in `governance/models.yaml`,
 with a `strands` binding like any other, and is changed the same way: its evals pass and a platform approver signs the
@@ -814,6 +844,7 @@ is audited; teams that need a person keep lite or regulated, ADR-0011).
 | REQ-RUN-004, 005, 016 | 6.5, 6.9, 13 |
 | REQ-RUN-007, 015 | 6.6, 7 |
 | REQ-RUN-009…013 | 6.1, 6.4, 6.7, 8 |
+| REQ-RUN-017, 018 | 6.7, 8, 12 |
 | REQ-POL-001…007 | 9 |
 | REQ-POL-008 | 11.3 |
 | REQ-POL-009 | 9.1, 9.6, 6.2 (contract); 17 (S-15…S-17) |
