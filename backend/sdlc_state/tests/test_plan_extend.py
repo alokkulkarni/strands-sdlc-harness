@@ -2385,7 +2385,9 @@ def test_the_delivery_line_states_its_expected_form() -> None:
 
 # Beyond upstream's cases (fails closed): a delivery path under .claude/ is sdlc init's, as the root: line says
 def test_a_delivery_path_under_claude_is_a_harness_file() -> None:
-    assert ".claude/settings.json is a harness file" in line_refusal(f"{LAYOUT}delivery: api/, .claude/settings.json\n")
+    assert '".claude/settings.json" is a harness file' in line_refusal(
+        f"{LAYOUT}delivery: api/, .claude/settings.json\n"
+    )
 
 
 def test_reads_components_and_files() -> None:

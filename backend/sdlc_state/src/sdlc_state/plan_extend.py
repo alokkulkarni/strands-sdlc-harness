@@ -749,6 +749,8 @@ def _path_problem(path: str) -> str | None:
         return f"{q} lies under .harness/"
     if first == ".git":
         return f"{q} lies under .git/"
+    if first == ".claude":
+        return f"{q} is a harness file"
     if (
         lower in _INIT_OWNS
         or _HARNESS_WORKFLOW.fullmatch(lower)
@@ -1469,6 +1471,13 @@ def module_roots(root: Path | str, config: Mapping[str, Any], args: Sequence[str
             given.setdefault(stack, []).append(folder)
     roots: dict[str, list[str]] = {}
     for module in detect(top).modules:
+        # the finder's modules are held to a given root's form (fails closed): none under .git, .harness or the
+        # directories sdlc init writes into
+        parts = module.path.lower().split("/")
+        if module.path != "." and (
+            not _ROOT_DIR.fullmatch(module.path) or {".git", ".harness", *_INIT_DIRS} & {*parts}
+        ):
+            continue
         if module.stack not in given and module.path not in roots.get(module.stack, []):
             roots.setdefault(module.stack, []).append(module.path)
     return {**roots, **given}

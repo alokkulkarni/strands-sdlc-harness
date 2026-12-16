@@ -62,11 +62,29 @@ class Detected:
     stacks: list[str]
 
 
+MAX_MARKER_BYTES = 1 << 20
+
+
+def _marker_text(file: Path) -> str:
+    """A marker's text, or "" unless it is a regular file of at most 1 MiB (fails closed: a FIFO never blocks the
+    finder, a link never reads outside the repository)."""
+    try:
+        fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return ""
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_MARKER_BYTES:
+        os.close(fd)
+        return ""
+    with os.fdopen(fd, "rb") as f:
+        return f.read(MAX_MARKER_BYTES + 1).decode("utf-8", "replace")
+
+
 def _package_stack(file: Path) -> str:
     """A package.json's stack: react-native or react by its dependencies, else other (also when it is not JSON)."""
     try:
-        pkg = json.loads(file.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, ValueError):
+        pkg = json.loads(_marker_text(file))
+    except ValueError:
         return "other"
     deps: dict[str, object] = {}
     if isinstance(pkg, dict):
@@ -91,7 +109,7 @@ def _stack_of(folder: Path, file: str, present: Sequence[str] | None = None) -> 
     if file == "pubspec.yaml":
         return "flutter"
     if file in ("build.gradle", "build.gradle.kts"):
-        text = (folder / file).read_text(encoding="utf-8", errors="replace")
+        text = _marker_text(folder / file)
         return "kotlin" if "com.android.application" in text or "com.android.library" in text else "java"
     if file == "package.json":
         return _package_stack(folder / file)
