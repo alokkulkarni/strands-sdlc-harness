@@ -30,6 +30,7 @@ from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_dag import CHANGES, ActivePlan, next_nodes
 from sdlc_state.plan_md import build_node_problems
 from sdlc_state.plan_write import Change, by_id, write_plan
+from sdlc_state.repo_files import MAX_FILE_BYTES, no_link, read_text
 from sdlc_state.solution_arch import drawio_node_problems
 from sdlc_state.verdicts import read_verdict, stale_issue, verdict_issues
 
@@ -97,7 +98,7 @@ def gate_problems(
             problems.append(GateProblem(gate, "missing", "missing", file))
             continue
         try:
-            raw = parse_json((a.root / file).read_text(encoding="utf-8"))
+            raw = parse_json(read_text(a.root, file, MAX_FILE_BYTES))
         except (OSError, UnicodeDecodeError, DataError):
             problems.append(GateProblem(gate, "invalid", "invalid (not JSON)", file))
             continue
@@ -187,6 +188,8 @@ def _not_passed(
         (p.file, f"{CHANGES}/{a.change_id}/verdicts/history/{node['id']}.{p.gate}.attempt-{node['attempts']}.json")
         for p in failed
     ]
+    for _, dst in moves:
+        no_link(a.root, dst, "plan complete")  # before the first move: a refused complete moves nothing
     history.mkdir(parents=True, exist_ok=True)
     for src, dst in moves:
         (a.root / src).replace(a.root / dst)

@@ -19,6 +19,7 @@ from sdlc_core.schemas import validate_schema
 
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import git, git_ok
+from sdlc_state.repo_files import MAX_FILE_BYTES, read_text
 
 # The attachment kinds of the evidence-pack schema (`attachments[].kind`).
 ATTACHMENT_KINDS = (
@@ -42,9 +43,10 @@ def _dir_of(change_id: str) -> str:
 
 
 def _read_json(root: Path, path: str) -> Any:
-    """A repo-relative JSON file, or None when it cannot be read or parsed."""
+    """A repo-relative JSON file, or None when it cannot be read (a link, or one in a folder under the root, included)
+    or parsed."""
     try:
-        return parse_json((root / path).read_text(encoding="utf-8"))
+        return parse_json(read_text(root, path, MAX_FILE_BYTES))
     except (OSError, UnicodeDecodeError, DataError):
         return None
 

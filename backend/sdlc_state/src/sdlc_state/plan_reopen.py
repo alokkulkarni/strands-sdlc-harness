@@ -22,6 +22,7 @@ from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_dag import CHANGES, ActivePlan
 from sdlc_state.plan_write import Change, by_id, write_plan
+from sdlc_state.repo_files import no_link
 
 # the longest reason `plan reopen` records: one line of the plan's history
 REOPEN_REASON_MAX = 200
@@ -98,6 +99,8 @@ def reopen(root: Path | str, node_id: str, reason: str, *, catalogue: Catalogue,
             if (a.root / src).is_file():
                 prefix = f"{node_id}.{gate}.superseded-"
                 moves.append((src, f"{verdicts}/history/{prefix}{_next_number(history, prefix)}.json"))
+        for _, dst in moves:
+            no_link(a.root, dst, "plan reopen")  # before the first move: a refused reopen moves nothing
         if moves:
             history.mkdir(parents=True, exist_ok=True)
         for src, dst in moves:

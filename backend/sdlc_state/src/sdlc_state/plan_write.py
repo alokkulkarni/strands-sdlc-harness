@@ -24,6 +24,7 @@ from sdlc_state.git import RECEIVE_PACK, GitError, git, git_ok, has_remote
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, check_plan, load_plan
 from sdlc_state.platform import mapping
+from sdlc_state.repo_files import no_link
 from sdlc_state.state import fetch_branch, on_origin
 
 MAX_ATTEMPTS = 5
@@ -107,9 +108,17 @@ def write_plan[T](
         if problem:
             raise RefusedError(problem)
         before = git(at, ["rev-parse", "HEAD"])
+        no_link(at, a.path, "the plan write")  # never read or written through a link
         plan_file = at / a.path
         plan_before = plan_file.read_bytes()
         c = mutate(a)  # raises without writing anything
+        try:
+            for p in c.paths:
+                no_link(at, p, "the plan write")
+        except RefusedError:
+            if c.undo:
+                c.undo()  # the change's own file moves go back: nothing was written
+            raise
         issues = check_plan(a.plan, catalogue)  # a hand-edited plan that breaks a rule is refused here
         if issues:
             if c.undo:

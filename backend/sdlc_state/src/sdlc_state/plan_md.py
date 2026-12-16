@@ -12,8 +12,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -30,6 +32,7 @@ from sdlc_state.git import SAFE_GIT, GitError, git, ref_exists, safe_env
 from sdlc_state.node_trailer import nodes_named
 from sdlc_state.plan_create import load_squad
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, is_build_node
+from sdlc_state.repo_files import MAX_FILE_BYTES, NOT_REGULAR, NotRegularError, no_link, read_regular
 from sdlc_state.sessions import squad_session
 
 SECTIONS = ("Files", "Order", "Risks", "Proof", "Departures")
@@ -93,12 +96,22 @@ def chain_authors(
 
 
 def hashes(root: Path, paths: Sequence[str]) -> list[dict[str, str]]:
-    """`[{path, sha256}]` of the paths that are files now, in the order given."""
-    return [
-        {"path": p, "sha256": hashlib.sha256((root / p).read_bytes()).hexdigest()}
-        for p in paths
-        if (root / p).is_file()
-    ]
+    """`[{path, sha256}]` of the paths that are files now, in the order given. One that is there but is a symbolic link
+    (or under one), not a regular file or over MAX_FILE_BYTES is refused, never hashed through (CLAUDE.md rule 21)."""
+    found = []
+    for p in paths:
+        try:
+            if stat.S_ISDIR(os.lstat(root / p).st_mode):
+                continue  # a folder is no file
+            data = read_regular(root / p, MAX_FILE_BYTES, root=root)
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # not there now
+        except NotRegularError as err:
+            raise RefusedError(f"{p} {NOT_REGULAR}") from err
+        if data is None:
+            raise RefusedError(f"{p} is over {MAX_FILE_BYTES} bytes")
+        found.append({"path": p, "sha256": hashlib.sha256(data).hexdigest()})
+    return found
 
 
 def assert_chain_metadata(path: str, front: Mapping[str, Any]) -> None:
@@ -157,17 +170,6 @@ def _template(catalogue: Catalogue, name: str) -> str:
     return template
 
 
-def _no_link(at: Path, rel: str) -> None:
-    """Refuses a write through a symbolic link: the repository's content is data, so a link committed at the spec
-    folder, the index or a node's plan file never sends plan md's writes, or its removals, outside the repository."""
-    p = at
-    for part in Path(rel).parts:
-        p = p / part
-        if p.is_symlink():
-            link = p.relative_to(at).as_posix()
-            raise RefusedError(f"{link} is a symbolic link; plan md writes only regular files in the repository")
-
-
 def plan_md(
     root: Path | str,
     *,
@@ -219,7 +221,7 @@ def plan_md(
     )
     folder_path = f"{_spec(a.change_id)}/plan"
     for checked in (index, folder_path, *(node_file(a.change_id, n["id"]) for n in nodes)):
-        _no_link(at, checked)  # every check before the first write: a refused run writes nothing
+        no_link(at, checked, "plan md")  # every check before the first write: a refused run writes nothing
     (at / _spec(a.change_id)).mkdir(parents=True, exist_ok=True)
     body = _fill(index_template, {"changeId": a.change_id, "title": _cell(a.plan.get("title") or ""), "rows": rows})
     (at / index).write_text(_with_front(index_front, body), encoding="utf-8")
@@ -371,7 +373,13 @@ def build_node_problems(
     short = f"plan/{node_id}.md"
     if not (root / path).is_file():
         return [f"{short} is missing: run sdlc plan md"]
-    sections = _sections((root / path).read_text(encoding="utf-8", errors="replace"))
+    try:
+        data = read_regular(root / path, MAX_FILE_BYTES, root=root)
+    except OSError:
+        data = None
+    if data is None:
+        return [f"{short} cannot be read: a symbolic link, not a regular file or over {MAX_FILE_BYTES} bytes"]
+    sections = _sections(data.decode("utf-8", "replace"))
     problems = [f"{short} has an empty {k} section" for k in REQUIRED if sections.get(k, "") == ""]
     if problems:
         return problems

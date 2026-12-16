@@ -36,6 +36,7 @@ from sdlc_state.git import GitError, safe_git
 from sdlc_state.plan_create import load_config, load_squad
 from sdlc_state.plan_dag import ActivePlan, active_plan, instant, iso
 from sdlc_state.plan_md import _frontmatter, _with_front, assert_chain_metadata, hashes
+from sdlc_state.repo_files import MAX_FILE_BYTES, NOT_REGULAR, NotRegularError, no_link, read_regular, read_text
 from sdlc_state.sessions import sessions_root, squad_session
 from sdlc_state.trace import outcome_across, parse_requirements
 from sdlc_state.verdicts import read_verdict
@@ -207,12 +208,15 @@ def _report_cases(root: Path, change_id: str) -> _Cases:
     skipped: list[str] = []
     budget = REPORTS_MAX
     for report in files:
-        size = (root / report).stat().st_size
-        if size > budget:
+        try:
+            data = read_regular(root / report, budget, root=root)
+        except NotRegularError:
+            return _Cases(problem=f"{report} {NOT_REGULAR}")
+        if data is None:
             skipped.append(report)
             continue
-        budget -= size
-        text = (root / report).read_text(encoding="utf-8", errors="replace")
+        budget -= len(data)
+        text = data.decode("utf-8", "replace")
         cases += [_Case(report, c["key"], _words(c["name"])) for c in testcases(text)]
     return _Cases(cases, None, skipped)
 
@@ -300,7 +304,7 @@ def _inspection_problems(root: Path, rows: Sequence[Row], *, under_release: bool
 
 def _requirements_text(root: Path, p: Paths) -> str | None:
     try:
-        return (root / p.requirements).read_text(encoding="utf-8")
+        return read_text(root, p.requirements, MAX_FILE_BYTES)
     except (OSError, UnicodeDecodeError):
         return None
 
@@ -502,14 +506,16 @@ def calling_run(root: Path, change_id: str) -> Caller | None:
     """Carried DEV-211: the agent run that called the build, from the agent-session hook's records in the main checkout
     (`.harness/tmp/sessions/conformance-build/<change>/<run>.json`), fresh (within two minutes, none from the future);
     two runs at once refuse; none is None (a person's own call, or no hooks). Never from a run ID or the environment."""
-    folder = sessions_root(root) / ".harness/tmp/sessions/conformance-build" / change_id
+    top = sessions_root(root)
+    rel = f".harness/tmp/sessions/conformance-build/{change_id}"
+    folder = top / rel
     if not folder.is_dir():
         return None
     now = datetime.now(UTC)
     calls: list[Caller] = []
     for name in (n.name for n in folder.iterdir() if n.name.endswith(".json")):
         try:
-            r = parse_json((folder / name).read_text(encoding="utf-8"))
+            r = parse_json(read_text(top, f"{rel}/{name}", MAX_FILE_BYTES))
         except (OSError, UnicodeDecodeError, DataError):
             continue  # a record it cannot read names no run
         at = instant(r.get("at")) if isinstance(r, dict) else None
@@ -590,19 +596,6 @@ def _well_formed(r: object) -> bool:
         return False
     e = r.get("evidence")
     return (isinstance(e, list) and all(isinstance(x, str) for x in e)) or _is_inspection(e)
-
-
-def _no_link(root: Path, rel: str) -> None:
-    """Refuses a write through a symbolic link (as plan md's): the repository's content is data, so a link committed
-    at the register's files or any folder above them never sends the build's writes outside the repository."""
-    at = root
-    for part in Path(rel).parts:
-        at = at / part
-        if at.is_symlink():
-            link = at.relative_to(root).as_posix()
-            raise RefusedError(
-                f"{link} is a symbolic link; conformance build writes only regular files in the repository"
-            )
 
 
 @dataclass(frozen=True)
@@ -698,6 +691,10 @@ def conformance_build(
         {**r, "evidence": {**r["evidence"], "reviewer": reviewer}} if _is_inspection(r["evidence"]) else r
         for r in given_rows
     ]
+    p = paths(a.change_id)
+    for target in (p.json, p.md):
+        # before the first write, and before the reads under the change's folder (a link there refuses as a link)
+        no_link(root, target, "conformance build")
     register: Register = {
         # 3 with a change-level row (carried owner decision 138), 2 when a row names the projects it does not count
         "schemaVersion": 3
@@ -710,7 +707,6 @@ def conformance_build(
         "upstream": upstream_of(root, a.change_id),
         "rows": filled,
     }
-    p = paths(a.change_id)
     if not (root / p.traceability).exists():
         raise RefusedError(f"register refused: {p.traceability} is missing")
     # carried owner decision 138: a project the change does not count is a change-level divergence, one way only; a
@@ -736,8 +732,6 @@ def conformance_build(
             f"the validator builds the register, not {caller.agent} (run {caller.run}): the validator node's run "
             "builds it"
         )
-    for target in (p.json, p.md):
-        _no_link(root, target)  # every check before the first write: a refused build writes nothing
     (root / p.json).write_text(f"{json.dumps(register, indent=2, ensure_ascii=False)}\n", encoding="utf-8")
     (root / p.md).write_text(render_register(register, authors), encoding="utf-8")
     if caller:
@@ -750,7 +744,7 @@ def conformance_build(
 
 def _read_register(root: Path, change_id: str) -> Any:
     try:
-        return parse_json((root / paths(change_id).json).read_text(encoding="utf-8"))
+        return parse_json(read_text(root, paths(change_id).json, MAX_FILE_BYTES))
     except (OSError, UnicodeDecodeError, DataError):
         return None
 
@@ -775,7 +769,7 @@ def conformance_verify(root: Path | str, change: str | None = None, *, under_rel
     failures += [f"upstream list differs: {x} is not in the register" for x in now if x not in listed]
     failures += [f"upstream list differs: {x} is no longer an upstream" for x in dict.fromkeys(listed) if x not in now]
     try:
-        md = (root / p.md).read_text(encoding="utf-8")
+        md = read_text(root, p.md, MAX_FILE_BYTES)
     except (OSError, UnicodeDecodeError):
         md = ""
     front = _frontmatter(md)

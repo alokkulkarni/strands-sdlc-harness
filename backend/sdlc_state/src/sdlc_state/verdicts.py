@@ -22,6 +22,7 @@ from sdlc_state.governance import Governance, gate_approvers
 from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_create import same_login
 from sdlc_state.plan_dag import CHANGES, ActivePlan
+from sdlc_state.repo_files import MAX_FILE_BYTES, read_text
 
 # A person's approval is a PR review or an environment approval on its Actions run (carried SDD 02 §5): never the PR
 # itself, its merge or a comment.
@@ -50,9 +51,9 @@ def requester(a: ActivePlan) -> str | None:
 
 
 def read_verdict(root: Path | str, path: str) -> dict[str, Any] | None:
-    """A schema-valid verdict from a repo-relative path, or None."""
+    """A schema-valid verdict from a repo-relative path, or None (a link, or one in a linked folder, included)."""
     try:
-        v = parse_json((Path(root) / path).read_text(encoding="utf-8"))
+        v = parse_json(read_text(Path(root), path, MAX_FILE_BYTES))
     except (OSError, UnicodeDecodeError, DataError):
         return None
     return v if isinstance(v, dict) and validate_schema("gate-verdict", v).ok else None

@@ -563,8 +563,8 @@ Departures in PR 3, for the owner to accept (renamed, stricter or deferred):
   is invalid after a write's change is restored and the write refused.
 - plan-dag-review 247: upstream fails the commit with a pre-commit hook; the plan write runs no hooks here (PR 1), so a
   held index lock fails it.
-- plan md, the conformance build and plan abandon refuse to write or remove through a symbolic link on any path
-  component under the repository (not upstream). A write first checks the change is not abandoned, and an index entry
+- plan md and the conformance build refuse to write or remove through a symbolic link on any path component under
+  the repository (not upstream); plan abandon's write is the plan write's, which refuses one too. A write first checks the change is not abandoned, and an index entry
   that cannot be read refuses it.
 - plan md writes its YAML frontmatter with ruamel-yaml, sdlc-core's pin, now a dependency of sdlc-state.
 - plan abandon without an origin remote checks this checkout only. Not carried yet: the person-only check (the command,
@@ -578,10 +578,14 @@ Departures in PR 3, for the owner to accept (renamed, stricter or deferred):
   must be UTF-8 and an unreadable requirements.md is a problem, not a crash.
 - The export check is the read-only half of `harness docs diagram export --check`; "not exported by harness docs
   diagram export" reads "no export recorded in its folder's diagram-exports.json". A source, export or manifest that
-  is a symbolic link, a FIFO or a device is a stale reason, never read (not upstream); a symbolic link in a parent
-  folder of an export is not checked (the diagram paths plan complete gives come from git, which never lists a file
-  under a linked folder). The outputs check has three of upstream's four parts: `gitignoreProblems` comes with
+  is a symbolic link, a FIFO or a device is a stale reason, never read (not upstream); so is one reached through a
+  symbolic link in any folder under the root (git lists a diagram under a folder that became a link as removed: it is
+  judged, never skipped). The outputs check has three of upstream's four parts: `gitignoreProblems` comes with
   `sdlc init` (PR 8).
+- Reads and writes of state files (the plan write, complete's and reopen's verdict archive, the session cache, the
+  register's and the evidence's reads, verdicts, plan files and upstream hashes) refuse a committed symbolic link in
+  any folder under the root, and read a regular file of bounded size (`sdlc_state.repo_files`; stricter than
+  upstream, which follows links).
 - Extend: detect is a library (no `sdlc detect`), `roots` replaces `--root` and `replan` `--replan`. Node descriptions
   drop the commands they named (`harness delivery verify`, `harness upgrade recipe`, `harness characterise diff`).
   Stricter: the finder's modules are held to a given root's form, a delivery path under `.claude/` is sdlc init's, and

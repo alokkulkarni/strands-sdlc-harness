@@ -17,6 +17,7 @@ from pathlib import Path
 
 from sdlc_state.errors import UsageError
 from sdlc_state.git import GitError, git
+from sdlc_state.repo_files import no_link
 
 CACHE = ".harness/tmp/sessions/current"
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -66,7 +67,9 @@ def squad_session(root: Path | str, squad: str) -> str:
                 f"HARNESS_SQUAD_SESSION_ID {json.dumps(env, ensure_ascii=False)} is not SQS-<squad>-<ULID>"
             )
         return env
-    cache = sessions_root(root) / CACHE
+    top = sessions_root(root)
+    no_link(top, CACHE, "the session cache")  # a committed link is never read through, nor written through
+    cache = top / CACHE
 
     def cached() -> str | None:
         try:

@@ -23,13 +23,14 @@ from typing import Any
 from sdlc_core.load import DataError, parse_json
 
 from sdlc_state.catalogue import Catalogue
-from sdlc_state.diagram_export import MANIFEST, MAX_MANIFEST_BYTES, export_check, read_regular
+from sdlc_state.diagram_export import MANIFEST, MAX_MANIFEST_BYTES, export_check
 from sdlc_state.diagram_lint import _JS_SPACE_CLASS, _head
 from sdlc_state.errors import RefusedError
 from sdlc_state.git import _GIT, _NO_HOOKS, GitError, _own_env, ref_exists
 from sdlc_state.node_trailer import messages_of, nodes_named
 from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_dag import ActivePlan
+from sdlc_state.repo_files import linked_folder, read_regular
 
 type Node = Mapping[str, Any]
 
@@ -160,8 +161,12 @@ def export_problems(root: Path | str, a: ActivePlan, node: Node) -> list[str]:
         *_paths(_git(root, ["diff", "--name-only", "--no-renames", "-z", fork, "--", *specs], env=PATHSPEC_ENV)),
         *_paths(_git(root, ["ls-files", "-z", "--others", "--exclude-standard", "--", *specs], env=PATHSPEC_ENV)),
     ]
-    # a link is judged (and refused), never skipped as a removed diagram
-    drawio = sorted(f for f in set(touched) if f.endswith(".drawio") and os.path.lexists(root / f))
+    # a link, or a path through a linked folder, is judged (and refused), never skipped as a removed diagram
+    drawio = sorted(
+        f
+        for f in set(touched)
+        if f.endswith(".drawio") and (os.path.lexists(root / f) or linked_folder(root, root / f))
+    )
     if not drawio:
         return []
     # the manifest beside each diagram's exports: png/ and pdf/ beside the file, or beside its drawio/
@@ -171,7 +176,7 @@ def export_problems(root: Path | str, a: ActivePlan, node: Node) -> list[str]:
         else posixpath.dirname(f)
         for f in drawio
     )
-    unreadable = [m for m in (posixpath.join(b, MANIFEST) for b in bases) if _unreadable(root / m)]
+    unreadable = [m for m in (posixpath.join(b, MANIFEST) for b in bases) if _unreadable(root, root / m)]
     if unreadable:
         return [f"{m} is not readable" for m in unreadable]
     try:
@@ -181,11 +186,11 @@ def export_problems(root: Path | str, a: ActivePlan, node: Node) -> list[str]:
     return []
 
 
-def _unreadable(manifest: Path) -> bool:
-    """Whether a manifest that is there is not a JSON object read within its limit: a link, a FIFO or a device is
-    unreadable, never read through."""
+def _unreadable(root: Path, manifest: Path) -> bool:
+    """Whether a manifest that is there is not a JSON object read within its limit: a link (or one in a folder under the
+    root), a FIFO or a device is unreadable, never read through."""
     try:
-        data = read_regular(manifest, MAX_MANIFEST_BYTES)
+        data = read_regular(manifest, MAX_MANIFEST_BYTES, root=root)
         return data is None or not isinstance(parse_json(data.decode("utf-8", "replace")), dict)
     except FileNotFoundError:
         return False
