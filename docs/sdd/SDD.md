@@ -299,6 +299,30 @@ What M01 S-14 measured at the gateway (LiteLLM v1.104.3):
 - Budgets for parallel agents leave room for their reservations (calls in flight × `max_tokens` × output price), and
   each alias sets a realistic `max_tokens`.
 
+**Step-down near the plan budget (D-55, REQ-RUN-018).** Once a plan's spend tally reaches 80% of its budget, the worker
+dispatches each later node on `harness/economy` (§12) when its alias's register entry opts in
+(`bindings.strands.stepDown`) and the alias's eval score on that route meets `defaults.evalThreshold`, and on the
+alias's own route otherwise. The run key is minted for the route the run uses, and the run record names it. A
+running node keeps its model, since prompt caches and earlier thinking belong to one model and evals score whole
+nodes. The critic, validator, security reviewer, policy classifier, orchestrator and release manager never step down.
+Neither do aliases on `harness/fast` and `harness/bounded`, which are already the cheapest, nor pins, nor plans without
+a budget. Every economy score starts at 0.0, so nothing steps down until M10's evals score it.
+
+**Turn and tool-call limits (D-56, REQ-RUN-017).** Each agent definition sets `limits.maxTurns`, the model calls in
+one run, and `limits.maxToolCalls`, the tool calls in one run with denied ones counted. The policy engine counts both
+from the run's events. When the run reaches either limit, its next turn may use only read and state tools so the agent
+can record where it stopped, and then the run ends `paused-limit`. Resuming needs a raised limit on the node. A limit
+never changes the model. Starting values per role (*author's reading*, reviewed in M10 against eval traces' step
+counts):
+
+| Role (agents) | `maxTurns` | `maxToolCalls` |
+|---------------|-----------:|---------------:|
+| reviewer (critic, validator, security reviewer) | 60 | 200 |
+| mapper, documenter | 80 | 300 |
+| analyst, author, designer | 100 | 300 |
+| coder, tester, release | 150 | 500 |
+| orchestrator | 300 | 1000 |
+
 ### 6.8 Per-run MCP servers
 
 `code-intel` reads the worktree and `.harness/re/`, so it runs inside the run's container as a stdio MCP server:
@@ -680,17 +704,19 @@ Bedrock AgentCore Gateway, whose rules pick the model for each task and fall bac
 calls to AgentCore's inference endpoint, so a signing hop (SigV4) sits between them. Targets: Bedrock, and the
 Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCore token vault, D-29).
 
-| Task route | Chain (D-30, D-31; order is the author's choice) | Served while Bedrock refuses Claude 5.x |
-|------------|--------------------------------------------------|-----------------------------------------|
-| `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 4.5 |
-| `harness/reasoning` | Fable 5.2 (global profile, D-30) → Opus 5.5 → Sonnet 4.6 | Sonnet 4.6 |
-| `harness/coding` | Opus 5.5 → Fable 5.2 (global) → Sonnet 4.6 | Sonnet 4.6 |
+| Task route | Chain (D-30, D-31; order is the author's choice) | Served on 2026-12-16 (S-19 rerun) |
+|------------|--------------------------------------------------|-----------------------------------|
+| `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 4.5 (Haiku 5.5's Marketplace subscription not complete) |
+| `harness/reasoning` | Fable 5.2 (global profile, D-30) → Opus 5.5 → Sonnet 4.6 | Opus 5.5 (Fable 5.2's subscription not complete) |
+| `harness/coding` | Opus 5.5 → Fable 5.2 (global) → Sonnet 4.6 | Opus 5.5 |
 | `harness/bounded` (D-41) | Nova Pro → Qwen3 Coder, in `eu-west-2` | Nova Pro |
+| `harness/economy` (D-55) | Sonnet 5.5 → Sonnet 4.6, EU profiles | Sonnet 4.6 (Sonnet 5.5's subscription not complete; the rule is created in M06) |
 
 - **Role aliases and task routes** (D-32). The register keeps the carried role aliases
   (`harness/orchestrator`, `harness/critic`, `harness/coder` and the rest, REQ-MDL-001), and each alias's `strands`
   binding names one task route above (D-41 assigns them; the `tasks/*` aliases of the `model-tasks` server use
-  `harness/bounded`, carried REQ-MDL-006). A change of chain is a change of every alias bound to that route, with
+  `harness/bounded`, carried REQ-MDL-006). `harness/economy` is bound to no alias: it is only a step-down target
+  (D-55, §6.7). A change of chain is a change of every alias bound to that route, with
   their evals (REQ-MDL-004).
 - **Pins (D-28, D-29).** `harness/pin/<model>` addresses one Bedrock model and `harness/pin/anthropic/<model>` one
   Anthropic API model, with no fallback. A person overrides the model per run or per agent only with a pin the

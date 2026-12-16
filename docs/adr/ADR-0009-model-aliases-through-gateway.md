@@ -1,7 +1,7 @@
 ---
 id: ADR-0009
 title: Model aliases through the central gateway
-status: Accepted (F-001, 2026-12-11; amended under F-002, D-41, D-45)
+status: Accepted (F-001, 2026-12-11; amended under F-002, D-41, D-45; under F-004, D-55)
 date: 2026-12-11
 supersedes: sdlc-harness ADR-0004 (carried, reduced to one binding)
 ---
@@ -30,6 +30,10 @@ Anthropic API as a second provider (D-29), Claude Fable 5.2 through Bedrock's gl
 - The runtime builds the Strands model for the gateway with `LiteLLMModel` in proxy mode (M01 S-05), with the spend
   tags and trace context on every call (REQ-RUN-006). It learns which model served each call from the signing hop's
   response headers (M01 S-19) and records it.
+- Near the plan budget, a node dispatched after the plan's tally reaches 80% runs on the task route
+  `harness/economy` (Sonnet 5.5, then Sonnet 4.6) when its alias opts in and its eval score on that route meets the
+  register's threshold (D-55, SDD §6.7). A running node never switches model. Reviewers, the policy classifier, the
+  orchestrator, the release manager and pins never step down.
 - Each task route carries its chain's dearest price at the gateway; the runtime's own tally prices each call at the
   model that served it and decides `paused-budget` (D-33, SDD §6.7).
 - The worker mints one gateway key per run, limited to the agent's models and MCP grants and to the run budget, and
@@ -42,5 +46,7 @@ Anthropic API as a second provider (D-29), Claude Fable 5.2 through Bedrock's gl
   A chain change is a change for every alias bound to that route (D-32).
 - Fallback hides behind the alias at the gateway: LiteLLM prices and reports by alias, so the served model comes
   from the signing hop, and the gateway's price is a conservative ceiling, not the exact cost.
+- Step-down trades model quality for cost only where evals show the economy route is good enough for that alias, and
+  only between nodes; at the budget itself a plan still pauses.
 - Pins and the global Fable 5.2 profile are exceptions to NFR-008's default, each named by a decision and checked
   by a test over the router rules.
