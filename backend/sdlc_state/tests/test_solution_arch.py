@@ -4,12 +4,12 @@ SDD 02 §13, SDD 07 §6, D-44 (12); REQ-AGT-010, REQ-DOC-004).
 Ported from sdlc-harness `21adf8c` `packages/cli/test/solution-arch.test.ts` 490 and 513, and `diagram-lint.test.ts`
 478 and 531, at the library level: upstream asks `harness plan complete`, which refuses with
 `<node id> cannot complete: ` and `drawio_node_problems` joined by `; ` (`refusal` builds that string). The plan
-complete halves (the attempt 531 counts and archives, the verdict 478 waits on) are `test_plan_complete.py`'s, and the
-gate verify half of 513 comes with gate verify (M04 PR 5). Upstream's hint "(harness docs diagram lint)" is dropped:
-the command is not in D-51's `sdlc` command list. The other cases of `solution-arch.test.ts` test plan create (ported
-in `test_plan_create.py` and `test_templates.py`), the chain stamp, footprints, freeze, gate verify and the render,
-which come with their commands. The cases marked "coverage" are this port's own, for the branches upstream's cases do
-not reach.
+complete halves (the attempt 531 counts and archives, the verdict 478 waits on) are `test_plan_complete.py`'s; 513's
+gate verify half is here, and the other gate verify cases are `test_gate_verify_solution_arch.py`'s. Upstream's hint
+"(harness docs diagram lint)" is dropped: the command is not in D-51's `sdlc` command list. The other cases of
+`solution-arch.test.ts` test plan create (ported in `test_plan_create.py` and `test_templates.py`), the chain stamp,
+footprints, freeze and the render, which come with their commands. The cases marked "coverage" are this port's own,
+for the branches upstream's cases do not reach.
 """
 
 from __future__ import annotations
@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from github_fake import FakeGitHub
 from scratch import IDENTITY, git, onboarded, put
 from sdlc_state.errors import RefusedError
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.plan_claim import claim
 from sdlc_state.plan_complete import complete as done
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
@@ -208,7 +210,7 @@ def test_plan_complete_refuses_a_drawio_architect_node_when_the_base_is_not_here
 
 
 def test_the_second_to_create_the_document_is_refused_at_plan_complete_until_it_merges_the_base(tmp_path: Path) -> None:
-    # solution-arch.test.ts:513 (plan complete's half; gate verify's comes with gate verify)
+    # solution-arch.test.ts:513
     repo, _ = onboarded(tmp_path, remote=False)
     plan_create(repo, PlanCreateOptions(title="A", requested_by="@dev"), catalogue=CATALOGUE)
     a = git(repo, "branch", "--show-current")
@@ -241,6 +243,8 @@ def test_the_second_to_create_the_document_is_refused_at_plan_complete_until_it_
     ahead = git(repo, "rev-list", "-1", "HEAD..develop", "--", "docs/architecture/")
     assert f"({ahead[:12]})" in found[0]
     assert first_change_conflict(repo, active_plan(repo).plan) == found[0]
+    verified = gate_verify(repo, "CHG-0002", catalogue=CATALOGUE, github=FakeGitHub(), gate="spec-integrity")
+    assert verified == [f"spec-integrity: {found[0]}"]
     # merging the up-to-date base and amending the document clears it
     git(repo, *IDENTITY, "merge", "-q", "--no-edit", "-X", "ours", "develop")
     assert problems(repo) == []
