@@ -871,12 +871,13 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
   (upstream followed links); the record, its archive and every draft copy are never written through a link; the
   freeze record, the spec files, the clarifications and the solution architecture are read bounded and as data; a
   freeze record naming a file outside the spec set is "not a valid freeze record"; a part of a copy's path that cannot
-  be examined (`lstat`) refuses rather than passes (upstream's catch-all let it pass).
+  be examined (`lstat`) for any reason but its absence fails with that error rather than passing (upstream's catch-all
+  let it pass).
 - Stricter: every check of a re-freeze, the hashes included, runs before the first write (upstream re-walked the spec
   after the copy); a re-freeze whose freeze record cannot be read says "<record> is not a valid freeze record" with a
   draft too (upstream: "the current freeze record cannot be read").
 - The binding rule (carried DEV-099) is `gate_binding.binding_problems`, written here for freeze; gate record, ported
-  beside this part, calls the same function. Jira transitions as approvals are M13's.
+  beside this part, is to use it too (reconciled when the two parts merge). Jira transitions as approvals are M13's.
 - Not carried yet: a regulated freeze (the approval read from GitHub, `approvalProblems`, open) and a `dependsOn` on
   another repository's file (M16) are refused; DEV-208 (a node whose outputs changed after its review reads as open
   again) comes with gate verify in PR 5; the views of a merged change (D-56) with PR 7 and 8; `chain stamp` is not
