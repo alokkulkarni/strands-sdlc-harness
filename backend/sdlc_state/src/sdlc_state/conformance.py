@@ -34,10 +34,10 @@ from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.evidence import current_traceability, replaced_attachments
 from sdlc_state.git import GitError, safe_git
 from sdlc_state.plan_create import load_config, load_squad
-from sdlc_state.plan_dag import ActivePlan, active_plan, instant, iso
+from sdlc_state.plan_dag import ActivePlan, active_plan, iso
 from sdlc_state.plan_md import _frontmatter, _with_front, assert_chain_metadata, hashes
 from sdlc_state.repo_files import MAX_FILE_BYTES, NOT_REGULAR, NotRegularError, no_link, read_regular, read_text
-from sdlc_state.sessions import sessions_root, squad_session
+from sdlc_state.sessions import recorded_calls, squad_session
 from sdlc_state.trace import outcome_across, parse_requirements
 from sdlc_state.verdicts import read_verdict
 
@@ -57,8 +57,6 @@ PROJECTS_HOWTO = (
 CITE = re.compile(r"(?!-)(?!/)((?:[^:\\/\0]+/)*[^:\\/\0]+):L([1-9][0-9]*)-L([1-9][0-9]*)")
 # what the attached reports may hold in all for the closest-testcase hint: past it, files are counted, not read
 REPORTS_MAX = 64 * 1024 * 1024
-# how long the hooks' record of a build call stays the caller's (the call follows it at once)
-CALL_SECONDS = 2 * 60
 # the largest rows file `read_rows` reads (a register of hundreds of rows is well under it)
 ROWS_FILE_MAX = 8 * 1024 * 1024
 
@@ -504,26 +502,13 @@ class Caller:
 
 def calling_run(root: Path, change_id: str) -> Caller | None:
     """Carried DEV-211: the agent run that called the build, from the agent-session hook's records in the main checkout
-    (`.harness/tmp/sessions/conformance-build/<change>/<run>.json`), fresh (within two minutes, none from the future);
-    two runs at once refuse; none is None (a person's own call, or no hooks). Never from a run ID or the environment."""
-    top = sessions_root(root)
-    rel = f".harness/tmp/sessions/conformance-build/{change_id}"
-    folder = top / rel
-    if not folder.is_dir():
-        return None
-    now = datetime.now(UTC)
-    calls: list[Caller] = []
-    for name in (n.name for n in folder.iterdir() if n.name.endswith(".json")):
-        try:
-            r = parse_json(read_text(top, f"{rel}/{name}", MAX_FILE_BYTES))
-        except (OSError, UnicodeDecodeError, DataError):
-            continue  # a record it cannot read names no run
-        at = instant(r.get("at")) if isinstance(r, dict) else None
-        age = (now - at).total_seconds() if at else None
-        if age is None or not -5 <= age <= CALL_SECONDS:
-            continue
-        if isinstance(r.get("agentRunId"), str) and isinstance(r.get("agent"), str):
-            calls.append(Caller(r["agentRunId"], r["agent"], folder / name))
+    (`.harness/tmp/sessions/conformance-build/<change>/<run>.json`, `recorded_calls`); two runs at once refuse; none is
+    None (a person's own call, or no hooks). Never from a run ID or the environment."""
+    calls = [
+        Caller(c.run, c.agent, c.file)
+        for c in recorded_calls(root, "conformance-build", change_id)
+        if isinstance(c.agent, str)
+    ]
     if len(calls) > 1:
         shown = ", ".join(sorted(f"{c.agent} {c.run}" for c in calls))
         raise RefusedError(f"two runs ({shown}) called conformance build at once; build it again")

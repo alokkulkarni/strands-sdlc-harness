@@ -14,17 +14,27 @@ import os
 import re
 import secrets
 import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+
+from sdlc_core.load import DataError, parse_json
 
 from sdlc_state.errors import UsageError
 from sdlc_state.git import GitError, git
-from sdlc_state.repo_files import no_link
+from sdlc_state.plan_dag import instant
+from sdlc_state.repo_files import MAX_FILE_BYTES, listing, no_link, read_text
 
 CACHE = ".harness/tmp/sessions/current"
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_SQS = re.compile(r"SQS-[a-z][a-z0-9-]*-[0-9A-HJKMNP-TV-Z]{26}")
+SQS = re.compile(r"SQS-[a-z][a-z0-9-]*-[0-9A-HJKMNP-TV-Z]{26}")
 # how often a call without hard links looks for the cache another first call is creating (5 ms apart)
 _WAITS = 20
+# how long the hooks' record of a call stays the caller's (the call follows it at once), and how far ahead of this clock
+# a record may be
+CALL_SECONDS = 2 * 60
+_AHEAD_SECONDS = 5
 
 
 def ulid(now: int | None = None) -> str:
@@ -63,7 +73,7 @@ def squad_session(root: Path | str, squad: str) -> str:
     cached in the main checkout's `.harness/tmp/sessions/current`; otherwise a new `SQS-<squad>-<ULID>`, cached."""
     env = os.environ.get("HARNESS_SQUAD_SESSION_ID")
     if env:
-        if not _SQS.fullmatch(env):
+        if not SQS.fullmatch(env):
             raise UsageError(
                 f"HARNESS_SQUAD_SESSION_ID {json.dumps(env, ensure_ascii=False)} is not SQS-<squad>-<ULID>"
             )
@@ -77,7 +87,7 @@ def squad_session(root: Path | str, squad: str) -> str:
             found = cache.read_text(encoding="utf-8").strip()
         except (OSError, UnicodeDecodeError):
             return None
-        return found if _SQS.fullmatch(found) and found.startswith(f"SQS-{squad}-") else None
+        return found if SQS.fullmatch(found) and found.startswith(f"SQS-{squad}-") else None
 
     hit = cached()
     if hit:
@@ -114,3 +124,35 @@ def squad_session(root: Path | str, squad: str) -> str:
         return minted
     finally:
         tmp.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class Call:
+    """A run's call of an operation, as the agent-session hook recorded it."""
+
+    run: str
+    # the agent as recorded: the hook writes a string, and anything else names no agent the caller expects
+    agent: object
+    file: Path
+    record: dict[str, Any]
+
+
+def recorded_calls(root: Path | str, folder: str, change_id: str) -> list[Call]:
+    """The agent-session hook's fresh records of the runs that called an operation (carried M05e, DEV-211): one file per
+    run at `.harness/tmp/sessions/<folder>/<change>/<run>.json` in the main checkout, within CALL_SECONDS and none from
+    the future, naming its run. A record it cannot read names no run; never a run ID from the caller or the
+    environment."""
+    top = sessions_root(root)
+    rel = f".harness/tmp/sessions/{folder}/{change_id}"
+    now = datetime.now(UTC)
+    calls: list[Call] = []
+    for name in (n for n in listing(top, rel) if n.endswith(".json")):
+        try:
+            r = parse_json(read_text(top, f"{rel}/{name}", MAX_FILE_BYTES))
+        except (OSError, UnicodeDecodeError, DataError):
+            continue
+        at = instant(r.get("at")) if isinstance(r, dict) else None
+        age = (now - at).total_seconds() if at else None
+        if age is not None and -_AHEAD_SECONDS <= age <= CALL_SECONDS and isinstance(r.get("agentRunId"), str):
+            calls.append(Call(r["agentRunId"], r.get("agent"), top / rel / name, r))
+    return calls

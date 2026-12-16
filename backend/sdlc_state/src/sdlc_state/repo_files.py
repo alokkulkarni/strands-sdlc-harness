@@ -80,3 +80,14 @@ def no_link(root: Path, rel: str, who: str) -> None:
         raise RefusedError(
             f"{link.relative_to(root).as_posix()} is a symbolic link; {who} writes only regular files in the repository"
         )
+
+
+def listing(root: Path, rel: str) -> list[str]:
+    """The names in the repository folder `rel`, sorted; none when it is not there, is not a folder, or it or a folder
+    between `root` and it is a symbolic link (what is outside is never listed)."""
+    if _first_link(root, Path(rel).parts):
+        return []
+    try:
+        return sorted(os.listdir(root / rel))
+    except OSError:
+        return []

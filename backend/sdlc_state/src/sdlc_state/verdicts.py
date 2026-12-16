@@ -22,7 +22,7 @@ from sdlc_state.governance import Governance, gate_approvers
 from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_create import same_login
 from sdlc_state.plan_dag import CHANGES, ActivePlan
-from sdlc_state.repo_files import MAX_FILE_BYTES, read_text
+from sdlc_state.repo_files import MAX_FILE_BYTES, read_regular, read_text
 
 # A person's approval is a PR review or an environment approval on its Actions run (carried SDD 02 §5): never the PR
 # itself, its merge or a comment.
@@ -43,7 +43,7 @@ def approval_ref(ref: object) -> bool:
 def requester(a: ActivePlan) -> str | None:
     """The change's requester from its feature record (carried SDD 12 §2); None when the record cannot be read."""
     try:
-        record = json.loads((a.root / CHANGES / a.change_id / "feature.json").read_text(encoding="utf-8"))
+        record = json.loads(read_text(a.root, f"{CHANGES}/{a.change_id}/feature.json", MAX_FILE_BYTES))
     except (OSError, UnicodeDecodeError, ValueError):
         return None
     who = record.get("requestedBy") if isinstance(record, dict) else None
@@ -69,14 +69,15 @@ def is_attestation_gate(node: Mapping[str, Any] | None, gate: str, catalogue: Ca
 
 
 def freeze_hash(a: ActivePlan) -> str | None:
-    """SHA-256 of the change's freeze record, when there is one."""
+    """SHA-256 of the change's freeze record, when there is one it can read (a link, or one over its size, is not)."""
     path = a.plan.get("specFreeze")
     if not isinstance(path, str) or not path or not in_repo(a.root, path):
         return None
     try:
-        return hashlib.sha256((a.root / path).read_bytes()).hexdigest()
+        data = read_regular(a.root / path, MAX_FILE_BYTES, root=a.root)
     except OSError:
         return None
+    return hashlib.sha256(data).hexdigest() if data is not None else None
 
 
 def stale_issue(a: ActivePlan, node: Mapping[str, Any] | None, v: Mapping[str, Any]) -> str | None:

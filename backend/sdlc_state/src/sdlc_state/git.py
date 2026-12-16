@@ -141,6 +141,16 @@ def safe_env() -> dict[str, str]:
     }
 
 
+def safe_git_bytes(root: Path | str, args: Sequence[str]) -> bytes:
+    """git with SAFE_GIT and safe_env(); stdout as bytes, untrimmed (a blob as committed, byte for byte)."""
+    done = subprocess.run(  # noqa: S603 - an argument list, never a shell
+        [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), capture_output=True, check=False
+    )
+    if done.returncode != 0:
+        raise GitError(args, done.stderr.decode("utf-8", "replace"))
+    return done.stdout
+
+
 def safe_git(root: Path | str, args: Sequence[str]) -> str:
     """git with SAFE_GIT and safe_env(); trimmed stdout. Raises GitError on a non-zero exit."""
     done = subprocess.run(  # noqa: S603 - an argument list, never a shell

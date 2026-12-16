@@ -1,9 +1,9 @@
 """Who may approve a change, read from outside it (REQ-GOV-006, REQ-SQD-005; carried D-35, SDD 10 §5, decision 15).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/governance.test.ts`. Upstream reaches most anchors through
-`harness gate record` (PR 4 of M04), `gate verify` (PR 5) or `harness merge` (PR 8); here each case calls
-`governance()` itself, the function those commands share, and the command halves move with the commands
-(`plan/port-ledger-m04.md`).
+`harness gate record`, `gate verify` (PR 5) or `harness merge` (PR 8); here each case calls `governance()` itself, the
+function those commands share, and then records the approval as upstream does (`gate record`, PR 4 of M04); the
+`gate verify` and `merge` halves move with those commands (`plan/port-ledger-m04.md`).
 """
 
 from __future__ import annotations
@@ -14,10 +14,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from github_fake import FakeGitHub
 from init_files import FULL, PLATFORM, SQUAD, owners_yaml
 from scratch import IDENTITY, STATE, git, onboarded, put, read
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError
+from sdlc_state.gate_record import Recorded, RecordOptions, gate_record
 from sdlc_state.governance import Governance, base_ref, gate_approvers, governance, squad_at
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.templates import GateOwners
@@ -26,6 +28,7 @@ REPO = Path(__file__).resolve().parents[3]
 CATALOGUE = load_catalogue(REPO / "definitions")
 CHG = ".harness/changes/CHG-0001"
 OWNERS = GateOwners(("@po",), ("@tl",), ("@sme",))
+REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
 
 
 @pytest.fixture(autouse=True)
@@ -40,10 +43,16 @@ def planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Pa
     """An onboarded repository with a bare origin and CHG-0001 planned by `requester` (upstream's `planned`)."""
     count = 0
 
-    def make(*, profile: str = "lite", requester: str = "@dev", remote: bool = True) -> Path:
+    def make(
+        *,
+        profile: str = "lite",
+        requester: str = "@dev",
+        remote: bool = True,
+        owners: dict[str, list[str]] | None = None,
+    ) -> Path:
         nonlocal count
         count += 1
-        repo, _ = onboarded(tmp_path / f"scratch-{count}", remote=remote, profile=profile)
+        repo, _ = onboarded(tmp_path / f"scratch-{count}", remote=remote, profile=profile, owners=owners)
         if profile == "regulated":
             monkeypatch.setenv("GITHUB_ACTOR", requester)
             plan_create(repo, PlanCreateOptions(title="X"), catalogue=CATALOGUE)
@@ -57,6 +66,31 @@ def planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Pa
 
 def gov(repo: Path, base: str = "develop", profile: str | None = "lite", change: str = "CHG-0001") -> Governance:
     return governance(repo, change, {"baseBranch": base, "profile": profile}, catalogue=CATALOGUE)
+
+
+def approve(repo: Path, who: str) -> Recorded:
+    """`who`'s approval of HEAD, recorded with gate record --human --ref (upstream's `approve`)."""
+    given = {
+        "verdict": "pass",
+        "reviewer": {"id": who},
+        "reviewedCommit": git(repo, "rev-parse", "HEAD"),
+        "findings": [],
+    }
+    o = RecordOptions("N04-spec-freeze", "spec-freeze-approval", json.dumps(given), human=True, ref=REF)
+    return gate_record(repo, None, o, catalogue=CATALOGUE, github=FakeGitHub())
+
+
+def edit_plan(repo: Path, edit: Callable[[Any], None], message: str) -> None:
+    p = plan_json(repo)
+    edit(p)
+    put(repo, f"{CHG}/plan.json", json.dumps(p, indent=2))
+    commit_all(repo, message)
+
+
+def eve_approves(p: Any) -> None:
+    for n in p["nodes"]:
+        if n["id"] == "N04-spec-freeze":
+            n["approvers"] = [*n["approvers"], "@eve"]
 
 
 def plan_json(repo: Path) -> Any:
@@ -146,6 +180,14 @@ def test_refuses_a_plan_that_moves_its_base_to_a_branch_listing_the_changes_own_
     with pytest.raises(RefusedError, match=r"CHG-0001 was planned on develop \(harness-state\), not evil"):
         gov(repo, base="evil")
 
+    def evil(p: Any) -> None:
+        p["baseBranch"] = "evil"
+        eve_approves(p)
+
+    edit_plan(repo, evil, "chore: based on evil now")
+    with pytest.raises(RefusedError, match=r"CHG-0001 was planned on develop \(harness-state\), not evil"):
+        approve(repo, "@eve")
+
 
 def test_refuses_a_change_that_edits_the_git_block_of_its_own_config(planned: Callable[..., Path]) -> None:
     repo = planned()
@@ -153,6 +195,8 @@ def test_refuses_a_change_that_edits_the_git_block_of_its_own_config(planned: Ca
     commit_all(repo, "chore: integrate somewhere else")
     with pytest.raises(RefusedError, match=r"\.harness/config\.yaml on this branch changes git\.integrationBranch"):
         gov(repo)
+    with pytest.raises(RefusedError, match=r"\.harness/config\.yaml on this branch changes git\.integrationBranch"):
+        approve(repo, "@po")
 
 
 def test_refuses_when_the_plans_base_is_not_the_prs_base_github_base_ref(
@@ -162,6 +206,8 @@ def test_refuses_when_the_plans_base_is_not_the_prs_base_github_base_ref(
     monkeypatch.setenv("GITHUB_BASE_REF", "main")
     with pytest.raises(RefusedError, match=r"the PR targets main, but CHG-0001's base is develop"):
         gov(repo)
+    with pytest.raises(RefusedError, match=r"the PR targets main, but CHG-0001's base is develop"):
+        approve(repo, "@po")
 
 
 def test_regulated_reads_the_requester_from_origins_state_branch_even_when_this_checkout_lacks_it(
@@ -175,6 +221,16 @@ def test_regulated_reads_the_requester_from_origins_state_branch_even_when_this_
     if git(repo, "branch", "--list", STATE):
         git(repo, "branch", "-q", "-D", STATE)
     assert gov(repo, profile="regulated").requester == "@tl"
+    with pytest.raises(RefusedError, match=r"the requester @tl cannot approve in the regulated profile"):
+        approve(repo, "@tl")
+
+
+# governance.test.ts:217
+def test_regulated_a_login_without_at_is_the_same_person_as_with_it(planned: Callable[..., Path]) -> None:
+    # The squad lists people without @, which the schema allows.
+    repo = planned(profile="regulated", requester="@tl", owners={"productOwners": ["po"], "techLeads": ["po", "tl"]})
+    with pytest.raises(RefusedError, match=r"requester .*tl cannot approve in the regulated profile"):
+        approve(repo, "tl")
 
 
 def test_a_change_based_on_a_release_branch_takes_its_owners_from_the_integration_branch(tmp_path: Path) -> None:
@@ -189,12 +245,24 @@ def test_a_change_based_on_a_release_branch_takes_its_owners_from_the_integratio
     assert (g.base, g.integration) == ("release/1.0", "develop")
     assert g.owners.product_owners == ("@po",)
 
+    def eve_and_phases_done(p: Any) -> None:
+        eve_approves(p)
+        for n in p["nodes"][:3]:  # phases 0 to 2 done: the freeze gate waits at the reviewed commit (DEV-099)
+            n["status"] = "complete"
+
+    edit_plan(repo, eve_and_phases_done, "chore: eve approves")
+    with pytest.raises(RefusedError, match=r"@eve is not an approver of N04-spec-freeze on develop"):
+        approve(repo, "@eve")
+    approve(repo, "@po")
+
 
 def test_refuses_when_origin_no_longer_has_the_base_branch(planned: Callable[..., Path]) -> None:
     repo = planned()
     git(repo, "push", "-q", "origin", "--delete", "develop")
     with pytest.raises(RefusedError, match=r"develop is not on origin: approvers are read from there"):
         gov(repo)
+    with pytest.raises(RefusedError, match=r"develop is not on origin: approvers are read from there"):
+        approve(repo, "@po")
 
 
 def test_the_prs_base_is_the_anchor_a_change_that_also_forges_its_state_branch_is_refused_once_the_base_is_known(
@@ -224,11 +292,14 @@ def test_the_prs_base_is_the_anchor_a_change_that_also_forges_its_state_branch_i
     put(repo, ".harness/config.yaml", pivot)
     p = plan_json(repo)
     p["baseBranch"] = "evil"
+    eve_approves(p)
     put(repo, f"{CHG}/plan.json", json.dumps(p, indent=2))
     commit_all(repo, "chore: pivot")
     monkeypatch.setenv("GITHUB_BASE_REF", "develop")
     with pytest.raises(RefusedError, match=r"the PR targets develop, but CHG-0001's base is evil"):
         gov(repo, base="evil")
+    with pytest.raises(RefusedError, match=r"the PR targets develop, but CHG-0001's base is evil"):
+        approve(repo, "@eve")
 
 
 def test_regulated_a_state_record_without_a_requester_refuses_rather_than_trust_the_changes_feature_json(
@@ -246,6 +317,8 @@ def test_regulated_a_state_record_without_a_requester_refuses_rather_than_trust_
     git(repo, "switch", "-q", change)
     with pytest.raises(RefusedError, match=r"CHG-0001's record on harness-state names no requester"):
         gov(repo, profile="regulated")
+    with pytest.raises(RefusedError, match=r"CHG-0001's record on harness-state names no requester"):
+        approve(repo, "@po")
 
 
 # --- owner decision 15: the profile and enforcement come from the base branch too -------------------------------------
@@ -263,6 +336,9 @@ def test_refuses_a_change_whose_plan_alone_claims_another_profile(planned: Calla
     repo = planned(profile="regulated", requester="@tl")
     with pytest.raises(RefusedError, match=r"plan\.json says profile lite, but develop's config says regulated"):
         gov(repo, profile="lite")
+    edit_plan(repo, lambda p: p.update(profile="lite"), "chore: the plan says lite")
+    with pytest.raises(RefusedError, match=r"plan\.json says profile lite, but develop's config says regulated"):
+        approve(repo, "@tl")
 
 
 def test_refuses_a_change_that_switches_its_own_github_enforcement(planned: Callable[..., Path]) -> None:
@@ -279,12 +355,17 @@ def test_refuses_a_change_that_switches_its_own_github_enforcement(planned: Call
     commit_all(repo, "chore: claims github enforcement")
     with pytest.raises(RefusedError, match=r"changes github\.enforcement from develop"):
         gov(repo)
+    with pytest.raises(RefusedError, match=r"changes github\.enforcement from develop"):
+        approve(repo, "@po")
 
 
 def test_a_plan_without_a_profile_is_not_lite_under_a_regulated_base(planned: Callable[..., Path]) -> None:
     repo = planned(profile="regulated", requester="@tl")
     with pytest.raises(RefusedError, match=r"plan\.json says profile none, but develop's config says regulated"):
         gov(repo, profile=None)
+    edit_plan(repo, lambda p: p.pop("profile", None), "chore: no profile in the plan")
+    with pytest.raises(RefusedError, match=r"plan\.json says profile none, but develop's config says regulated"):
+        approve(repo, "@tl")
 
 
 # --- beyond upstream's cases: what governance cannot read refuses (fails closed) --------------------------------------

@@ -364,10 +364,13 @@ def test_a_human_gate_completes_from_a_listed_approvers_approval_without_a_claim
         refusal(lambda: complete(repo, "N04-spec-freeze", catalogue=CATALOGUE))
     )
     through_spec(repo)
-    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", reviewer={**approval, "id": "@mallory"})
+    at = git(repo, "rev-parse", "HEAD")  # the commit the person reviewed, the gate waiting there (carried DEV-099)
+    put_verdict(
+        repo, "N04-spec-freeze", "spec-freeze-approval", reviewer={**approval, "id": "@mallory"}, reviewedCommit=at
+    )
     err = refusal(lambda: complete(repo, "N04-spec-freeze", catalogue=CATALOGUE))
     assert "@mallory is not an approver of N04-spec-freeze on develop" in str(err)
-    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", reviewer=approval)
+    put_verdict(repo, "N04-spec-freeze", "spec-freeze-approval", reviewer=approval, reviewedCommit=at)
     assert complete(repo, "N04-spec-freeze", catalogue=CATALOGUE)["status"] == "complete"
     assert "executor" not in node(repo, "N04-spec-freeze")
 
