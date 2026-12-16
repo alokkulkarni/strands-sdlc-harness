@@ -21,7 +21,7 @@ from sdlc_state.clarifications import clarified_problems
 from sdlc_state.diff_hash import diff_stale_issue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.freeze import _freeze_record, _unfrozen, is_spec_file, spec_folder, walk
-from sdlc_state.gate_binding import binding_problems
+from sdlc_state.gate_binding import ReferenceIndex, binding_problems, reference_index
 from sdlc_state.gate_record import DEFERRED_RECHECK
 from sdlc_state.git import GitError, git_ok, ref_exists, safe_git
 from sdlc_state.github import GitHub
@@ -156,6 +156,11 @@ def _verdicts(
     names = sorted(f for f in os.listdir(folder) if f.endswith(".json")) if folder.is_dir() else []
     nodes = {n["id"]: n for n in a.plan["nodes"]}
     out: list[str] = []
+    # carried DEV-099: every approval of the change read once; an unreadable history file is reported once here (the
+    # loop below reports the top-level ones), not with every human verdict
+    index = reference_index(a.root, a.change_id)
+    out += [f"{f}: cannot be read (DEV-099)" for f in index.unreadable if f.startswith(f"{vdir}/history/")]
+    refs = ReferenceIndex(nodes=index.nodes)
     for f in names:
         v = read_verdict(a.root, f"{vdir}/{f}")
         if not v:
@@ -173,7 +178,7 @@ def _verdicts(
         if not issues and human_gate and gov and catalogue.is_regulated(gov.profile):
             issues += approval_problems(a.root, github, v, a.plan["branch"], a.plan["baseBranch"])
         if not issues:
-            issues += binding_problems(a, node, v)
+            issues += binding_problems(a, node, v, refs)
         out += [f"{label}: {i}" for i in issues]
         # carried DEV-208 (4): a verdict that is not pass fails its gate while its node runs (a complete node's below)
         if v["verdict"] != "pass" and node and node["status"] != "complete":
