@@ -627,7 +627,7 @@ repository writes them until the runtime's hooks (M06).
 |------|------|--------|
 | 160 | refuses a summary over the schema's limit with its length and the limit, and points the detail to findings | ported: `test_gate_record.py` |
 | 191 | records a tool attestation with change, node, gate, time and a minted squad session it reuses | ported: `test_gate_record.py` |
-| 223 | a passing clarified needs clarifications.md to pass its re-check when it is recorded | not here: the clarified re-check is wired by its own port |
+| 223 | a passing clarified needs clarifications.md to pass its re-check when it is recorded | `test_gate_record.py` |
 | 246 | uses HARNESS_SQUAD_SESSION_ID when it is set | ported: `test_gate_record.py` |
 | 261 | refuses a gate the node does not have, and a recorder whose agent does not produce the gate | ported: `test_gate_record.py` |
 | 282 | a verdict without reviewer.id is told to name it | ported: `test_gate_record.py` |
@@ -637,7 +637,7 @@ repository writes them until the runtime's hooks (M06).
 | 405 | rejects unreadable or schema-invalid input | ported: `test_gate_record.py` |
 | 434–600, 664–835 | freeze, plan complete and plan extend cases | their own ports; here nodes are added to the plan by hand |
 | 602 | a review passes with a fresh reviewer; one whose reviewer is an author, or from another change, is refused | gate record half ported: `test_gate_record.py`; gate verify half later in M04 (PR 5) |
-| 620 | re-checks clarified: every question in clarifications.md answered or waived | not here: wired by its own port |
+| 620 | re-checks clarified: every question in clarifications.md answered or waived | gate verify (PR 5) |
 | 835, 899 | a passing tests-red-first is re-checked at record time | refused naming PR 5 (`test_gate_record.py`); the re-check later in M04 (PR 5) |
 | 936 | tests-red-first is the node agent's own attestation | ported: `test_gate_record.py` |
 | 982 | --human --pr reads the approval from the pull request itself | ported: `test_gate_approvals.py` |
@@ -646,7 +646,7 @@ repository writes them until the runtime's hooks (M06).
 | 1281 | an approver the change adds to its own plan and squad file is not an approver | ported: `test_gate_approvals.py` |
 | 1372 | gate record refuses a review of a commit at which the gate was not yet waiting; one of a later commit counts | ported: `test_gate_approvals.py` |
 | 1393 | a reviewed commit whose plan is not JSON, or a node missing there, does not count | ported: `test_gate_approvals.py` |
-| 1415, 1452 | gate verify, plan complete and freeze refuse an approval that predates its gate or another node cites | later in M04 (PR 5) and freeze's port |
+| 1415, 1452 | gate verify, plan complete and freeze refuse an approval that predates its gate or another node cites | 1415's plan complete half (`test_gate_approvals.py`); freeze's in `test_freeze.py`; the gate verify halves PR 5 |
 | 1475 | one approval, one gate: the same review, run or Jira transition written another way | gate record half ported: `test_gate_approvals.py`; the gate verify half later in M04 (PR 5); the keys in gate-binding.test.ts |
 | 1515 | gate record refuses while a verdict of the change cannot be read | ported: `test_gate_approvals.py` |
 | 1526, 1550, 1575 | gate verify reports an unreadable history verdict once; refuses an approval not in this branch, or whose commit is abbreviated or missing | later in M04 (PR 5) (1526's gate record line ported in 1515's case) |
@@ -688,7 +688,7 @@ repository writes them until the runtime's hooks (M06).
 | gate-integrity 506 | no JSON object; a reviewer kind other than agent or tool; a --file that is a directory or over 1 MiB | the first two ported (`test_gate_record.py`); `--file` with the command (PR 8) |
 | gate-integrity 275 | `--file` | the command (PR 8) |
 | gates-edges 75, 105 | a person's verdict must use --human; an unknown node is invalid usage | ported: `test_gate_record.py` |
-| gates-edges 268 | clarified re-check (first half) | wired by its own port |
+| gates-edges 268 | clarified re-check (first half) | gate verify (PR 5); the record-time check is gates 223's |
 | gates-diffhash 103, 111, 225 | a review's sha256 is the harness's; an attestation carries none; a review it cannot hash is refused | ported: `test_gate_record.py`; 103's gate verify half later in M04 (PR 5) |
 | re-review-3 107 | a reviewedCommit that is not HEAD or behind it is refused (citations) | ported: `test_gate_record.py` |
 
@@ -741,9 +741,10 @@ The gate record halves of 161, 179, 190, 204, 217, 233, 273, 281, 325, 378, 388 
   a three-level plan's gate record is refused naming PR 7.
 - A passing attestation's re-check: tests-red-first (PR 5); characterisation-green and equivalence (M11);
   delivery-valid (M10, any pass). Each refused naming where it comes.
-- The clarified re-check (`clarifiedProblems` at record time): left for the caller to wire with its own port.
+- The clarified re-check at record time is `clarifications.clarified_problems`.
 - `attestationProblems`: not ported here (caller wires it).
-- `gate verify`, `plan complete`'s and `freeze`'s use of the binding and the approvals: PR 5 and their ports.
+- `plan complete` and `freeze` apply the binding (`plan_complete.binding_holds`, `freeze`); `freeze` reads a regulated
+  approval from GitHub (`approval_problems`). `gate verify`'s use of both: PR 5.
 
 ## Departures
 
@@ -834,7 +835,7 @@ files: gate record is ported beside this part. Each test module's docstring list
 | chain 418 | resolves each dependsOn on the provider's branch and records its hash in inputs | M16 (multi-repository changes); until then a dependsOn naming another repository's file is refused (`test_freeze.py`) |
 | chain 434, 473, 501, 538, 639, 656, 671 | the provider repository's reads | M16 |
 | chain 560 | never freezes plan.md, plan/ or conformance.md | freeze half ported (`test_freeze.py`); the chain check PR 5 |
-| regulated 215, 285 (and 232, 271, 296, 1043, 1179, 1312) | the approval read from GitHub in the regulated profile (`approvalProblems`) | open: not placed in the build plan. A regulated freeze is refused until it is (fails closed, `test_freeze.py`) |
+| regulated 215, 285 | a regulated freeze reads the approval from GitHub (`approval_problems`) | the freeze halves (`test_freeze.py`); 215's gate verify half PR 5; 232, 271, 296, 1043, 1179, 1312 are gate record's (`test_gate_approvals.py`) |
 
 ## refreeze-draft.test.ts
 
@@ -876,12 +877,10 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 - Stricter: every check of a re-freeze, the hashes included, runs before the first write (upstream re-walked the spec
   after the copy); a re-freeze whose freeze record cannot be read says "<record> is not a valid freeze record" with a
   draft too (upstream: "the current freeze record cannot be read").
-- The binding rule (carried DEV-099) is `gate_binding.binding_problems`, written here for freeze; gate record, ported
-  beside this part, is to use it too (reconciled when the two parts merge). Jira transitions as approvals are M13's.
-- Not carried yet: a regulated freeze (the approval read from GitHub, `approvalProblems`, open) and a `dependsOn` on
-  another repository's file (M16) are refused; DEV-208 (a node whose outputs changed after its review reads as open
+- The binding rule (carried DEV-099) is `gate_binding.binding_problems`, shared by gate record, freeze and plan
+  complete. Jira transitions as approvals are M13's.
+- Not carried yet: a `dependsOn` on another repository's file (M16) is refused; DEV-208 (a node whose outputs changed after its review reads as open
   again) comes with gate verify in PR 5; the views of a merged change (D-56) with PR 7 and 8; `chain stamp` is not
   placed.
 - A failing pre-commit hook stands in upstream's tests for a failed commit; the plan write runs no hooks, so a held
   index lock fails it here (as in PR 3).
-- `clarified_problems(root, change_id, node_id)` has no caller but its tests until gate record (owner, PR 4 scope).
