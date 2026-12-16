@@ -106,7 +106,23 @@ def _register_version_2(schema: Any) -> None:
             del schema["$defs"][name]
 
 
-DEVIATIONS: list[Callable[[Any], None]] = [_add_smart_profile, _register_version_2]
+def _add_abandonment(schema: Any) -> None:
+    """ADR-0012: an abandoned change's index entry records who, why and when (carried SH-02 §6), an addition that
+    keeps every existing entry valid (REQ-STA-004)."""
+    if schema.get("$id", "").endswith("/feature.schema.json"):
+        schema["properties"]["abandonment"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["by", "reason", "at"],
+            "properties": {
+                "by": {"type": "string"},
+                "reason": {"type": "string", "minLength": 1, "maxLength": 200},
+                "at": {"type": "string", "format": "date-time"},
+            },
+        }
+
+
+DEVIATIONS: list[Callable[[Any], None]] = [_add_smart_profile, _register_version_2, _add_abandonment]
 
 
 def reference_schemas() -> dict[str, dict[str, Any]]:

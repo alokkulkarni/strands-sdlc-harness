@@ -165,3 +165,35 @@ def test_model_agrees_with_the_carried_schema(schema: str) -> None:
         if len(wrong) == 20:
             break
     assert wrong == [], f"{schema}: (source, variant, reference verdict) where the model differs"
+
+
+# ADR-0012 (REQ-STA-004: an addition that keeps existing files valid is an ADR): an abandoned change's index entry
+# records who abandoned it, why and when (carried SH-02 §6)
+ABANDONMENT = {"by": "dev", "reason": "the wrong vehicle for this work", "at": "2026-12-16T10:00:00Z"}
+
+
+def _abandoned(abandonment: Any) -> dict[str, Any]:
+    from sdlc_core.load import read_data
+
+    return {**read_data(DATA / "examples" / "feature.json"), "status": "abandoned", "abandonment": abandonment}
+
+
+def test_an_abandoned_entry_records_who_why_and_when() -> None:
+    assert validate_schema("feature", _abandoned(ABANDONMENT)).ok
+    assert reference_validators()["feature"].is_valid(_abandoned(ABANDONMENT))
+
+
+@pytest.mark.parametrize(
+    "abandonment",
+    [
+        {k: v for k, v in ABANDONMENT.items() if k != "by"},
+        {k: v for k, v in ABANDONMENT.items() if k != "at"},
+        {**ABANDONMENT, "reason": ""},
+        {**ABANDONMENT, "reason": "x" * 201},
+        {**ABANDONMENT, "at": "yesterday"},
+        {**ABANDONMENT, "ref": "https://example.invalid"},
+    ],
+)
+def test_an_abandonment_without_who_why_or_when_or_with_more_is_refused(abandonment: dict[str, str]) -> None:
+    assert not validate_schema("feature", _abandoned(abandonment)).ok
+    assert not reference_validators()["feature"].is_valid(_abandoned(abandonment))

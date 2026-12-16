@@ -19,6 +19,7 @@ sdlc-harness's record.
 | [ADR-0009](ADR-0009-model-aliases-through-gateway.md) | Model aliases through the central gateway | Accepted |
 | [ADR-0010](ADR-0010-harness-defaults-kept-content-as-data.md) | The Strands harness defaults stay on; web content and memory are data | Accepted |
 | [ADR-0011](ADR-0011-lite-regulated-and-smart-profiles.md) | Lite, regulated and smart profiles, as configuration (extends SH-ADR-0011) | Accepted |
+| [ADR-0012](ADR-0012-abandonment-on-the-index-entry.md) | An abandoned change's index entry records who abandoned it, why and when | Proposed (M04) |
 
 ## Carried from sdlc-harness
 

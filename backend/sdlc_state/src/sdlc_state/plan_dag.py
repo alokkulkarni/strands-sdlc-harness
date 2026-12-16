@@ -1,16 +1,17 @@
 """plan validate, next and status, and the active change (REQ-ORC-003, REQ-ORC-004, REQ-SQD-005; carried SDD 02 §2, §3).
 
-Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts`: what the plan alone decides. Each later M04 PR
-brings what its upstream cases add (`plan/port-ledger-m04.md`): a lease that expired makes a node ready again (PR 3);
-a node a verdict or a re-freeze reopened reads as pending (PR 4); a node worktree's change, phase waits and the views of
-a merged change (PR 7). A run's HARNESS_CHANGE_ID comes with runs (M06).
+Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts`: what the plan alone decides, and the lease clock: a
+running node whose claim's lease has ended is ready again. Each later M04 PR brings what its upstream cases add
+(`plan/port-ledger-m04.md`): a node a verdict or a re-freeze reopened reads as pending (PR 4); a node worktree's change,
+phase waits and the views of a merged change (PR 7). A run's HARNESS_CHANGE_ID comes with runs (M06).
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from sdlc_core.plan import validate_plan
 from sdlc_core.schemas import validate_schema
 
 from sdlc_state.catalogue import Catalogue
-from sdlc_state.errors import UsageError
+from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git
 from sdlc_state.governance import Governance, gate_approvers, governance
 from sdlc_state.plan_create import load_config, same_login
@@ -55,6 +56,8 @@ class PlanCheck:
 class PlanNext:
     change_id: str
     nodes: list[str]
+    # each ready node whose claim's lease expired: id, runId, leaseUntil (claim takes it over)
+    lease_expired: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,9 @@ class PlanStatus:
     status: str | None
     spec_freeze: str | None
     counts: dict[str, int]
-    nodes: list[dict[str, str]]
+    nodes: list[dict[str, Any]]
+    # who abandoned the change, when and why, from its index entry (carried SH-02 §6, ADR-0012)
+    abandonment: dict[str, Any] | None = None
 
 
 def _read_json(file: Path) -> Any:
@@ -246,29 +251,109 @@ def phase4_waits(plan: Mapping[str, Any], node: Mapping[str, Any]) -> list[Mappi
     return [n for n in plan["nodes"] if n["phase"] == "4" and n["status"] != "complete"]
 
 
-def next_nodes(plan: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """Nodes whose parents are all complete (REQ-ORC-004); phase 3 to 8 only once the spec is frozen. A parent's passing
-    gates join the rule with verdicts (PR 4 of M04)."""
+def iso(t: datetime) -> str:
+    """A time as plan.json writes one: UTC, milliseconds, `Z` (JavaScript's toISOString, as upstream)."""
+    t = t.astimezone(UTC)
+    return f"{t:%Y-%m-%dT%H:%M:%S}.{t.microsecond // 1000:03d}Z"
+
+
+def instant(text: object) -> datetime | None:
+    """A time read from plan.json; None when it is not one (a lease that cannot be read is no live lease)."""
+    if not isinstance(text, str):
+        return None
+    try:
+        t = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
+
+
+def live_until(node: Mapping[str, Any], now: datetime) -> bool:
+    """The node's claim holds a lease that has not ended at `now`."""
+    until = instant((node.get("claim") or {}).get("leaseUntil"))
+    return until is not None and until > now
+
+
+def lease_expired(node: Mapping[str, Any], now: datetime) -> bool:
+    """A running node whose claim's lease has ended at `now` (nobody renewed it): claim takes it over, so it is ready
+    again. Never a node dispatched to the Copilot cloud agent: it cannot renew its lease, and works on."""
+    claim = node.get("claim")
+    return (
+        node["status"] == "running"
+        and claim is not None
+        and node.get("dispatch") is None
+        and claim.get("executor") != "copilot-cloud"
+        and not live_until(node, now)
+    )
+
+
+def next_nodes(plan: Mapping[str, Any], now: datetime | None = None) -> list[Mapping[str, Any]]:
+    """Nodes whose parents are all complete (REQ-ORC-004); phase 3 to 8 only once the spec is frozen. A running node
+    whose lease has expired at `now` is ready too: claim takes it over. A parent's passing gates join the rule with
+    verdicts (PR 4 of M04)."""
+    at = now or datetime.now(UTC)
     done = {n["id"] for n in plan["nodes"] if n["status"] == "complete"}
     return [
         n
         for n in plan["nodes"]
-        if n["status"] in ("pending", "ready")
+        if (n["status"] in ("pending", "ready") or lease_expired(n, at))
         and all(d in done for d in n.get("dependsOn") or [])
         and not (re.fullmatch(r"[3-8]", n["phase"]) and plan["specFreeze"] is None)
         and not phase4_waits(plan, n)
     ]
 
 
-def plan_next(root: Path | str, change: str | None = None) -> PlanNext:
-    """`plan next`: the active change's ready nodes."""
+def plan_next(root: Path | str, change: str | None = None, now: datetime | None = None) -> PlanNext:
+    """`plan next`: the active change's ready nodes, naming each one whose lease expired with its run. An abandoned
+    change refuses (carried SH-02 §6)."""
     a = active_plan(root, change)
-    return PlanNext(a.change_id, [n["id"] for n in next_nodes(a.plan)])
+    problem = abandoned_problem(a.root, a.change_id, a.plan)
+    if problem:
+        raise RefusedError(problem)
+    at = now or datetime.now(UTC)
+    ready = next_nodes(a.plan, at)
+    expired = [
+        {"id": n["id"], "runId": n["claim"]["runId"], "leaseUntil": n["claim"]["leaseUntil"]}
+        for n in ready
+        if lease_expired(n, at)
+    ]
+    return PlanNext(a.change_id, [n["id"] for n in ready], expired)
 
 
-def plan_status(root: Path | str, change: str | None = None) -> PlanStatus:
-    """`plan status`: the active change's nodes and their count by status."""
+def change_record(root: Path | str, change_id: str) -> tuple[str, dict[str, Any] | None]:
+    """The state branch's name and the change's index entry on it, fetched from origin when there is one; the entry is
+    None when it cannot be read."""
+    state_branch = assert_branch_name(
+        root, mapping(load_config(Path(root)).get("git")).get("stateBranch", "harness-state"), "git.stateBranch"
+    )
+    tip = state_tip(root, state_branch)
+    text = state_file(root, tip, f"features/{change_id}.json") if tip else None
+    try:
+        entry = mapping(parse_json(text)) if text else {}
+    except DataError:
+        entry = {}
+    return state_branch, dict(entry) or None
+
+
+def abandoned_problem(root: Path | str, change_id: str, plan: Mapping[str, Any]) -> str | None:
+    """Why the change may not be written, if it is abandoned (carried SH-02 §6): once its index entry or its plan says
+    so, nothing but `plan abandon`'s own re-run writes it again. An entry it cannot read refuses too (fails closed)."""
+    never = "an abandoned change is never resumed; its work goes in a new change"
+    if plan.get("status") == "abandoned":
+        return f"{change_id} is abandoned (plan.json): {never}"
+    state_branch, entry = change_record(root, change_id)
+    if entry is None:
+        return f"cannot read {change_id}'s record on {state_branch}: a write first checks the change is not abandoned"
+    if entry.get("status") == "abandoned":
+        return f"{change_id} is abandoned (features/{change_id}.json on {state_branch}): {never}"
+    return None
+
+
+def plan_status(root: Path | str, change: str | None = None, now: datetime | None = None) -> PlanStatus:
+    """`plan status`: the active change's nodes and their count by status; a running node whose lease expired says
+    so."""
     a = active_plan(root, change)
+    at = now or datetime.now(UTC)
     counts: dict[str, int] = {}
     for n in a.plan["nodes"]:
         counts[n["status"]] = counts.get(n["status"], 0) + 1
@@ -278,5 +363,24 @@ def plan_status(root: Path | str, change: str | None = None) -> PlanStatus:
         a.plan.get("status"),
         a.plan["specFreeze"],
         counts,
-        [{"id": n["id"], "phase": n["phase"], "status": n["status"]} for n in a.plan["nodes"]],
+        [
+            {
+                "id": n["id"],
+                "phase": n["phase"],
+                "status": n["status"],
+                **({"leaseExpired": True} if lease_expired(n, at) else {}),
+            }
+            for n in a.plan["nodes"]
+        ],
+        _abandonment(a),
     )
+
+
+def _abandonment(a: ActivePlan) -> dict[str, Any] | None:
+    """The abandonment its entry records, for display: an entry it cannot read shows none."""
+    try:
+        _, entry = change_record(a.root, a.change_id)
+    except GitError:
+        return None
+    record = (entry or {}).get("abandonment") if (entry or {}).get("status") == "abandoned" else None
+    return dict(record) if isinstance(record, Mapping) else None

@@ -128,7 +128,7 @@ def _enforcement(config: Mapping[str, Any]) -> Any:
     return "harness-fallback" if value is None else value
 
 
-def governance(root: Path | str, change_id: str, plan: Mapping[str, Any], *, catalogue: Catalogue) -> Governance:
+def governance(root: Path | str, change_id: str, plan: Mapping[str, Any] | None, *, catalogue: Catalogue) -> Governance:
     """The change's governance, read from outside the change (carried D-35, SDD 10 §5). The anchor a change cannot
     choose is its PR's base (CI's GITHUB_BASE_REF). Without one, the anchors are refs the operator controls, so a local
     run is a convenience check, never the enforcement point:
@@ -137,13 +137,14 @@ def governance(root: Path | str, change_id: str, plan: Mapping[str, Any], *, cat
     - the change's `git` settings, profile, enforcement and checks must equal the base branch's, so it cannot rename
       the branches the rest is read from;
     - the squad's gate owners from the integration branch named in the base branch's config.
-    Anything it cannot read refuses; it never falls back to the change."""
+    Anything it cannot read refuses; it never falls back to the change. Without a plan (plan abandon --change, for a
+    change whose branch exists nowhere) only the plan's own agreement is not checked."""
     config = load_config(Path(root))
     own_git = mapping(config.get("git"))
     state_branch = assert_branch_name(root, own_git.get("stateBranch", "harness-state"), "git.stateBranch")
     record = _plan_record(root, state_branch, change_id)
     base = assert_branch_name(root, record.base_branch, f"{state_branch} baseBranch")
-    if plan.get("baseBranch") != base:
+    if plan is not None and plan.get("baseBranch") != base:
         raise RefusedError(
             f"{change_id} was planned on {base} ({state_branch}), not {plan.get('baseBranch')}: plan.json cannot move "
             "its base"
@@ -179,7 +180,7 @@ def governance(root: Path | str, change_id: str, plan: Mapping[str, Any], *, cat
             "to take its settings (or undo this branch's edit)"
         )
     base_profile = base_config.get("profile")
-    if plan.get("profile") != base_profile:
+    if plan is not None and plan.get("profile") != base_profile:
         raise RefusedError(
             f"plan.json says profile {plan.get('profile') or 'none'}, but {base}'s config says {base_profile}: the "
             "plan cannot change its profile (a base that changed its profile needs the change re-planned)"

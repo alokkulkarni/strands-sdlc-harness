@@ -46,7 +46,7 @@ checks the feature record against `sdlc_core`'s feature model before it allocate
 | 136 | plan create refuses an unknown base branch and a template without approvers | ported: `sdlc_state/tests/test_plan_create.py` |
 | 155 | slugs titles to at most 40 characters and never empty | ported: `sdlc_state/tests/test_templates.py` |
 | 163 | prints help with exit 0 and rejects unknown commands and options with exit 2 | later in M04 (PR 8, the `sdlc` command) |
-| 170 | detect copes with broken package.json files and broken links | open: `detect` is not in D-51's command list |
+| 170 | detect copes with broken package.json files and broken links | ported as the module finder library (`test_detect.py`; no `sdlc detect` command, owner 2026-12-16) |
 
 ## review.test.ts
 
@@ -65,7 +65,7 @@ checks the feature record against `sdlc_core`'s feature model before it allocate
 | 171 | --json errors are JSON with ok false and the exit code | later in M04 (PR 8, the `sdlc` command) |
 | 179 | init rejects unknown approver keys and warns on conflicting options | later in M04 (PR 8) |
 | 190 | a successful push is never retried, so no change ID is burnt | ported: `test_state_branch.py` |
-| 200 | detect does not count native android/ios folders of React Native or Flutter | open: `detect` is not in D-51's command list |
+| 200 | detect does not count native android/ios folders of React Native or Flutter | ported as the module finder library (`test_detect.py`) |
 | 212 | the retry after a rejected push is deterministic | ported: `test_state_branch.py` |
 | 230 | dist/index.js runs the CLI when it is the entry module | later in M04 (PR 8, as the `sdlc` entry point) |
 
@@ -248,24 +248,24 @@ PR 2c's cases are in `test_plan_dag.py`. Node states upstream sets with `plan cl
 | 91 | passes on a created plan and reports rule violations with exit 1 | ported (the exit code with `sdlc`, PR 8) |
 | 105 | finds the active change from the branch, or from --change | ported on `plan_status`; its `harness run --change` half later milestone (runs, M06) |
 | 159 | next returns only nodes whose parents are complete | ported |
-| 164 | claim writes a lease and commits; a live lease cannot be taken, a stale one can | later in M04 (PR 3) |
-| 211 | a build node's claim refuses when its diff cannot be computed (a shallow clone) | later in M04 (PR 3) |
-| 227 | claim creates its outputs' directories, inside the repo only | later in M04 (PR 3) |
-| 248 | refuses to claim a node whose parents are not complete | later in M04 (PR 3) |
-| 255 | complete needs a passing verdict for every gate; each failing review counts, then the node blocks | later in M04 (PR 3) |
-| 280 | complete passes with passing verdicts, drops the claim and unlocks the next node | later in M04 (PR 3) |
-| 294 | complete commits the node's outputs with its verdicts, inside the repo only | later in M04 (PR 3) |
-| 311 | a verdict for another change, node or gate does not count | later in M04 (PR 3) |
+| 164 | claim writes a lease and commits; a live lease cannot be taken, a stale one can | ported (`test_plan_claim.py`; the lease on harness-state later milestone: M13, owner 2026-12-15) |
+| 211 | a build node's claim refuses when its diff cannot be computed (a shallow clone) | later milestone: M13 (the footprint and overlaps, owner 2026-12-15) |
+| 227 | claim creates its outputs' directories, inside the repo only | ported (`test_plan_claim.py`) |
+| 248 | refuses to claim a node whose parents are not complete | ported (`test_plan_claim.py`) |
+| 255 | complete needs a passing verdict for every gate; each failing review counts, then the node blocks | ported (`test_plan_complete.py`) |
+| 280 | complete passes with passing verdicts, drops the claim and unlocks the next node | ported (`test_plan_complete.py`) |
+| 294 | complete commits the node's outputs with its verdicts, inside the repo only | ported (`test_plan_complete.py`) |
+| 311 | a verdict for another change, node or gate does not count | ported (`test_plan_complete.py`) |
 | 335 | in a worktree-agent-* branch, HARNESS_CHANGE_ID names the change | later milestone: runs (M06) (owner, 2026-12-15) |
-| 360 | plan extend refuses before the freeze | later in M04 (PR 3) |
-| 367 | extend adds design, test-first, build, verify, release and docs nodes behind the freeze | later in M04 (PR 3) |
-| 434 | extend puts each stack's test and build outputs under the root harness detect finds | later in M04 (PR 3) |
-| 453 | extend ends a change's plan at merge, non-prod deploy and docs: no production node | later in M04 (PR 3) |
-| 471 | regulated extend adds the pr-approval human gate before release | later in M04 (PR 3) |
-| 481 | smoke extends with phases 6 and 7 only | later in M04 (PR 3) |
-| 492 | next never offers a phase 3+ node while specFreeze is null | ported (a phase-3 node written into the plan; `plan extend` in PR 3) |
-| 506 | plan status summarises nodes by status | counts ported (N01 set running in the plan; claim in PR 3); the text line with `sdlc` (PR 8) |
-| 517 | a detached HEAD, a write from another branch, an invalid plan and an approval by PR without --human | detached HEAD and invalid plan ported; the write later in M04 (PR 3); `--pr` without `--human` (PR 4) |
+| 360 | plan extend refuses before the freeze | ported (`test_plan_extend.py`) |
+| 367 | extend adds design, test-first, build, verify, release and docs nodes behind the freeze | ported (`test_plan_extend.py`); its `afterMerge` assertions with three-level branching (PR 7) |
+| 434 | extend puts each stack's test and build outputs under the root harness detect finds | ported (`test_plan_extend.py`) |
+| 453 | extend ends a change's plan at merge, non-prod deploy and docs: no production node | ported (`test_plan_extend.py`) |
+| 471 | regulated extend adds the pr-approval human gate before release | ported (`test_plan_extend.py`) |
+| 481 | smoke extends with phases 6 and 7 only | ported (`test_plan_extend.py`) |
+| 492 | next never offers a phase 3+ node while specFreeze is null | ported (`test_plan_extend.py`, with plan extend) |
+| 506 | plan status summarises nodes by status | counts ported (claim, PR 3); the text line with `sdlc` (PR 8) |
+| 517 | a detached HEAD, a write from another branch, an invalid plan and an approval by PR without --human | detached HEAD and invalid plan ported; the write from another branch ported (`test_plan_claim.py`, `test_plan_extend.py`); `--pr` without `--human` (PR 4) |
 
 Beyond upstream's cases: a build node waits for every phase-4 node (upstream's `phase4Waits`, its DEV-118, had no case
 of its own); a plan.json that is not UTF-8 or not an object is "invalid", and other changes' unreadable plans are
@@ -275,37 +275,37 @@ skipped; outside a repository there is no active change.
 
 | Line | Case | Status |
 |------|------|--------|
-| 68 | laterNodes: mobile stacks get mobile-qa and their coders | later in M04 (PR 3, extend) |
-| 85 | without QA agents, coders depend on design; without design, on the freeze | later in M04 (PR 3) |
-| 112 | stack roots: the repository root, several modules of a stack, no guessed directory | later in M04 (PR 3) |
-| 137 | a root module of each stack: its conventional source and test directories | later in M04 (PR 3) |
-| 155 | rootOutput names an output that is the repository itself | later in M04 (PR 3) |
-| 160 | brownfield continues the numbering after B1–B7 and phases 1–2 | later in M04 (PR 3) |
-| 165 | refuses a plan without a freeze node (docs-only) | later in M04 (PR 3) |
-| 182 | unknown node or change is invalid usage (exit 2) | change half ported (`UsageError`); the node half with claim (PR 3) |
-| 188 | complete refuses a node that is not running | later in M04 (PR 3) |
-| 195 | reports unreadable, schema-invalid and misdirected verdicts | later in M04 (PR 3) |
-| 229 | the same run may renew its own lease | later in M04 (PR 3) |
-| 237 | a claim without --run-id gets a generated one | later in M04 (PR 3) |
+| 68 | laterNodes: mobile stacks get mobile-qa and their coders | ported (`test_plan_extend.py`) |
+| 85 | without QA agents, coders depend on design; without design, on the freeze | ported (`test_plan_extend.py`) |
+| 112 | stack roots: the repository root, several modules of a stack, no guessed directory | ported (`test_plan_extend.py`) |
+| 137 | a root module of each stack: its conventional source and test directories | ported (`test_plan_extend.py`) |
+| 155 | rootOutput names an output that is the repository itself | ported (`test_plan_extend.py`) |
+| 160 | brownfield continues the numbering after B1–B7 and phases 1–2 | ported (`test_plan_extend.py`) |
+| 165 | refuses a plan without a freeze node (docs-only) | ported (`test_plan_extend.py`) |
+| 182 | unknown node or change is invalid usage (exit 2) | ported (`UsageError`; the node half in `test_plan_claim.py`) |
+| 188 | complete refuses a node that is not running | ported (`test_plan_complete.py`) |
+| 195 | reports unreadable, schema-invalid and misdirected verdicts | ported (`test_plan_complete.py`) |
+| 229 | the same run may renew its own lease | ported (`test_plan_claim.py`) |
+| 237 | a claim without --run-id gets a generated one | ported (`test_plan_claim.py`) |
 | 243 | next says so when nothing is ready | ported (no nodes; "nothing ready" with `sdlc`, PR 8) |
 
 ## plan-dag-review.test.ts
 
 | Line | Case | Status |
 |------|------|--------|
-| 74 | refuses claim/complete/extend from another branch, even with --change; read-only works | later in M04 (PR 3) |
-| 86 | commits only the plan and verdicts, never other staged work | later in M04 (PR 3) |
-| 97 | two clones claiming the same node: exactly one wins | later in M04 (PR 3) |
-| 114 | publishes the feature branch on the first plan write | later in M04 (PR 3) |
-| 122 | a missing verdict refuses without spending an attempt | later in M04 (PR 3) |
-| 130 | a failing verdict counts once, is archived, and its findings are shown | later in M04 (PR 3) |
+| 74 | refuses claim/complete/extend from another branch, even with --change; read-only works | ported (claim in `test_plan_claim.py`; the plan write refuses every write from another branch) |
+| 86 | commits only the plan and verdicts, never other staged work | ported (`test_plan_claim.py`) |
+| 97 | two clones claiming the same node: exactly one wins | ported (`test_plan_claim.py`) |
+| 114 | publishes the feature branch on the first plan write | ported (`test_plan_claim.py`) |
+| 122 | a missing verdict refuses without spending an attempt | ported (`test_plan_complete.py`) |
+| 130 | a failing verdict counts once, is archived, and its findings are shown | ported (`test_plan_complete.py`) |
 | 157 | a parent without a passing verdict keeps its child out of next | later in M04 (PR 4, `readiness` with verdicts) |
-| 168 | a claim's lease is 15 minutes | later in M04 (PR 3) |
-| 191 | claim refuses a human-gate node and an executor the node is not pinned to | later in M04 (PR 3) |
-| 212 | extend follows SDD 02 §1 | later in M04 (PR 3) |
+| 168 | a claim's lease is 15 minutes | ported (`test_plan_claim.py`) |
+| 191 | claim refuses a human-gate node and an executor the node is not pinned to | ported (`test_plan_claim.py`) |
+| 212 | extend follows SDD 02 §1 | ported (`test_plan_extend.py`) |
 | 237 | refuses a plan whose changeId does not match its directory, or that is invalid | ported |
-| 247 | a failed commit leaves the plan as it was | later in M04 (PR 3) |
-| 256 | blocked and complete nodes are never offered or claimable | next half ported; claim later in M04 (PR 3) |
+| 247 | a failed commit leaves the plan as it was | ported (`test_plan_claim.py`; a failing `pre-commit` hook cannot fail it here, since the plan write runs no hooks, so a held index lock does) |
+| 256 | blocked and complete nodes are never offered or claimable | ported (next in `test_plan_dag.py`, claim in `test_plan_claim.py`) |
 
 ## Other files' cases of the functions PR 2c ports
 
@@ -313,8 +313,8 @@ skipped; outside a repository there is no active change.
 |-----------|------|--------|
 | feature-jira 324 | passes as created, and rejects an agent outside squad accounts' roster | later milestone: M13 (platform mode, `rosterLineFix`) |
 | feature-jira 799 | plan validate fails a regulated plan whose requester is a Jira account while its approvers are GitHub logins | later in M04 (PR 5, with `requesterGap`) |
-| lease-expired 40 | plan next names it with the run whose lease expired; claim takes it over | later in M04 (PR 3) |
-| lease-expired 130 | nextNodes takes the clock: ready from the moment the lease ends, not before | later in M04 (PR 3) |
+| lease-expired 40 | plan next names it with the run whose lease expired; claim takes it over | ported (`test_plan_claim.py`) |
+| lease-expired 130 | nextNodes takes the clock: ready from the moment the lease ends, not before | ported (`test_plan_claim.py`) |
 | branches 205 | plan validate rejects a three-level writer node without isolation worktree | later in M04 (PR 7) |
 
 ## core plan.test.ts (`packages/core/test/`)
@@ -413,4 +413,201 @@ Departures in PR 2c, for the owner to accept (renamed, stricter or deferred):
   upstream's `baseRef` left to the read that followed it).
 - `plan_create`'s `same_login` and `platform`'s `is_login` are shared, not copied, and the tests' scratch repository
   moved to `tests/scratch.py`.
+
+
+# PR 3: leases, complete, reopen, extend, plan md, abandon
+
+## plan-md.test.ts
+
+| Line | Case | Here |
+| --- | --- | --- |
+| 113 | writes plan.md (index) and one plan/<node-id>.md per build node, with chain metadata | ported (`test_plan_md.py`) |
+| 138 | re-running keeps what coders wrote, adds new nodes' files and removes dropped ones | ported (`test_plan_md.py`) |
+| 153 | a smoke plan has an empty index; authors are required | ported (`test_plan_md.py`) |
+| 165 | refuses an empty Files, Order, Risks or Proof section | ported (`test_plan_md.py`) |
+| 176 | refuses a code commit before the commit that filled the plan file | ported (`test_plan_md.py`) |
+| 192 | refuses unrecorded departures both ways; recorded ones pass to the gates | ported (`test_plan_md.py`) |
+| 218 | other nodes are not held to plan files | ported (`test_plan_md.py`) |
+| 232 | --agent needs --run-id; an invalid agent id is not valid chain metadata | ported (`test_plan_md.py`) |
+| 242 | a build node without a plan file is refused; a plan filled before the claim and a directory under Files pass | ported (`test_plan_md.py`) |
+| 277 | a merge from the base branch is not the node's work; a worktree branch merged back is | ported (`test_plan_md.py`) |
+| 298 | a departure is named exactly, not by a longer path that contains it | ported (`test_plan_md.py`) |
+| 314 | a Departures item names every path in its list (comma and `and`), never one in its reason | ported (`test_plan_md.py`) |
+| 341 | the node's own plan file listed under Files counts as changed when the node changed it | ported (`test_plan_md.py`) |
+| 354 | the node's own plan file listed under Files and not changed after the claim is not refused | ported (`test_plan_md.py`) |
+| 371 | Files takes list items of paths: a glob or a bare line is refused | ported (`test_plan_md.py`) |
+| 382 | reads a plan file with CRLF line endings and a heading with trailing text | ported (`test_plan_md.py`) |
+| 400 | a node that edits another node's plan file is flagged | ported (`test_plan_md.py`) |
+| 420 | plan md refuses before plan extend and without requirements.md or sdd.md; keeps notes that are not node files | ported (`test_plan_md.py`) |
+| 446 | code before the plan in a worktree merged back with --no-ff is refused | ported (`test_plan_md.py`) |
+| 464 | a worktree that merged the base branch does not bring the base's files into the node | ported (`test_plan_md.py`) |
+| 515 | each node is judged on the commits that name it; other nodes' tagged commits are not its work | ported (`test_plan_md.py`) |
+| 535 | an untagged commit still counts for every build node | ported (`test_plan_md.py`) |
+| 552 | a trailer naming no build node of the plan counts as untagged; one naming two nodes counts for both | ported (`test_plan_md.py`) |
+| 631 | reads the line before Claude Code's Co-Authored-By paragraph | ported (`test_plan_md.py`) |
+| 645 | a parallel node's commits merged in after the claim are not this node's | ported (`test_plan_md.py`) |
+| 663 | reads the line inside the body too | ported (`test_plan_md.py`) |
+| 715 | no build node is offered or claimable while a phase 4 node still runs; it is once phase 4 completes | ported (`test_plan_md.py`) |
+| 750 | a plan extended before DEV-118 (a build node on its own QA node only): claim refuses it while another phase 4 node runs, and plan next does not offer it | ported (`test_plan_md.py`) |
+| 788 | DEV-118 at claim time: a live claim's renewal by its own run passes; a build node that is not claimable says not ready | ported (`test_plan_md.py`) |
+| 848 | frozen D-32: a phase 4 node's commit merged after a build node's claim still counts for it, even with a Harness-Node line on the merge | ported (`test_plan_md.py`) |
+| 917 | refuses the claim, writing nothing, until plan md's file is committed; the empty template is enough | ported (`test_plan_md.py`; claim's half: plan claim asks `plan_file_problem`) |
+| 937 | a directory at the plan file's path is no plan file; nodes before phase 5 need none | ported (`test_plan_md.py`; claim's half: plan claim asks `plan_file_problem`) |
+| 955 | a complete build node keeps its own refusal; a node at its plan file's how-to is pointed at a pull too | ported (`test_plan_md.py`; claim's half: plan claim asks `plan_file_problem`) |
+| 971 | refuses to dispatch a build node to copilot-cloud before its plan file is committed, calling no API | not carried: Copilot surfaces are withdrawn (D-01, carried REQ-PLT-002) |
+
+## node-trailer.test.ts
+
+| Line | Case | Here |
+| --- | --- | --- |
+| 6 | reads each line, keeps distinct ids in order, ignores lines that only look alike | ported (`test_plan_md.py`) |
+| 16 | stays linear in the number of distinct ids (critic minor: no quadratic dedupe) | ported (`test_plan_md.py`) |
+| 23 | splits git log -z output into each commit's message | ported (`test_plan_md.py`) |
+
+## lease-length.test.ts
+
+| Line | Case | Here |
+| --- | --- | --- |
+| 27 | claim --lease sets the plan's claim and the harness-state lease; heartbeat --lease renews by it, without it by 15 | ported (`test_plan_claim.py`; the lease on harness-state is M13's, owner 2026-12-15) |
+| 71 | the bound is the repository's plan.leaseMinutes | ported (`test_plan_claim.py`) |
+| 101 | refuses a lease longer than plan.leaseMinutes, or not whole minutes, with a how-to; nothing is claimed | ported (`test_plan_claim.py`) |
+
+## slots.test.ts
+
+| Line | Case | Here |
+| --- | --- | --- |
+| 75 | a third developer node waits while two hold the squad's two developer slots; an expired lease frees one | later milestone: M13 (role slots on harness-state, owner 2026-12-15) |
+| 107 | two executors racing for the last slot: exactly one wins, and the loser re-read the count | later milestone: M13 (role slots) |
+| 128 | a claim whose plan write fails releases its lease | plan half ported (`test_plan_claim.py`: a refused claim writes nothing); releasing the harness-state lease is M13's |
+| 146 | plan heartbeat renews the lease on harness-state and the plan's claim; a lost lease refuses | plan half ported (`test_plan_claim.py`); the harness-state lease is M13's |
+| 172 | a second run's claim of a node whose plan claim looks stale refuses while the first run's lease is live | later milestone: M13 (the harness-state lease decides) |
+| 189 | a blocked node gives its slot back | later milestone: M13 (role slots) |
+
+## plan-reopen.test.ts
+
+| Line | Case | Here |
+| --- | --- | --- |
+| 169 | plan next, claim, status and gate verify agree; its dependants wait; reopening spends no attempt | later in M04 (PR 4: re-freeze reopens phase 3+ nodes, carried DEV-180, DEV-196) |
+| 234 | a node whose verdict is current stays complete, and a re-freeze that changes no file still reopens every phase 3+ node, as gate verify judges it | later in M04 (PR 4: re-freeze reopens phase 3+ nodes, carried DEV-180, DEV-196) |
+| 254 | a complete phase 3+ node is done only while each gate passes under the current freeze: a changes-required review recorded before the claim keeps it open | later in M04 (PR 4: re-freeze reopens phase 3+ nodes, carried DEV-180, DEV-196) |
+| 279 | a dependant running across the re-freeze does not complete while its parent is open again | later in M04 (PR 4: re-freeze reopens phase 3+ nodes, carried DEV-180, DEV-196) |
+| 296 | a reopened node waiting for its reopened parent is refused with the status plan status shows | later in M04 (PR 4: re-freeze reopens phase 3+ nodes, carried DEV-180, DEV-196) |
+| 311 | a stale human gate of phase 3+ is offered again; a new approval makes it done again | later in M04 (PR 4: re-freeze reopens phase 3+ nodes, carried DEV-180, DEV-196) |
+| 351 | keeps its earlier commits; the commits made while it was complete (the re-freeze's among them) are not its own | ported at the library level (`test_plan_md.py`: `build_node_problems`) |
+| 391 | a commit outside its Files after the re-claim is still its own | ported at the library level (`test_plan_md.py`: `build_node_problems`) |
+| 435 | a node that is not ready: no lease, no footprint, no push | plan half ported (`test_plan_claim.py`) |
+| 448 | a ready build node whose role has no free slot: no lease and no plan write; only its footprint is recorded, as the overlap check comes first (a held node takes no slot) | later milestone: M13 (the intent footprint and role slots) |
+| 479 | a human gate, or an executor its pin refuses: nothing written | plan half ported (`test_plan_claim.py`) |
+| 501 | leaves the tests node complete, not reopened, and its review current | later in M04 (PR 4: re-freeze reopens phase 3+ nodes, carried DEV-180, DEV-196) |
+
+## diagram-lint.test.ts
+
+| Line | Case | Here |
+| --- | --- | --- |
+| 111 | passes a clean view with a title block and a legend | ported (`test_diagram_lint.py`) |
+| 115 | finds overlapping shapes, but not a container's children wholly inside it | ported (`test_diagram_lint.py`) |
+| 147 | finds a label that overflows its shape; wrapping, outside labels and the default font size count | ported (`test_diagram_lint.py`) |
+| 194 | finds an edge without both ends, and one routed through another shape | ported (`test_diagram_lint.py`) |
+| 219 | finds an orthogonal edge with a diagonal leg; waypoints or exit and entry points fix it | ported (`test_diagram_lint.py`) |
+| 236 | counts at most 25 shapes besides the title block, the legend and their children | ported (`test_diagram_lint.py`) |
+| 252 | needs a title block with a version or change ID and a date, and a legend, on every page | ported (`test_diagram_lint.py`) |
+| 271 | refuses a compressed page and malformed XML, and reads a bare mxGraphModel | ported (`test_diagram_lint.py`) |
+| 293 | reads XML in one pass: the work grows linearly with the file (growth test) | ported (`test_diagram_lint.py`) |
+| 315 | a large view is reported as too many shapes without the pairwise checks: linear work (growth test) | ported (`test_diagram_lint.py`) |
+| 344 | stays linear for a large legend, many title blocks and a label full of angle brackets (growth tests) | ported (`test_diagram_lint.py`) |
+| 394 | reports hostile labels as findings, not crashes | ported (`test_diagram_lint.py`) |
+| 409 | reports a deeply nested file as a finding, not a crash | ported (`test_diagram_lint.py`) |
+| 414 | tests a segment against a box's open interior | ported (`test_diagram_lint.py`) |
+| 428 | passes a clean file, and refuses with every finding in a directory | later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
+| 478 | lints the uncommitted and committed .drawio under the node's outputs, then completes once they pass | ported (`test_solution_arch.py`: the lint's half and plan complete's) |
+| 531 | a failed review counts its attempt and is archived even while the lint refuses; the lint never loses one | ported (`test_solution_arch.py`: the lint's half and plan complete's) |
+| 630 | two attributes with no whitespace between them, as in the owner's diagram (line 22) | ported (`test_diagram_lint.py`) |
+| 662 | a duplicate attribute, an unquoted value, a stray < or & in a value, an unknown entity | ported (`test_diagram_lint.py`) |
+| 681 | the CLI's lint fails the owner's malformed line | later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
+| 702 | stays linear for one tag with very many attributes and a value full of entities (growth test) | ported (`test_diagram_lint.py`) |
+
+## Other files' cases of the functions PR 3 ports
+
+| Case | What | Here |
+| --- | --- | --- |
+| gates 191, 246 | a tool attestation's minted squad session, reused; HARNESS_SQUAD_SESSION_ID when set | squad-session halves ported (`test_sessions.py`); gate record's halves later in M04 (PR 4) |
+| gates 374 | --ref must be a GitHub PR review or an Actions run | rule half ported (`test_verdicts.py`); gate record's refusal later in M04 (PR 4) |
+| gates 469 | the freeze human gate completes from its approval, without a claim | complete's half ported (`test_plan_complete.py`); the approval's record later in M04 (PR 4) |
+| gates 664, 697, 748, 771 | complete refuses outputs changed after the review; glob outputs; the plan's own files; a verdict whose commit is not in the branch | ported (`test_plan_complete.py`) |
+| gates 936, 970, 1230, 1281 | tests-red-first is the node agent's own; phase 0–2 reviews never stale; human verdicts need a listed approver and a reference; an approver the change adds is none | rule halves ported (`test_verdicts.py`); gate record's halves later in M04 (PR 4) |
+| gates-review 131, 164, 181, 212, 229, 242, 324 | the verdict rules | rule halves ported (`test_verdicts.py`; 181's complete half in `test_plan_complete.py`); gate record's and gate verify's halves later in M04 (PR 4, PR 5) |
+| gates-review 503 | the squad session cache is one squad's; a malformed HARNESS_SQUAD_SESSION_ID is refused | squad-session half ported (`test_sessions.py`) |
+| gates-edges 69 | ULIDs in Crockford base32, time first | ported (`test_sessions.py`) |
+| gate-integrity 394, 438 | plan reopen archives verdicts as superseded, keeps attempts; refuses a node that is not complete, a human gate, a frozen phase 0–2 node; needs a reason | ported (`test_plan_reopen.py`); 438's person-only half is `sdlc plan reopen`'s (PR 8) |
+| run-integrity 498 | complete refuses the run whose expired lease another run reclaimed | plan half ported (`test_plan_complete.py`); the harness-state lease is M13's |
+| regulated 335 | the requester rule holds for any profile not known to allow it | ported (`test_verdicts.py`) |
+| run 764 | release clears a crashed run's claim only for that run; another run claims after | plan half ported (`test_plan_claim.py`); the harness-state lease is M13's |
+
+## plan abandon (carried SH-02 §6, sdlc-harness D-58)
+
+sdlc-harness `21adf8c` has no code or cases for it: `test_plan_abandon.py`'s cases are new, from the carried design
+(D-52), and `abandonment {by, reason, at}` on the feature record is ADR-0012's.
+
+Departures in PR 3, for the owner to accept (renamed, stricter or deferred):
+
+- The lease is the plan's claim alone; the lease on harness-state and the squad's role slots come with squads in M13.
+  Claim, heartbeat and release are library functions (D-51 lists no command for them). Claim's other checks come with
+  their milestones: intents, overlaps and budget M13; Host mode and the delivery node M10; a node's repository M16
+  (owner, 2026-12-15).
+- Complete carries the verdict rules, coverage, the conformance register (REQ-GOV-009), the drawio lint and the
+  outputs check (D-44). Not carried yet: Jira approval references (M13; `approval_ref` takes GitHub's only, and its
+  how-to drops the Jira clause), the brownfield and migration locks (M11), the attestation binding (PR 4),
+  tests-red-first's red commit (PR 5), awaiting-merge (PR 7), recipe nodes (M11).
+- Stricter (fails closed): an unreadable freeze record makes a phase 3+ verdict stale; a review whose commit is not in
+  the branch fails; an agent's passing review with no `reviewedCommit` refuses (upstream skipped the check); a plan that
+  is invalid after a write's change is restored and the write refused.
+- plan-dag-review 247: upstream fails the commit with a pre-commit hook; the plan write runs no hooks here (PR 1), so a
+  held index lock fails it.
+- plan md and the conformance build refuse to write or remove through a symbolic link on any path component under
+  the repository (not upstream); plan abandon's write is the plan write's, which refuses one too. A write first checks the change is not abandoned, and an index entry
+  that cannot be read refuses it.
+- plan md writes its YAML frontmatter with ruamel-yaml, sdlc-core's pin, now a dependency of sdlc-state.
+- plan abandon without an origin remote checks this checkout only. Not carried yet: the person-only check (the command,
+  PR 8), intents and overlap holds (M13), a multi-repository change's other repositories (M16), phase and node
+  branches (PR 7), gate verify failing an abandoned change (PR 5).
+- Messages: `harness X` reads `sdlc X` for D-51's commands; other commands' hints are dropped and the text kept;
+  upstream decisions read "carried DEV-nnn".
+- The conformance register: `calling_run` reads the hooks' record of the validator's run as upstream does; nothing
+  writes that record until the runtime does (M06), so until then only a person's `author` builds a register outside
+  the tests. Rows go through `sdlc_core`'s JSON loader (duplicate keys, NaN and unsafe integers refused), a rows file
+  must be UTF-8 and an unreadable requirements.md is a problem, not a crash.
+- The export check is the read-only half of `harness docs diagram export --check`; "not exported by harness docs
+  diagram export" reads "no export recorded in its folder's diagram-exports.json". A source, export or manifest that
+  is a symbolic link, a FIFO or a device is a stale reason, never read (not upstream); so is one reached through a
+  symbolic link in any folder under the root (git lists a diagram under a folder that became a link as removed: it is
+  judged, never skipped). The outputs check has three of upstream's four parts: `gitignoreProblems` comes with
+  `sdlc init` (PR 8).
+- Reads and writes of state files (the plan write, complete's and reopen's verdict archive, the session cache, the
+  register's and the evidence's reads, verdicts, plan files and upstream hashes) refuse a committed symbolic link in
+  any folder under the root, and read a regular file of bounded size (`sdlc_state.repo_files`; stricter than
+  upstream, which follows links).
+- Extend: detect is a library (no `sdlc detect`), `roots` replaces `--root` and `replan` `--replan`. Node descriptions
+  drop the commands they named (`harness delivery verify`, `harness upgrade recipe`, `harness characterise diff`).
+  Stricter: the finder's modules are held to a given root's form, a delivery path under `.claude/` is sdlc init's, and
+  a build marker is read only when it is a regular file of at most 1 MiB. Multi-repository extend is platform mode
+  and goes to M13 with it (owner, 2026-12-16).
+
+## PR 3's other upstream files
+
+Files whose extend, register, lint or outputs cases PR 3 ports, each in its test module (that module's docstring names
+every case left out and why).
+
+| File | Ported | Not here |
+| --- | --- | --- |
+| greenfield-roots, greenfield-stacks, root-files, root-files-defs, delivery-extend, delivery-line, delivery-node | every extend case (`test_plan_extend.py`), `--replan` and carried DEV-155 included; root-files 668 `outputPathspecs` (`test_plan_extend.py`) | `harness init --stacks` (PR 8); the build-stamp doctor cases (no built CLI); the gitignore cases (PR 8); delivery-extend 363, delivery-node 173's `isBuild` half and 594 (delivery verify, M10); delivery-node 361, 368 (PR 7) |
+| delivery-defs | 173, 194, 211 (`test_plan_extend.py`) | the definitions content delivery verify checks |
+| plan-extend-repos | 238 `covers` (`test_plan_extend.py`); 451 `literalDir`, 464 `outputPathspecs` (`test_plan_claim.py`) | the rest: platform mode, M13 (owner, 2026-12-16) |
+| equivalence, upgrade, init-plugins | equivalence 217, 244, upgrade 189, 200, init-plugins 469 as `later_nodes` cases (`test_plan_extend.py`) | equivalence 256 on, upgrade 235 on: plan next's lock, characterise and the recipe (M11) |
+| detect | 44, 91, 104, 126, and 32's and 85's module halves (`test_detect.py`) | the printed tables (no `sdlc detect` command) |
+| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383–557, 633, 646, 659, 744, 770, 1641 and halves of 323, 569, 1098, 1804 (PR 5, PR 8); the evidence pack, 809–949 (PR 5); 334's chain (PR 5); 1410, 1421 (trace build, PR 5; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
+| conformance-cases | 17, 28 (`test_conformance.py`) | — |
+| trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | trace build, evidence build and evidence attach (PR 5) |
+| solution-arch | 490, 513's plan complete half (`test_solution_arch.py`) | 513's gate verify half (PR 5); the freeze, render and chain cases with their commands |
+| run-integrity | 110, 137, 156, 184, 215, 243, 272, 323, 329, 336, 377, 535, 564, 586, 636, 656 (`test_node_outputs.py`); 498, 680's plan halves (`test_plan_complete.py`) | gate record's authors, 401–473, 608, 617 (PR 4) |
+| diagram | the `--check` halves: 198, 291, 442, 535, 558, 589, 639, 1237, 1297 (`test_diagram_export.py`) | the export itself with 708 `contentBounds` (its frame), `--adopt` and settings options: later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
 
