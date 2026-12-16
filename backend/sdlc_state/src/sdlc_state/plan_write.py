@@ -1,4 +1,5 @@
-"""The plan write (carried SDD 02 §3): how claim, heartbeat, release, complete, reopen and extend change plan.json.
+"""The plan write (carried SDD 02 §3; REQ-ORC-003, REQ-STA-001): how claim, heartbeat, release, complete, reopen and
+extend change plan.json.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`writePlan`, `writeLocked`). A write happens only on
 the change's own branch, never a protected one: fetch and fast-forward to origin, reload the plan, change it, check it,

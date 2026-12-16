@@ -1,4 +1,5 @@
-"""The squad session (carried D-27; carried SDD 02 §5, "Identity and separation of duties"): `SQS-<squad>-<ULID>`.
+"""The squad session (carried D-27; carried SDD 02 §5, "Identity and separation of duties"; REQ-GOV-006):
+`SQS-<squad>-<ULID>`.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` (`ulid`, `squadSession`) and `worktree.ts`
 (`linkedMain`, `sessionsRoot`). A run exports its session as HARNESS_SQUAD_SESSION_ID; without one, the first call
