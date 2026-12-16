@@ -17,7 +17,9 @@ Beyond upstream: the checks that come in a later PR or milestone fail where upst
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,7 @@ from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from test_freeze import CHG, SPEC, approve, commit, frz, head, review, through_spec
 from test_plan_claim import CATALOGUE, edit, plan
 from test_plan_complete import put_verdict
+from test_readiness import verdict
 
 PLAN = f"{CHG}/plan.json"
 REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
@@ -506,3 +509,59 @@ def test_a_migrations_complete_cutover_fails_its_parallel_run_check_until_m11(ch
     assert expected not in verify(repo, gate="equivalence")  # not a migration
     edit(repo, lambda p: p.update(mode="migration"))
     assert expected in verify(repo, gate="equivalence")
+
+
+ARCH = f"{SPEC}/design/architecture"
+
+
+def designed(change: Callable[..., Path], source: str, manifest: dict[str, Any]) -> Path:
+    """A complete phase 3 drawio-architect node whose diagram and exports were committed by an older harness, reviewed
+    (gate-integrity's set-up: the node is marked complete by hand, as the older harness's plan complete did)."""
+    repo = frozen(change)
+    add(repo, "N05-design", "drawio-architect", "3", ["critic-verdict"], outputs=[f"{ARCH}/"])
+    put(repo, f"{ARCH}/c.drawio", source)
+    put(repo, f"{ARCH}/png/c.png", "png")
+    put(repo, f"{ARCH}/pdf/c.pdf", "pdf")
+    put(repo, f"{ARCH}/diagram-exports.json", json.dumps(manifest))
+    commit(repo, "docs(design): exports by an older harness\n\nHarness-Node: N05-design")
+    verdict(repo, "N05-design", "c-d", "drawio-architect")
+    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == "N05-design").update(status="complete"))
+    return repo
+
+
+def sha256_of(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+# gate-integrity.test.ts:571
+def test_a_complete_nodes_exports_without_recorded_settings_fail_under_its_gate(change: Callable[..., Path]) -> None:
+    source = "<mxfile>c</mxfile>\n"
+    repo = designed(change, source, {"exports": {"c.drawio": sha256_of(source)}})
+    for failures in (verify(repo), verify(repo, gate="critic-verdict")):
+        stale = [f for f in failures if f.startswith("N05-design: stale diagram exports")]
+        assert len(stale) == 1 and f"{ARCH}/c.drawio: exported without recorded settings" in stale[0], failures
+    assert not [f for f in verify(repo, gate="validator") if "stale diagram exports" in f]
+
+
+# gate-integrity.test.ts:620
+def test_a_complete_nodes_diagram_that_is_not_well_formed_names_the_node_the_file_the_line_and_the_way_back(
+    change: Callable[..., Path],
+) -> None:
+    source = (
+        '<mxfile><diagram><mxGraphModel><root><mxCell id="0"/>\n<mxCell id="1"parent="0"/></root></mxGraphModel>'
+        "</diagram></mxfile>\n"
+    )
+    settings = {"border": 20, "scale": 2, "pdf": "crop"}
+    repo = designed(
+        change,
+        source,
+        {"settings": settings, "exports": {"c.drawio": sha256_of(source)}, "exportedWith": {"c.drawio": settings}},
+    )
+    stale = [f for f in verify(repo, gate="critic-verdict") if f.startswith("N05-design: stale diagram exports")]
+    assert len(stale) == 1, stale
+    assert re.search(
+        rf"{re.escape(ARCH)}/c\.drawio: not well-formed XML at line 2, column \d+: attributes id and parent are not "
+        r"separated by whitespace: correct it there \(or save it again in draw\.io and check the diagram is whole\), "
+        r"export it again, and when its node is complete record its review again",
+        stale[0],
+    ), stale[0]
