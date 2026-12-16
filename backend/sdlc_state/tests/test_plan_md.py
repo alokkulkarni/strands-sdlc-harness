@@ -518,6 +518,25 @@ def test_a_node_that_edits_another_nodes_plan_file_is_flagged(extended: Callable
     assert f"{SPEC}/plan/{JAVA}.md changed but is not under Files or Departures" in problems(repo, node_id)
 
 
+# not upstream: the repository's content is data (CLAUDE.md 19), so a committed link never sends plan md's writes, or
+# its removal of a dropped node's file, outside the repository
+@pytest.mark.parametrize("link", [f"{SPEC}/plan", f"{SPEC}/plan.md", f"{SPEC}/plan/{REACT}.md"])
+def test_plan_md_refuses_to_write_or_remove_through_a_symbolic_link(
+    extended: Callable[..., Path], tmp_path: Path, link: str
+) -> None:
+    repo = extended()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    keep = outside / "N99-dropped.md"
+    keep.write_text("---\nstage: plan-node\n---\n", encoding="utf-8")
+    target = outside if link.endswith("/plan") else outside / "target.md"
+    (repo / link).parent.mkdir(parents=True, exist_ok=True)
+    (repo / link).symlink_to(target)
+    with pytest.raises(RefusedError, match="is a symbolic link; plan md writes only regular files in the repository"):
+        md(repo)
+    assert sorted(p.name for p in outside.iterdir()) == ["N99-dropped.md"]
+
+
 # plan-md.test.ts 420
 def test_plan_md_refuses_before_plan_extend_and_without_requirements_or_sdd_keeps_notes_that_are_not_node_files(
     planned: Callable[[], Path], extended: Callable[..., Path]
