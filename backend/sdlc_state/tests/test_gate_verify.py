@@ -5,7 +5,8 @@ function here; the `sdlc gate verify` command (its ok line, `--json` and exit co
 8, so a case asserts the failures the function returns. The cases:
 
 - `gates.test.ts` 478, 498, 620, 1230, 1258, 1308;
-- `gates-review.test.ts` 379, 400, 422, 443 and `gates-rereview.test.ts` 106 (the clarified re-check through gate
+- `gates-review.test.ts` 164, 181, 212, 229 (the verdict rules through gate verify; `test_verdicts.py` has the rules),
+  379, 400, 422, 443 and `gates-rereview.test.ts` 106 (the clarified re-check through gate
   verify; `test_clarifications.py` has the reader's halves);
 - `gates-edges.test.ts` 149, 216, 268, 290;
 - `gate-integrity.test.ts` 186 (the failure; its ✗ line is the command's);
@@ -32,7 +33,7 @@ from sdlc_state.gate_verify import gate_verify
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from test_freeze import CHG, SPEC, approve, commit, frz, head, review, through_spec
 from test_plan_claim import CATALOGUE, edit, plan
-from test_plan_complete import put_verdict
+from test_plan_complete import AUTHOR, put_verdict
 from test_readiness import verdict
 
 PLAN = f"{CHG}/plan.json"
@@ -372,6 +373,59 @@ def test_verify_re_checks_a_hand_written_clarified_recorded_as_a_review(change: 
     found = verify(repo, gate="clarified")
     assert any("is an attestation" in f for f in found), found
     assert "N01-clarify.clarified: clarifications.md is missing" in found
+
+
+# gates-review.test.ts:164
+def test_verify_rejects_a_hand_written_tool_verdict_that_is_really_a_review(change: Callable[..., Path]) -> None:
+    repo = change()
+    put_verdict(repo, "N02-requirements", "critic-verdict", reviewer={"kind": "tool", "id": "critic"})
+    found = verify(repo)
+    assert any(f.startswith("N02-requirements.critic-verdict: critic-verdict is always a review") for f in found), found
+
+
+# gates-review.test.ts:181 (gate verify's half)
+def test_verify_rejects_an_agent_verdict_on_the_freeze_node(change: Callable[..., Path]) -> None:
+    repo = drafted(change)
+    through_spec(repo)
+    session = {**AUTHOR, "agent": "critic", "agentRunId": "x"}
+    put_verdict(
+        repo,
+        "N04-spec-freeze",
+        "spec-freeze-approval",
+        reviewer={"kind": "agent", "id": "critic", "session": session, "modelAlias": "harness/critic"},
+        authors=[AUTHOR],
+    )
+    found = verify(repo)
+    assert any(re.match(r"N04-spec-freeze\.spec-freeze-approval: .*needs a person's approval", f) for f in found), found
+
+
+# gates-review.test.ts:212
+def test_verify_trusts_no_session_a_reviewer_wrote(change: Callable[..., Path]) -> None:
+    repo = change()
+    session = {**AUTHOR, "agent": "nobody", "changeId": "CHG-0009", "agentRunId": "z"}
+    put_verdict(
+        repo,
+        "N02-requirements",
+        "critic-verdict",
+        reviewer={"kind": "agent", "id": "critic", "modelAlias": "harness/critic", "session": session},
+        authors=[AUTHOR],
+    )
+    found = " | ".join(verify(repo))
+    assert "session belongs to nobody, not critic" in found
+    assert "session is from CHG-0009" in found
+
+
+# gates-review.test.ts:229
+def test_verify_does_not_count_a_verdict_copied_to_another_nodes_file(change: Callable[..., Path]) -> None:
+    repo = change()
+    review(repo, "N02-requirements", "requirements-analyst")
+    put(
+        repo,
+        f"{CHG}/verdicts/N03-spec.critic-verdict.json",
+        read(repo, f"{CHG}/verdicts/N02-requirements.critic-verdict.json"),
+    )
+    found = " | ".join(verify(repo))
+    assert "N03-spec.critic-verdict.json holds a verdict for N02-requirements.critic-verdict" in found
 
 
 # regulated.test.ts:563
