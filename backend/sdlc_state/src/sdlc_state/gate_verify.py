@@ -29,7 +29,7 @@ from sdlc_state.github import GitHub
 from sdlc_state.governance import Governance, governance
 from sdlc_state.node_outputs import export_problems, touches_diagrams
 from sdlc_state.plan_create import load_config
-from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
+from sdlc_state.plan_dag import CHANGES, ActivePlan, abandoned_problem, active_plan, change_record
 from sdlc_state.readiness import output_stale_issue
 from sdlc_state.refreeze_draft import draft_root, file_sha256, next_supersede
 from sdlc_state.repo_files import NotRegularError, read_regular
@@ -63,6 +63,11 @@ def gate_verify(
 
     if plan.get("branching") != "three-level" and plan["branch"].startswith(POST_MERGE_PREFIX):
         return ["post-merge: a merged change's post-merge plan is verified from M04 PR 7 (D-52)"]
+    # carried SH-02 §6: an abandoned change fails, so its change PR's required check fails (a record it cannot read is
+    # governance's failure below)
+    entry = change_record(a.root, a.change_id)[1] or {}
+    if plan.get("status") == "abandoned" or entry.get("status") == "abandoned":
+        return [str(abandoned_problem(a.root, a.change_id, plan))]
     failures = _spec_integrity(a) if want("spec-integrity") else []
     gov: Governance | None = None
     try:
