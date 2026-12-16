@@ -410,6 +410,17 @@ def test_a_linked_verdict_folder_cannot_be_read(tmp_path: Path) -> None:
         approve(repo)
 
 
+# not upstream's (CLAUDE.md rule 21): a history that is there but cannot be listed is not read as empty
+def test_a_verdict_history_that_is_not_a_folder_cannot_be_read(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    put(repo, f"{CHG}/verdicts/history", "not a folder\n")
+    with pytest.raises(
+        RefusedError, match=r"verdicts/history cannot be read: one approval, one gate cannot be checked"
+    ):
+        approve(repo)
+
+
 # --- gates-rereview.test.ts, gates-review.test.ts, plan-dag.test.ts ------------------------------------------------
 
 
