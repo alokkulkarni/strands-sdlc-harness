@@ -556,6 +556,10 @@ def test_security_and_validator_attestations_need_their_attached_reports(change:
     failures = verify(repo)
     assert "N05-security.security: its scan reports are checked from M04 PR 5b (D-52)" in failures
     assert "N06-validate.validator: traceability.json is not attached" in failures
+    # beyond upstream (critic review, PR 5a): a link is not an attached file
+    (repo / CHG / "traceability.json").symlink_to(repo / f"{SPEC}/sdd.md")
+    assert "N06-validate.validator: traceability.json is not attached" in verify(repo)
+    (repo / CHG / "traceability.json").unlink()
     put(repo, f"{CHG}/traceability.json", "{}\n")
     assert not [f for f in verify(repo) if f.startswith("N06-validate.")]
 
@@ -718,3 +722,20 @@ def test_a_complete_nodes_diagram_that_is_not_well_formed_names_the_node_the_fil
         r"export it again, and when its node is complete record its review again",
         stale[0],
     ), stale[0]
+
+
+# gate-integrity.test.ts:473 (the function's half; the command's exit code 2 is PR 8's)
+def test_a_gate_name_that_is_no_gate_and_no_check_is_refused_listing_them(change: Callable[..., Path]) -> None:
+    from sdlc_state.errors import UsageError
+    from sdlc_state.gate_verify import pending_gate_notes
+
+    repo = frozen(change)
+    for g in ("validator-verdict", "critic", "evidence"):
+        refused = f"^gate {g} is no gate: one of "
+        with pytest.raises(UsageError, match=refused) as err:
+            verify(repo, gate=g)
+        for name in ("critic-verdict", "validator", "spec-integrity", "chain", "recipe"):
+            assert name in str(err.value)
+        with pytest.raises(UsageError, match=refused):
+            pending_gate_notes(repo, None, g, catalogue=CATALOGUE)
+    assert verify(repo, gate="chain") == []

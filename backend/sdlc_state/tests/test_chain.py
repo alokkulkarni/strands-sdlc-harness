@@ -282,6 +282,21 @@ def test_an_upstream_through_a_symlinked_folder_is_outside_and_a_dotted_name_is_
     assert f"{SPEC}/plan.md names ..notes/x.md at 000000000000, which is missing" in problems
 
 
+# beyond upstream (critic review, PR 5a): a folder link inside the repository is not followed either
+def test_an_upstream_through_a_folder_link_inside_the_repository_is_not_read(repo: Path) -> None:
+    (repo / "docs" / "inside").symlink_to(repo / "docs" / "specs")
+    put(
+        repo,
+        f"{SPEC}/plan.md",
+        f"---\nupstream:\n  - {{ path: docs/inside/{CHANGE}/requirements.md, sha256: {ZEROS} }}\n---\n\n# Plan\n",
+    )
+    commit(repo, "docs: an upstream through a folder link inside the repository")
+    problems = stale_upstreams(repo, CHANGE)
+    assert f"{SPEC}/plan.md names docs/inside/{CHANGE}/requirements.md, which is reached through a symbolic link" in (
+        problems
+    ), problems
+
+
 # chain.test.ts:321
 def test_names_an_upstream_that_is_gone(repo: Path) -> None:
     stamp(repo, f"{SPEC}/sdd.md")
