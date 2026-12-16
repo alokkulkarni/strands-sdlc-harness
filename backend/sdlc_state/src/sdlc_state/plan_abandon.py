@@ -17,13 +17,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any
 
 from sdlc_core.load import DataError, parse_json
 
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git, has_remote
+from sdlc_state.github import GitHub, PullRequest
 from sdlc_state.governance import governance
 from sdlc_state.plan_create import same_login
 from sdlc_state.plan_dag import ActivePlan, active_plan, change_record, instant, iso, live_until
@@ -37,32 +38,6 @@ ABANDON_REASON_MAX = 200
 MERGED_WORK = ("merged", "ready-for-release", "released", "merging")
 # the entry's links that name a pull request of the change
 PR_LINKS = ("merged-pr", "auto-merge")
-
-
-@dataclass(frozen=True)
-class PullRequest:
-    number: int
-    head: str
-    base: str
-    state: Literal["open", "closed", "merged"]
-    auto_merge: bool
-
-
-class GitHub(Protocol):
-    """GitHub as the person's own `gh` login reads it (D-50). Each call raises when GitHub cannot be read."""
-
-    def login(self) -> str:
-        """The authenticated user's login (`gh api user`)."""
-        ...
-
-    def pull_requests(self, root: Path) -> Sequence[PullRequest]:
-        """Every pull request of the repository's GitHub remote, in every state; none for a repository without one. A
-        listing cut short raises."""
-        ...
-
-    def pull_request(self, root: Path, ref: str) -> PullRequest:
-        """The pull request a link of the entry names (its URL or number)."""
-        ...
 
 
 @dataclass(frozen=True)

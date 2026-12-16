@@ -7,9 +7,14 @@ arrives as a string, as upstream's stdin. The harness fills the change, node, ga
 alias, the squad session and the commit the verdict covers, takes a review's run, squad session and authors from the
 agent-session hook's records (`review_sessions`), then applies the verdict rules (`verdict_issues`) before writing.
 
+A person's approval (`human`) cites a GitHub review or Actions run (`ref`), or is read from a pull request's reviews
+(`pr`, `approvals.pr_approval`); in the regulated profile GitHub confirms it (`approvals.approval_problems`), and it is
+bound to its gate node (`gate_binding.binding_problems`, DEV-099). GitHub is reached through `github.GitHub` (D-50).
+
 Refused, not ported, each until its re-check comes (a passing attestation is re-checked before it is written):
 tests-red-first (PR 5), characterisation-green and equivalence (M11), delivery-valid (M10). Three-level plans (their
-node and phase PRs: `writerHead`, `gateCuts`, `gatePr`, `approvalChange`) are refused until PR 7.
+node and phase PRs: `writerHead`, `gateCuts`, `gatePr`, `approvalChange`) are refused until PR 7. A Jira approval
+(`jiraApproval`) is refused until Jira comes (M13). The clarified re-check is wired by its own port.
 """
 
 from __future__ import annotations
@@ -22,17 +27,20 @@ from typing import Any
 from sdlc_core.load import DataError, parse_json
 from sdlc_core.schemas import validate_schema
 
+from sdlc_state.approvals import approval_problems, pr_approval
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.diff_hash import review_diff_hash
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.gate_binding import JIRA, binding_problems
 from sdlc_state.git import GitError, git, git_ok
+from sdlc_state.github import GitHub
 from sdlc_state.governance import governance
-from sdlc_state.plan_dag import CHANGES, active_plan, iso
+from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan, iso
 from sdlc_state.repo_files import no_link
 from sdlc_state.review_sessions import AGENT_ID, EARLIER_SHOWN, Session, calling_run, review_sessions
-from sdlc_state.sessions import squad_session, ulid
+from sdlc_state.sessions import Call, squad_session, ulid
 from sdlc_state.verdict_shape import WRITTEN, input_problems, summary_limit, verdict_shape
-from sdlc_state.verdicts import freeze_hash, is_attestation_gate, verdict_issues
+from sdlc_state.verdicts import APPROVAL_REF_HELP, approval_ref, freeze_hash, is_attestation_gate, verdict_issues
 
 PLACEHOLDER_SQS = "SQS-default-00000000000000000000000000"
 # a passing attestation of these gates is re-checked before it is written; until that check is ported it is refused
@@ -49,8 +57,12 @@ _AUTHORS = "authors must be a list of agent sessions ({squadSessionId, changeId,
 class RecordOptions:
     node: str
     gate: str
-    # the verdict JSON, as upstream reads it from stdin
+    # the verdict JSON, as upstream reads it from stdin (not read with --pr)
     input: str = ""
+    # a person's approval (--human), citing `ref` (--ref) or read from pull request `pr`'s reviews (--pr)
+    human: bool = False
+    ref: str | None = None
+    pr: int | None = None
 
 
 @dataclass(frozen=True)
@@ -76,7 +88,7 @@ def _summary_problem(summary: object) -> str | None:
     )
 
 
-def record_input_problems(given: dict[str, Any], change_id: str, node: str, gate: str) -> list[str]:
+def record_input_problems(given: dict[str, Any], change_id: str, node: str, o: RecordOptions) -> list[str]:
     """The verdict a reviewer wrote, checked whole against the schema as the harness will complete it (carried
     DEV-210): the change, node, gate and time, and for a review the session and authors the harness takes from the
     hooks' records, filled in as placeholders, so only what was written is judged, every problem at once."""
@@ -84,7 +96,10 @@ def record_input_problems(given: dict[str, Any], change_id: str, node: str, gate
     reviewer: Any = given.get("reviewer")
     if isinstance(reviewer, dict):
         r = dict(reviewer)
-        if r.get("kind") not in ("agent", "tool"):
+        if o.human:
+            r["kind"] = "human"
+            r.setdefault("reference", o.ref or "https://github.com/o/r/pull/1#pullrequestreview-1")
+        elif r.get("kind") not in ("agent", "tool"):
             problems.append(
                 f"reviewer.kind {json.dumps(r.get('kind'), ensure_ascii=False)} is not agent or tool (a person's "
                 "approval is recorded with --human)"
@@ -107,7 +122,7 @@ def record_input_problems(given: dict[str, Any], change_id: str, node: str, gate
         "schemaVersion": 1,
         "changeId": change_id,
         "node": node,
-        "gate": gate,
+        "gate": o.gate,
         "createdAt": iso(datetime.now(UTC)),
         "findings": [],
         **written,
@@ -137,28 +152,15 @@ def _pasted(runs: list[Session]) -> str:
     return f"{listed}{f' (and {more} more)' if more > 0 else ''}"
 
 
-def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: Catalogue) -> Recorded:
-    """Records a verdict (carried SDD 02 §5). UsageError for a verdict that cannot be read or is not valid; RefusedError
-    when a rule refuses it. Nothing is written unless every check passes."""
-    a = active_plan(root, change)
-    node = next((n for n in a.plan["nodes"] if n["id"] == o.node), None)
-    if node is None:
-        raise UsageError(f"no node {o.node} in {a.change_id}")
-    if o.gate not in (node.get("gates") or []):
-        raise RefusedError(f"{node['id']} has no gate {o.gate}")
-    if a.plan.get("branching") == "three-level":
-        raise RefusedError(
-            f"{a.change_id} is a three-level change: its verdicts are recorded on node and phase pull requests, which "
-            "come with three-level branching (PR 7)"
-        )
-    note: str | None = None
+def _parsed(o: RecordOptions, change_id: str, node: str) -> dict[str, Any]:
+    """The verdict as written, every problem of it at once (carried DEV-210), before anything is read or written."""
     try:
         given = parse_json(o.input)
     except DataError:
         raise UsageError("the verdict is not JSON") from None
     if not isinstance(given, dict):
         raise UsageError(f"the verdict is not a JSON object:\n{verdict_shape()}")
-    problems = record_input_problems(given, a.change_id, node["id"], o.gate)
+    problems = record_input_problems(given, change_id, node, o)
     if problems:
         lines = "\n".join(f"  - {p}" for p in problems)
         raise UsageError(
@@ -166,11 +168,23 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
             f"then record it again:\n{lines}\nThe verdict's shape (the reviewers' skills carry an example):\n"
             f"{verdict_shape()}"
         )
-    given_reviewer: dict[str, Any] = given.get("reviewer") or {}
-    rid = given_reviewer.get("id") or ""
-    if not rid:
-        raise UsageError("the verdict needs reviewer.id: the recording agent's id (e.g. orchestrator, critic)")
-    head = git(a.root, ["rev-parse", "HEAD"])
+    return given
+
+
+def _agent_or_tool(
+    a: ActivePlan,
+    node: dict[str, Any],
+    o: RecordOptions,
+    given: dict[str, Any],
+    given_reviewer: dict[str, Any],
+    rid: str,
+    head: str,
+    catalogue: Catalogue,
+) -> tuple[dict[str, Any], Call | None, list[str], str | None, str | None]:
+    """An agent's review or a tool's attestation: its run from the hooks' records, a review's authors, the commit it
+    covers. Returns the reviewer, the calling run (its record used once on write), session problems, the reviewed
+    commit and a note."""
+    note: str | None = None
     reviewed: str | None = given.get("reviewedCommit")
     kind = given_reviewer.get("kind")
     session: dict[str, Any] = dict(given_reviewer.get("session") or {})
@@ -247,7 +261,7 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
                 f"{_pasted(found.candidates)}"
             )
     model_alias = given_reviewer.get("modelAlias") or catalogue.models.get(rid)
-    reviewer = {
+    reviewer: dict[str, Any] = {
         **given_reviewer,
         "kind": kind,
         "id": rid,
@@ -270,9 +284,83 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
             f"the citations verdict's reviewed commit {reviewed[:7]} is not HEAD or behind it: the sample is drawn "
             "from it"
         )
+    return reviewer, caller, session_problems, reviewed, note
+
+
+def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: Catalogue, github: GitHub) -> Recorded:
+    """Records a verdict (carried SDD 02 §5). UsageError for a verdict that cannot be read or is not valid; RefusedError
+    when a rule refuses it. Nothing is written unless every check passes. GitHub (D-50) is read for a person's
+    approval: with --pr, and in the regulated profile."""
+    a = active_plan(root, change)
+    node = next((n for n in a.plan["nodes"] if n["id"] == o.node), None)
+    if node is None:
+        raise UsageError(f"no node {o.node} in {a.change_id}")
+    if o.gate not in (node.get("gates") or []):
+        raise RefusedError(f"{node['id']} has no gate {o.gate}")
+    if a.plan.get("branching") == "three-level":
+        raise RefusedError(
+            f"{a.change_id} is a three-level change: its verdicts are recorded on node and phase pull requests, which "
+            "come with three-level branching (PR 7)"
+        )
+    note: str | None = None
+    ref = o.ref
+    given: dict[str, Any]
+    if o.human and ref is not None and JIRA.fullmatch(ref.strip()):
+        raise RefusedError(
+            "a Jira approval is read from Jira, which comes with M13: record the person's GitHub review (--pr or --ref)"
+        )
+    if o.pr is not None:
+        if o.ref:
+            raise UsageError("--pr or --ref, not both")
+        if not o.human:
+            raise UsageError("--pr reads a person's approval: add --human")
+        profile = governance(a.root, a.change_id, a.plan, catalogue=catalogue).profile
+        approval = pr_approval(
+            a.root,
+            github,
+            o.pr,
+            node.get("approvers") or [],
+            not catalogue.is_regulated(profile),
+            branch=a.plan["branch"],
+            base_branch=a.plan["baseBranch"],
+        )
+        ref = approval.ref
+        given = {
+            "verdict": "pass",
+            "reviewer": {"kind": "human", "id": approval.approver},
+            "reviewedCommit": approval.commit,
+            "findings": [],
+        }
+    else:
+        given = _parsed(o, a.change_id, node["id"])
+    given_reviewer: dict[str, Any] = given.get("reviewer") or {}
+    rid = given_reviewer.get("id") or ""
+    if not rid:
+        raise UsageError(
+            "the verdict needs reviewer.id: "
+            + ("your @login" if o.human else "the recording agent's id (e.g. orchestrator, critic)")
+        )
+    head = git(a.root, ["rev-parse", "HEAD"])
+    reviewed: str | None = given.get("reviewedCommit")
+    reviewer: dict[str, Any]
+    caller: Call | None = None
+    session_problems: list[str] = []
+    if o.human:
+        if not approval_ref(ref):
+            raise UsageError(f"--human needs --ref: {APPROVAL_REF_HELP}")
+        reviewer = {"kind": "human", "id": rid, "reference": ref}
+        # a person's approval names the commit they reviewed (the PR review's commit_id), never HEAD
+        if not reviewed:
+            raise UsageError("--human needs reviewedCommit: the commit the approver reviewed (the review's commit_id)")
+        if not git_ok(a.root, ["merge-base", "--is-ancestor", reviewed, "HEAD"]):
+            raise RefusedError(f"the reviewed commit {reviewed[:7]} is not in this branch")
+    else:
+        reviewer, caller, session_problems, reviewed, note = _agent_or_tool(
+            a, node, o, given, given_reviewer, rid, head, catalogue
+        )
     # carried A1/U5 (SDD 02 §5): a review's diffHash is the harness's, from the node's paths at the reviewed commit
     diff_hash: str | None = None
-    if kind == "agent" and reviewed:
+    if reviewer["kind"] == "agent" and reviewed:
         try:
             diff_hash = review_diff_hash(a.root, a.change_id, a.plan["baseBranch"], node, reviewed)
         except (ValueError, GitError) as err:
@@ -298,6 +386,12 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
         raise UsageError(f"invalid verdict: {'; '.join(f'{i.path} {i.message}' for i in check.issues)}")
     gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue) if node.get("kind") == "human-gate" else None
     issues = [*verdict_issues(a, gov, node, verdict, catalogue=catalogue), *session_problems]
+    # carried REQ-GOV-002: in the regulated profile the approver and the decision come from GitHub, not the verdict
+    if o.human and gov and catalogue.is_regulated(gov.profile) and not issues:
+        issues += approval_problems(a.root, github, verdict, a.plan["branch"])
+    # carried DEV-099: the approval is bound to this gate node (given while it waited; never another node's)
+    if not issues:
+        issues += binding_problems(a, node, verdict)
     deferred = DEFERRED_RECHECK.get(o.gate)
     if (
         deferred
