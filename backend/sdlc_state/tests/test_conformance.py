@@ -12,8 +12,9 @@ build is PR 5's) and a test report is attached by writing its copy and index ent
 `register_problems` is what plan complete asks; 1170's, 1590's and 1602's `plan complete` halves are here too.
 
 Not ported, with the reason:
-- 383, 392, 417, 464, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the `conformance-accepted` halves of 323, 569,
-  1098, 1804: `conformanceAccepted` and its review reading belong to gate verify and merge (M04 PR 5, PR 8).
+- 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the `conformance-accepted` halves of 323, 569,
+  1098, 1804: `test_conformance_accepted.py` (gate verify); 464 is not carried (ADR-0004) and 569's merge half is the
+  `sdlc` command's (PR 8).
 - 809, 843, 869, 888, 901, 918, 934, 949: the evidence pack's conformance section and `registerHash` (M04 PR 5).
 - 334's `gate verify --gate chain` half: gate verify (M04 PR 5).
 - 1410, 1421: trace build's per-project results (trace build, PR 5); their `outcomeAcross` halves are in
@@ -183,11 +184,16 @@ def validator_node(**extra: Any) -> dict[str, Any]:
 def ready(tmp_path: Path) -> Callable[..., Path]:
     """Upstream's `ready`: a frozen change with a validator node, tests that name the requirements and a current
     traceability (every test passing)."""
+    return readied(tmp_path)
+
+
+def readied(tmp_path: Path) -> Callable[..., Path]:
+    """`ready`'s builder, for the test modules that share it."""
     n = count()
 
-    def make(*, validator: bool = True, frozen: bool = True) -> Path:
-        repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=False)
-        plan_create(repo, PlanCreateOptions(title="Statements", requested_by="@dev"), catalogue=CATALOGUE)
+    def make(*, validator: bool = True, frozen: bool = True, profile: str = "lite", requester: str = "@dev") -> Path:
+        repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=False, profile=profile)
+        plan_create(repo, PlanCreateOptions(title="Statements", requested_by=requester), catalogue=CATALOGUE)
         put(repo, ".gitignore", ".harness/tmp/\n")  # as init writes it: the sessions are never committed
         put(repo, f"{SPEC}/requirements.md", REQS)
         put(repo, f"{SPEC}/sdd.md", "# SDD\n")
