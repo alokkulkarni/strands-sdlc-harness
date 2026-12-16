@@ -30,10 +30,17 @@ class Catalogue:
     models: Mapping[str, str] = field(default_factory=dict)
     # agents whose role is `orchestrator`: it commits the others' files and merges their branches, never an author
     orchestrators: frozenset[str] = frozenset()
+    # each profile's `requiredGates` and `allowedEnforcement` (gate verify, carried REQ-GOV-003, REQ-GOV-008)
+    required_gates: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    allowed_enforcement: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def is_regulated(self, profile: str | None) -> bool:
         """Regulated unless the profile says otherwise: an unknown profile is regulated (fails closed)."""
         return profile not in self.unregulated
+
+    def needs_gate(self, profile: str | None, gate: str) -> bool:
+        """A gate the profile requires; a profile this harness does not know requires every gate (fails closed)."""
+        return gate in self.required_gates.get(profile or "", (gate,))
 
 
 def load_catalogue(definitions: Path) -> Catalogue:
@@ -68,4 +75,6 @@ def load_catalogue(definitions: Path) -> Catalogue:
         committers=frozenset(committers),
         models=models,
         orchestrators=frozenset(orchestrators),
+        required_gates={n: tuple(p.get("requiredGates") or ()) for n, p in profiles.items()},
+        allowed_enforcement={n: tuple(p.get("allowedEnforcement") or ()) for n, p in profiles.items()},
     )
