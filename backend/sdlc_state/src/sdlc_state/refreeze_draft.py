@@ -297,7 +297,11 @@ def draft_to_apply(
                 "the spec"
             )
         files.append(
-            DraftFile(p.path, f"{spec}/{p.path[len(folder) + 1 :]}", safe_git_bytes(root, ["cat-file", "blob", p.oid]))
+            DraftFile(
+                p.path,
+                f"{spec}/{p.path[len(folder) + 1 :]}",
+                safe_git_bytes(root, ["cat-file", "blob", p.oid], limit=MAX_BLOB),
+            )
         )
     chain = _chain_problems(root, change_id, files)
     if chain:

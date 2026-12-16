@@ -282,7 +282,7 @@ def _inspection_problems(root: Path, rows: Sequence[Row], *, under_release: bool
         blob: str | None = None
         if end >= start:
             try:
-                blob = safe_git(root, ["cat-file", "blob", f"HEAD:{m[1]}"])
+                blob = safe_git(root, ["cat-file", "blob", f"HEAD:{m[1]}"], limit=64 * 1024 * 1024)  # as upstream
             except (GitError, UnicodeDecodeError, OSError):
                 blob = None
         # safe_git trims the output: a file's last line is counted whether or not it ends with a newline
