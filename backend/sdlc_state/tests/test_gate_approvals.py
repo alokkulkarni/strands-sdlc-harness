@@ -512,10 +512,10 @@ def test_a_recorded_approval_is_read_again_from_github(regulated: Path) -> None:
     approve7(regulated, shop(regulated, _line(101, "tl", at)))
     spec = verdict(regulated, FREEZE, GATE)
     dismissed = approval_problems(
-        regulated, shop(regulated, _line(101, "tl", at, "DISMISSED")), spec, branch(regulated)
+        regulated, shop(regulated, _line(101, "tl", at, "DISMISSED")), spec, branch(regulated), "develop"
     )
     assert any(re.search(r"the review .* is DISMISSED, not an approval", p) for p in dismissed), dismissed
-    other = approval_problems(regulated, shop(regulated, _line(101, "rel", at)), spec, branch(regulated))
+    other = approval_problems(regulated, shop(regulated, _line(101, "rel", at)), spec, branch(regulated), "develop")
     assert any("is by @rel, not @tl" in p for p in other), other
 
 
@@ -532,6 +532,25 @@ def test_an_abbreviated_reviewed_commit_or_an_oversized_plan_at_it_does_not_coun
     commit_all(repo, "chore: the plan back (fixture)")
     with pytest.raises(RefusedError, match=r"[0-9a-f]{7} has no readable \.harness/changes/CHG-0001/plan\.json"):
         approve(repo, commit=big)
+
+
+# not upstream's (stricter than its attest.ts): a review counts on the change's own PR, into the change's base too
+def test_regulated_a_review_on_a_pr_into_another_base_is_refused(regulated: Path) -> None:
+    into_main = PullRequest(7, branch(regulated), "main", "open", False, head_repo="acme/shop")
+    with pytest.raises(RefusedError, match=r"PR #7 is into main, not the change's base develop"):
+        approve7(regulated, shop(regulated, _line(101, "tl", head(regulated)), pr=into_main))
+    nothing_written(regulated)
+
+
+# not upstream's (stricter than its attest.ts): as a PR's author never approves it, a run's actor never approves it
+def test_regulated_the_runs_actor_never_approves_it(regulated: Path) -> None:
+    ref = "https://github.com/acme/shop/actions/runs/555"
+    run = WorkflowRun(
+        head(regulated), branch(regulated), ".github/workflows/harness-run.yml", "acme/shop", ("tl",), actor="TL"
+    )
+    with pytest.raises(RefusedError, match=r"@tl triggered the run .*runs/555: the run's actor never approves it"):
+        approve(regulated, "@tl", ref=ref, github=FakeGitHub(runs={"555": run}))
+    nothing_written(regulated)
 
 
 # regulated.test.ts:1043
@@ -610,10 +629,12 @@ def test_sequential_gates_one_approver_a_later_approval_of_a_descendant_keeps_th
 
     def problems(*reviews: Review, **compares: str) -> list[str]:
         pairs = {(c1, k.removeprefix("to_")): s for k, s in compares.items()}
-        return approval_problems(regulated, shop(regulated, *reviews, compares=pairs), spec, branch(regulated))
+        return approval_problems(
+            regulated, shop(regulated, *reviews, compares=pairs), spec, branch(regulated), "develop"
+        )
 
     # the spec approval at c1 still stands: c2 contains it
-    assert approval_problems(regulated, gh, spec, branch(regulated)) == []
+    assert approval_problems(regulated, gh, spec, branch(regulated), "develop") == []
     # an approval of a commit that does not contain c1 withdraws it
     tree = git(regulated, "rev-parse", "HEAD^{tree}")
     other = git(regulated, *IDENTITY, "commit-tree", tree, "-p", f"{c1}^", "-m", "elsewhere (fixture)")
@@ -635,7 +656,7 @@ def test_sequential_gates_one_approver_a_later_approval_of_a_descendant_keeps_th
         re.search(
             r"review 108\).*was withdrawn \(GitHub's compare of review 108's commit could not be read: .*HTTP 502", p
         )
-        for p in approval_problems(regulated, failing, spec, branch(regulated))
+        for p in approval_problems(regulated, failing, spec, branch(regulated), "develop")
     )
     nameless = problems(_line(101, "tl", c1), Review(109, "tl", "APPROVED", "", "", ""))
     assert any(re.search(r"review 109\).*was withdrawn \(review 109 names no commit\)", p) for p in nameless)
@@ -716,22 +737,24 @@ def test_an_origin_that_is_not_github_and_an_actions_run_github_cannot_show_or_t
 
     run1 = "https://github.com/o/r/actions/runs/1"
     review2 = "https://github.com/o/r/pull/1#pullrequestreview-2"
-    one = approval_problems(repo, FakeGitHub(), v(run1), work)
+    one = approval_problems(repo, FakeGitHub(), v(run1), work, "develop")
     assert len(one) == 1 and "origin is not a GitHub repository" in one[0]
     git(repo, "remote", "add", "origin", "https://github.com/o/r.git")
-    neither = approval_problems(repo, FakeGitHub(), v("https://example.com/x"), work)
+    neither = approval_problems(repo, FakeGitHub(), v("https://example.com/x"), work, "develop")
     assert len(neither) == 1 and "neither a pull-request review nor an Actions run" in neither[0]
-    unread = approval_problems(repo, FakeGitHub(), v(run1), work)
+    unread = approval_problems(repo, FakeGitHub(), v(run1), work, "develop")
     assert len(unread) == 1 and re.search(r"cannot read the run .*runs/1 on GitHub", unread[0])
     other_commit = WorkflowRun("b" * 40, work, ".github/workflows/harness-run.yml", "o/r", ())
-    ran = approval_problems(repo, FakeGitHub(runs={"1": other_commit}), v(run1), work)
+    ran = approval_problems(repo, FakeGitHub(runs={"1": other_commit}), v(run1), work, "develop")
     assert len(ran) == 2
     assert "no approval by @tl" in ran[0]
     assert "is of bbbbbbb, not the recorded reviewed commit aaaaaaa" in ran[1]
-    no_pr = approval_problems(repo, FakeGitHub(), v(review2), work)
+    no_pr = approval_problems(repo, FakeGitHub(), v(review2), work, "develop")
     assert len(no_pr) == 1 and "cannot read PR #1 on GitHub" in no_pr[0]
-    gone = FakeGitHub(prs=[PullRequest(1, work, "", "open", False)], reviews_of={1: [Review(2, "", "", "", "", "")]})
-    odd = approval_problems(repo, gone, v(review2), work)
+    gone = FakeGitHub(
+        prs=[PullRequest(1, work, "develop", "open", False)], reviews_of={1: [Review(2, "", "", "", "", "")]}
+    )
+    odd = approval_problems(repo, gone, v(review2), work, "develop")
     assert len(odd) == 4
     for problem, expected in zip(
         odd,
@@ -750,11 +773,15 @@ def test_an_origin_that_is_not_github_and_an_actions_run_github_cannot_show_or_t
             raise RuntimeError("HTTP 502: the reviews could not be read")
 
     unreadable = approval_problems(
-        repo, NoReviews(prs=[PullRequest(1, work, "", "open", False, head_repo="o/r")]), v(review2), work
+        repo,
+        NoReviews(prs=[PullRequest(1, work, "develop", "open", False, head_repo="o/r")]),
+        v(review2),
+        work,
+        "develop",
     )
     assert len(unreadable) == 1 and "cannot read the reviews of PR #1 on GitHub" in unreadable[0]
     bare = WorkflowRun("", work, "", "", ())
-    empty = approval_problems(repo, FakeGitHub(runs={"1": bare}), v(run1), work)
+    empty = approval_problems(repo, FakeGitHub(runs={"1": bare}), v(run1), work, "develop")
     for expected in (
         "no approval by @tl",
         "ran a deleted repository's code",
