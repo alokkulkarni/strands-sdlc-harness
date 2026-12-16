@@ -1,4 +1,5 @@
-"""Fixtures the plan write's tests share (`test_plan_claim.py`, `test_plan_complete.py`)."""
+"""Fixtures the plan tests share, loaded as a pytest plugin (`-p plan_fixtures` in pyproject.toml): a second `conftest`
+module would clash with sdlc_core's under repo-wide mypy."""
 
 from __future__ import annotations
 
