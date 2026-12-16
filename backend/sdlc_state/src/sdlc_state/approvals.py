@@ -1,11 +1,12 @@
 """A person's approval, read from GitHub rather than from the verdict (REQ-GOV-002; carried SDD 10 §5, owner decision
 23, DEV-099).
 
-Ported from sdlc-harness `21adf8c` `packages/cli/src/pr-approval.ts` (`prApproval`), `lite-approval.ts` (owner decision
-23's "Approved" Comment review on lite), `attest.ts` (`approvalProblems`, `reviewProblems`, `runProblems`) and
-`withdrawal.ts` (`withdrawnBy`). GitHub is reached only through `GitHub` (D-50); anything it does not confirm, or that
-cannot be read, is a problem (CLAUDE.md rule 21). Identity comes from GitHub's user objects, never from review text;
-the body is read only for the lite "Approved" line. A Jira approval (`jiraApprovalProblems`) comes with Jira (M13).
+Ported from sdlc-harness `21adf8c` `packages/cli/src/pr-approval.ts` (`prApproval`), `attest.ts` (`approvalProblems`,
+`reviewProblems`, `runProblems`) and `withdrawal.ts` (`withdrawnBy`). GitHub is reached only through `GitHub` (D-50);
+anything it does not confirm, or that cannot be read, is a problem (CLAUDE.md rule 21). Identity comes from GitHub's
+user objects, never from review text. Upstream's `lite-approval.ts` (owner decision 23: on lite, the PR author's
+"Approved" Comment review counts) is not carried: ADR-0004, P-05 and REQ-GOV-005 withdraw it, so only an APPROVED review
+counts, in every profile. A Jira approval (`jiraApprovalProblems`) comes with Jira (M13).
 """
 
 from __future__ import annotations
@@ -24,56 +25,10 @@ from sdlc_state.verdicts import APPROVAL_REF
 _REVIEW = re.compile(r"https://github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)#pullrequestreview-(\d+)", re.ASCII)
 _RUN = re.compile(r"https://github\.com/([^/\s]+)/([^/\s]+)/actions/runs/(\d+)", re.ASCII)
 _SHA = re.compile(r"[0-9a-f]{40}")
-_APPROVED = re.compile(r"\s*approved[.!]?[ \t]*(\r?\n|$)", re.IGNORECASE)
-# what starts_approved counts, said to a person: the one text every message that asks for it uses
-LITE_APPROVAL_RULE = (
-    'a Comment review whose first line is just "Approved" (or "Approved." or "Approved!"; anything more goes on the '
-    "next line)"
-)
-
-
-def lite_approval_how_to(pr: int | str = "<n>") -> str:
-    """How the PR's author approves PR `pr` on lite: the rule, then the command."""
-    return f'{LITE_APPROVAL_RULE}: gh pr review {pr} --comment --body "Approved"'
-
-
-def starts_approved(body: str) -> bool:
-    """ "Approved", "approved." or "Approved!", alone on the first line: not "Approved, once…" or "Approved?"."""
-    return _APPROVED.match(body) is not None
 
 
 def _norm(s: str) -> str:
     return s.removeprefix("@").lower()
-
-
-def uncounted_approval_note(r: Review, author: str, lite: bool, pr: int) -> str | None:
-    """On lite, the PR author's Comment review that says "approved" but that starts_approved refuses (such as
-    "Approved: …"): why it did not count and the command that does. None for any other review."""
-    if (
-        not lite
-        or r.state != "COMMENTED"
-        or not re.search("approved", r.body, re.IGNORECASE)
-        or starts_approved(r.body)
-        or not author
-        or not r.login
-        or _norm(author) != _norm(r.login)
-    ):
-        return None
-    return (
-        f"@{_norm(r.login)}'s Comment review on PR #{pr} was not counted as an approval: the first line must be just "
-        f"\"Approved\"; put notes on the next line: gh pr review {pr} --comment --body $'Approved\\n\\n<notes>'"
-    )
-
-
-def author_approves(r: Review, author: str, lite: bool) -> bool:
-    """Owner decision 23 (lite only): the PR author's Comment review whose first line is "Approved"."""
-    return (
-        lite
-        and r.state == "COMMENTED"
-        and starts_approved(r.body)
-        and bool(author and r.login)
-        and (_norm(author) == _norm(r.login))
-    )
 
 
 def _read[T](what: Callable[[], T], refusal: str) -> T:
@@ -92,14 +47,14 @@ class PrApproval:
 
 
 def pr_approval(
-    root: Path, github: GitHub, pr: int, approvers: Sequence[str], lite: bool, *, branch: str, base_branch: str
+    root: Path, github: GitHub, pr: int, approvers: Sequence[str], *, branch: str, base_branch: str
 ) -> PrApproval:
     """The approval on a pull request of this repository's GitHub origin (`--human --pr`), read from its reviews so the
     orchestrator never handles review IDs. Among the listed approvers, each one's latest decisive review counts (an
-    approval; on lite, the PR author's "Approved" Comment review; a later "changes requested" or dismissal withdraws
-    it); the most recent approval wins, unless a listed approver's latest decisive review requests changes (then
-    nothing counts). The PR must be the change's (head the change's branch in this repository, base the plan's). 100
-    reviews or more refuse, as upstream's one page did."""
+    APPROVED review, in every profile (ADR-0004); a later "changes requested" or dismissal withdraws it); the most
+    recent approval wins, unless a listed approver's latest decisive review requests changes (then nothing counts).
+    The PR must be the change's (head the change's branch in this repository, base the plan's). 100 reviews or more
+    refuse, as upstream's one page did."""
     origin = origin_repo(root)
     if not origin:
         raise RefusedError("--pr needs this repository's origin on GitHub")
@@ -119,12 +74,10 @@ def pr_approval(
     listed = {_norm(a) for a in approvers}
     ordered = [r for _, r in sorted(enumerate(reviews), key=lambda x: (x[1].submitted_at, x[0]))]
     latest: dict[str, tuple[int, Review, bool]] = {}
-    uncounted: str | None = None
     for i, r in enumerate(ordered):
         if not r.login or _norm(r.login) not in listed:
             continue
-        uncounted = uncounted_approval_note(r, info.author, lite, pr) or uncounted
-        approves = r.state == "APPROVED" or author_approves(r, info.author, lite)
+        approves = r.state == "APPROVED"
         if approves or r.state in ("CHANGES_REQUESTED", "DISMISSED"):
             latest[_norm(r.login)] = (i, r, approves)
     objecting = [r for _, r, _ in latest.values() if r.state == "CHANGES_REQUESTED"]
@@ -139,11 +92,7 @@ def pr_approval(
         None,
     )
     if best is None:
-        raise RefusedError(
-            f"no approving review by {', '.join(approvers) or 'a listed approver'} on PR #{pr}"
-            f"{f' (on lite, the PR author may approve with {lite_approval_how_to(pr)})' if lite else ''}"
-            f"{f'; {uncounted}' if uncounted else ''}"
-        )
+        raise RefusedError(f"no approving review by {', '.join(approvers) or 'a listed approver'} on PR #{pr}")
     return PrApproval(best.url, f"@{best.login}", best.commit)
 
 

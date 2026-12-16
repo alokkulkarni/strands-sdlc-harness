@@ -315,15 +315,8 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
             raise UsageError("--pr or --ref, not both")
         if not o.human:
             raise UsageError("--pr reads a person's approval: add --human")
-        profile = governance(a.root, a.change_id, a.plan, catalogue=catalogue).profile
         approval = pr_approval(
-            a.root,
-            github,
-            o.pr,
-            node.get("approvers") or [],
-            not catalogue.is_regulated(profile),
-            branch=a.plan["branch"],
-            base_branch=a.plan["baseBranch"],
+            a.root, github, o.pr, node.get("approvers") or [], branch=a.plan["branch"], base_branch=a.plan["baseBranch"]
         )
         ref = approval.ref
         given = {
