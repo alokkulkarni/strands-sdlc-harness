@@ -193,7 +193,15 @@ def readied(tmp_path: Path) -> Callable[..., Path]:
 
     def make(*, validator: bool = True, frozen: bool = True, profile: str = "lite", requester: str = "@dev") -> Path:
         repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=False, profile=profile)
-        plan_create(repo, PlanCreateOptions(title="Statements", requested_by=requester), catalogue=CATALOGUE)
+        if profile == "regulated":  # the regulated requester is the person running it, GITHUB_ACTOR, never named
+            config = repo / ".harness/config.yaml"  # and the base branch records branch protection (D-49)
+            config.write_text(f"{config.read_text()}github:\n  owner: o\n  enforcement: github\n")
+            commit(repo, "chore: branch protection (fixture)")
+            with pytest.MonkeyPatch.context() as env:
+                env.setenv("GITHUB_ACTOR", requester.removeprefix("@"))
+                plan_create(repo, PlanCreateOptions(title="Statements"), catalogue=CATALOGUE)
+        else:
+            plan_create(repo, PlanCreateOptions(title="Statements", requested_by=requester), catalogue=CATALOGUE)
         put(repo, ".gitignore", ".harness/tmp/\n")  # as init writes it: the sessions are never committed
         put(repo, f"{SPEC}/requirements.md", REQS)
         put(repo, f"{SPEC}/sdd.md", "# SDD\n")
