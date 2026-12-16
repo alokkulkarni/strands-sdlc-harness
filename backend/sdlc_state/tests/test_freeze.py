@@ -720,3 +720,15 @@ def test_a_freeze_whose_commit_fails_leaves_the_plan_the_record_and_its_archive_
     assert not (repo / f"{CHG}/history").exists() or list((repo / f"{CHG}/history").iterdir()) == []
     staged = [f for f in git(repo, "diff", "--cached", "--name-only").split("\n") if f]
     assert staged == []
+
+
+# beyond upstream (a security review): the spec node's and the solution-arch node's reviews pass the verdict rules on
+# every freeze, as the approval does; upstream judged them on a re-freeze from a draft only
+@pytest.mark.parametrize("node", ["N03-spec", "N05-solution-arch"])
+def test_a_critic_review_the_verdict_rules_refuse_does_not_count_on_any_freeze(
+    change: Callable[..., Path], node: str
+) -> None:
+    repo = ready(change)
+    review(repo, node, "critic", "c9")
+    assert f"{node}'s critic review does not count: reviewer critic is also an author" in refused(repo)
+    assert plan(repo)["specFreeze"] is None
