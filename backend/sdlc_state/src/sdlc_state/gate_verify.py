@@ -17,7 +17,7 @@ from typing import Any
 from sdlc_state.approvals import approval_problems
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.chain import stale_upstreams
-from sdlc_state.clarifications import clarified_problems
+from sdlc_state.clarifications import MAX_CLARIFICATIONS_BYTES, clarified_problems, read_clarifications
 from sdlc_state.conformance import conformance_accepted
 from sdlc_state.diff_hash import diff_stale_issue
 from sdlc_state.errors import RefusedError, UsageError
@@ -32,6 +32,7 @@ from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
 from sdlc_state.readiness import output_stale_issue
 from sdlc_state.refreeze_draft import draft_root, file_sha256, next_supersede
+from sdlc_state.repo_files import NotRegularError, read_regular
 from sdlc_state.solution_arch import first_change_conflict, post_freeze_architecture, render_problems
 from sdlc_state.verdicts import is_attestation_gate, read_verdict, stale_issue, verdict_issues
 
@@ -332,3 +333,66 @@ def _enforcement(root: Path, catalogue: Catalogue) -> list[str]:
         f"enforcement: profile {profile} requires enforcement: github (REQ-GOV-008), not {enforcement}; set up branch "
         "protection and environment reviewers, then run sdlc init"
     ]
+
+
+# the most nodes, and open questions, a note names; the rest are counted
+NOTE_SHOWN = 5
+
+
+def pending_gate_notes(root: Path | str, change: str | None, gate: str, *, catalogue: Catalogue) -> list[str]:
+    """Carried DEV-283 (SDD 02 §5, §7): gate verify with `gate` re-checks the recorded verdicts and requires verdicts
+    only of complete nodes, so with none recorded there is nothing to re-check. While a node that is not complete (nor
+    awaiting its merge, its gates passed) requires `gate` with no verdict for it, the note says so: the nodes (at most
+    five named, the rest counted) and who records each verdict. Nothing when every such node has one, or no node carries
+    `gate` (a check such as chain)."""
+    a = active_plan(root, change)
+    vdir = a.root / CHANGES / a.change_id / "verdicts"
+    waiting = [
+        n
+        for n in a.plan["nodes"]
+        if n["status"] not in ("complete", "awaiting-merge")
+        and gate in n["gates"]
+        and not os.path.lexists(vdir / f"{n['id']}.{gate}.json")
+    ]
+    if not waiting:
+        return []
+
+    def how(n: Mapping[str, Any]) -> str:
+        if n.get("kind") == "human-gate":
+            return "a person's approval on the change PR"
+        if is_attestation_gate(n, gate, catalogue) and n.get("agent"):
+            return f"{n['agent']} records it"
+        return "its reviewer records it"
+
+    # a human gate completes from its recorded approval, an agent node through plan complete
+    people = all(n.get("kind") == "human-gate" for n in waiting)
+    # carried DEV-293: for clarified, the questions the clarifications file shows open, read as gate record reads them
+    opened = _open_note(a) if gate == "clarified" else ""
+    if len(waiting) == 1:
+        first = waiting[0]
+        before = "it completes" if people else "plan complete"
+        return [f"{gate}: no verdict recorded yet{opened} — {first['id']} needs one before {before}: {how(first)}"]
+    named = [f"{n['id']} ({how(n)})" for n in waiting[:NOTE_SHOWN]]
+    more = len(waiting) - len(named)
+    before = "they complete" if people else "plan complete"
+    return [
+        f"{gate}: no verdict recorded yet{opened} — {len(waiting)} nodes need one before {before}: {'; '.join(named)}"
+        + (f"; and {more} more" if more else "")
+    ]
+
+
+def _open_note(a: ActivePlan) -> str:
+    """`; <n> question(s) open in <file> (Q1, Q3 …)`, or "" with none open or no file it reads (a link, or one in a
+    linked folder, is never read through)."""
+    file = f"{CHANGES}/{a.change_id}/clarifications.md"
+    try:
+        data = read_regular(a.root / file, MAX_CLARIFICATIONS_BYTES, root=a.root)
+        raw = data.decode("utf-8") if data is not None else ""
+    except (OSError, NotRegularError, UnicodeDecodeError):
+        return ""
+    found = read_clarifications(raw).open
+    if not found:
+        return ""
+    more = len(found) - NOTE_SHOWN
+    shown = ", ".join(found[:NOTE_SHOWN]) + (f" and {more} more" if more > 0 else "")
+    return f"; {len(found)} question{'' if len(found) == 1 else 's'} open in {file} ({shown})"
