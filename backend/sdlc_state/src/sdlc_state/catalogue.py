@@ -21,6 +21,9 @@ class Catalogue:
     unregulated: frozenset[str]
     # `definitions/templates/*.md` by file name (`plan.md`, `plan-node.md`): upstream's generated TEMPLATES
     templates: Mapping[str, str] = field(default_factory=dict)
+    # each agent's plugin and isolation (its definition's `plugin` and `isolation`), for the nodes plan extend adds
+    plugins: Mapping[str, str] = field(default_factory=dict)
+    isolation: Mapping[str, str] = field(default_factory=dict)
     # agents whose command list grants `git commit` (carried DEV-170, `commits_itself`): they commit their own files
     committers: frozenset[str] = frozenset()
 
@@ -31,10 +34,14 @@ class Catalogue:
 
 def load_catalogue(definitions: Path) -> Catalogue:
     agents = {}
+    plugins = {}
+    isolation = {}
     committers = set()
     for a in load_agents(definitions / "agents"):
         gates = a.definition.get("gates") or {}
         agents[a.id] = AgentGates(tuple(gates.get("mustPass") or ()), tuple(gates.get("produces") or ()))
+        plugins[a.id] = str(a.definition.get("plugin", ""))
+        isolation[a.id] = str(a.definition.get("isolation", "none"))
         if commits_itself(a.definition.get("bashAllow")):
             committers.add(a.id)
     profiles = load_profiles(definitions / "profiles")
@@ -42,4 +49,4 @@ def load_catalogue(definitions: Path) -> Catalogue:
     templates = {
         p.name: p.read_text(encoding="utf-8") for p in sorted((definitions / "templates").glob("*.md")) if p.is_file()
     }
-    return Catalogue(agents, unregulated, templates, committers=frozenset(committers))
+    return Catalogue(agents, unregulated, templates, plugins, isolation, committers=frozenset(committers))
