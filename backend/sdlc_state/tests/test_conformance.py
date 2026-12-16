@@ -652,6 +652,44 @@ def test_the_register_built_in_the_validator_nodes_run_and_committed_with_its_li
     assert register_problems(repo, a, n) == []
 
 
+# conformance.test.ts 1590 and 1602 (plan complete's halves): the register committed with the node's Harness-Node line
+# is the node's work; a stray path in that commit is refused with the outputs as declared, and no attempt is spent
+def test_plan_complete_takes_the_register_committed_with_the_nodes_line_and_refuses_a_stray_path(
+    ready: Callable[..., Path],
+) -> None:
+    def running(repo: Path) -> None:
+        p = plan(repo)
+        n = next(x for x in p["nodes"] if x["id"] == VAL)
+        n["status"] = "running"
+        n["outputs"] = [f"{CHG}/traceability.json"]
+        save(repo, p)
+        commit(repo, "chore: the validator node runs (fixture)")
+        put_validator_verdict(repo)
+        build(repo, PARTIAL_ROWS)
+
+    stray = ready()
+    running(stray)
+    put(stray, "docs/stray.md", "# stray\n")
+    commit(stray, "chore(trace): register and a stray file", f"Harness-Node: {VAL}")
+    short = git(stray, "rev-parse", "--short=7", "HEAD")
+    with pytest.raises(RefusedError) as err:
+        complete(stray, VAL, catalogue=CATALOGUE)
+    assert str(err.value).startswith(f"{VAL}: ")
+    assert (
+        f"commit {short} (Harness-Node: {VAL}) changes docs/stray.md, outside the node's outputs "
+        f"({CHG}/traceability.json, {CHG}/conformance.json, {SPEC}/conformance.md)"
+    ) in str(err.value)
+    assert "outputs (none)" not in str(err.value)
+    assert not re.search(r"changes [^,]*conformance\.md", str(err.value))
+    node = next(n for n in plan(stray)["nodes"] if n["id"] == VAL)
+    assert (node["status"], node["attempts"]) == ("running", 0)
+
+    clean = ready()
+    running(clean)
+    commit(clean, "chore(trace): traceability, conformance register and validator verdict", f"Harness-Node: {VAL}")
+    assert complete(clean, VAL, catalogue=CATALOGUE)["status"] == "complete"
+
+
 # conformance.test.ts 1250 (GITHUB_ACTIONS set and empty is a coverage top-up: set at all is CI)
 def test_author_is_a_persons_own_refused_in_an_agents_run_a_claude_code_session_or_ci(
     ready: Callable[..., Path], monkeypatch: pytest.MonkeyPatch

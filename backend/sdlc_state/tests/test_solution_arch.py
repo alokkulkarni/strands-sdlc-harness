@@ -21,7 +21,9 @@ from typing import Any
 
 import pytest
 from scratch import IDENTITY, git, onboarded, put
+from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import claim
+from sdlc_state.plan_complete import complete as done
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
@@ -37,6 +39,7 @@ from sdlc_state.solution_arch import (
 )
 from test_diagram_lint import GOOD, doc, page, vertex
 from test_plan_claim import CATALOGUE, complete, edit, plan
+from test_plan_complete import AUTHOR, put_verdict
 
 pytestmark = pytest.mark.usefixtures("no_actor")
 
@@ -99,6 +102,93 @@ def test_the_lint_refuses_a_committed_view_that_fails_it_the_attempt_is_plan_com
     assert f"{CTX}: title: no title block" in "; ".join(found)
     assert any(p.startswith(f"{CTX}: legend:") for p in found)
     assert found[-1] == FIX
+
+
+# --- diagram-lint.test.ts 478 and 531: plan complete's halves -------------------------------------------------------
+
+
+def review(repo: Path, outcome: str = "pass", **extra: Any) -> None:
+    """The critic's review of the solution-arch node at HEAD, as gate record writes it."""
+    agent = by_id(plan(repo), ARCH)["agent"]
+    author = {**AUTHOR, "agent": agent, "agentRunId": "d1"}
+    put_verdict(
+        repo,
+        ARCH,
+        "critic-verdict",
+        outcome,
+        reviewer={
+            "kind": "agent",
+            "id": "critic",
+            "modelAlias": "harness/critic",
+            "session": {**AUTHOR, "agent": "critic", "agentRunId": "c1"},
+        },
+        authors=[author],
+        reviewedCommit=git(repo, "rev-parse", "HEAD"),
+        **extra,
+    )
+
+
+def completing(repo: Path) -> RefusedError:
+    with pytest.raises(RefusedError) as err:
+        done(repo, ARCH, catalogue=CATALOGUE)
+    return err.value
+
+
+def test_plan_complete_lints_the_nodes_drawio_with_its_reviews_and_completes_once_both_pass(claimed: Path) -> None:
+    # diagram-lint.test.ts:478, plan complete's half: the lint's findings come first, then the review it waits on
+    put(claimed, DOC, "# Solution\n")
+    put(claimed, CTX, BARE)
+    r = str(completing(claimed))
+    assert r.startswith(f"{ARCH} cannot complete: {CTX}: title: no title block")
+    assert FIX in r
+    assert "critic-verdict" in r
+    commit(claimed, "docs: views")
+    assert f"{CTX}: legend" in str(completing(claimed))
+    put(claimed, CTX, GOOD)
+    commit(claimed, "docs: views fixed")
+    now = str(completing(claimed))
+    assert "drawio" not in now
+    assert "critic-verdict" in now
+    review(claimed)
+    assert done(claimed, ARCH, catalogue=CATALOGUE)["status"] == "complete"
+
+
+def test_the_lint_refuses_a_node_whose_review_passed_without_spending_an_attempt(claimed: Path) -> None:
+    # the lint refuses once the gates pass, never spending an attempt (no review failed)
+    put(claimed, DOC, "# Solution\n")
+    put(claimed, CTX, BARE)
+    commit(claimed, "docs: views")
+    review(claimed)
+    head = git(claimed, "rev-parse", "HEAD")
+    assert str(completing(claimed)) == refusal(claimed)
+    assert git(claimed, "rev-parse", "HEAD") == head
+    node = by_id(plan(claimed), ARCH)
+    assert (node["status"], node.get("attempts", 0)) == ("running", 0)
+
+
+def test_a_failed_review_counts_its_attempt_and_is_archived_even_while_the_lint_refuses(claimed: Path) -> None:
+    # diagram-lint.test.ts:531, plan complete's half: the lint never loses a failed review
+    put(claimed, DOC, "# Solution\n")
+    put(claimed, CTX, BARE)
+    commit(claimed, "docs: views")
+    review(
+        claimed,
+        "changes-required",
+        summary="The context view has no title block.",
+        findings=[{"id": "F1", "severity": "major", "message": "add a title block"}],
+    )
+    r = str(completing(claimed))
+    node = by_id(plan(claimed), ARCH)
+    assert (node["attempts"], node["status"]) == (1, "running")
+    verdicts = claimed / ".harness/changes/CHG-0001/verdicts"
+    assert (verdicts / f"history/{ARCH}.critic-verdict.attempt-1.json").is_file()
+    assert not (verdicts / f"{ARCH}.critic-verdict.json").exists()
+    assert "critic-verdict: changes-required" in r
+    assert "add a title block" in r
+    assert f"{CTX}: title: no title block" in r
+    # a second call with no new verdict spends nothing more: the lint and the missing review refuse it
+    completing(claimed)
+    assert by_id(plan(claimed), ARCH)["attempts"] == 1
 
 
 # --- solution-arch.test.ts --------------------------------------------------------------------------------------------
