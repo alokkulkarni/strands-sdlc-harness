@@ -640,8 +640,8 @@ repository writes them until the runtime's hooks (M06).
 | 620 | re-checks clarified: every question in clarifications.md answered or waived | gate verify (PR 5) |
 | 835, 899 | a passing tests-red-first is re-checked at record time | refused naming PR 5 (`test_gate_record.py`); the re-check later in M04 (PR 5) |
 | 936 | tests-red-first is the node agent's own attestation | ported: `test_gate_record.py` |
-| 982 | --human --pr reads the approval from the pull request itself | ported: `test_gate_approvals.py` |
-| 1090 | --human --pr refuses another branch's PR, a full first page, a dismissed or someone else's approval | ported: `test_gate_approvals.py` |
+| 982 | --human --pr reads the approval from the pull request itself | ported: `test_gate_approvals.py` (its approval is an APPROVED review: ADR-0004) |
+| 1090 | --human --pr refuses another branch's PR, a full first page, a dismissed or someone else's approval | ported: `test_gate_approvals.py` (APPROVED reviews; the lite how-to and the uncounted-comment note are not carried: ADR-0004) |
 | 1230 | checks human verdicts: a listed approver; a verdict without a reference is invalid | gate verify: later in M04 (PR 5) |
 | 1281 | an approver the change adds to its own plan and squad file is not an approver | ported: `test_gate_approvals.py` |
 | 1372 | gate record refuses a review of a commit at which the gate was not yet waiting; one of a later commit counts | ported: `test_gate_approvals.py` |
@@ -725,8 +725,8 @@ branch protection, models policy, budgets, security thresholds) is not gate reco
 | Case | What | Status |
 |------|------|--------|
 | gate-binding 6, 19, 39, 48 | `approval_key` | ported: `test_gate_approvals.py` |
-| approved-wording 14, 46, 53, 56, 64 | `starts_approved`, `lite_approval_how_to`, `uncounted_approval_note` | ported: `test_gate_approvals.py` (upstream's `undefined` body is the empty one) |
-| approved-wording 97, 137 | the CLI's messages and the definitions say the first line is just "Approved" | with the `sdlc` CLI (PR 8) and the prompts' rewrite (M06) |
+| approved-wording 14, 46, 53, 56, 64 | `starts_approved`, `lite_approval_how_to`, `uncounted_approval_note` | not carried: ADR-0004, P-05 and REQ-GOV-005 withdraw owner decision 23 (the PR author's "Approved" comment); `test_gate_approvals.py` refuses it on lite |
+| approved-wording 97, 137 | the CLI's messages and the definitions say the first line is just "Approved" | not carried: the rule is withdrawn (ADR-0004) |
 | verdict-example 53, 64, 76, 95, 99, 116 | the verdict's shape and the skills' examples | ported: `test_verdict_shape.py`, but the command prose in the skills (53's last two lines, 99's pipe lines): M06 |
 
 ## governance.test.ts
@@ -764,6 +764,8 @@ The gate record halves of 161, 179, 190, 204, 217, 233, 273, 281, 325, 378, 388 
   not the change's base (upstream checked only its head; `--pr` already checked both), and of an environment approval
   refuses the run's triggering actor (`WorkflowRun.actor`), as a PR's author never approves it. No closed-PR or
   run-conclusion check is added.
+- Owner decision 23 (on lite, the PR author's "Approved" Comment review approves) is not carried: ADR-0004, P-05 and
+  REQ-GOV-005's carry-over row withdraw it, so `--pr` counts only APPROVED reviews in every profile.
 - A bare Jira browse URL (no focused transition or comment) is not a Jira approval: it gets `--ref`'s usage error;
   only the focused form gets the M13 refusal.
 
