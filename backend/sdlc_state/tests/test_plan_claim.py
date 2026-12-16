@@ -229,6 +229,24 @@ def test_claim_refuses_a_human_gate_node_and_an_executor_the_node_is_not_pinned_
         take(repo, "N01-clarify", executor="claude-code")
 
 
+# plan-reopen.test.ts 435 and 479 (the plan halves: the intent footprint and the role slots, 448, are M13's)
+def test_a_refused_claim_writes_nothing_here_or_on_the_remote(change: Callable[..., Path], tmp_path: Path) -> None:
+    repo = change(remote=True)
+    edit(repo, lambda p: p["nodes"][0].update(executor="macos-host"))
+    git(repo, "push", "-q", "origin", "HEAD")
+    origin = tmp_path / "scratch-True" / "origin.git"
+    before = (read(repo, PLAN), git(repo, "rev-parse", "HEAD"), git(origin, "rev-parse", BRANCH))
+    for node_id, options, why in (
+        ("N02-requirements", {}, "N02-requirements is not ready"),
+        ("N01-clarify", {"executor": "claude-code"}, "pinned to macos-host"),
+        ("N04-spec-freeze", {}, "human gate|not ready"),
+    ):
+        with pytest.raises(RefusedError, match=why):
+            take(repo, node_id, run_id="run-probe", **options)
+        assert (read(repo, PLAN), git(repo, "rev-parse", "HEAD"), git(origin, "rev-parse", BRANCH)) == before
+        assert git(repo, "status", "--porcelain") == ""
+
+
 def test_a_failed_commit_leaves_the_plan_as_it_was(change: Callable[..., Path]) -> None:
     # upstream fails the commit with a pre-commit hook; the plan write runs no hooks here (PR 1), so a held index lock
     # fails it instead
