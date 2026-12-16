@@ -21,7 +21,15 @@ from sdlc_state.freeze import _freeze_record
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_md import _with_front, assert_chain_metadata, chain_authors, hashes
 from sdlc_state.refreeze_draft import draft_root, draft_target, file_sha256, next_supersede, sha256, strict_frontmatter
-from sdlc_state.repo_files import MAX_FILE_BYTES, NOT_REGULAR, NotRegularError, no_link, read_regular, read_text
+from sdlc_state.repo_files import (
+    MAX_FILE_BYTES,
+    NOT_REGULAR,
+    NotRegularError,
+    linked_folder,
+    no_link,
+    read_regular,
+    read_text,
+)
 from sdlc_state.solution_arch import SOLUTION_DOC
 
 # The chain artifacts in a change's spec folder, by name (SDD 02 §13).
@@ -217,8 +225,10 @@ def _upstream_problem(root: Path, path: str, named: str, expected: str) -> str |
         return f"{path} names {named}, which is outside the repository"
     if not os.path.isfile(target):
         return f"{path} names {named}, which is not a file"
+    if linked_folder(root, Path(target)):  # beyond upstream: a folder link inside the repository is not followed
+        return f"{path} names {named}, which is reached through a symbolic link"
     try:
-        data = read_regular(Path(target), MAX_FILE_BYTES)
+        data = read_regular(Path(target), MAX_FILE_BYTES, root=root)
     except NotRegularError:
         return f"{path} names {named}, which is not a file"
     if data is None:

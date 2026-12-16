@@ -14,6 +14,8 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from sdlc_core.gates import VERIFY_NAMES
+
 from sdlc_state.approvals import approval_problems
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.chain import stale_upstreams
@@ -54,6 +56,7 @@ def gate_verify(
 ) -> list[str]:
     """Every failure of the change's gates, one line each; [] when they all hold. `gate` selects one gate's checks,
     `skip` leaves gates out, `pr` names the change PR (by default, the open pull request from the change's branch)."""
+    _known_gate(gate)
     a = active_plan(root, change)
     plan = a.plan
     skipped = set(skip)
@@ -263,8 +266,8 @@ def _attestation(a: ActivePlan, v: Mapping[str, Any]) -> list[str]:
         case "tests-red-first":
             return _red_first(a, v, label)
         case "validator":
-            attached = (a.root / CHANGES / a.change_id / "traceability.json").exists()
-            return [] if attached else [f"{label}: traceability.json is not attached"]
+            attached = os.path.isfile(trace := a.root / CHANGES / a.change_id / "traceability.json")
+            return [] if attached and not os.path.islink(trace) else [f"{label}: traceability.json is not attached"]
         case "security":
             return [f"{label}: its scan reports are checked from M04 PR 5b (D-52)"]
         case "docs-valid":
@@ -344,12 +347,19 @@ def _enforcement(root: Path, catalogue: Catalogue) -> list[str]:
 NOTE_SHOWN = 5
 
 
+def _known_gate(gate: str | None) -> None:
+    """gate-integrity 473: a name that is no gate and no check of gate verify's own would select nothing and pass."""
+    if gate is not None and gate not in VERIFY_NAMES:
+        raise UsageError(f"gate {gate} is no gate: one of {', '.join(VERIFY_NAMES)} (or none, to check every gate)")
+
+
 def pending_gate_notes(root: Path | str, change: str | None, gate: str, *, catalogue: Catalogue) -> list[str]:
     """Carried DEV-283 (SDD 02 §5, §7): gate verify with `gate` re-checks the recorded verdicts and requires verdicts
     only of complete nodes, so with none recorded there is nothing to re-check. While a node that is not complete (nor
     awaiting its merge, its gates passed) requires `gate` with no verdict for it, the note says so: the nodes (at most
     five named, the rest counted) and who records each verdict. Nothing when every such node has one, or no node carries
     `gate` (a check such as chain)."""
+    _known_gate(gate)
     a = active_plan(root, change)
     vdir = a.root / CHANGES / a.change_id / "verdicts"
     waiting = [
