@@ -5,24 +5,25 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/plan-reopen.test.ts` 169, 
 `plan-dag-review.test.ts` 157. After a re-freeze a complete phase 3+ node whose verdict was recorded against an earlier
 freeze, or does not pass, reads as pending, so plan next, claim, status and complete agree, with no plan.json edit.
 
-Halves left out, and where they go:
+Also `gate-integrity.test.ts` 338, 488 and 708 (carried DEV-208: a complete node whose outputs changed after its
+review reads as open again, and gate verify calls the review stale), and each case's gate verify half (`staleIn`).
 
-- `gate verify`'s stale list (`staleIn`), PR 5: of 169, 234, 311 and 501;
-- 501's point, a build node's later commit to a file its tests node wrote (carried DEV-196, DEV-208: a node whose
-  outputs changed after its review reads as open again): DEV-208's reading comes with gate verify, PR 5; here only
-  that the commit reopens nothing;
-- the text output of `plan status` (the `reopened` label), PR 8 with the `sdlc` command.
+Left out: the text output of `plan status` (the `reopened` label) and of `gate verify`, PR 8 with the `sdlc` command.
 """
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from github_fake import FakeGitHub
 from scratch import put
 from sdlc_state.errors import RefusedError
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.plan_claim import claim
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_dag import plan_next, plan_status
@@ -96,13 +97,19 @@ def next_ids(repo: Path) -> list[str]:
     return plan_next(repo).nodes
 
 
+def stale_in(repo: Path) -> list[str]:
+    """The nodes gate verify calls a review of stale (upstream's `staleIn`)."""
+    failures = "\n".join(gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub()))
+    return [m[1] for m in re.finditer(r"(N\d\d-[\w-]+)\.[\w-]+ is stale", failures)]
+
+
 def refusal(action: Callable[[], object]) -> str:
     with pytest.raises(RefusedError) as err:
         action()
     return str(err.value)
 
 
-# plan-reopen.test.ts 169 (gate verify's half is PR 5's)
+# plan-reopen.test.ts 169
 def test_plan_next_claim_status_and_complete_agree_its_dependants_wait_reopening_spends_no_attempt(
     change: Callable[..., Path],
 ) -> None:
@@ -123,6 +130,8 @@ def test_plan_next_claim_status_and_complete_agree_its_dependants_wait_reopening
     refreeze(repo)
     assert node(repo, "N05-design")["status"] == "complete"  # nothing is written to plan.json
 
+    # gate verify calls N05 (and N06's unfinished review) stale; plan next offers N05 again and not its dependant
+    assert {"N05-design", "N06-held"} <= set(stale_in(repo))
     ready = next_ids(repo)
     assert "N05-design" in ready
     assert "N08-after" in ready
@@ -157,10 +166,11 @@ def test_plan_next_claim_status_and_complete_agree_its_dependants_wait_reopening
     verdict(repo, "N05-design", "c-e2")
     complete(repo, "N05-design", catalogue=CATALOGUE, run_id="run-e")
     assert (node(repo, "N05-design")["status"], node(repo, "N05-design")["attempts"]) == ("complete", 1)
+    assert "N05-design" not in stale_in(repo)
     assert "N07-tests" in next_ids(repo)
 
 
-# plan-reopen.test.ts 234 (gate verify's half is PR 5's)
+# plan-reopen.test.ts 234
 def test_a_current_node_stays_complete_and_a_re_freeze_that_changes_no_file_still_reopens_every_phase_3_node(
     change: Callable[..., Path],
 ) -> None:
@@ -169,6 +179,7 @@ def test_a_current_node_stays_complete_and_a_re_freeze_that_changes_no_file_stil
     refreeze(repo)
     # N05 completed after the re-freeze: current, so complete and not offered
     done(repo, "N05-design", "d")
+    assert stale_in(repo) == []
     assert "N05-design" not in next_ids(repo)
     assert refusal(lambda: claim(repo, "N05-design", catalogue=CATALOGUE, run_id="run-z")) == (
         "N05-design is already complete: there is nothing to claim (plan next lists the nodes ready to claim)"
@@ -177,6 +188,7 @@ def test_a_current_node_stays_complete_and_a_re_freeze_that_changes_no_file_stil
     review(repo, "N03-spec", "spec-author", "c-same")
     approve(repo, f"{REF}{next(_refs)}")
     frz(repo, supersede=True)
+    assert stale_in(repo) == ["N05-design"]
     assert "N05-design" in next_ids(repo)
     claim(repo, "N05-design", catalogue=CATALOGUE, run_id="run-z")
 
@@ -262,7 +274,7 @@ def test_a_reopened_node_waiting_for_its_reopened_parent_is_refused_with_the_sta
     )
 
 
-# plan-reopen.test.ts 311 (gate verify's half is PR 5's)
+# plan-reopen.test.ts 311
 def test_a_stale_human_gate_of_phase_3_is_offered_again_a_new_approval_makes_it_done_again(
     change: Callable[..., Path],
 ) -> None:
@@ -304,9 +316,10 @@ def test_a_stale_human_gate_of_phase_3_is_offered_again_a_new_approval_makes_it_
     assert "N05-approve" not in next_ids(repo)
     shown = next(n for n in plan_status(repo).nodes if n["id"] == "N05-approve")
     assert shown == {"id": "N05-approve", "phase": "7", "status": "complete"}
+    assert stale_in(repo) == []
 
 
-# plan-reopen.test.ts 501 (the status half; DEV-208's outputs reading is PR 5's)
+# plan-reopen.test.ts 501
 def test_a_later_commit_to_a_file_the_tests_node_wrote_leaves_it_complete_and_not_reopened(
     change: Callable[..., Path],
 ) -> None:
@@ -324,11 +337,14 @@ def test_a_later_commit_to_a_file_the_tests_node_wrote_leaves_it_complete_and_no
     commit(repo, "test(api): statements\n\nHarness-Node: N05-tests")
     verdict(repo, "N05-tests", "c-t")
     complete(repo, "N05-tests", catalogue=CATALOGUE)
+    before = gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub())
     put(repo, "api/pom.xml", "<project><dependencies/></project>\n")
     commit(repo, "feat(api): the service's dependencies\n\nHarness-Node: N06-build")
     assert node(repo, "N05-tests")["status"] == "complete"
     shown = next(n for n in plan_status(repo).nodes if n["id"] == "N05-tests")
     assert shown == {"id": "N05-tests", "phase": "4", "status": "complete"}
+    assert gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub()) == before
+    assert "N05-tests" not in stale_in(repo)
 
 
 # plan-dag-review.test.ts 157
@@ -351,3 +367,115 @@ def test_a_reopened_node_reads_pending_in_the_counts(change: Callable[..., Path]
     refreeze(repo)
     after = plan_status(repo).counts
     assert (after["complete"], after.get("pending", 0)) == (before["complete"] - 1, before.get("pending", 0) + 1)
+
+
+def _plan_file(node_id: str) -> str:
+    return (
+        f"# {node_id}\n\n## Files\n\n- `api/src/main/A.java`\n- `api/pom.xml`\n\n"
+        "## Order\n\n1. a\n\n## Risks\n\nNone.\n\n## Proof\n\ncritic-verdict\n"
+    )
+
+
+# gate-integrity.test.ts 338
+def test_gate_verify_calls_a_review_stale_once_its_nodes_outputs_change_and_plan_next_offers_the_node(
+    change: Callable[..., Path],
+) -> None:
+    repo = frozen(change)
+    add_nodes(
+        repo,
+        [
+            phase("N05-tests", "4", ["N04-spec-freeze"], outputs=["api/src/test/", "api/pom.xml"]),
+            phase("N06-build", "5", ["N05-tests"], outputs=["api/"]),
+        ],
+    )
+    put(repo, "docs/specs/CHG-0001/plan/N06-build.md", _plan_file("N06-build"))
+    commit(repo, "docs(plan): the build node's plan (fixture)")
+    claim(repo, "N05-tests", catalogue=CATALOGUE, run_id="run-t")
+    put(repo, "api/pom.xml", "<project/>\n")
+    put(repo, "api/src/test/java/ATest.java", "class ATest {}\n")
+    commit(repo, "test(api): a\n\nHarness-Node: N05-tests")
+    verdict(repo, "N05-tests", "c-t")
+    complete(repo, "N05-tests", catalogue=CATALOGUE)
+    claim(repo, "N06-build", catalogue=CATALOGUE, run_id="run-b")
+    put(repo, "api/src/main/A.java", "class A {}\n")
+    put(repo, "api/pom.xml", "<project><dependencies/></project>\n")
+    commit(repo, "feat(api): a\n\nHarness-Node: N06-build")
+    verdict(repo, "N06-build", "c-b")
+    complete(repo, "N06-build", catalogue=CATALOGUE)
+    assert stale_in(repo) == []
+    # harness state only: nothing is stale
+    put(repo, ".harness/changes/CHG-0001/evidence/notes.txt", "n\n")
+    commit(repo, "chore(harness): a record")
+    assert stale_in(repo) == []
+    # a later fix of the build node's output after it completed
+    put(repo, "api/pom.xml", "<project><dependencies><d/></dependencies></project>\n")
+    commit(repo, "fix(api): bump a dependency\n\nHarness-Node: N06-build")
+    assert (
+        "N06-build.critic-verdict is stale: its node's outputs changed after the review (api/pom.xml): record the "
+        "review again (claim N06-build, then its reviewer)"
+    ) in gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub())
+    assert stale_in(repo) == ["N06-build"]  # N05-tests' api/pom.xml is N06-build's to answer for
+    assert node(repo, "N06-build")["status"] == "complete"  # nothing is written
+    shown = {n["id"]: n for n in plan_status(repo).nodes}
+    assert shown["N06-build"] == {
+        "id": "N06-build",
+        "phase": "5",
+        "status": "pending",
+        "reopened": True,
+        "reopenedBecause": "its outputs changed after the critic-verdict review (api/pom.xml)",
+    }
+    assert "reopened" not in shown["N05-tests"]
+    assert "N06-build" in next_ids(repo)
+    # claimed again, reviewed again and completed: current again
+    claim(repo, "N06-build", catalogue=CATALOGUE, run_id="run-b2")
+    verdict(repo, "N06-build", "c-b2")
+    complete(repo, "N06-build", catalogue=CATALOGUE, run_id="run-b2")
+    assert stale_in(repo) == []
+    assert "N06-build" not in next_ids(repo)
+
+
+# gate-integrity.test.ts 488
+def test_a_complete_nodes_review_whose_reviewed_commit_git_cannot_read_is_stale(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    add_nodes(repo, [phase("N05-design", "3", ["N04-spec-freeze"], outputs=["design/"])])
+    done(repo, "N05-design", "d")
+    file = repo / ".harness/changes/CHG-0001/verdicts/N05-design.critic-verdict.json"
+    file.write_text(
+        json.dumps({**json.loads(file.read_text()), "reviewedCommit": "0123456789abcdef0123456789abcdef01234567"})
+    )
+    commit(repo, "chore: a verdict naming a commit that is not here (fixture)")
+    assert (
+        "N05-design.critic-verdict is stale: its reviewed commit 0123456789ab cannot be read here: fetch it, or record "
+        "the review again"
+    ) in gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub())
+
+
+# gate-integrity.test.ts 708
+def test_a_manifest_only_change_after_the_review_keeps_the_node_complete_and_an_export_change_reopens_it(
+    change: Callable[..., Path],
+) -> None:
+    repo = frozen(change)
+    design = "docs/specs/CHG-0001/design"
+    add_nodes(
+        repo,
+        [
+            phase("N05-design", "3", ["N04-spec-freeze"], outputs=[f"{design}/"]),
+            phase("N07-tests", "4", ["N05-design"]),
+        ],
+    )
+    put(repo, f"{design}/png/a.png", "png\n")
+    commit(repo, "docs: an export (fixture)")
+    done(repo, "N05-design", "d")
+    put(repo, f"{design}/diagram-exports.json", '{ "exports": {}, "exportedWith": {} }\n')
+    commit(repo, "docs(design): the export settings recorded (--adopt)")
+    assert stale_in(repo) == []
+    assert "reopened" not in next(n for n in plan_status(repo).nodes if n["id"] == "N05-design")
+    # a child's plan complete reads the manifest the same way, and names its parent's reason otherwise
+    claim(repo, "N07-tests", catalogue=CATALOGUE, run_id="run-t")
+    verdict(repo, "N07-tests", "c-t")
+    put(repo, f"{design}/png/a.png", "png 2\n")
+    commit(repo, "docs(design): a changed export")
+    assert stale_in(repo) == ["N05-design"]
+    why = refusal(lambda: complete(repo, "N07-tests", catalogue=CATALOGUE))
+    assert f"N05-design is open again (its outputs changed after the critic-verdict review ({design}/png/a.png))" in why
+    assert "after the re-freeze" not in why
