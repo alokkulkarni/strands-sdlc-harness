@@ -518,12 +518,12 @@ Departures in PR 2c, for the owner to accept (renamed, stricter or deferred):
 | 394 | reports hostile labels as findings, not crashes | ported (`test_diagram_lint.py`) |
 | 409 | reports a deeply nested file as a finding, not a crash | ported (`test_diagram_lint.py`) |
 | 414 | tests a segment against a box's open interior | ported (`test_diagram_lint.py`) |
-| 428 | passes a clean file, and refuses with every finding in a directory | not carried: `harness docs diagram lint` is not in D-51's command list |
-| 478 | lints the uncommitted and committed .drawio under the node's outputs, then completes once they pass | ported (`test_diagram_lint.py`; plan complete's half in `test_solution_arch.py`) |
-| 531 | a failed review counts its attempt and is archived even while the lint refuses; the lint never loses one | ported (`test_diagram_lint.py`; plan complete's half in `test_solution_arch.py`) |
+| 428 | passes a clean file, and refuses with every finding in a directory | later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
+| 478 | lints the uncommitted and committed .drawio under the node's outputs, then completes once they pass | ported (`test_solution_arch.py`: the lint's half and plan complete's) |
+| 531 | a failed review counts its attempt and is archived even while the lint refuses; the lint never loses one | ported (`test_solution_arch.py`: the lint's half and plan complete's) |
 | 630 | two attributes with no whitespace between them, as in the owner's diagram (line 22) | ported (`test_diagram_lint.py`) |
 | 662 | a duplicate attribute, an unquoted value, a stray < or & in a value, an unknown entity | ported (`test_diagram_lint.py`) |
-| 681 | the CLI's lint fails the owner's malformed line | not carried: `harness docs diagram lint` is not in D-51's command list |
+| 681 | the CLI's lint fails the owner's malformed line | later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
 | 702 | stays linear for one tag with very many attributes and a value full of entities (growth test) | ported (`test_diagram_lint.py`) |
 
 ## Other files' cases of the functions PR 3 ports
@@ -559,7 +559,7 @@ Departures in PR 3, for the owner to accept (renamed, stricter or deferred):
   how-to drops the Jira clause), the brownfield and migration locks (M11), the attestation binding (PR 4),
   tests-red-first's red commit (PR 5), awaiting-merge (PR 7), recipe nodes (M11).
 - Stricter (fails closed): an unreadable freeze record makes a phase 3+ verdict stale; a review whose commit is not in
-  the branch fails; complete without gate record's coverage figure refuses (upstream skipped the check); a plan that
+  the branch fails; an agent's passing review with no `reviewedCommit` refuses (upstream skipped the check); a plan that
   is invalid after a write's change is restored and the write refused.
 - plan-dag-review 247: upstream fails the commit with a pre-commit hook; the plan write runs no hooks here (PR 1), so a
   held index lock fails it.
@@ -595,15 +595,15 @@ every case left out and why).
 
 | File | Ported | Not here |
 | --- | --- | --- |
-| greenfield-roots, greenfield-stacks, root-files, root-files-defs, delivery-extend, delivery-line, delivery-node | every extend case (`test_plan_extend.py`), `--replan` and carried DEV-155 included | `harness init --stacks` (PR 8); the build-stamp doctor cases (no built CLI); gitignore and outputPathspecs cases (PR 8, plan complete's); delivery-extend 363, delivery-node 173's `isBuild` half and 594 (delivery verify, not ported); delivery-node 361, 368 (PR 7) |
+| greenfield-roots, greenfield-stacks, root-files, root-files-defs, delivery-extend, delivery-line, delivery-node | every extend case (`test_plan_extend.py`), `--replan` and carried DEV-155 included; root-files 668 `outputPathspecs` (`test_plan_extend.py`) | `harness init --stacks` (PR 8); the build-stamp doctor cases (no built CLI); the gitignore cases (PR 8); delivery-extend 363, delivery-node 173's `isBuild` half and 594 (delivery verify, M10); delivery-node 361, 368 (PR 7) |
 | delivery-defs | 173, 194, 211 (`test_plan_extend.py`) | the definitions content delivery verify checks |
-| plan-extend-repos | 238 `covers` (`test_plan_extend.py`) | the rest: platform mode, M13 (owner, 2026-12-16); 451, 464 are plan claim's |
+| plan-extend-repos | 238 `covers` (`test_plan_extend.py`); 451 `literalDir`, 464 `outputPathspecs` (`test_plan_claim.py`) | the rest: platform mode, M13 (owner, 2026-12-16) |
 | equivalence, upgrade, init-plugins | equivalence 217, 244, upgrade 189, 200, init-plugins 469 as `later_nodes` cases (`test_plan_extend.py`) | equivalence 256 on, upgrade 235 on: plan next's lock, characterise and the recipe (M11) |
 | detect | 44, 91, 104, 126, and 32's and 85's module halves (`test_detect.py`) | the printed tables (no `sdlc detect` command) |
-| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383–557, 633, 646, 659, 744, 770, 1641 and halves of 323, 569, 1098, 1804 (PR 5, PR 8); the evidence pack, 809–949 (PR 5); 334's chain (PR 5); 1410, 1421 (trace build, not ported; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
+| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383–557, 633, 646, 659, 744, 770, 1641 and halves of 323, 569, 1098, 1804 (PR 5, PR 8); the evidence pack, 809–949 (PR 5); 334's chain (PR 5); 1410, 1421 (trace build, PR 5; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
 | conformance-cases | 17, 28 (`test_conformance.py`) | — |
 | trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | trace build, evidence build and evidence attach (PR 5) |
 | solution-arch | 490, 513's plan complete half (`test_solution_arch.py`) | 513's gate verify half (PR 5); the freeze, render and chain cases with their commands |
 | run-integrity | 110, 137, 156, 184, 215, 243, 272, 323, 329, 336, 377, 535, 564, 586, 636, 656 (`test_node_outputs.py`); 498, 680's plan halves (`test_plan_complete.py`) | gate record's authors, 401–473, 608, 617 (PR 4) |
-| diagram | the `--check` halves: 198, 291, 442, 535, 558, 589, 639, 1237, 1297 (`test_diagram_export.py`); 708 `contentBounds` (`test_diagram_lint.py`) | the export itself, `--adopt` and settings options: `harness docs diagram export` is not an `sdlc` command (D-51) |
+| diagram | the `--check` halves: 198, 291, 442, 535, 558, 589, 639, 1237, 1297 (`test_diagram_export.py`) | the export itself with 708 `contentBounds` (its frame), `--adopt` and settings options: later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
 
