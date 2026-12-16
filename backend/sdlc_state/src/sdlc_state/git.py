@@ -168,6 +168,7 @@ def safe_git_bytes(root: Path | str, args: Sequence[str], *, limit: int = MAX_SA
 
 
 def safe_git(root: Path | str, args: Sequence[str], *, limit: int = MAX_SAFE_READ) -> str:
-    """git with SAFE_GIT and safe_env(); trimmed stdout. Raises GitError on a non-zero exit, and when git prints more
-    than `limit` bytes."""
-    return safe_git_bytes(root, args, limit=limit).decode("utf-8").strip()
+    """git with SAFE_GIT and safe_env(); trimmed stdout as text, \r\n and \r read as \n (as a text-mode read does).
+    Raises GitError on a non-zero exit, and when git prints more than `limit` bytes."""
+    text = safe_git_bytes(root, args, limit=limit).decode("utf-8")
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
