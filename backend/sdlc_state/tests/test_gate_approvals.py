@@ -503,6 +503,15 @@ def test_a_verdict_history_that_is_not_a_folder_cannot_be_read(tmp_path: Path) -
         approve(repo)
 
 
+# not upstream's (CLAUDE.md rule 21): gate verify reports a history folder it cannot read, as gate record refuses it
+def test_gate_verify_reports_a_verdict_history_it_cannot_read(tmp_path: Path) -> None:
+    repo = drafted(tmp_path)
+    through_spec(repo)
+    put(repo, f"{CHG}/verdicts/history", "not a folder\n")
+    commit_all(repo, "chore: a history that is a file (fixture)")
+    assert f"{CHG}/verdicts/history: cannot be read (DEV-099)" in verify_failures(repo, None)
+
+
 # --- gates-rereview.test.ts, gates-review.test.ts, plan-dag.test.ts ------------------------------------------------
 
 
