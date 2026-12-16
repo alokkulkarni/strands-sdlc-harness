@@ -369,6 +369,14 @@ def test_a_module_at_the_root_only_for_a_stack_with_usual_root_directories(tmp_p
     assert module_roots(tmp_path, config, ["java=./api", "java=api/"]) == {"java": ["api"]}
 
 
+# Beyond upstream's cases (fails closed): the finder's modules are held to a given root's form: none under .git,
+# .harness or the directories sdlc init writes into, none with a path a given root could not name
+def test_the_finders_modules_are_held_to_a_given_roots_form(tmp_path: Path) -> None:
+    for folder in (".claude/tool", ".github/tool", ".harness/tool", "odd dir", "api"):
+        put(tmp_path, f"{folder}/pom.xml", "<project/>\n")
+    assert module_roots(tmp_path, {"stacks": ["java"]}, []) == {"java": ["api"]}
+
+
 # --- greenfield-roots.test.ts: plan extend --replan ----------------------------------------------------------------
 
 
@@ -2373,6 +2381,11 @@ def test_the_delivery_line_states_its_expected_form() -> None:
     assert "for example delivery: api/, web/, compose.yaml, .github/workflows/ci.yml" in DELIVERY_FORM
     assert DELIVERY_FORM.endswith("nothing was written")
     assert not SPEC_ID.search(DELIVERY_FORM)
+
+
+# Beyond upstream's cases (fails closed): a delivery path under .claude/ is sdlc init's, as the root: line says
+def test_a_delivery_path_under_claude_is_a_harness_file() -> None:
+    assert ".claude/settings.json is a harness file" in line_refusal(f"{LAYOUT}delivery: api/, .claude/settings.json\n")
 
 
 def test_reads_components_and_files() -> None:

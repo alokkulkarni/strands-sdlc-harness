@@ -13,7 +13,8 @@ import os
 from pathlib import Path
 
 from scratch import IDENTITY, configure, git, put
-from sdlc_state.detect import Module, detect
+from sdlc_state.detect import CODERS, Module, detect
+from test_diagram_export import promptly
 
 
 def scratch(tmp_path: Path) -> Path:
@@ -139,4 +140,25 @@ def test_odd_package_json_files_are_other(tmp_path: Path) -> None:
         Module("a", "package.json", "other", None),
         Module("b", "package.json", "other", None),
         Module("c/android", "build.gradle", "java", "java-engineer"),
+    ]
+
+
+# Beyond upstream's cases (fails closed): a marker is read only when it is a regular file of at most 1 MiB, so a FIFO
+# never blocks the finder and a link never reads outside the repository
+def test_reads_a_marker_only_when_it_is_a_small_regular_file(tmp_path: Path) -> None:
+    repo = scratch(tmp_path)
+    (repo / "fifo").mkdir()
+    os.mkfifo(repo / "fifo/package.json")
+    put(repo, "big/package.json", json.dumps({"dependencies": {"react": "1"}, "pad": "x" * (1 << 20)}))
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"dependencies": {"react-native": "1"}}))
+    (repo / "app").mkdir()
+    os.symlink(outside, repo / "app/package.json")
+    put(repo, "app/android/build.gradle", 'apply plugin: "com.android.application"\n')
+    with promptly():
+        found = detect(repo)
+    assert found.modules == [
+        Module("app/android", "build.gradle", "kotlin", CODERS["kotlin"]),
+        Module("big", "package.json", "other", None),
+        Module("fifo", "package.json", "other", None),
     ]
