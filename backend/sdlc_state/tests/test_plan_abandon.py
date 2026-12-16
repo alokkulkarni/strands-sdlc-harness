@@ -4,7 +4,7 @@ sdlc-harness `21adf8c` has no code for it, so these are new cases written from t
 reached through the `GitHub` interface (D-50), here a fake. Not here, each with its milestone: the person-only check
 (refused in an agent's run, in CI and in a Claude Code session) is the `sdlc plan abandon` command's (PR 8); intents and
 overlap holds are M13; the other repositories of a multi-repo change are M16; phase and node branches and worktrees are
-three-level branching (PR 7); `gate verify` failing an abandoned change is PR 5's.
+three-level branching (PR 7). `gate verify` fails an abandoned change (M04 PR 5a).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import pytest
 from github_fake import FakeGitHub
 from scratch import STATE, configure, git, onboarded, read
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.github import PullRequest
 from sdlc_state.plan_abandon import Abandoned, abandon
 from sdlc_state.plan_claim import claim
@@ -390,6 +391,25 @@ def test_an_entry_abandoned_before_its_plan_half_already_refuses_every_claim(cha
         lambda: claim(repo, "N01-clarify", run_id="r1", executor="claude-code", catalogue=CATALOGUE),
         f"{CHANGE} is abandoned \\({ENTRY} on {STATE}\\)",
     )
+
+
+# carried SH-02 §6: gate verify fails an abandoned change, so its change PR's required check fails
+def test_afterwards_gate_verify_fails_it_naming_the_record(change: Callable[..., Path]) -> None:
+    repo = change()
+    never = "an abandoned change is never resumed; its work goes in a new change"
+
+    def abandoned(e: Any) -> None:
+        e["status"] = "abandoned"
+
+    put_entry(repo, abandoned)
+    assert gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub()) == [
+        f"{CHANGE} is abandoned ({ENTRY} on {STATE}): {never}"
+    ]
+    other = change(remote=True)
+    run(other)
+    assert gate_verify(other, None, catalogue=CATALOGUE, github=FakeGitHub(), gate="chain") == [
+        f"{CHANGE} is abandoned (plan.json): {never}"
+    ]
 
 
 def test_plan_status_shows_who_abandoned_it_when_and_why(change: Callable[..., Path]) -> None:

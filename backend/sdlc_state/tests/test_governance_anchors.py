@@ -22,6 +22,7 @@ from scratch import IDENTITY, STATE, git, onboarded, put, read
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError
 from sdlc_state.gate_record import Recorded, RecordOptions, gate_record
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.governance import Governance, base_ref, gate_approvers, governance, requester_gap, squad_at
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import plan_validate
@@ -333,6 +334,11 @@ def test_refuses_a_change_that_switches_its_own_profile_from_regulated_to_lite(p
     commit_all(repo, "chore: lite now")
     with pytest.raises(RefusedError, match=r"\.harness/config\.yaml on this branch changes profile from develop"):
         gov(repo, profile="lite")
+    # the gate verify half (governance.test.ts 362): it fails, naming the switch
+    found = gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub())
+    assert any(
+        f.startswith("governance: .harness/config.yaml on this branch changes profile from develop") for f in found
+    ), found
 
 
 def test_refuses_a_change_whose_plan_alone_claims_another_profile(planned: Callable[..., Path]) -> None:
