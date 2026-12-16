@@ -25,6 +25,7 @@ Not ported, with the reason:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -49,6 +50,7 @@ from sdlc_state.conformance import (
 )
 from sdlc_state.conformance import testcases as junit_cases  # imported as `testcases`, pytest would collect it
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.plan_complete import complete
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import active_plan
 from test_plan_claim import CATALOGUE, plan
@@ -268,7 +270,8 @@ def verify(repo: Path) -> list[str]:
 
 
 def put_validator_verdict(repo: Path, run: str = "v1") -> None:
-    """The validator's verdict on its node, recorded by run `run` (gate record, M04 PR 4, writes it)."""
+    """The validator's verdict on its node, recorded by run `run` as gate record (M04 PR 4) writes it: the validator's
+    own gate on its own node is an attestation (`reviewer.kind` tool) naming the run's session, against the freeze."""
     session = {"squadSessionId": SESSION, "changeId": CHANGE, "agent": "validator", "agentRunId": run}
     v = {
         "schemaVersion": 1,
@@ -276,11 +279,12 @@ def put_validator_verdict(repo: Path, run: str = "v1") -> None:
         "node": VAL,
         "gate": "validator",
         "verdict": "pass",
-        "reviewer": {"kind": "agent", "id": "validator", "modelAlias": "harness/validator", "session": session},
-        "authors": [session],
+        "reviewer": {"kind": "tool", "id": "validator", "modelAlias": "harness/validator", "session": session},
         "createdAt": "2026-11-10T12:00:00Z",
         "findings": [],
     }
+    if (repo / FREEZE).exists():
+        v["specFreezeHash"] = hashlib.sha256((repo / FREEZE).read_bytes()).hexdigest()
     assert validate_schema("gate-verdict", v).issues == []
     put(repo, f"{CHG}/verdicts/{VAL}.validator.json", f"{json.dumps(v)}\n")
 
@@ -597,6 +601,37 @@ def test_the_validator_nodes_register_check_refuses_without_a_register_and_with_
     # another node has no register to check
     a = active_plan(repo)
     assert register_problems(repo, a, a.plan["nodes"][0]) == []
+
+
+# conformance.test.ts 1170 (the plan complete half): refused without spending an attempt, as no review failed
+def test_plan_complete_of_the_validator_node_refuses_without_a_register_and_with_one_not_current(
+    ready: Callable[..., Path],
+) -> None:
+    repo = ready()
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == VAL)["status"] = "running"
+    save(repo, p)
+    commit(repo, "chore: the validator node runs (fixture)")
+    put_validator_verdict(repo, "v1")
+
+    def refused_complete(pattern: str) -> None:
+        head = git(repo, "rev-parse", "HEAD")
+        with pytest.raises(RefusedError, match=pattern):
+            complete(repo, VAL, catalogue=CATALOGUE)
+        assert git(repo, "rev-parse", "HEAD") == head
+        node = next(n for n in plan(repo)["nodes"] if n["id"] == VAL)
+        assert (node["status"], node["attempts"]) == ("running", 0)
+
+    refused_complete(f"^{VAL} cannot complete: no conformance register$")
+    build(repo, PARTIAL_ROWS)
+    commit(repo, "docs: register")
+    put(repo, "web/late.ts", "export const late = 1;\n")
+    commit(repo, "feat: a late change")
+    refused_complete(rf"^{VAL} cannot complete: .*traceability\.json is out of date")
+    trace(repo)
+    build(repo, PARTIAL_ROWS)
+    commit(repo, "docs: register again")
+    assert complete(repo, VAL, catalogue=CATALOGUE)["status"] == "complete"
 
 
 # conformance.test.ts 1590 (the register half: plan complete takes the register committed with the node's line)
