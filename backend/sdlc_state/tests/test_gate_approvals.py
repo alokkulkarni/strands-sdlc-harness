@@ -5,9 +5,9 @@ Ported from sdlc-harness `21adf8c`: `packages/cli/test/gates.test.ts`, `gates-re
 `m13-edges.test.ts`, `gate-binding.test.ts` and `approved-wording.test.ts`, each case citing its upstream line. GitHub
 is `FakeGitHub` (D-50). Not here, each with where it goes:
 
-- the halves that run `gate verify`, `plan complete` or `freeze` (gates.test.ts:1230's verify, 1416 to 1470, 1532,
-  1550; regulated.test.ts:1179's verify checks, here asserted on `approval_problems`, the function gate verify calls):
-  PR 5 and the freeze port;
+- the halves that run `gate verify`, `plan complete` or `freeze` (gates.test.ts:1230's verify, 1415, 1452, 1526,
+  1550, 1575; regulated.test.ts:1179's verify checks, here asserted on `approval_problems`, the function gate verify
+  calls): PR 5 and the freeze port;
 - a Jira approval (gate-jira.test.ts; gates.test.ts:1475's Jira line is the key only): refused naming M13;
 - a gate given on a phase PR (`gateCuts`, `gatePr`): three-level branching, PR 7;
 - the CLI and definition text scans (approved-wording.test.ts:97, 137): the `sdlc` CLI (PR 8) and its definitions;

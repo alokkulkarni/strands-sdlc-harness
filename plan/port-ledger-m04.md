@@ -169,7 +169,7 @@ footprints, freeze, `plan complete`, docs render) are placed by the PRs that por
 
 | Line | Case | Status |
 |------|------|--------|
-| 201 | the requester is a GitHub login: adds the @, compares case-insensitively, regulated refuses one that is not a login | plan create half ported: `test_plan_create.py`; "cannot approve" later in M04 (PR 4, gate record) |
+| 201 | the requester is a GitHub login: adds the @, compares case-insensitively, regulated refuses one that is not a login | plan create half ported: `test_plan_create.py`; "cannot approve" ported (PR 4, `test_gate_approvals.py`) |
 
 ## init-plugins.test.ts
 
@@ -218,20 +218,20 @@ with the commands.
 | 51 | reads the squad's owners from the base branch and the requester from the state branch | ported |
 | 65 | refuses a base branch without approvers, with an invalid platform or squad file, or a squad path out of .harness | ported (on `squad_at`) |
 | 103 | maps each human gate to its owners and fails closed on any other gate | ported |
-| 161 | refuses a plan.json that moves its base to a branch listing the change's own approver | governance half ported; the gate record half later in M04 (PR 4) |
-| 179 | refuses a change that edits the git block of its own .harness/config.yaml | governance half ported; gate record later in M04 (PR 4) |
-| 190 | refuses when the plan's base is not the PR's base (GITHUB_BASE_REF) | governance half ported; gate record later in M04 (PR 4) |
-| 204 | regulated: reads the requester from origin's state branch even when this checkout lacks it | governance half ported (the requester read); "cannot approve" later in M04 (PR 4) |
-| 217 | regulated: a login without @ is the same person as with it | later in M04 (PR 4, gate record) |
-| 233 | a change based on a release branch takes its owners from the integration branch | governance half ported (owners from develop); the approvals later in M04 (PR 4) |
-| 273 | refuses when origin no longer has the base branch | governance half ported; gate record later in M04 (PR 4) |
-| 281 | the PR's base is the anchor: a change that also forges its state branch is refused once the base is known | governance half ported; gate record later in M04 (PR 4) |
-| 325 | regulated: a state record without a requester refuses rather than trust the change's feature.json | governance half ported; gate record later in M04 (PR 4) |
+| 161 | refuses a plan.json that moves its base to a branch listing the change's own approver | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
+| 179 | refuses a change that edits the git block of its own .harness/config.yaml | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
+| 190 | refuses when the plan's base is not the PR's base (GITHUB_BASE_REF) | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
+| 204 | regulated: reads the requester from origin's state branch even when this checkout lacks it | ported: the requester read and "cannot approve" (PR 4, `test_governance_anchors.py`) |
+| 217 | regulated: a login without @ is the same person as with it | ported (gate record) (PR 4, `test_governance_anchors.py`) |
+| 233 | a change based on a release branch takes its owners from the integration branch | ported: owners from develop and the approvals (PR 4, `test_governance_anchors.py`) |
+| 273 | refuses when origin no longer has the base branch | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
+| 281 | the PR's base is the anchor: a change that also forges its state branch is refused once the base is known | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
+| 325 | regulated: a state record without a requester refuses rather than trust the change's feature.json | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
 | 341 | every known PR base must agree: a PR the change picked never hides CI's GITHUB_BASE_REF | later in M04 (PR 8, with `merge --pr`'s PR base) |
 | 362 | gate verify and merge refuse a change that switches its own profile from regulated to lite | governance half ported; gate verify later in M04 (PR 5), merge (PR 8) |
-| 378 | refuses a change whose plan.json alone claims another profile | governance half ported; gate record later in M04 (PR 4) |
-| 388 | refuses a change that switches its own github.enforcement | governance half ported; gate record later in M04 (PR 4) |
-| 410 | a plan.json without a profile is not lite: the requester still cannot approve under a regulated base | governance half ported; gate record later in M04 (PR 4) |
+| 378 | refuses a change whose plan.json alone claims another profile | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
+| 388 | refuses a change that switches its own github.enforcement | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
+| 410 | a plan.json without a profile is not lite: the requester still cannot approve under a regulated base | ported: governance and gate record halves (PR 4, `test_governance_anchors.py`) |
 
 Beyond upstream's cases (added from the PR 2c reviews): a base config that is missing, not YAML or not UTF-8, and a
 state record that is not JSON or not UTF-8, refuse; a change that switches its own github.checks refuses; a key the
@@ -265,7 +265,7 @@ PR 2c's cases are in `test_plan_dag.py`. Node states upstream sets with `plan cl
 | 481 | smoke extends with phases 6 and 7 only | ported (`test_plan_extend.py`) |
 | 492 | next never offers a phase 3+ node while specFreeze is null | ported (`test_plan_extend.py`, with plan extend) |
 | 506 | plan status summarises nodes by status | counts ported (claim, PR 3); the text line with `sdlc` (PR 8) |
-| 517 | a detached HEAD, a write from another branch, an invalid plan and an approval by PR without --human | detached HEAD and invalid plan ported; the write from another branch ported (`test_plan_claim.py`, `test_plan_extend.py`); `--pr` without `--human` (PR 4) |
+| 517 | a detached HEAD, a write from another branch, an invalid plan and an approval by PR without --human | detached HEAD and invalid plan ported; the write from another branch ported (`test_plan_claim.py`, `test_plan_extend.py`); `--pr` without `--human` ported (PR 4, `test_gate_approvals.py`) |
 
 Beyond upstream's cases: a build node waits for every phase-4 node (upstream's `phase4Waits`, its DEV-118, had no case
 of its own); a plan.json that is not UTF-8 or not an object is "invalid", and other changes' unreadable plans are
@@ -530,12 +530,12 @@ Departures in PR 2c, for the owner to accept (renamed, stricter or deferred):
 
 | Case | What | Here |
 | --- | --- | --- |
-| gates 191, 246 | a tool attestation's minted squad session, reused; HARNESS_SQUAD_SESSION_ID when set | squad-session halves ported (`test_sessions.py`); gate record's halves later in M04 (PR 4) |
-| gates 374 | --ref must be a GitHub PR review or an Actions run | rule half ported (`test_verdicts.py`); gate record's refusal later in M04 (PR 4) |
-| gates 469 | the freeze human gate completes from its approval, without a claim | complete's half ported (`test_plan_complete.py`); the approval's record later in M04 (PR 4) |
+| gates 191, 246 | a tool attestation's minted squad session, reused; HARNESS_SQUAD_SESSION_ID when set | squad-session halves ported (`test_sessions.py`); gate record's halves ported (PR 4, `test_gate_record.py`) |
+| gates 374 | --ref must be a GitHub PR review or an Actions run | rule half ported (`test_verdicts.py`); gate record's refusal ported (PR 4, `test_gate_approvals.py`) |
+| gates 469 | the freeze human gate completes from its approval, without a claim | complete's half ported (`test_plan_complete.py`); gate record of the approval ported (PR 4, `test_gate_approvals.py`); the case's freeze step comes with freeze |
 | gates 664, 697, 748, 771 | complete refuses outputs changed after the review; glob outputs; the plan's own files; a verdict whose commit is not in the branch | ported (`test_plan_complete.py`) |
-| gates 936, 970, 1230, 1281 | tests-red-first is the node agent's own; phase 0–2 reviews never stale; human verdicts need a listed approver and a reference; an approver the change adds is none | rule halves ported (`test_verdicts.py`); gate record's halves later in M04 (PR 4) |
-| gates-review 131, 164, 181, 212, 229, 242, 324 | the verdict rules | rule halves ported (`test_verdicts.py`; 181's complete half in `test_plan_complete.py`); gate record's and gate verify's halves later in M04 (PR 4, PR 5) |
+| gates 936, 970, 1230, 1281 | tests-red-first is the node agent's own; phase 0–2 reviews never stale; human verdicts need a listed approver and a reference; an approver the change adds is none | rule halves ported (`test_verdicts.py`); gate record's halves of 936 and 1281 ported (PR 4, `test_gate_record.py`, `test_gate_approvals.py`); 970 (freeze, gate verify) and 1230 (gate verify) later in M04 (PR 5) |
+| gates-review 131, 164, 181, 212, 229, 242, 324 | the verdict rules | rule halves ported (`test_verdicts.py`; 181's complete half in `test_plan_complete.py`); gate record's halves of 131 and 242 ported (PR 4, `test_gate_record.py`); the gate verify halves later in M04 (PR 5) |
 | gates-review 503 | the squad session cache is one squad's; a malformed HARNESS_SQUAD_SESSION_ID is refused | squad-session half ported (`test_sessions.py`) |
 | gates-edges 69 | ULIDs in Crockford base32, time first | ported (`test_sessions.py`) |
 | gate-integrity 394, 438 | plan reopen archives verdicts as superseded, keeps attempts; refuses a node that is not complete, a human gate, a frozen phase 0–2 node; needs a reason | ported (`test_plan_reopen.py`); 438's person-only half is `sdlc plan reopen`'s (PR 8) |
@@ -608,6 +608,149 @@ every case left out and why).
 | conformance-cases | 17, 28 (`test_conformance.py`) | — |
 | trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | trace build, evidence build and evidence attach (PR 5) |
 | solution-arch | 490, 513's plan complete half (`test_solution_arch.py`) | 513's gate verify half (PR 5); the freeze, render and chain cases with their commands |
-| run-integrity | 110, 137, 156, 184, 215, 243, 272, 323, 329, 336, 377, 535, 564, 586, 636, 656 (`test_node_outputs.py`); 498, 680's plan halves (`test_plan_complete.py`) | gate record's authors, 401–473, 608, 617 (PR 4) |
+| run-integrity | 110, 137, 156, 184, 215, 243, 272, 323, 329, 336, 377, 535, 564, 586, 636, 656 (`test_node_outputs.py`); 498, 680's plan halves (`test_plan_complete.py`) | — (gate record's authors, 401–473, 608, 617: ported in PR 4, `test_gate_sessions.py`) |
 | diagram | the `--check` halves: 198, 291, 442, 535, 558, 589, 639, 1237, 1297 (`test_diagram_export.py`) | the export itself with 708 `contentBounds` (its frame), `--adopt` and settings options: later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
 
+
+
+# PR 4: gate record
+
+`gate_record` (library function; the `sdlc gate record` command and `--file` are PR 8's), with `review_sessions`,
+`diff_hash`, `verdict_shape`, `approvals`, `gate_binding` and `github` (the one GitHub Protocol, D-50). Tests:
+`test_gate_record.py`, `test_gate_sessions.py`, `test_verdict_shape.py`, `test_gate_approvals.py`, and the gate record
+halves in `test_governance_anchors.py`. The hook's records are written by the tests (`gate_hooks.py`): nothing in this
+repository writes them until the runtime's hooks (M06).
+
+## gates.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 160 | refuses a summary over the schema's limit with its length and the limit, and points the detail to findings | ported: `test_gate_record.py` |
+| 191 | records a tool attestation with change, node, gate, time and a minted squad session it reuses | ported: `test_gate_record.py` |
+| 223 | a passing clarified needs clarifications.md to pass its re-check when it is recorded | not here: the clarified re-check is wired by its own port |
+| 246 | uses HARNESS_SQUAD_SESSION_ID when it is set | ported: `test_gate_record.py` |
+| 261 | refuses a gate the node does not have, and a recorder whose agent does not produce the gate | ported: `test_gate_record.py` |
+| 282 | a verdict without reviewer.id is told to name it | ported: `test_gate_record.py` |
+| 293 | a review needs the reviewer's agent run and the authors | ported: `test_gate_record.py` |
+| 311 | human verdicts need --ref and a listed approver; regulated: not the requester | ported: `test_gate_approvals.py` |
+| 374 | --ref must be a GitHub PR review or an Actions run | ported: `test_gate_approvals.py` |
+| 405 | rejects unreadable or schema-invalid input | ported: `test_gate_record.py` |
+| 434–600, 664–835 | freeze, plan complete and plan extend cases | their own ports; here nodes are added to the plan by hand |
+| 602 | a review passes with a fresh reviewer; one whose reviewer is an author, or from another change, is refused | gate record half ported: `test_gate_record.py`; gate verify half later in M04 (PR 5) |
+| 620 | re-checks clarified: every question in clarifications.md answered or waived | not here: wired by its own port |
+| 835, 899 | a passing tests-red-first is re-checked at record time | refused naming PR 5 (`test_gate_record.py`); the re-check later in M04 (PR 5) |
+| 936 | tests-red-first is the node agent's own attestation | ported: `test_gate_record.py` |
+| 982 | --human --pr reads the approval from the pull request itself | ported: `test_gate_approvals.py` |
+| 1090 | --human --pr refuses another branch's PR, a full first page, a dismissed or someone else's approval | ported: `test_gate_approvals.py` |
+| 1230 | checks human verdicts: a listed approver; a verdict without a reference is invalid | gate verify: later in M04 (PR 5) |
+| 1281 | an approver the change adds to its own plan and squad file is not an approver | ported: `test_gate_approvals.py` |
+| 1372 | gate record refuses a review of a commit at which the gate was not yet waiting; one of a later commit counts | ported: `test_gate_approvals.py` |
+| 1393 | a reviewed commit whose plan is not JSON, or a node missing there, does not count | ported: `test_gate_approvals.py` |
+| 1415, 1452 | gate verify, plan complete and freeze refuse an approval that predates its gate or another node cites | later in M04 (PR 5) and freeze's port |
+| 1475 | one approval, one gate: the same review, run or Jira transition written another way | gate record half ported: `test_gate_approvals.py`; the gate verify half later in M04 (PR 5); the keys in gate-binding.test.ts |
+| 1515 | gate record refuses while a verdict of the change cannot be read | ported: `test_gate_approvals.py` |
+| 1526, 1550, 1575 | gate verify reports an unreadable history verdict once; refuses an approval not in this branch, or whose commit is abbreviated or missing | later in M04 (PR 5) (1526's gate record line ported in 1515's case) |
+
+## gates-run.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 85, 93, 101, 168, 191, 199, 208, 248, 259, 268, 277, 336, 349, 358 | the calling run: fresh, bound to its agent, used once; the owner rule for attestations; hostile ids quoted | ported: `test_gate_sessions.py` |
+| 116, 135 | a `worktree-agent-*` branch's change from HARNESS_CHANGE_ID; the shipped hook's own record | M06 (the runtime's hooks) |
+| 216 | finds the change and the record from a node worktree | the record read from the main checkout ported (`test_gate_sessions.py`); the change from a node branch with three-level branching (PR 7) |
+
+## run-integrity.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 401, 416, 430, 453, 466, 473, 608, 617 | a review's authors and squad session from the hooks' records | ported: `test_gate_sessions.py` |
+
+## review-authors.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 188, 202, 238, 263, 277, 300, 325, 336, 356, 367, 385, 396, 420 | authors are the runs whose recorded commits changed the node's outputs in the reviewed range | ported: `test_gate_sessions.py` (commits on a branch of the checkout, their HEAD moves recorded as the hook does; upstream ran the shipped hook in Claude Code worktrees) |
+
+## gates-review.test.ts
+
+| Line | Case | Status |
+|------|------|--------|
+| 131 | refuses a critic-verdict, or any gate on another agent's node, recorded as kind tool | gate record half ported: `test_gate_record.py` |
+| 205 | --ref must be an https URL | ported: `test_gate_approvals.py` |
+| 242 | only the second of two authors colliding with the reviewer is still caught | gate record half ported: `test_gate_record.py` |
+
+## gate-integrity.test.ts, gates-edges.test.ts, gates-diffhash.test.ts, re-review-3.test.ts
+
+| Case | What | Status |
+|------|------|--------|
+| gate-integrity 211 | a tool verdict records HEAD; tests-red-first needs its red commit; an unknown key is refused by name | ported (`test_gate_record.py`), but the "no red commit" re-check (PR 5) and the message naming `harness evidence attach` (not ported) |
+| gate-integrity 249 | every problem at once | ported: `test_gate_record.py` |
+| gate-integrity 506 | no JSON object; a reviewer kind other than agent or tool; a --file that is a directory or over 1 MiB | the first two ported (`test_gate_record.py`); `--file` with the command (PR 8) |
+| gate-integrity 275 | `--file` | the command (PR 8) |
+| gates-edges 75, 105 | a person's verdict must use --human; an unknown node is invalid usage | ported: `test_gate_record.py` |
+| gates-edges 268 | clarified re-check (first half) | wired by its own port |
+| gates-diffhash 103, 111, 225 | a review's sha256 is the harness's; an attestation carries none; a review it cannot hash is refused | ported: `test_gate_record.py`; 103's gate verify half later in M04 (PR 5) |
+| re-review-3 107 | a reviewedCommit that is not HEAD or behind it is refused (citations) | ported: `test_gate_record.py` |
+
+## gates-rereview.test.ts, plan-dag.test.ts
+
+| Case | What | Status |
+|------|------|--------|
+| gates-rereview 150 | --human needs reviewedCommit, in this branch | ported: `test_gate_approvals.py` |
+| gates-rereview 201 | the requester is a GitHub login: "cannot approve" | ported: `test_gate_approvals.py` (plan create's half: `test_plan_create.py`) |
+| plan-dag 517 | an approval by PR without --human | ported: `test_gate_approvals.py` |
+
+## regulated.test.ts, m13-edges.test.ts (approvals read from GitHub)
+
+| Case | What | Status |
+|------|------|--------|
+| regulated 1043 | a review of the same commit on another PR or a fork's is refused; a run of another branch too | ported: `test_gate_approvals.py` |
+| regulated 1152 | a later CHANGES_REQUESTED withdraws an approval; a later APPROVED of the same commit keeps it | ported: `test_gate_approvals.py` |
+| regulated 1179 | sequential gates, one approver: a descendant's approval keeps the earlier, another commit's withdraws | gate record half ported; its gate verify checks asserted on `approval_problems`, the function gate verify calls (`test_gate_approvals.py`); gate verify itself later in M04 (PR 5) |
+| regulated 1278 | the PR's author never approves it; GitHub's odd answers are problems, not crashes | ported: `test_gate_approvals.py` |
+| regulated 1312 | an environment approval counts only on a run of the harness's own workflow in this repository | ported: `test_gate_approvals.py` |
+| regulated 1713 | the latest decisive review is taken by review id, whatever order GitHub lists them in | ported: `test_gate_approvals.py` |
+| m13-edges 52 | an origin that is not GitHub, an Actions run GitHub cannot show or that ran another commit | ported: `test_gate_approvals.py` |
+
+The rest of regulated.test.ts and m13-edges.test.ts (evidence, audit, branch protection, models policy) is not gate
+record's.
+
+## gate-binding.test.ts, approved-wording.test.ts, verdict-example.test.ts
+
+| Case | What | Status |
+|------|------|--------|
+| gate-binding 6, 19, 39, 48 | `approval_key` | ported: `test_gate_approvals.py` |
+| approved-wording 14, 46, 53, 56, 64 | `starts_approved`, `lite_approval_how_to`, `uncounted_approval_note` | ported: `test_gate_approvals.py` (upstream's `undefined` body is the empty one) |
+| approved-wording 97, 137 | the CLI's messages and the definitions say the first line is just "Approved" | with the `sdlc` CLI (PR 8) and the prompts' rewrite (M06) |
+| verdict-example 53, 64, 76, 95, 99, 116 | the verdict's shape and the skills' examples | ported: `test_verdict_shape.py`, but the command prose in the skills (53's last two lines, 99's pipe lines): M06 |
+
+## governance.test.ts
+
+The gate record halves of 161, 179, 190, 204, 217, 233, 273, 281, 325, 378, 388 and 410 are ported in
+`test_governance_anchors.py` (the rows above are flipped).
+
+## Not ported in PR 4, each with where it goes
+
+- A Jira approval (`jiraApproval`, gate-jira.test.ts): refused with a message naming M13.
+- Gates given on phase PRs and writer heads (`gateCuts`, `gatePr`, `writerHead`, `approvalChange`, `waitingOnPhase`):
+  a three-level plan's gate record is refused naming PR 7.
+- A passing attestation's re-check: tests-red-first (PR 5); characterisation-green and equivalence (M11);
+  delivery-valid (M10, any pass). Each refused naming where it comes.
+- The clarified re-check (`clarifiedProblems` at record time): left for the caller to wire with its own port.
+- `attestationProblems`: not ported here (caller wires it).
+- `gate verify`, `plan complete`'s and `freeze`'s use of the binding and the approvals: PR 5 and their ports.
+
+## Departures
+
+- Messages: "harness gate record" is "gate record"; "the verdict on stdin" is "the verdict"; the unknown-key message
+  does not name `harness evidence attach` (not ported).
+- A run's Actions approvals are one read (`GitHub.workflow_run` carries `approved_by`), so a run GitHub cannot show is
+  one message ("cannot read the run … on GitHub"), not upstream's separate approvals read.
+- `--pr` reads every page of reviews through the GitHub interface, but 100 reviews or more still refuse, as upstream's
+  one page did.
+- The binding's reference index treats a verdict folder reached through a link as unreadable (never read through),
+  and every read goes through `repo_files` (CLAUDE.md rules 19, 21; upstream follows links).
+- DEV-202's runs of change `none` in a linked worktree (`unboundRuns`) are not carried (an upstream legacy).
+- review-authors is simulated without Claude Code worktrees: a run's commits are made on a branch of the checkout and
+  its HEAD moves recorded in the hook's shape; the hook's records are removed after each call, as upstream's hookSim.
+- `github` is a required keyword of `gate_record`; the tests pass `FakeGitHub`.
