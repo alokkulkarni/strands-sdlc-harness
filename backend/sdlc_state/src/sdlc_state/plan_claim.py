@@ -28,6 +28,7 @@ from sdlc_state.plan_dag import (
     next_nodes,
     phase4_waits,
 )
+from sdlc_state.plan_md import plan_file_problem
 from sdlc_state.plan_write import Change, by_id, write_plan
 from sdlc_state.platform import mapping
 
@@ -153,6 +154,10 @@ def claim(
     refused = claim_refusal(first, node_id, run_id=run, executor=executor, now=at)
     if refused:
         raise refused
+    # a build node's plan file is there before any coder starts (carried DEV-142), before anything is written
+    unplanned = plan_file_problem(first.root, first.change_id, by_id(first.plan, node_id))
+    if unplanned:
+        raise RefusedError(unplanned)
 
     def mutate(a: ActivePlan) -> Change[dict[str, Any]]:
         t = clock()

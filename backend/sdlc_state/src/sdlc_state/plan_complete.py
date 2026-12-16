@@ -26,6 +26,7 @@ from sdlc_state.git import git, git_ok
 from sdlc_state.governance import Governance, governance
 from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_dag import CHANGES, ActivePlan, next_nodes
+from sdlc_state.plan_md import build_node_problems
 from sdlc_state.plan_write import Change, by_id, write_plan
 from sdlc_state.verdicts import read_verdict, stale_issue, verdict_issues
 
@@ -238,6 +239,13 @@ def complete(
         ready = human and any(n["id"] == node_id for n in next_nodes(a.plan))
         if node["status"] not in ("running", "awaiting-gates") and not ready:
             raise RefusedError(f"{node_id} is {node['status']}; only a running node can complete")
+        # a build node shows its plan first and records its departures (carried SDD 02 §13); a phase-5 human gate is
+        # no build node: it is never claimed and writes no plan file
+        if node["phase"] == "5" and not human:
+            build = [str(n["id"]) for n in a.plan["nodes"] if n["phase"] == "5"]
+            why = build_node_problems(a.root, a.change_id, node_id, a.plan["baseBranch"], build)
+            if why:
+                raise RefusedError("; ".join(f"{node_id}: {p}" for p in why))
         gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue) if human else None
         problems = gate_problems(a, gov, node, catalogue) or coverage_problems(a, node)
         if problems:
