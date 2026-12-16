@@ -60,6 +60,14 @@ class HoldRelease(Strict):
     at: DateTime
 
 
+class Abandonment(Strict):
+    """ADR-0012: who abandoned the change (a GitHub login), why (one line) and when (carried SH-02 §6)."""
+
+    by: str
+    reason: Annotated[str, Field(min_length=1, max_length=200)]
+    at: DateTime
+
+
 class Model(Strict):
     schema_version: One
     change_id: Annotated[str, Field(pattern=CHANGE_ID)]
@@ -90,3 +98,4 @@ class Model(Strict):
     snapshot: Opt[Snapshot] = None
     acceptance: Opt[Acceptance] = None
     hold_releases: Opt[list[HoldRelease]] = None
+    abandonment: Opt[Abandonment] = None
