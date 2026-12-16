@@ -5,8 +5,8 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/node-outputs.ts` (`outputPr
 `scopeProblems`, `exportProblems` and their helpers). `plan complete` prefixes each problem with `<node id>: `. Not
 ported: `outputProblems`'s `not` argument and the node-branch window of `untaggedProblems` (three-level branching,
 D-48, a later M04 PR); `gitignoreProblems` (carried owner decision 122: `root-files.ts`'s `INIT_GITIGNORE` and
-`committedText` are not ported yet, they come with `sdlc init`, PR 8); `touchesDiagrams` (gate verify's, carried
-DEV-248, PR 5).
+`committedText` are not ported yet, they come with `sdlc init`, PR 8); `touches_diagrams` is gate verify's (carried
+DEV-248).
 `plan_complete` calls this module, so its helpers are imported where they are used, never at the top (a cycle).
 """
 

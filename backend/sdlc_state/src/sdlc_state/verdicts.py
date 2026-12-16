@@ -1,7 +1,7 @@
 """The verdict rules (carried SDD 02 §3, §5; D-27; REQ-GOV-006): what makes a recorded verdict not count.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/verdicts.ts`. `plan complete` applies them before it relies on a
-verdict; `gate record` (PR 4) applies them before writing one and `gate verify` (PR 5) on every committed file, since
+verdict; `gate record` (PR 4) applies them before writing one and `gate verify` on every committed file, since
 the files can be edited by hand. A person's approval cites GitHub only until Jira transitions come with M13.
 """
 

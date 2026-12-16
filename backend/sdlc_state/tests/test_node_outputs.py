@@ -11,10 +11,10 @@ assertions of them are not ported. Not here: run-integrity's carried DEV-172 (ga
 and DEV-173 (497) cases, and P2-5 (680, plan complete's commit), which are `gate record`'s and `plan complete`'s;
 `root-files.test.ts`'s `.gitignore` cases (carried owner decision 122), which come with `gitignoreProblems`
 (`sdlc init`, PR 8); `branches.test.ts` 1395 (a node branch's untagged commit: three-level branching, PR 7);
-`gate-integrity.test.ts` 580-660 (gate verify runs the export check on complete nodes, PR 5). Upstream has no
-`node-outputs.test.ts`. The cases marked "coverage" are this port's own, for the branches upstream's cases do not reach,
-and so are those marked "links": a committed diagram or a manifest that is a symbolic link or a FIFO is never read
-through.
+`gate-integrity.test.ts` 580-660 (gate verify runs the export check on complete nodes: `test_gate_verify.py`). Upstream
+has no `node-outputs.test.ts`. The cases marked "coverage" are this port's own, for the branches upstream's cases do not
+reach, and so are those marked "links": a committed diagram or a manifest that is a symbolic link or a FIFO is never
+read through.
 """
 
 from __future__ import annotations

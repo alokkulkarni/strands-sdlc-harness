@@ -3,8 +3,8 @@
 Ported from sdlc-harness `21adf8c` `packages/cli/src/governance.ts`: the squad's gate owners from the base branch,
 never the change branch; the requester recorded on the state branch when the change was planned. A change cannot
 choose who approves it. Not carried yet, each with its first caller: the PR base `harness merge --pr` passes (PR 8 of
-M04), cross-squad approvers (M13), `reverseEngineering` (M11) and the squad's monthly budget (M13); `requesterGap`
-comes with gate verify (PR 5).
+M04), cross-squad approvers (M13), `reverseEngineering` (M11) and the squad's monthly budget (M13). `requester_gap`
+(carried spike b2) is plan validate's.
 """
 
 from __future__ import annotations

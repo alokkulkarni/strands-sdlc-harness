@@ -1,7 +1,7 @@
 """Who may approve a change, read from outside it (REQ-GOV-006, REQ-SQD-005; carried D-35, SDD 10 §5, decision 15).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/governance.test.ts`. Upstream reaches most anchors through
-`harness gate record`, `gate verify` (PR 5) or `harness merge` (PR 8); here each case calls `governance()` itself, the
+`harness gate record`, `gate verify` (PR 5a) or `harness merge` (PR 8); here each case calls `governance()` itself, the
 function those commands share, and then records the approval as upstream does (`gate record`, PR 4 of M04); the
 `gate verify` and `merge` halves move with those commands (`plan/port-ledger-m04.md`). `governance-units.test.ts` 9 and
 23 (`requesterGap`, spike b2) and `feature-jira.test.ts` 799 (plan validate's half; the requester is edited on the

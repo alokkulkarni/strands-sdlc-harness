@@ -8,7 +8,7 @@ holds it, a listed approver approves that commit, and `freeze(..., supersede=Tru
 
 Halves left out, and where they go:
 
-- `chain stamp` is the `chain_stamp` library function (M04 PR 5; the orchestrator's typed tool in M06, no `sdlc`
+- `chain stamp` is the `chain_stamp` library function (M04 PR 5a; the orchestrator's typed tool in M06, no `sdlc`
   command under D-51): refreeze-draft 207's stamp half, 244, 553, 687 and 696 call it at the end of this file; the
   other cases write the chain metadata it would with a fixture (`front`);
 - refreeze-draft 726's `gate verify` half: `test_gate_verify.py` (with gates-edges 290).
@@ -583,7 +583,7 @@ def test_refuses_a_draft_file_over_16_mb(change: Callable[..., Path]) -> None:
     )
 
 
-# refreeze-draft.test.ts 726 (the freeze half; gate verify's is PR 5's)
+# refreeze-draft.test.ts 726 (the freeze half; gate verify's is `test_gate_verify.py`'s, with gates-edges 290)
 def test_a_frozen_file_removed_in_place_is_refused_with_the_how_to(change: Callable[..., Path]) -> None:
     repo = frozen(change)
     git(repo, "rm", "-q", f"{SPEC}/adr/ADR-0001-a.md")

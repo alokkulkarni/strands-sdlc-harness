@@ -3,7 +3,7 @@ REQ-ORC-005; carried SDD 02 §13).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/evidence.ts`: `currentTraceability` and `replacedAttachments`
 with the index reader they need (`readIndex`, `validEntry`, `placed`, `planNodes`, `unowned`). The writers
-(`evidence attach`, `evidence build`) and the rest of the module come with gate verify and evidence (M04 PR 5).
+(`evidence attach`, `evidence build`) and the rest of the module come with evidence (M04 PR 5b).
 Upstream's "run harness trace build --out" hints are dropped: trace build is not one of the `sdlc` commands (D-51).
 """
 

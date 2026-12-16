@@ -5,13 +5,13 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` (`readClarificati
 `clarified` branch of `attestationProblems`). The cases are the reader's halves of:
 
 - `gates.test.ts` 223 (gate record's re-check; the record itself is gate record's, which calls `clarified_problems`)
-  and 620 (gate verify's re-check: the verify half is PR 5's);
+  and 620 (gate verify's re-check: the verify half is `test_gate_verify.py`'s);
 - `gates-review.test.ts` 400, 422, 443 and `gates-rereview.test.ts` 106 (the missing-file half; its attestation half is
-  a verdict rule, `test_verdicts.py`), each read through gate verify upstream (PR 5);
+  a verdict rule, `test_verdicts.py`), each read through gate verify upstream (`test_gate_verify.py`);
 - `gates-edges.test.ts` 268 (the clarifications half; the requester half is a verdict rule, and the case is gate
-  verify's, PR 5);
-- `gate-verify-pending.test.ts` 158 and 219 (the open questions the reader finds; the note that prints them is gate
-  verify's, PR 5) and 238 (the reader: fences, CRLF, linear work).
+  verify's, `test_gate_verify.py`);
+- `gate-verify-pending.test.ts` 158 and 219 (the open questions the reader finds; the note that prints them is
+  `test_gate_verify_pending.py`'s) and 238 (the reader: fences, CRLF, linear work).
 
 Beyond upstream: a clarifications file that is a symbolic link, in a linked folder, over the size limit or not UTF-8
 is a problem, never read through and never an exception (CLAUDE.md rules 19, 21). `plan/port-ledger-m04.md` maps every

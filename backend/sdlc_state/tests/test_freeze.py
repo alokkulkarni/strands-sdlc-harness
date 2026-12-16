@@ -8,7 +8,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/gates.ts` (`freeze`, `walk`
 - `gates-review.test.ts` 254, 260, 269, 280, 477;
 - `gates-rereview.test.ts` 166, 184, 224 and 280;
 - `gates-edges.test.ts` 112;
-- `solution-arch.test.ts` 313, 323 and 346 (the freeze halves; the verify halves are PR 5's);
+- `solution-arch.test.ts` 313, 323 and 346 (the freeze halves; the verify halves: `test_gate_verify_solution_arch.py`);
 - `chain.test.ts` 454, 520, 617 (the halves read in this repository: a malformed `dependsOn` and invalid frontmatter)
   and 560 (the freeze half, without the provider repository);
 - `regulated.test.ts` 215 and 285 (the freeze halves; GitHub is `FakeGitHub`, D-50; 215's verify half is

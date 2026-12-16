@@ -751,7 +751,7 @@ def test_a_later_changes_requested_withdraws_an_approval_a_later_approved_of_the
         approve7(regulated, shop(regulated, _line(102, "po", at)))
 
 
-# regulated.test.ts:1179 (gate record's half; its gate verify checks are asserted on approval_problems)
+# regulated.test.ts:1179 (gate record's half, and gate verify's: spec_failures, with approval_problems for each history)
 def test_sequential_gates_one_approver_a_later_approval_of_a_descendant_keeps_the_earlier_of_another_withdraws(
     regulated: Path,
 ) -> None:
