@@ -45,6 +45,7 @@ from sdlc_state.plan_create import load_config, load_squad
 from sdlc_state.plan_dag import ActivePlan
 from sdlc_state.plan_write import Change, write_plan
 from sdlc_state.platform import checkout_profile, checkout_reader, load_platform, mapping
+from sdlc_state.solution_arch import base_ref_of
 from sdlc_state.templates import LATER_PHASES, GateOwners, init_fix
 
 Node = dict[str, Any]
@@ -1511,23 +1512,6 @@ def _without_later(plan: Mapping[str, Any]) -> dict[str, Any]:
     return {**plan, "nodes": [x for x in plan["nodes"] if not _LATER.fullmatch(x["phase"])]}
 
 
-def _base_ref_of(root: Path | str, base: str) -> str | None:
-    """The base branch's ref as fetched, else local; None when it is no branch name or neither ref is a commit here."""
-    try:
-        if base.startswith("-"):
-            return None
-        safe_git(root, ["check-ref-format", "--branch", base])
-    except GitError:
-        return None
-    for ref in (f"refs/remotes/origin/{base}", f"refs/heads/{base}"):
-        try:
-            safe_git(root, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
-        except GitError:
-            continue
-        return ref
-    return None
-
-
 @dataclass(frozen=True)
 class _Used:
     id: str
@@ -1564,7 +1548,7 @@ def _used_node(root: Path, a: ActivePlan, nodes: Sequence[Node]) -> _Used | None
         return now
     name = a.plan.get("baseBranch") or ""
     own = a.plan["branch"]
-    base = _base_ref_of(root, name) if name and name != own else None
+    base = base_ref_of(root, name) if name and name != own else None
     if base is None:
         plain = name and name != own and re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", name)
         shown = name if plain else "<base branch>"
