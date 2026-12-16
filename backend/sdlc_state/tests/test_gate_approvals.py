@@ -5,9 +5,9 @@ Ported from sdlc-harness `21adf8c`: `packages/cli/test/gates.test.ts`, `gates-re
 `m13-edges.test.ts`, `gate-binding.test.ts` and `approved-wording.test.ts`, each case citing its upstream line. GitHub
 is `FakeGitHub` (D-50). Not here, each with where it goes:
 
-- the halves that run `gate verify`, `plan complete` or `freeze` (gates.test.ts:1230's verify, 1415, 1452, 1526,
-  1550, 1575; regulated.test.ts:1179's verify checks, here asserted on `approval_problems`, the function gate verify
-  calls): PR 5 and the freeze port;
+- the halves that run `gate verify` or `freeze` (gates.test.ts:1230's and 1415's verify, 1452, 1526, 1550, 1575;
+  regulated.test.ts:1179's verify checks, here asserted on `approval_problems`, the function gate verify calls): PR 5
+  and the freeze port;
 - a Jira approval (gate-jira.test.ts; gates.test.ts:1475's Jira line is the key only): refused naming M13;
 - a gate given on a phase PR (`gateCuts`, `gatePr`): three-level branching, PR 7;
 - the CLI and definition text scans (approved-wording.test.ts:97, 137): the `sdlc` CLI (PR 8) and its definitions;
@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 from gate_hooks import (
+    CATALOGUE,
     CHG,
     PLAN,
     approved_on_github,
@@ -45,6 +46,7 @@ from sdlc_state.approvals import (
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_binding import approval_key
 from sdlc_state.github import PullRequest, Review, WorkflowRun
+from sdlc_state.plan_complete import complete
 
 REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
 FREEZE = "N04-spec-freeze"
@@ -350,6 +352,26 @@ def test_a_reviewed_commit_whose_plan_is_not_json_or_a_node_missing_there_does_n
         approve(repo, commit=broken)
     with pytest.raises(RefusedError, match=r"N04-spec-freeze did not exist at the reviewed commit [0-9a-f]{7}"):
         approve(repo, commit=without)
+
+
+# gates.test.ts:1415 (plan complete's half; gate verify's is PR 5's)
+def test_plan_complete_refuses_a_committed_approval_that_predates_its_gate_or_that_another_node_cites(
+    tmp_path: Path,
+) -> None:
+    repo = drafted(tmp_path)
+    early = head(repo)
+    through_spec(repo)
+    put(repo, FILE, json.dumps(approval(early)))
+    commit_all(repo, "chore: an approval of an earlier commit (fixture)")
+    with pytest.raises(RefusedError, match=r"spec-freeze-approval: at the reviewed commit .* not yet waiting"):
+        complete(repo, FREEZE, catalogue=CATALOGUE)
+    # the same review cited by another node's verdict (here in its history) counts for that node only
+    put(repo, FILE, json.dumps(approval(head(repo))))
+    history = f"{CHG}/verdicts/history/N03-spec.critic-verdict.attempt-1.json"
+    put(repo, history, json.dumps(approval(early, node="N03-spec", gate="critic-verdict")))
+    commit_all(repo, "chore: the review cited twice (fixture)")
+    with pytest.raises(RefusedError, match="already recorded for N03-spec"):
+        complete(repo, FREEZE, catalogue=CATALOGUE)
 
 
 # gates.test.ts:1475 (gate record's half; the run and Jira lines are approval_key's, gate-binding.test.ts)
