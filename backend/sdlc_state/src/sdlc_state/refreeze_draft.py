@@ -42,6 +42,18 @@ def draft_root(change_id: str) -> str:
     return f"docs/proposals/{change_id}"
 
 
+def draft_target(change_id: str, path: str) -> tuple[str, str] | None:
+    """A re-freeze draft's file: its folder (`docs/proposals/<id>/supersede-<n>`) and the spec file it stands for, or
+    None when `path` is not in a draft folder."""
+    root = f"{draft_root(change_id)}/"
+    if not path.startswith(root):
+        return None
+    folder, _, rest = path[len(root) :].partition("/")
+    if not re.fullmatch(r"supersede-[1-9][0-9]*", folder) or not rest:
+        return None
+    return f"{root}{folder}", f"docs/specs/{change_id}/{rest}"
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

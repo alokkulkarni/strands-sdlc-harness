@@ -401,10 +401,12 @@ def test_chain_stamp_refuses_a_design_file_as_not_a_chain_artifact(repo: Path) -
 def test_reports_an_upstream_over_the_size_limit(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import sdlc_state.chain as chain
 
+    put(repo, f"{SPEC}/requirements.md", "## REQ-STM-001 List\n" + "x" * 4000 + "\n")
     stamp(repo, f"{SPEC}/sdd.md")
-    monkeypatch.setattr(chain, "MAX_FILE_BYTES", 8)
+    monkeypatch.setattr(chain, "MAX_FILE_BYTES", 2000)
     assert stale_upstreams(repo, CHANGE) == [
-        f"{SPEC}/sdd.md names {SPEC}/requirements.md, which is over 8 bytes",
+        f"{SPEC}/requirements.md is over 2000 bytes",
+        f"{SPEC}/sdd.md names {SPEC}/requirements.md, which is over 2000 bytes",
     ]
 
 
