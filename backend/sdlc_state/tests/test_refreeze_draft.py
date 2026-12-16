@@ -8,8 +8,9 @@ holds it, a listed approver approves that commit, and `freeze(..., supersede=Tru
 
 Halves left out, and where they go:
 
-- `chain stamp` (not in D-51's command list, not placed yet): refreeze-draft 244, 553, 687 and 696 are its alone, and
-  207's stamp half; here a fixture writes the chain metadata `chain stamp` would (`front`);
+- `chain stamp` is the `chain_stamp` library function (M04 PR 5; the orchestrator's typed tool in M06, no `sdlc`
+  command under D-51): refreeze-draft 207's stamp half, 244, 553, 687 and 696 call it at the end of this file; the
+  other cases write the chain metadata it would with a fixture (`front`);
 - the `gate verify` halves (spec-integrity, chain, critic-verdict, spec-freeze-approval), PR 5: of refreeze-draft 154,
   207, 378, 603, 726, gates 510, 569 and gates-review 297.
 
@@ -24,6 +25,7 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from scratch import git, put, read
@@ -774,3 +776,107 @@ def test_a_blob_read_that_git_refuses_raises(change: Callable[..., Path]) -> Non
 
     with pytest.raises(GitError, match="cat-file"):
         safe_git_bytes(change(), ["cat-file", "blob", "nope"])
+
+
+# --- chain stamp on a re-freeze draft (chain.ts `chainStamp`, D-45) --------------------------------------------------
+
+
+def stamp(repo: Path, file: str, **who: Any) -> dict[str, Any]:
+    from sdlc_state.chain import chain_stamp
+
+    return chain_stamp(repo, None, repo, file, catalogue=CATALOGUE, **(who or {"agent": "spec-author", "run_id": "s9"}))
+
+
+# refreeze-draft.test.ts 207 (the stamp half, and gate verify's chain check after the copy)
+def test_chain_stamp_stamps_a_draft_with_the_upstream_it_will_have_once_applied(change: Callable[..., Path]) -> None:
+    from sdlc_state.chain import stale_upstreams
+
+    repo = frozen(change, stamped=True)
+    draft(repo, {"requirements.md": "# Requirements\n\nREQ-X-001\nREQ-X-002\n", "sdd.md": "# SDD v2\n"})
+    for f, agent in (("requirements.md", "requirements-analyst"), ("sdd.md", "spec-author")):
+        stamp(repo, f"{DRAFT}/{f}", agent=agent, run_id=f"{agent}-2")
+    stamped = read(repo, f"{DRAFT}/sdd.md")
+    # the spec folder's path, hashed from the draft's own requirements.md
+    assert f"path: {SPEC}/requirements.md" in stamped
+    assert sha(repo, f"{DRAFT}/requirements.md") in stamped
+    assert "stage: sdd" in stamped and "agentRunId: spec-author-2" in stamped
+    commit(repo, "docs(spec): stamp the draft\n\nHarness-Node: N03-spec")
+    review_and_approve(repo)
+    frz(repo, supersede=True)
+    assert read(repo, f"{SPEC}/sdd.md") == stamped
+    assert stale_upstreams(repo, "CHG-0001") == []
+
+
+# refreeze-draft.test.ts 244
+@pytest.mark.parametrize(
+    ("file", "why"),
+    [
+        (f"{DRAFT}/intent.md", "is not a chain artifact of CHG-0001 in a re-freeze draft"),
+        (f"{DRAFT}/adr/ADR-0002-b.md", "is not a chain artifact of CHG-0001 in a re-freeze draft"),
+        ("docs/proposals/CHG-0001/notes/sdd.md", "is not a chain artifact of CHG-0001 (requirements.md"),
+        ("docs/proposals/CHG-0002/supersede-1/sdd.md", "is not a chain artifact of CHG-0001 (requirements.md"),
+    ],
+)
+def test_chain_stamp_refuses_a_draft_file_not_requirements_or_sdd_or_a_folder_not_a_draft(
+    change: Callable[..., Path], file: str, why: str
+) -> None:
+    from sdlc_state.errors import RefusedError
+
+    repo = frozen(change)
+    draft(repo, {"intent.md": "# I\n", "adr/ADR-0002-b.md": "# ADR 2\n", "sdd.md": "# S\n"})
+    put(repo, "docs/proposals/CHG-0001/notes/sdd.md", "# S\n")
+    with pytest.raises(RefusedError) as err:
+        stamp(repo, file)
+    assert why in str(err.value)
+
+
+# refreeze-draft.test.ts 553
+def test_chain_stamp_refuses_a_frozen_spec_file_also_through_a_draft_folder_linked_to_the_spec(
+    change: Callable[..., Path],
+) -> None:
+    from sdlc_state.errors import RefusedError
+
+    repo = frozen(change)
+    with pytest.raises(RefusedError, match=r"sdd\.md is frozen.*docs/proposals/CHG-0001/supersede-1/sdd\.md"):
+        stamp(repo, f"{SPEC}/sdd.md")
+    (repo / "docs/proposals/CHG-0001").mkdir(parents=True)
+    (repo / DRAFT).symlink_to("../../specs/CHG-0001")
+    with pytest.raises(RefusedError):
+        stamp(repo, f"{DRAFT}/sdd.md")
+    assert read(repo, f"{SPEC}/sdd.md") == "# SDD\n"
+
+
+# refreeze-draft.test.ts 687
+def test_chain_stamp_refuses_a_spec_file_while_the_plan_names_a_freeze_record_that_is_missing(
+    change: Callable[..., Path],
+) -> None:
+    from sdlc_state.errors import RefusedError
+
+    repo = frozen(change)
+    os.remove(repo / RECORD)
+    with pytest.raises(RefusedError, match=r"cannot be read.*restore it"):
+        stamp(repo, f"{SPEC}/sdd.md", author=["@po"])
+    assert read(repo, f"{SPEC}/sdd.md") == "# SDD\n"
+
+
+# refreeze-draft.test.ts 696
+def test_the_solution_architecture_follows_a_draft_only_once_the_spec_is_frozen(change: Callable[..., Path]) -> None:
+    repo = change()
+    put(repo, f"{SPEC}/requirements.md", "# Requirements\n")
+    put(repo, f"{DRAFT}/requirements.md", "# A stray draft\n")
+    put(repo, DOC, "# Solution\n")
+    stamp(repo, DOC, author=["@arch"])
+    doc = read(repo, DOC)
+    assert sha(repo, f"{SPEC}/requirements.md") in doc
+    assert sha(repo, f"{DRAFT}/requirements.md") not in doc
+
+
+# D-45 (1), chain.ts: once frozen, the solution architecture follows the next draft's requirements.md
+def test_the_solution_architecture_follows_the_drafts_requirements_once_the_spec_is_frozen(
+    change: Callable[..., Path],
+) -> None:
+    repo = frozen(change)
+    draft(repo, {"requirements.md": "# Requirements\n\nREQ-X-002\n"})
+    put(repo, DOC, "# Solution\n")
+    stamp(repo, DOC, author=["@arch"])
+    assert sha(repo, f"{DRAFT}/requirements.md") in read(repo, DOC)
