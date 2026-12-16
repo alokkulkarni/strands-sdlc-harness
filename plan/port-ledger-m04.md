@@ -705,9 +705,9 @@ repository writes them until the runtime's hooks (M06).
 | Case | What | Status |
 |------|------|--------|
 | regulated 207 | refuses the requester's own approval, even though GitHub shows their approving review | ported: `test_gate_approvals.py` |
-| regulated 215 | accepts a named approver whose approving review GitHub shows, then freezes | gate record half ported: `test_gate_approvals.py`; freeze and gate verify with their ports (PR 5) |
+| regulated 215 | accepts a named approver whose approving review GitHub shows, then freezes | gate record half ported: `test_gate_approvals.py`; freeze half `test_freeze.py`; gate verify half PR 5 |
 | regulated 232 | the approver's identity from GitHub: forged, unapproved, stale or foreign reviews refused | ported: `test_gate_approvals.py` |
-| regulated 271, 285 | gate verify and freeze re-read every recorded approval from GitHub | the record step ported and the re-read asserted on `approval_problems` (`test_gate_approvals.py`); gate verify (PR 5) and freeze with their ports |
+| regulated 271, 285 | gate verify and freeze re-read every recorded approval from GitHub | the record step ported and the re-read asserted on `approval_problems` (`test_gate_approvals.py`); freeze's 285 in `test_freeze.py`; gate verify PR 5 |
 | regulated 296 | an environment approval on an Actions run is read from GitHub as well | gate record half ported: `test_gate_approvals.py`; the gate verify half later in M04 (PR 5) |
 | regulated 1043 | a review of the same commit on another PR or a fork's is refused; a run of another branch too | ported: `test_gate_approvals.py` |
 | regulated 1152 | a later CHANGES_REQUESTED withdraws an approval; a later APPROVED of the same commit keeps it | ported: `test_gate_approvals.py` |
@@ -781,7 +781,7 @@ files: gate record is ported beside this part. Each test module's docstring list
 
 | Line | Case | Here |
 | --- | --- | --- |
-| 223 | a passing clarified needs clarifications.md to pass its re-check when it is recorded | the re-check ported (`test_clarifications.py`); gate record's refusal with gate record |
+| 223 | a passing clarified needs clarifications.md to pass its re-check when it is recorded | the re-check ported (`test_clarifications.py`); gate record's refusal in `test_gate_record.py` |
 | 434 | refuses without a passing human approval on the freeze node | ported (`test_freeze.py`) |
 | 442 | hashes the spec files like sha256sum, records the approval and sets plan.specFreeze | ported (`test_freeze.py`) |
 | 510 | re-freezing needs --supersede, a re-review and a new approval; the old record is kept | freeze half ported (`test_refreeze_draft.py`); gate verify's PR 5 |
@@ -789,7 +789,7 @@ files: gate record is ported beside this part. Each test module's docstring list
 | 569 | phase 3's design outputs never block a re-freeze and are never frozen (carried DEV-167) | freeze half ported (`test_refreeze_draft.py`); spec-integrity's PR 5 |
 | 620 | re-checks clarified: every question answered or waived | ported (`test_clarifications.py`) |
 | 1338 | the freeze record names the requester recorded at plan create | ported (`test_freeze.py`) |
-| 1393 | a reviewed commit whose plan is not JSON, or a node missing there, does not count | the binding rule's half ported (`test_freeze.py`); gate record's with gate record |
+| 1393 | a reviewed commit whose plan is not JSON, or a node missing there, does not count | the binding rule's half ported (`test_freeze.py`); gate record's in `test_gate_approvals.py` |
 | 1452 | freeze refuses an approval of a commit at which the freeze gate was not yet waiting | ported (`test_freeze.py`) |
 | 1475 | one approval, one gate: the same review or run written another way is the same | GitHub half ported (`test_freeze.py`); Jira transitions M13 |
 
@@ -821,7 +821,7 @@ files: gate record is ported beside this part. Each test module's docstring list
 | Case | What | Here |
 | --- | --- | --- |
 | gates-edges 112 | refuses an uncommitted spec, a missing sdd.md and a plan without a freeze node | ported (`test_freeze.py`) |
-| gates-edges 268 | clarifications without questions, and a regulated requester's own approval | clarifications half ported (`test_clarifications.py`); the approval's with gate record |
+| gates-edges 268 | clarifications without questions, and a regulated requester's own approval | clarifications half ported (`test_clarifications.py`); the approval's gate verify half PR 5 |
 | gate-verify-pending 158, 219 | the open questions, named and counted | the reader's halves ported (`test_clarifications.py`); the note gate verify prints PR 5 |
 | gate-verify-pending 238 | the reader: fences closed or not, linear in the file's size (growth test) | ported (`test_clarifications.py`) |
 
