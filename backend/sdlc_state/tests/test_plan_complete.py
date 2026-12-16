@@ -341,7 +341,11 @@ def test_complete_refuses_a_node_whose_outputs_changed_after_its_review(change: 
     claim(repo, "N02-requirements", run_id="r1", catalogue=CATALOGUE)
     put_review(repo)
     put(repo, f"{SPEC}/requirements.md", "# Requirements\n\nREQ-X-001, edited after the review\n")
-    commit(repo, "docs(spec): an edit the critic did not see", f"{SPEC}/requirements.md")
+    # carried owner decision 142: the node's agent commits with its Harness-Node line (an untagged commit is refused on
+    # its own)
+    commit(
+        repo, "docs(spec): an edit the critic did not see\n\nHarness-Node: N02-requirements", f"{SPEC}/requirements.md"
+    )
     err = refusal(lambda: complete(repo, "N02-requirements", catalogue=CATALOGUE))
     assert str(err) == (
         "N02-requirements cannot complete: critic-verdict: the node's outputs changed after the review "
@@ -366,7 +370,11 @@ def test_complete_reads_glob_outputs_as_globs_whatever_git_pathspecs_say(
     claim(repo, "N02-requirements", run_id="r1", catalogue=CATALOGUE)
     put_review(repo)
     put(repo, f"{SPEC}/requirements.md", "# Requirements\n\nREQ-X-001, edited after the review\n")
-    commit(repo, "docs(spec): an edit the critic did not see", f"{SPEC}/requirements.md")
+    # carried owner decision 142: the node's agent commits with its Harness-Node line (an untagged commit is refused on
+    # its own)
+    commit(
+        repo, "docs(spec): an edit the critic did not see\n\nHarness-Node: N02-requirements", f"{SPEC}/requirements.md"
+    )
     for k in ("GIT_LITERAL_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"):
         with monkeypatch.context() as m:
             m.setenv(k, "1")

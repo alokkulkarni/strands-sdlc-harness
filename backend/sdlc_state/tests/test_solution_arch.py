@@ -149,8 +149,13 @@ def test_plan_complete_lints_the_nodes_drawio_with_its_reviews_and_completes_onc
     now = str(completing(claimed))
     assert "drawio" not in now
     assert "critic-verdict" in now
+    # beyond upstream's case: with its review recorded, the lint no longer refuses; the outputs check is next (the
+    # views were committed without the node's Harness-Node line and have no exports), spending no attempt
     review(claimed)
-    assert done(claimed, ARCH, catalogue=CATALOGUE)["status"] == "complete"
+    outputs = str(completing(claimed))
+    assert outputs.startswith(f"{ARCH}: commit ")
+    assert "title block" not in outputs
+    assert by_id(plan(claimed), ARCH).get("attempts", 0) == 0
 
 
 def test_the_lint_refuses_a_node_whose_review_passed_without_spending_an_attempt(claimed: Path) -> None:
