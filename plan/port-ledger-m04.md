@@ -604,10 +604,10 @@ every case left out and why).
 | plan-extend-repos | 238 `covers` (`test_plan_extend.py`); 451 `literalDir`, 464 `outputPathspecs` (`test_plan_claim.py`) | the rest: platform mode, M13 (owner, 2026-12-16) |
 | equivalence, upgrade, init-plugins | equivalence 217, 244, upgrade 189, 200, init-plugins 469 as `later_nodes` cases (`test_plan_extend.py`) | equivalence 256 on, upgrade 235 on: plan next's lock, characterise and the recipe (M11) |
 | detect | 44, 91, 104, 126, and 32's and 85's module halves (`test_detect.py`) | the printed tables (no `sdlc detect` command) |
-| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (PR 5b); 334's chain (PR 5b); 1410, 1421 (trace build, PR 5b; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
+| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 (trace build, PR 5b; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
 | conformance-cases | 17, 28 (`test_conformance.py`) | — |
 | trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | trace build, evidence build and evidence attach (PR 5b) |
-| solution-arch | 490, 513's plan complete and gate verify halves (`test_solution_arch.py`); 313, 323, 346's freeze halves (`test_freeze.py`, PR 4); 192, 346's gate verify half, 377, 395, 820 (`test_gate_verify_solution_arch.py`, PR 5a) | the render check (docs render, PR 5b; until then gate verify fails where upstream's check runs, D-52); 639 (PR 5b); the chain cases with their commands |
+| solution-arch | 490, 513's plan complete and gate verify halves (`test_solution_arch.py`); 313, 323, 346's freeze halves (`test_freeze.py`, PR 4); 192, 346's gate verify half, 377, 395, 820 (`test_gate_verify_solution_arch.py`, PR 5a) | the render check (docs render, PR 5b; until then gate verify fails where upstream's check runs, D-52); 639 (PR 5b); 233 (the footprint, M13) |
 | run-integrity | 110, 137, 156, 184, 215, 243, 272, 323, 329, 336, 377, 535, 564, 586, 636, 656 (`test_node_outputs.py`); 498, 680's plan halves (`test_plan_complete.py`) | — (gate record's authors, 401–473, 608, 617: ported in PR 4, `test_gate_sessions.py`) |
 | diagram | the `--check` halves: 198, 291, 442, 535, 558, 589, 639, 1237, 1297 (`test_diagram_export.py`) | the export itself with 708 `contentBounds` (its frame), `--adopt` and settings options: later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
 
@@ -811,7 +811,7 @@ files: gate record is ported beside this part. Each test module's docstring list
 
 | Line | Case | Here |
 | --- | --- | --- |
-| 106 | refuses clarified recorded as a review; verify re-checks a hand-written one | the re-check ported (`test_clarifications.py`); gate record's and gate verify's halves with them |
+| 106 | refuses clarified recorded as a review; verify re-checks a hand-written one | the re-check ported (`test_clarifications.py`); gate verify's half (`test_gate_verify.py`, PR 5a); gate record's refusal is the verdict rules' (`test_verdicts.py`) |
 | 166 | an approval of an earlier commit does not cover a spec edit made after it | ported (`test_freeze.py`) |
 | 184 | an unapproved spec edit pushed by another clone is not frozen | ported (`test_freeze.py`) |
 | 224 | commits to plan.md after the approval do not make it stale | ported (`test_freeze.py`) |
@@ -894,6 +894,26 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 | gate-verify-pending 69, 87, 107, 119, 141 | the note on a gate that a node still needs a verdict for: who records it, five named, awaiting-merge not named, none once recorded | ported (`test_gate_verify_pending.py`); the `gate verify: ok (…)` line and `--json` `notes` are the command's (PR 8) |
 | gate-verify-pending 126 | a two-level node worktree reads its own checkout's verdicts | PR 7 (node worktrees) |
 | gate-verify-pending 158, 219 | clarified's note counts and names the open questions | ported (`test_gate_verify_pending.py`) |
+
+## PR 5a: gate verify's other cases
+
+| Case | What | Here |
+| --- | --- | --- |
+| gates 478, 498 | an edit to a frozen file fails spec-integrity for that change only; a merged change's freeze binds nothing | ported (`test_gate_verify.py`) |
+| gates 1258 | a complete node needs its passing verdicts; verify reports ok when everything holds | ported (`test_gate_verify.py`; the ok line is the command's, PR 8) |
+| gates 1308 | a committed human verdict whose approver exists only on the change branch | ported (`test_gate_verify.py`) |
+| gates 835, 899 | a tests-red-first attestation without its red commit | the red-commit halves ported (`test_gate_verify.py`); the attached report (PR 5b) |
+| gates-review 379 | a cleared specFreeze, a missing or malformed record, without crashing | ported (`test_gate_verify.py`) |
+| gates-edges 149, 216, 290 | unreadable verdicts, unknown node gates, other changes; a red-first without a red commit, a review without session; a frozen file that disappears | ported (`test_gate_verify.py`) |
+| gates-edges 170 | security and validator attestations need their attached reports | the validator half ported (`test_gate_verify.py`); security's scan reports fail naming PR 5b (D-52) |
+| gate-integrity 186 | names the node and gate, with and without a gate, while the node is still running | the failures ported (`test_gate_verify.py`); the ✗ line is the command's (PR 8) |
+| gate-integrity 571, 620 | a complete node's stale or malformed diagram exports, under its gate, with the way back | ported (`test_gate_verify.py`) |
+| gate-integrity 338, 488, 708 | a review stale once its outputs change (carried DEV-208); an unreadable reviewed commit is stale; a manifest-only change keeps the node complete | ported (`test_readiness.py`, through `stale_in`) |
+| regulated 563 | fails until the base branch records enforcement github | ported (`test_gate_verify.py`) |
+| gates-diffhash 138, 144, 153, 160, 168, 190 | a merge-in that changes a node's inputs or outputs makes its review stale; an unrelated one, or the change's own commit, does not; a hand-edited hash; an unreadable base fails closed | ported (`test_gate_verify_diffhash.py`) |
+| gates-diffhash 200 | under a release the diff hash is not judged | M13 (releases) |
+| chain 60, 96, 108, 126, 136, 155, 175, 187, 770 | chain stamp: what it writes, what it refuses, the frontmatter it reads | ported (`test_chain.py`; `chain_stamp` is a library function, the orchestrator's typed tool in M06) |
+| chain 210, 238, 268, 298, 321, 696, 720, 755 | the chain check: a changed or missing upstream, invalid frontmatter, links, the artifacts it reads | ported (`test_chain.py`; 210 and 238 through gate verify in `test_gate_verify.py`) |
 
 Departures in PR 5a, for the owner to accept (renamed, stricter or deferred):
 

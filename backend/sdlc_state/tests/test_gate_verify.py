@@ -433,8 +433,8 @@ def test_the_regulated_profile_fails_until_the_base_branch_records_enforcement_g
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     expected = (
-        "enforcement: profile regulated requires enforcement: github (REQ-GOV-008), not harness-fallback; set up "
-        "branch protection and environment reviewers, then run sdlc init"
+        "enforcement: profile regulated requires enforcement: github (REQ-GOV-008), not harness-fallback; protect the "
+        "integration branch, then run sdlc init (D-49)"
     )
     assert expected in verify(regulated(tmp_path / "a", monkeypatch, enforcement=None), gate="spec-integrity")
     assert verify(regulated(tmp_path / "b", monkeypatch), gate="spec-integrity") == []
