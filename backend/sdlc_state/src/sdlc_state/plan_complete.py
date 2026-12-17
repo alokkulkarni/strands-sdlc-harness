@@ -5,15 +5,17 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`complete`, `
 `coverageProblems`). A missing or invalid verdict refuses without spending an attempt (no review happened). Each failing
 verdict counts one attempt and is archived to `verdicts/history/`, so the reviewer records a fresh one; after
 `maxAttempts` (default 3) the node is blocked. A complete node's verdicts and changed outputs are committed with the
-plan: the PR's checks re-read them. Checks that come with later work are listed in `plan/port-ledger-m04.md`.
+plan: the PR's checks re-read them. Completing ends the claim's run as succeeded, and blocking ends it as failed, in its
+run record (`run_records`, D-52). Checks that come with later work are listed in `plan/port-ledger-m04.md`.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +35,7 @@ from sdlc_state.plan_md import build_node_problems
 from sdlc_state.plan_write import Change, by_id, write_plan
 from sdlc_state.readiness import REFREEZE, readiness, reopen_reason
 from sdlc_state.repo_files import MAX_FILE_BYTES, no_link, read_text
+from sdlc_state.run_records import end_run
 from sdlc_state.solution_arch import drawio_node_problems
 from sdlc_state.verdicts import is_attestation_gate, read_verdict, stale_issue, verdict_issues
 
@@ -213,13 +216,15 @@ def _summary(node_id: str, drawio: list[str], problems: list[GateProblem]) -> st
 
 
 def _not_passed(
-    a: ActivePlan, node: dict[str, Any], problems: list[GateProblem], drawio: list[str]
+    a: ActivePlan, node: dict[str, Any], problems: list[GateProblem], drawio: list[str], at: datetime
 ) -> Change[dict[str, Any]]:
-    """The failing reviews spend one attempt and go to `verdicts/history/`; the node blocks at its last attempt. The
-    write lands, then refuses with the findings (and the layout lint's, which never loses a failed review)."""
+    """The failing reviews spend one attempt and go to `verdicts/history/`; the node blocks at its last attempt, which
+    ends its run as failed. The write lands, then refuses with the findings (and the layout lint's, which never loses a
+    failed review)."""
     failed = [p for p in problems if p.kind == "failed"]
     summary = _summary(node["id"], drawio, problems)
-    node["attempts"] = node.get("attempts", 0) + 1
+    attempt = node.get("attempts", 0) + 1  # the attempt under review: a lost record's claim-time one is not known
+    node["attempts"] = attempt
     history = a.root / CHANGES / a.change_id / "verdicts/history"
     moves = [
         (p.file, f"{CHANGES}/{a.change_id}/verdicts/history/{node['id']}.{p.gate}.attempt-{node['attempts']}.json")
@@ -227,17 +232,26 @@ def _not_passed(
     ]
     for _, dst in moves:
         no_link(a.root, dst, "plan complete")  # before the first move: a refused complete moves nothing
-    history.mkdir(parents=True, exist_ok=True)
-    for src, dst in moves:
-        (a.root / src).replace(a.root / dst)
+    blocked = node["attempts"] >= node.get("maxAttempts", 3)
+    held = node.get("claim")
+    ended = end_run(a, node, held, "failed", at=at, who="plan complete", attempt=attempt) if blocked and held else None
+    try:
+        history.mkdir(parents=True, exist_ok=True)
+        for src, dst in moves:
+            (a.root / src).replace(a.root / dst)
+    except BaseException:
+        if ended:
+            ended.undo()  # the moves already made stay, as before run records
+        raise
 
     def undo() -> None:
         for src, dst in moves:
             (a.root / dst).replace(a.root / src)
         with suppress(OSError):
             history.rmdir()  # only when the moves made it
+        if ended:
+            ended.undo()
 
-    blocked = node["attempts"] >= node.get("maxAttempts", 3)
     if blocked:
         node["status"] = "blocked"
         node["blockedReason"] = "attempts-exhausted"
@@ -254,7 +268,7 @@ def _not_passed(
     return Change(
         f"chore(harness): {node['id']} gates not passed (attempt {node['attempts']})",
         node,
-        paths=[p for move in moves for p in move],
+        paths=[*(p for move in moves for p in move), *(ended.paths if ended else [])],
         undo=undo,
         refusal=RefusedError(
             f"{summary}{tail}{shown}",
@@ -270,9 +284,12 @@ def complete(
     catalogue: Catalogue,
     change: str | None = None,
     run_id: str | None = None,
+    now: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:
     """Completes `node_id` once every gate has a passing verdict that counts. With `run_id`, a node running under
-    another run is refused: another run claimed it after this run's lease expired (DEV-173)."""
+    another run is refused: another run claimed it after this run's lease expired (DEV-173). The claim's run ends as
+    succeeded, with or without `run_id`."""
+    clock = now or (lambda: datetime.now(UTC))
 
     def mutate(a: ActivePlan) -> Change[dict[str, Any]]:
         node = by_id(a.plan, node_id)
@@ -331,7 +348,7 @@ def complete(
         if problems:
             if not any(p.kind == "failed" for p in problems):
                 raise RefusedError(_summary(node_id, drawio, problems))
-            return _not_passed(a, node, problems, drawio)
+            return _not_passed(a, node, problems, drawio, clock())
         # the layout lint refuses a node whose gates pass, never spending an attempt (no review failed)
         if drawio:
             raise RefusedError(_summary(node_id, drawio, []))
@@ -346,13 +363,20 @@ def complete(
         if stray:
             raise RefusedError("; ".join(f"{node_id}: {p}" for p in stray))
         passing = [verdict_path(a.change_id, node_id, g) for g in node["gates"]]
-        node["status"] = "complete"
+        outputs = _changed_outputs(a, node)  # before the record: a failure here writes nothing
+        ended = end_run(a, node, held, "succeeded", at=clock(), who="plan complete") if held else None
         # the claim lives only while running: the executor the node ran on stays for the evidence
         if held:
             node["executor"] = held["executor"]
         node.pop("claim", None)
         node.pop("blockedReason", None)
         # the outputs go with their verdicts: the PR's checks re-read them
-        return Change(f"chore(harness): complete {node_id}", node, paths=[*passing, *_changed_outputs(a, node)])
+        node["status"] = "complete"
+        return Change(
+            f"chore(harness): complete {node_id}",
+            node,
+            paths=[*passing, *outputs, *(ended.paths if ended else [])],
+            undo=ended.undo if ended else None,
+        )
 
     return write_plan(root, change, mutate, catalogue=catalogue)

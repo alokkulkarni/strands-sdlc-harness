@@ -26,8 +26,8 @@ PORTED = sorted(name for name in reference_schemas() if name not in NOT_PORTED)
 # New here, tested in test_governance_schemas.py: build hosts (SDD §6.5). The register keeps its name
 # at version 2 (D-45); the oracle derives its reference from version 1.
 NEW = ["build-hosts"]
-# Carried examples that the port refuses by decision: the version 1 register (D-45).
-SUPERSEDED = {"models.yaml"}
+# Carried examples that the port refuses by decision: the version 1 register (D-45) and run record (D-52).
+SUPERSEDED = {"models.yaml", "run.json"}
 PORTED_EXAMPLES = {
     file: schema for file, schema in EXAMPLES.items() if schema not in NOT_PORTED and file not in SUPERSEDED
 }
@@ -197,3 +197,51 @@ def test_an_abandoned_entry_records_who_why_and_when() -> None:
 def test_an_abandonment_without_who_why_or_when_or_with_more_is_refused(abandonment: dict[str, str]) -> None:
     assert not validate_schema("feature", _abandoned(abandonment)).ok
     assert not reference_validators()["feature"].is_valid(_abandoned(abandonment))
+
+
+# D-52, owner (2026-12-17): the run record at version 2, the node run's fields the plan write fills; M06 adds the rest
+RUN = {
+    "schemaVersion": 2,
+    "runId": "run-m3k2x",
+    "changeId": "CHG-0001",
+    "node": "N06-design-ux",
+    "agent": "ux-designer",
+    "attempt": 1,
+    "status": "running",
+    "startedAt": "2026-12-17T10:00:00.000Z",
+}
+
+
+def test_a_version_2_run_record_needs_only_the_node_runs_fields() -> None:
+    assert validate_schema("run-record", RUN).ok
+    assert reference_validators()["run-record"].is_valid(RUN)
+    ended = {**RUN, "status": "released", "endedAt": "2026-12-17T10:05:00.000Z", "durationMs": 300000}
+    assert validate_schema("run-record", {**ended, "profile": "smart", "executor": "copilot-cli"}).ok
+
+
+def test_the_version_1_example_is_refused() -> None:
+    from sdlc_core.load import read_data
+
+    assert not validate_schema("run-record", read_data(DATA / "examples" / "run.json")).ok
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        {k: v for k, v in RUN.items() if k != "attempt"},
+        {k: v for k, v in RUN.items() if k != "agent"},
+        {**RUN, "schemaVersion": 1},
+        {**RUN, "runId": "../escape"},
+        {**RUN, "runId": "a/b"},
+        {**RUN, "runId": ".hidden"},
+        {**RUN, "runId": ""},
+        {**RUN, "runId": "r" * 129},
+        {**RUN, "attempt": 0},
+        {**RUN, "status": "complete"},
+        {**RUN, "durationMs": -1},
+        {**RUN, "usage": {"costUsd": 0}},
+    ],
+)
+def test_a_run_record_outside_version_2_is_refused(run: dict[str, Any]) -> None:
+    assert not validate_schema("run-record", run).ok
+    assert not reference_validators()["run-record"].is_valid(run)

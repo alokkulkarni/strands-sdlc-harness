@@ -129,6 +129,7 @@ def write_plan[T](
             )
 
         plan_file.write_text(_plan_text(a.plan), encoding="utf-8")
+        known = [a.path]
         try:
             # only this change's paths: what exists now, plus tracked files the change removed
             known = [
@@ -140,7 +141,7 @@ def write_plan[T](
             git(at, ["commit", "-q", "-m", c.message, "--", *known])
         except BaseException:
             try:
-                git(at, ["reset", "-q", "--", a.path])
+                git(at, ["reset", "-q", "--", *known])  # every path the commit took, never left staged
             except GitError:
                 pass  # the index may be what failed; the files are restored either way
             _restore(plan_file, plan_before, c)

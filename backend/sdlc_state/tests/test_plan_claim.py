@@ -155,12 +155,16 @@ def test_refuses_a_claim_from_another_branch_even_with_change_read_only_works(ch
     assert plan_status(repo, "CHG-0001").change_id == "CHG-0001"
 
 
-def test_commits_only_the_plan_never_other_staged_work(change: Callable[..., Path]) -> None:
+def test_commits_only_the_plan_and_its_run_record_never_other_staged_work(change: Callable[..., Path]) -> None:
     repo = change()
     put(repo, "secret.txt", "staged by someone\n")
     git(repo, "add", "secret.txt")
     take(repo, "N01-clarify", run_id="r")
-    assert git(repo, "show", "--name-only", "--format=", "HEAD") == PLAN
+    # the plan and the run's record (D-52, PR 6b), never the staged work
+    assert git(repo, "show", "--name-only", "--format=", "HEAD").split("\n") == [
+        PLAN,
+        ".harness/changes/CHG-0001/runs/r.json",
+    ]
     assert git(repo, "diff", "--cached", "--name-only") == "secret.txt"
 
 

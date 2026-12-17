@@ -4,8 +4,8 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`claim`, `cla
 `release`, `leaseOption`, `outputDirs`) and `slots.ts` (`LEASE_MINUTES`, the renewal rules). The lease is the plan's
 claim (SDD §6.1). Not carried here (owner, 2026-12-15): the lease on harness-state and the squad's role slots (squads,
 M13), overlap footprints and the budget refusal (M13), Host mode for the delivery node (M10), a node of another
-repository (M16), and the cut of a writer node's branches and worktree (PR 7). The worker calls these from M07; the
-run records of claim, release and of a claim after an expired lease come in PR 6b (D-52).
+repository (M16), and the cut of a writer node's branches and worktree (PR 7). The worker calls these from M07. A claim
+starts its run's record, and ends an expired claim's; release ends it (`run_records`, D-52).
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from sdlc_state.plan_dag import (
 from sdlc_state.plan_md import plan_file_problem
 from sdlc_state.plan_write import Change, by_id, write_plan
 from sdlc_state.platform import mapping
+from sdlc_state.run_records import check_run_id, end_run, start_run, together
 
 LEASE_MINUTES = 15
 _GLOB = re.compile(r"[*?]")
@@ -153,7 +154,8 @@ def claim(
     at = clock()
     first = active_plan(root, change)
     minutes = _minutes(first.root, lease_minutes)
-    run = run_id or _run_id(at)
+    run = run_id if run_id is not None else _run_id(at)
+    check_run_id(run)  # the run's record is named by it
     by_id(first.plan, node_id)
     refused = claim_refusal(first, node_id, run_id=run, executor=executor, now=at)
     if refused:
@@ -170,6 +172,13 @@ def claim(
             raise again
         node = by_id(a.plan, node_id)
         pinned = node.get("executor") if node.get("executor") not in (None, "any") else None
+        old = node.get("claim") or {}
+        ended = []
+        # a stale lease, taken over (refused if live); a running node can hold no claim after a failed review
+        if node["status"] == "running" and "runId" in old and old["runId"] != run:
+            lease = instant(old.get("leaseUntil"))
+            stopped = lease if lease is not None and lease < t else t  # the run stopped when its lease ran out
+            ended.append(end_run(a, node, old, "expired", at=stopped, who="plan claim", what="expired claim"))
         node["status"] = "running"
         node.pop("blockedReason", None)
         node["claim"] = {
@@ -178,7 +187,13 @@ def claim(
             "leaseUntil": iso(t + timedelta(minutes=minutes)),
             "claimedAt": iso(t),
         }
-        return Change(f"chore(harness): claim {node_id} ({run})", node)
+        try:
+            started = start_run(a, node, node["claim"], who="plan claim")
+        except BaseException:
+            together(ended).undo()
+            raise
+        runs = together([*ended, started])
+        return Change(f"chore(harness): claim {node_id} ({run})", node, paths=runs.paths, undo=runs.undo)
 
     claimed = write_plan(first.root, change, mutate, catalogue=catalogue)
     _output_dirs(first.root, claimed.get("outputs") or [])
@@ -230,10 +245,17 @@ def heartbeat(
 
 
 def release(
-    root: Path | str, node_id: str, run_id: str, *, catalogue: Catalogue, change: str | None = None
+    root: Path | str,
+    node_id: str,
+    run_id: str,
+    *,
+    catalogue: Catalogue,
+    change: str | None = None,
+    now: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:
     """A run that stopped gives its node back: pending again, its claim dropped, only when the plan runs the node
-    under that run."""
+    under that run. The run's record ends as released."""
+    clock = now or (lambda: datetime.now(UTC))
     a = active_plan(root, change)
 
     def runs(n: dict[str, Any]) -> bool:
@@ -246,8 +268,9 @@ def release(
         n = by_id(p.plan, node_id)
         if not runs(n):
             raise RefusedError(f"{node_id} is not running under {run_id}: nothing to release")
+        ended = end_run(p, n, n["claim"], "released", at=clock(), who="plan release")
         n["status"] = "pending"
         n.pop("claim", None)
-        return Change(f"chore(harness): release {node_id} ({run_id})", n)
+        return Change(f"chore(harness): release {node_id} ({run_id})", n, paths=ended.paths, undo=ended.undo)
 
     return write_plan(a.root, change, mutate, catalogue=catalogue)
