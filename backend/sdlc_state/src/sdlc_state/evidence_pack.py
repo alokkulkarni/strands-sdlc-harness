@@ -110,12 +110,15 @@ def evidence_build(
     scans = [s for e in attachments if e["kind"] == "scan-report" for s in sarif_scans(root, e["path"], block_on)]
     sbom = next((e["path"] for e in attachments if e["kind"] == "sbom"), "")  # "" = no SBOM attached
 
-    results = [
-        r
-        for req in (trace or {}).get("requirements", [])
-        for c in req["acceptanceCriteria"]
-        for r in dict(c.get("results") or {}).values()
-    ]
+    # by test name, so a test under several criteria is one test of the suite (upstream's results Map)
+    results = list(
+        {
+            t: r
+            for req in (trace or {}).get("requirements", [])
+            for c in req["acceptanceCriteria"]
+            for t, r in dict(c.get("results") or {}).items()
+        }.values()
+    )
     suites = (
         [
             {
