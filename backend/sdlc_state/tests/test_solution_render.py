@@ -187,6 +187,20 @@ def test_the_record_never_writes_through_a_link(with_document: Path, tmp_path: P
     assert (outside / "list.json").read_text() == "[]\n"
 
 
+# Beyond upstream (CLAUDE.md rule 19): a link at evidence/index, above the records folder, is refused before anything
+# is listed or removed (the security review of this PR)
+def test_the_record_never_removes_through_a_linked_index_folder(with_document: Path, tmp_path: Path) -> None:
+    repo = with_document
+    _, pair = rendered(repo)
+    outside = tmp_path / "outside"
+    (outside / "solution-architecture").mkdir(parents=True)
+    (outside / "solution-architecture" / "keep.json").write_text("keep")
+    (repo / CHG / "evidence/index").symlink_to(outside)
+    with pytest.raises(UsageError, match=r"evidence/index/solution-architecture is reached through a symbolic link"):
+        record_solution_render(repo, "CHG-0001", pair)
+    assert (outside / "solution-architecture" / "keep.json").read_text() == "keep"
+
+
 # recordSolutionRender: every other entry must still be valid, or nothing is written
 def test_the_record_refuses_an_index_it_cannot_keep(with_document: Path) -> None:
     repo = with_document
