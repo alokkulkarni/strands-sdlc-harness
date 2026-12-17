@@ -263,3 +263,15 @@ def test_a_chain_behind_a_symbolic_link_is_not_read(tmp_path: Path) -> None:
     os.symlink(outside.parent, repo / ".harness/audit/T")
     r = audit_verify(repo)
     assert (r.ok, r.files) == (True, 0)
+
+
+def test_a_record_javascript_wrote_with_a_lone_surrogate_and_non_ascii_text_verifies(tmp_path: Path) -> None:
+    # written by Node's JSON.stringify: a lone surrogate escaped, é and U+2028 as they are
+    repo = scratch_repo(tmp_path)
+    note = f"a\\ud800b{chr(0xE9)}{chr(0x2028)}"
+    line = (
+        f'{{"seq":1,"at":"2026-11-01T00:00:00.000Z","event":"PostToolUse","note":"{note}","prevHash":"",'
+        '"hash":"3f8ab8827a05ffbb9231537f534a4e835f2c518254f376ff7ca0ec4bff9aa42c"}'
+    )
+    put(repo, ".harness/audit/S/run.jsonl", line + "\n")
+    assert audit_verify(repo).failures == []

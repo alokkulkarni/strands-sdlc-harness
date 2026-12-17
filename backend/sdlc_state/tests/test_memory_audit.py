@@ -13,6 +13,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from scratch import STATE, configure, git, onboarded
@@ -99,7 +100,7 @@ def test_a_tampered_log_fails_verify_and_refuses_the_next_deletion(tmp_path: Pat
     ],
 )
 def test_a_malformed_deletion_is_refused_before_anything_is_written(
-    tmp_path: Path, fields: dict[str, str], named: str
+    tmp_path: Path, fields: dict[str, Any], named: str
 ) -> None:
     repo, _ = onboarded(tmp_path, remote=False)
     tip = git(repo, "rev-parse", STATE)
