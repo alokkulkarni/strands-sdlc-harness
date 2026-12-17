@@ -546,7 +546,7 @@ def tool(agent: str) -> dict[str, Any]:
     return {"reviewer": {"kind": "tool", "id": agent}}
 
 
-# gates-edges.test.ts:170 (security's scan reports are M04 PR 5b's)
+# gates-edges.test.ts:170
 def test_security_and_validator_attestations_need_their_attached_reports(change: Callable[..., Path]) -> None:
     repo = drafted(change)
     add(repo, "N05-security", "security-reviewer", "6", ["security"])
@@ -554,17 +554,18 @@ def test_security_and_validator_attestations_need_their_attached_reports(change:
     put_verdict(repo, "N05-security", "security", **tool("security-reviewer"))
     put_verdict(repo, "N06-validate", "validator", **tool("validator"))
     failures = verify(repo)
-    assert "N05-security.security: its scan reports are checked from M04 PR 5b (D-52)" in failures
+    assert "N05-security.security: no scan report attached" in failures
     assert "N06-validate.validator: traceability.json is not attached" in failures
     # beyond upstream (critic review, PR 5a): a link is not an attached file
     (repo / CHG / "traceability.json").symlink_to(repo / f"{SPEC}/sdd.md")
     assert "N06-validate.validator: traceability.json is not attached" in verify(repo)
     (repo / CHG / "traceability.json").unlink()
+    put(repo, f"{CHG}/evidence/scan-report/semgrep.json", "{}")
     put(repo, f"{CHG}/traceability.json", "{}\n")
-    assert not [f for f in verify(repo) if f.startswith("N06-validate.")]
+    assert verify(repo) == []
 
 
-# gates.test.ts:835 and 899, their red-commit halves (the attached report is M04 PR 5b's)
+# gates.test.ts:835 and 899, their gate verify halves (gate record's and plan complete's: test_gate_record.py)
 def test_a_red_first_attestation_names_a_red_commit_of_this_change(change: Callable[..., Path]) -> None:
     repo = drafted(change)
     add(repo, "N06-tests", "backend-qa", "4", ["tests-red-first"])
@@ -578,9 +579,18 @@ def test_a_red_first_attestation_names_a_red_commit_of_this_change(change: Calla
     assert red_first(base) == [f"N06-tests.tests-red-first: red commit {base[:7]} is from develop, not this change"]
     put(repo, "api/src/test/StatementsTest.java", "class StatementsTest {}\n")
     commit(repo, "test(api): statements — red")
-    assert red_first(head(repo)) == [
-        "N06-tests.tests-red-first: its attached test report is checked from M04 PR 5b (D-52)"
-    ]
+    red = head(repo)
+    assert red_first(red) == ["N06-tests.tests-red-first: no test report attached"]
+    passing = '<testsuite tests="2" failures="0"/>\n'
+    put(repo, f"{CHG}/evidence/test-report/N06-tests.xml", passing)
+    assert red_first(red) == ["N06-tests.tests-red-first: the attached report shows no failing test"]
+    # any of the failure marks upstream reads; another node's report is not this node's
+    for failing in ('failures="2"', 'errors="1"', "<failure/>", "<failure>", 'outcome="Failed"'):
+        put(repo, f"{CHG}/evidence/test-report/N06-tests.xml", f"<testsuite {failing}/>\n")
+        assert red_first(red) == [], failing
+    put(repo, f"{CHG}/evidence/test-report/N06-tests.xml", passing)
+    put(repo, f"{CHG}/evidence/test-report/N06-testsuite.xml", '<testsuite failures="1"/>\n')
+    assert red_first(red) == ["N06-tests.tests-red-first: the attached report shows no failing test"]
 
 
 def test_a_docs_valid_attestation_fails_until_its_check_is_placed(change: Callable[..., Path]) -> None:
