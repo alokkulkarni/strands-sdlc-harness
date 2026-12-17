@@ -4,8 +4,9 @@ REQ-MDL-003; carried DEV-195, DEV-219, DEV-268, DEV-291).
 Ported from sdlc-harness `21adf8c` `packages/cli/test/evidence.test.ts` 96, 108, 118, 175, 184, 194, 286 (its build
 half) and 355; `evidence-version.test.ts` 95; `evidence-review.test.ts` 233, 242, 250 (its build half) and 269;
 `evidence-replaces.test.ts` 279; `evidence-review.test.ts` 170 and 331 (SARIF counting); `conformance.test.ts` 809, 843,
-869, 888, 901, 918 and 949; `post-merge.test.ts` 437 (its evidence build refusal), at the library level
-(`evidence_build`, the agents' typed tool in M06, D-51). The change PR is read from `FakeGitHub` (D-50).
+869, 888, 901, 918 and 949; `post-merge.test.ts` 437 (its evidence build refusal); `trace-rereview.test.ts` 263 (its
+evidence half), at the library level (`evidence_build`, the agents' typed tool in M06, D-51). The change PR is read from
+`FakeGitHub` (D-50).
 
 Departures, each listed in the port ledger:
 - the regulated pack ships the audit log first and references its records (auditRefs): the audit store comes in M13,
@@ -282,6 +283,25 @@ def test_lists_only_nodes_whose_executor_is_known_and_versions_name_the_channel(
             "executor": "claude-code",
             "attempts": 0,
             "status": "running",
+        }
+    ]
+
+
+# trace-rereview.test.ts:263 (the evidence half; plan complete keeping the executor is test_plan_complete.py's)
+def test_a_completed_node_keeps_the_executor_it_ran_on_so_evidence_lists_it(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    complete(repo, "N04-spec-freeze", catalogue=CATALOGUE)
+    # as plan complete leaves a node claimed with `--executor copilot-cli`: complete, its executor kept
+    edit(repo, lambda p: p["nodes"][-1].update(status="complete", executor="copilot-cli"))
+    built(repo)
+    last = active_plan(repo, None).plan["nodes"][-1]
+    assert pack(repo)["plan"]["nodes"] == [
+        {
+            "id": last["id"],
+            "agent": last["agent"],
+            "executor": "copilot-cli",
+            "attempts": last["attempts"],
+            "status": "complete",
         }
     ]
 
