@@ -1,7 +1,8 @@
 """Scan counting from SARIF and the profile's blocking floor (REQ-GOV-001, REQ-GOV-003; carried SDD 10 §1).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/evidence-sarif.test.ts` 17, 63 and 81 (`sarifScans`,
-`securityBlockOn`). The floor is each profile's `securityBlockOn` from `definitions/profiles`, read into the catalogue.
+`securityBlockOn`) and `m13-edges.test.ts` 334 (linear time). The floor is each profile's `securityBlockOn` from
+`definitions/profiles`, read into the catalogue.
 """
 
 from __future__ import annotations

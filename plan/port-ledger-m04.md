@@ -1049,14 +1049,16 @@ the `sdlc audit verify` command is PR 8's (D-51). Upstream's records come from i
 
 | Case | What | Here |
 | --- | --- | --- |
-| audit 36, 43, 57 | an intact hook chain passes; a modified, removed or reordered record is named; nothing recorded passes | ported (`test_audit.py`) |
-| audit 66, 89, 99 | a line that is no JSON object; a work tree reads the main checkout's log; checking goes on after a broken line | ported (`test_audit.py`) |
-| audit 74 | the hook and the CLI agree on a checkout's squad session | ported (`test_audit.py`, with the cache the hook wrote) |
-| audit 80 | init git-ignores `.harness/audit/` | PR 8 (`sdlc init`) |
+| audit 34, 41, 56 | an intact hook chain passes; a modified, removed or reordered record is named; nothing recorded passes | ported (`test_audit.py`) |
+| audit 65, 87, 97 | a line that is no JSON object; a work tree reads the main checkout's log; checking goes on after a broken line | ported (`test_audit.py`) |
+| audit 73 | the hook and the CLI agree on a checkout's squad session | ported (`test_audit.py`, with the cache the hook wrote) |
+| audit 79 | init git-ignores `.harness/audit/` | PR 8 (`sdlc init`) |
 | m13-edges 222, 308, 361 | a CLI decision is never appended to a broken chain; verify and append stay linear | ported (`test_audit.py`) |
 | m13-edges 379 (verify half) | a record nested 200,000 deep is unreadable, never a crash | ported (`test_audit.py`); its ship, refs and store halves are M13's |
 | m13-edges 138 | a watermark that is not one; a chain changed after shipping | M13; until then any watermark fails verify naming M13 (`test_audit.py`) |
 | m13-edges 156, 200, 235, 276 | the store's records, a relinked stored chain, refs of a broken or short-shipped chain, a cut download | M13 (ship, the store, `auditRefs`) |
+| m13-edges 450, 522, 544, 565 | the audit store reader: settings, transport, pagination, size caps | M13 (the store) |
+| m13-edges 334 | `sarifScans` reads many results against many rules in linear time | ported (`test_evidence_sarif.py`) |
 | audit-ship 116, 135, 143, 160, 174, 193, 203, 226, 237, 251, 281 | `audit ship` and `audit verify --shipped` | M13 |
 | mcp-usage 31, 56 | the MCP servers a change used, from its tool-call records | M06 (owner, 2026-12-17: the policy plugin names the calls) |
 
@@ -1070,13 +1072,21 @@ Departures in PR 6a, for the owner to accept (stricter, or deferred):
 
 - The memory audit log is one chain per repository, `.harness/audit/memory/deletions.jsonl` on its state branch
   (owner, 2026-12-17), records `{seq, at, event: "memory-delete", maintainer, agent, entrySha256, prevHash, hash}`;
-  `audit_verify` reads it as this checkout last fetched the state branch, up to 8 MiB (a bigger log fails verify).
+  `audit_verify` reads it as this checkout last fetched the state branch, up to 8 MiB: a bigger log fails verify and
+  refuses the next deletion. Records are about 250 bytes, so that is some 30,000 deletions; a later PR can raise it.
 - Any shipping watermark (`<chain>.jsonl.shipped.json`) fails verify naming M13, where upstream checks it against the
   chain (D-52).
-- JSON that Python reads but `JSON.parse` does not (`NaN`, `Infinity`) is no record; a `seq` that is `true` or `1.0`
-  is not seq 1; bytes that are not UTF-8 are replaced, as Node's decoder does, and reported, never raised.
+- JSON that Python reads but `JSON.parse` does not (`NaN`, `Infinity`) is no record, nor is a number past float range
+  (`1e400`, which `JSON.parse` reads as `Infinity` and writes back as `null`); a `seq` that is `true` or `1.0` is not
+  seq 1; bytes that are not UTF-8 are replaced, as Node's decoder does, and reported, never raised.
+- A record is hashed as `JSON.stringify` writes the strings and integers the hook's records hold; a float is written
+  as Python writes it (`1e-05`, `2.0`) and integer-like keys keep their order, where JavaScript writes `0.00001`, `2`
+  and moves those keys first. The hook writes neither; a CLI record with a float verifies here, not in upstream.
+- A folder below `.harness/audit/` that cannot be read fails verify, as Node's recursive read throws there.
+- `audit_verify` finds the checkout's config and state branch from any subfolder of it.
 - `append_cli_audit` refuses an event that is not one lowercase name (it becomes a file name) and fields naming `seq`,
-  `prevHash` or `hash`; it starts a new line after a last record without its newline, as the hook does. Its first
-  caller, plan budget, is M13's.
+  `prevHash` or `hash`; it starts a new line after a last record without its newline, as the hook does; it refuses a
+  linked `.harness/audit`, `cli/` or chain file, which verify would never read (upstream appends through a link). Its
+  first caller, plan budget, is M13's.
 - A chain behind a symbolic link (a linked file, or a linked `.harness/audit`) is not read, as upstream skips a linked
   file.
