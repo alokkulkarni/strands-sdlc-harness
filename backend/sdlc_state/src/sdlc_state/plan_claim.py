@@ -174,10 +174,11 @@ def claim(
         pinned = node.get("executor") if node.get("executor") not in (None, "any") else None
         old = node.get("claim") or {}
         ended = []
-        if node["status"] == "running" and old.get("runId") != run:  # a stale lease, taken over (refused if live)
+        # a stale lease, taken over (refused if live); a running node can hold no claim after a failed review
+        if node["status"] == "running" and "runId" in old and old["runId"] != run:
             lease = instant(old.get("leaseUntil"))
-            at = lease if lease is not None and lease < t else t  # the run stopped when its lease ran out
-            ended.append(end_run(a, node, old, "expired", at=at, who="plan claim", what="expired claim"))
+            stopped = lease if lease is not None and lease < t else t  # the run stopped when its lease ran out
+            ended.append(end_run(a, node, old, "expired", at=stopped, who="plan claim", what="expired claim"))
         node["status"] = "running"
         node.pop("blockedReason", None)
         node["claim"] = {

@@ -3,9 +3,10 @@ run-record version 2, written by the plan write that starts or ends the run and 
 
 Built from the carried design, as sdlc-harness `21adf8c` has no run-record writer: a claim starts the run (SDD §8's
 start fields); complete, release and the next claim after an expired lease end it (carried SH-10 §9.2, SH-02 §2), as
-does a failed review that blocks the node (owner, 2026-12-17). A record on disk is repository content: only one that
-is valid and names the same change, node and running run is carried on; anything else is written again from the claim.
-M06 adds the agent runs, models, tokens and cost (D-55, D-56).
+does a failed review that blocks the node (owner, 2026-12-17). A record on disk is repository content: one that is
+valid and names this change, node and running run is carried on; a valid one that does not is never overwritten; one
+that is not valid is written again from the claim. M06 adds the agent runs, models, tokens and cost (REQ-OBS-002; the
+run-record change of spec PR #22).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sdlc_core.schemas import validate_schema
+from sdlc_core.schemas.run_record import RUN_ID as RUN_ID_PATTERN
 
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_create import load_config
@@ -26,7 +28,7 @@ from sdlc_state.plan_dag import CHANGES, ActivePlan, instant, iso
 from sdlc_state.platform import mapping
 from sdlc_state.repo_files import no_link, read_regular
 
-RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+RUN_ID = re.compile(RUN_ID_PATTERN)  # used with fullmatch: no trailing newline gets through
 _MAX_RECORD = 64 * 1024  # a record is a few hundred bytes: a larger file is not one
 
 
@@ -80,7 +82,14 @@ def _from_claim(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], atte
     return doc
 
 
-def _write(a: ActivePlan, path: str, doc: dict[str, Any]) -> Callable[[], None]:
+def _not_ours(path: str, old: dict[str, Any], run: str) -> RefusedError:
+    return RefusedError(
+        f"{path} records run {old['runId']} on {old['node']} ({old['status']}), not this claim's run {run}: a run "
+        "record is never overwritten; correct or remove it"
+    )
+
+
+def _write(a: ActivePlan, path: str, doc: dict[str, Any], who: str) -> Callable[[], None]:
     """Writes the record and returns how to put back what was there (and the folders it made)."""
     check = validate_schema("run-record", doc)
     if not check.ok:
@@ -88,7 +97,14 @@ def _write(a: ActivePlan, path: str, doc: dict[str, Any]) -> Callable[[], None]:
             f"the run record {path} would be invalid: {'; '.join(f'{i.path} {i.message}' for i in check.issues)}"
         )
     file = a.root / path
-    before = file.read_bytes() if file.is_file() else None
+    before = None
+    if file.exists():  # no link: no_link refused one
+        try:
+            before = read_regular(file, _MAX_RECORD, root=a.root)
+        except OSError:
+            raise RefusedError(f"{path} is not a regular file; {who} writes a run record only as one") from None
+        if before is None:
+            raise RefusedError(f"{path} holds more than 64 KiB, so it is no run record; {who} never overwrites it")
     made = []
     folder = file.parent
     while not folder.exists():
@@ -112,16 +128,19 @@ def _write(a: ActivePlan, path: str, doc: dict[str, Any]) -> Callable[[], None]:
 def start_run(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], *, who: str) -> RunWrites:
     """The run `claim` names starts on `node`: running, its attempt the node's attempts so far plus one. The same run
     claiming again goes on under its record; a run that has ended never claims again."""
-    path = run_path(a.change_id, claim["runId"])
+    run = claim["runId"]
+    path = run_path(a.change_id, run)
     no_link(a.root, path, who)
     old = _on_disk(a, path)
-    if old is not None and old["status"] != "running":
-        raise RefusedError(f"run {claim['runId']} has ended ({old['status']}): claim {node['id']} under a new run ID")
-    if old is not None and (old["changeId"], old["node"]) != (a.change_id, node["id"]):
-        raise RefusedError(f"run {claim['runId']} is running {old['node']}: claim {node['id']} under a new run ID")
-    if old is not None:
-        return RunWrites([], lambda: None)
-    return RunWrites([path], _write(a, path, _from_claim(a, node, claim, node.get("attempts", 0) + 1)))
+    if old is None:
+        return RunWrites([path], _write(a, path, _from_claim(a, node, claim, node.get("attempts", 0) + 1), who))
+    if old["runId"] != run:
+        raise _not_ours(path, old, run)
+    if old["status"] != "running":
+        raise RefusedError(f"run {run} has ended ({old['status']}): claim {node['id']} under a new run ID")
+    if (old["changeId"], old["node"]) != (a.change_id, node["id"]):
+        raise RefusedError(f"run {run} is running {old['node']}: claim {node['id']} under a new run ID")
+    return RunWrites([], lambda: None)
 
 
 def end_run(
@@ -135,9 +154,9 @@ def end_run(
     attempt: int | None = None,
     what: str = "claim",
 ) -> RunWrites:
-    """The run `claim` names ends on `node` with `status` at `at`. Its record carries on when it is valid and running on
-    this node; otherwise it is written again from the claim (its attempt `attempt`, or the node's attempts plus one),
-    or not at all when the claim has no start time."""
+    """The run `claim` names ends on `node` with `status` at `at`. Its record carries on when it is valid and this
+    run's, running on this node; another valid record refuses; a missing or invalid one is written again from the claim
+    (its attempt `attempt`, or the node's attempts plus one), or not at all when the claim has no start time."""
     run = claim.get("runId")
     if not isinstance(run, str) or not RUN_ID.fullmatch(run):
         raise RefusedError(
@@ -147,16 +166,22 @@ def end_run(
     path = run_path(a.change_id, run)
     no_link(a.root, path, who)
     base = _on_disk(a, path) or {}
-    ours = base.get("status") == "running" and (base.get("changeId"), base.get("node")) == (a.change_id, node["id"])
-    start = instant(base["startedAt"]) if ours else None
-    if start is None:  # not this run's record, or a start time the schema's format takes and Python cannot read
+    if base and (base["runId"], base["changeId"], base["node"], base["status"]) != (
+        run,
+        a.change_id,
+        node["id"],
+        "running",
+    ):
+        raise _not_ours(path, base, run)
+    start = instant(base["startedAt"]) if base else None
+    if start is None:  # no record, or a start time the schema's format takes and Python cannot read
         start = instant(claim.get("claimedAt"))
         if start is None:  # a claim taken before run records: there is no start to record
             return RunWrites([], lambda: None)
         base = _from_claim(a, node, claim, attempt or node.get("attempts", 0) + 1)
     end = max(at, start)  # a clock behind the claim's never gives a negative duration
     doc = {**base, "status": status, "endedAt": iso(end), "durationMs": (end - start) // timedelta(milliseconds=1)}
-    return RunWrites([path], _write(a, path, doc))
+    return RunWrites([path], _write(a, path, doc, who))
 
 
 def together(writes: Sequence[RunWrites]) -> RunWrites:

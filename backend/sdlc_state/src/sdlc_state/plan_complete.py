@@ -223,7 +223,7 @@ def _not_passed(
     failed review)."""
     failed = [p for p in problems if p.kind == "failed"]
     summary = _summary(node["id"], drawio, problems)
-    attempt = node.get("attempts", 0) + 1  # this run's, when its record must be written again from the claim
+    attempt = node.get("attempts", 0) + 1  # the attempt under review: a lost record's claim-time one is not known
     node["attempts"] = attempt
     history = a.root / CHANGES / a.change_id / "verdicts/history"
     moves = [
@@ -234,14 +234,15 @@ def _not_passed(
         no_link(a.root, dst, "plan complete")  # before the first move: a refused complete moves nothing
     blocked = node["attempts"] >= node.get("maxAttempts", 3)
     held = node.get("claim")
-    ended = (
-        end_run(a, node, held, "failed", at=at, who="plan complete", attempt=attempt)
-        if blocked and held
-        else None
-    )  # before the first move too
-    history.mkdir(parents=True, exist_ok=True)
-    for src, dst in moves:
-        (a.root / src).replace(a.root / dst)
+    ended = end_run(a, node, held, "failed", at=at, who="plan complete", attempt=attempt) if blocked and held else None
+    try:
+        history.mkdir(parents=True, exist_ok=True)
+        for src, dst in moves:
+            (a.root / src).replace(a.root / dst)
+    except BaseException:
+        if ended:
+            ended.undo()  # the moves already made stay, as before run records
+        raise
 
     def undo() -> None:
         for src, dst in moves:
@@ -362,6 +363,7 @@ def complete(
         if stray:
             raise RefusedError("; ".join(f"{node_id}: {p}" for p in stray))
         passing = [verdict_path(a.change_id, node_id, g) for g in node["gates"]]
+        outputs = _changed_outputs(a, node)  # before the record: a failure here writes nothing
         ended = end_run(a, node, held, "succeeded", at=clock(), who="plan complete") if held else None
         # the claim lives only while running: the executor the node ran on stays for the evidence
         if held:
@@ -373,7 +375,7 @@ def complete(
         return Change(
             f"chore(harness): complete {node_id}",
             node,
-            paths=[*passing, *_changed_outputs(a, node), *(ended.paths if ended else [])],
+            paths=[*passing, *outputs, *(ended.paths if ended else [])],
             undo=ended.undo if ended else None,
         )
 
