@@ -2,7 +2,8 @@
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/audit.ts` (carried SH-10 §3, SDD §9.5). A chain is one `.jsonl`
 file; a record holds `seq` (from 1), `prevHash` (the previous record's `hash`, `""` for the first) and `hash`, the
-SHA-256 of its own JSON without `hash` as JavaScript's `JSON.stringify` writes it. Every chain below the main
+SHA-256 of its own JSON without `hash` as JavaScript's `JSON.stringify` writes the strings and integers the hook's
+records hold (a float is written as Python writes it, ledger PR 6a). Every chain below the main
 checkout's `.harness/audit/` is checked, and so is the memory audit log, one chain per repository on its state branch
 (`.harness/audit/memory/deletions.jsonl`, SDD §8, D-52), written with git plumbing so it never reaches a working tree.
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import stat
@@ -70,6 +72,13 @@ def _no_constant(name: str) -> None:
     raise ValueError(f"{name} is not JSON")  # JSON.parse refuses NaN and Infinity; json.loads would take them
 
 
+def _finite(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):  # 1e400: no float holds it, and json.dumps refuses to write it back
+        raise ValueError(f"{text} is out of range")
+    return value
+
+
 def _dumps(value: object) -> str:
     """JSON as JavaScript's `JSON.stringify` writes it: compact, non-ASCII as is, a lone surrogate escaped."""
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
@@ -87,7 +96,7 @@ def hash_of(record: Mapping[str, Any]) -> str | None:
 def _parse(line: str) -> tuple[dict[str, Any] | None, bool]:
     """A line's JSON object, or None; and whether it was too deeply nested to read."""
     try:
-        value = json.loads(line, parse_constant=_no_constant)
+        value = json.loads(line, parse_constant=_no_constant, parse_float=_finite)
     except RecursionError:
         return None, True
     except ValueError:
@@ -95,8 +104,16 @@ def _parse(line: str) -> tuple[dict[str, Any] | None, bool]:
     return (value if isinstance(value, dict) else None), False
 
 
+_ABSENT = object()
+
+
 def _shown(value: object) -> str:
-    return "undefined" if value is None else _dumps(value)
+    """A value as JavaScript's `String()` shows it in upstream's messages."""
+    if value is _ABSENT:
+        return "undefined"
+    if isinstance(value, str):
+        return value
+    return _dumps(value)
 
 
 def _check_chain(text: str, where: str) -> _Chain:
@@ -119,7 +136,7 @@ def _check_chain(text: str, where: str) -> _Chain:
             )
             prev, seq = _sha256(line), 1
             continue
-        got = record.get("seq")
+        got = record.get("seq", _ABSENT)
         if type(got) is not int or got != seq:  # True == 1 in Python, never in JavaScript
             out.failures.append(f"{at}: seq {_shown(got)}, expected {seq}")
         elif record.get("prevHash") != prev:
@@ -137,12 +154,18 @@ def _read(path: Path) -> str:
     return path.read_bytes().decode("utf-8", errors="replace")
 
 
-def _files_in(top: Path) -> list[str]:
-    """Every regular file below `top`, relative and `/`-separated, sorted; never through a symbolic link."""
+def _files_in(top: Path, failures: list[str]) -> list[str]:
+    """Every regular file below `top`, relative and `/`-separated, sorted; never through a symbolic link. A folder it
+    cannot read is a failure (Node's recursive readdir throws there), never skipped."""
     if top.is_symlink() or not top.is_dir():
         return []
     found = []
-    for at, _dirs, files in os.walk(top):  # a linked directory is listed, never entered
+
+    def unreadable(err: OSError) -> None:
+        folder = Path(err.filename or top).relative_to(top).as_posix()
+        failures.append(f"{AUDIT}{'' if folder == '.' else '/' + folder}: cannot be read ({err.strerror})")
+
+    for at, _dirs, files in os.walk(top, onerror=unreadable):  # a linked directory is listed, never entered
         for name in files:
             path = Path(at) / name
             if stat.S_ISREG(path.lstat().st_mode):
@@ -188,7 +211,7 @@ def audit_verify(checkout: Path | str) -> AuditReport:
     checked against the audit store, which comes in M13 (D-52)."""
     _root, top = audit_dir(checkout)
     report = AuditReport()
-    names = _files_in(top)
+    names = _files_in(top, report.failures)
     for name in names:
         if name.endswith(".jsonl"):
             _add(report, _check_chain(_read(top / name), f"{AUDIT}/{name}"))
@@ -197,6 +220,10 @@ def audit_verify(checkout: Path | str) -> AuditReport:
                 f"{AUDIT}/{name}: a shipping watermark is checked against the audit store, which comes in M13 (D-52)"
             )
     here = Path(checkout)
+    try:
+        here = Path(safe_git(checkout, ["rev-parse", "--show-toplevel"]))  # from a subfolder: its checkout
+    except GitError:
+        pass
     if not (here / ".harness/config.yaml").exists():
         return report  # not onboarded: no state branch to read
     branch = _state_branch(here)
@@ -228,9 +255,11 @@ def _event(event: str) -> None:
 
 
 def _cli_chain(checkout: Path | str, event: str) -> tuple[Path, str, _Chain]:
-    _event(event)
     _root, top = audit_dir(checkout)
     path = top / "cli" / f"{event}.jsonl"
+    for p in (top, top / "cli", path):
+        if p.is_symlink():  # verify never reads through a link, so a record written through one would go unchecked
+            raise RefusedError(f"cannot record {event}: {p.relative_to(_root).as_posix()} is a symbolic link")
     text = _read(path) if path.exists() else ""
     chain = _check_chain(text, f"{AUDIT}/cli/{event}.jsonl")
     if chain.failures:
@@ -257,6 +286,7 @@ def append_cli_audit(checkout: Path | str, event: str, fields: Mapping[str, Any]
 
 def cli_audit_ready(checkout: Path | str, event: str) -> None:
     """Refuses when `append_cli_audit` could not extend the event's chain (checked before the decision it records)."""
+    _event(event)
     _cli_chain(checkout, event)
 
 
