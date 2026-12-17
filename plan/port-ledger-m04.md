@@ -1092,3 +1092,37 @@ Departures in PR 6a, for the owner to accept (stricter, or deferred):
   first caller, plan budget, is M13's.
 - A chain behind a symbolic link (a linked file, or a linked `.harness/audit`) is not read, as upstream skips a linked
   file.
+
+## PR 6b: run records
+
+Owner, 2026-12-17: the run record becomes version 2 with the node run's fields the plan write fills (schemaVersion,
+runId, changeId, node, agent, attempt, status and startedAt required; endedAt, durationMs, profile and executor
+optional); M06 adds the agent runs, models, tokens and cost with their source under its run-record change (D-55,
+D-56). Version 1 had no writer, so version 2 replaces it: `core_oracle.py`'s `_run_record_version_2` applies it to the
+carried schema, and the carried `run.json` example is superseded. `21adf8c` has no run-record writer or reader, so
+there is no upstream case to port: the writer is built from carried SH-10 §9.2 and SH-02 §2 (D-52).
+
+New tests (`test_run_records.py`; `test_schemas.py` for version 2): a claim writes `runs/<run-id>.json` (running, its
+attempt the node's attempts plus one) in the claim's commit; the same run claiming again keeps its record; complete
+ends the claim's run as succeeded, with or without `run_id`, and a node completed without a claim writes none;
+release ends it as released; the claim after an expired lease ends the old run as expired at the lease's end; a failed
+review leaves the run going and the last one ends it as failed; a run ID that is not one path segment is refused at
+claim, and an expired claim's at the next claim; a run that has ended, or runs another node, never claims again; a
+linked `runs/` is never written through; a record that is invalid, another run's, or holds a start time Python cannot
+read is written again from the claim; a claim without a start time ends without a record; a refused plan write leaves
+the record as it was; a clock behind the claim gives a zero duration.
+
+Departures in PR 6b, for the owner to accept (stricter, or new):
+
+- Owner, 2026-12-17: a node blocked after its last attempt ends its run as `failed` (the carried design names only
+  complete, release and the claim after an expired lease); `attempt` is the node's attempts when the run claimed plus
+  one, unchanged by a failed review that lets the run go on.
+- A run ID is one path segment (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`), checked at claim, where upstream takes any string;
+  an empty `run_id` is refused, where the claim used to generate one. A hand-edited expired claim whose run ID is not
+  one refuses the next claim, naming plan.json.
+- A run ID whose record has ended, or that runs another node, refuses the claim: a record is never overwritten.
+- An expired run ends at its lease's end (`leaseUntil`), or the takeover's time when the lease cannot be read.
+- A claim taken before run records (no `claimedAt`) ends without a record, rather than one with an invented start.
+- `complete` and `release` take `now`, as `claim` and `heartbeat` do.
+- `test_plan_claim.py`'s and `test_plan_complete.py`'s path lists gain the run record their commits now carry; each
+  still asserts that staged work and outputs outside the repository are never committed.
