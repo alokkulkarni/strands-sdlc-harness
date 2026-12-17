@@ -32,7 +32,8 @@ from scratch import git, put, read
 from sdlc_core.schemas import validate_schema
 from sdlc_state.conformance import conformance_acceptance, register_hash
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.evidence import evidence_attach, evidence_build
+from sdlc_state.evidence import evidence_attach
+from sdlc_state.evidence_pack import evidence_build
 from sdlc_state.governance import governance
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_dag import active_plan
@@ -90,7 +91,7 @@ def test_before_the_pr_schema_valid_with_the_freeze_plan_verdicts_approvals_and_
         "changeId": "CHG-0001",
         "profile": "lite",
         "requestedBy": "@dev",
-        "feature": {"squad": "default"},
+        "feature": {"squad": "default", "platform": "origin"},  # this fixture's change names its platform
     }
     assert e["pr"] == {"repo": "repo", "branch": git(repo, "branch", "--show-current"), "baseBranch": "develop"}
     assert e["specFreeze"]["approvedBy"] == "@po"
@@ -100,16 +101,18 @@ def test_before_the_pr_schema_valid_with_the_freeze_plan_verdicts_approvals_and_
         f"{SPEC}/sdd.md",
     ]
     assert e["plan"]["nodes"] == []  # no node ran yet: executors are unknown (no made-up values)
+    # every verdict file the change holds (this fixture marks N01/N02 complete by edit and reviews N05)
     assert e["verdicts"] == [
-        f"{CHG}/verdicts/N01-clarify.clarified.json",
-        f"{CHG}/verdicts/N02-requirements.critic-verdict.json",
         f"{CHG}/verdicts/N03-spec.critic-verdict.json",
         f"{CHG}/verdicts/N04-spec-freeze.spec-freeze-approval.json",
+        f"{CHG}/verdicts/N05-solution-arch.critic-verdict.json",
     ]
     assert [{k: a[k] for k in ("gate", "by", "reference")} for a in e["approvals"]] == [
         {"gate": "spec-freeze-approval", "by": "@po", "reference": REF}
     ]
-    assert e["versions"]["plugins"] == {"sdlc-core": "channel:stable"}
+    # every enabled plugin, on the channel named explicitly (this fixture enables more than upstream's sdlc-core)
+    assert e["versions"]["plugins"]["sdlc-core"] == "channel:stable"
+    assert set(e["versions"]["plugins"].values()) == {"channel:stable"}
     assert "number" not in e["pr"]
     # New (PR 6): the MCP list is the audit log's, which comes with M04 PR 6
     assert "mcp" not in e
@@ -244,7 +247,7 @@ def test_lists_only_nodes_whose_executor_is_known_and_versions_name_the_channel(
     built(repo)
     e = pack(repo)
     assert e["plan"]["nodes"] == []
-    assert e["versions"]["plugins"] == {"sdlc-core": "channel:stable"}
+    assert set(e["versions"]["plugins"].values()) == {"channel:stable"}
     # beyond upstream: a node that holds a claim lists the executor it runs on, with its attempts
     claim = {"runId": "r1", "executor": "claude-code", "leaseUntil": "2026-12-01T00:00:00Z"}
     edit(repo, lambda p: p["nodes"][1].update(status="running", claim=claim))
@@ -277,10 +280,13 @@ def test_regulated_evidence_refuses_naming_the_audit_store_m13(tmp_path: Path, m
 # evidence.test.ts:355 (a docs-only plan has no freeze and still builds evidence)
 def test_a_plan_without_a_freeze_node_has_no_freeze_and_builds(change: Callable[..., Path]) -> None:
     repo = drafted(change)
-    edit(repo, lambda p: p.update(nodes=[n for n in p["nodes"] if "spec-freeze-approval" not in n["gates"]]))
-    edit(
-        repo, lambda p: [n.update(dependsOn=[d for d in n["dependsOn"] if d != "N04-spec-freeze"]) for n in p["nodes"]]
-    )
+
+    def docs_only(p: Any) -> None:
+        p["nodes"] = [n for n in p["nodes"] if "spec-freeze-approval" not in n["gates"]]
+        for n in p["nodes"]:
+            n["dependsOn"] = [d for d in n["dependsOn"] if d != "N04-spec-freeze"]
+
+    edit(repo, docs_only)
     built(repo)
     assert pack(repo)["specFreeze"] is None
 
@@ -289,6 +295,7 @@ def test_a_plan_without_a_freeze_node_has_no_freeze_and_builds(change: Callable[
 def test_a_post_merge_branch_builds_no_evidence(change: Callable[..., Path]) -> None:
     repo = frozen(change)
     edit(repo, lambda p: p.update(branch="docs/CHG-0001-statements"))
+    git(repo, "switch", "-q", "-c", "docs/CHG-0001-statements")
     with pytest.raises(RefusedError) as refused:
         built(repo)
     assert str(refused.value) == (

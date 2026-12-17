@@ -844,12 +844,13 @@ def _blob(root: Path, spec: str) -> bytes | None:
 
 def current_approvals(
     root: Path, reviews: Sequence[Review], register: str, current: str | None
-) -> tuple[list[str], list[str]]:
-    """Who approved the register as it is now, and notes on reviews that could not be judged (upstream's
-    `currentApprovals`). Only reviews of a commit whose `register` has today's content hash (`current`) count, so the
-    order GitHub lists reviews in across commits does not matter (smoke defect 11); among those, each person's latest
-    review that is not a comment. A review of an earlier register is neither an approval of today's nor an objection to
-    it. Only an APPROVED review approves (ADR-0004). Logins come back without `@`, lower-cased."""
+) -> tuple[list[str], list[str], dict[str, str]]:
+    """Who approved the register as it is now, notes on reviews that could not be judged, and the commit each approver's
+    counted review was given on (upstream's `currentApprovals`). Only reviews of a commit whose `register` has
+    today's content hash (`current`) count, so the order GitHub lists reviews in across commits does not matter
+    (smoke defect 11); among those, each person's latest review that is not a comment. A review of an earlier
+    register is neither an approval of today's nor an objection to it. Only an APPROVED review approves (ADR-0004).
+    Logins come back without `@`, lower-cased."""
     of_today: dict[str, bool] = {}
     notes: list[str] = []
 
@@ -866,12 +867,14 @@ def current_approvals(
         return of_today[oid]
 
     latest: dict[str, str] = {}
+    reviewed: dict[str, str] = {}
     for r in reviews:
         if not r.login or r.state in ("PENDING", "COMMENTED"):
             continue
         if reviews_today(_login(r.login), r.commit):
             latest[_login(r.login)] = r.state
-    return [who for who, state in latest.items() if state == "APPROVED"], notes
+            reviewed[_login(r.login)] = r.commit
+    return [who for who, state in latest.items() if state == "APPROVED"], notes, reviewed
 
 
 def regulated_pair(approvers: Sequence[str], owners: GateOwners, requesters: Sequence[str]) -> tuple[str, str] | None:
@@ -909,60 +912,76 @@ def _change_pr(root: Path, a: ActivePlan, github: GitHub, pr: int | None) -> Pul
 def conformance_accepted(
     root: Path | str, a: ActivePlan, gov: Governance, github: GitHub, *, catalogue: Catalogue, pr: int | None = None
 ) -> list[str]:
-    """The `conformance-accepted` gate (carried SDD 02 §13, DEV-268, D-35): when the register has a row that is not
+    """The `conformance-accepted` gate's failures (`conformance_acceptance`)."""
+    return conformance_acceptance(root, a, gov, github, catalogue=catalogue, pr=pr)[0]
+
+
+def conformance_acceptance(
+    root: Path | str, a: ActivePlan, gov: Governance, github: GitHub, *, catalogue: Catalogue, pr: int | None = None
+) -> tuple[list[str], list[dict[str, str]]]:
+    """The `conformance-accepted` gate and who accepted the current register, each in the role it filled, on the commit
+    their review was given on (the evidence pack's `conformance.acceptedBy`; upstream's `conformanceAcceptance`). The
+    gate (carried SDD 02 §13, DEV-268, D-35): when the register has a row that is not
     met, the squad's product owner (lite), or a product owner and a tech lead other than the requester (regulated, and
     any profile the catalogue does not know), approved the change PR on a commit whose register has today's content.
     The owners are the base branch's (`gov`); the PR must target the change's base."""
     root = Path(root)
     node = validator_node(a)
     if not node:
-        return []
+        return [], []
     p = paths(a.change_id)
     if not os.path.lexists(root / p.json):
         if node["status"] != "complete":
-            return []
+            return [], []
         return [
             f"no conformance register: {node['id']} is complete, so a person runs sdlc plan reopen {node['id']} "
             '--reason "…", then the validator builds the register on it'
-        ]
+        ], []
     failures = conformance_verify(root, a.change_id)
     if failures:
-        return failures
+        return failures, []
     register = _read_register(root, a.change_id)
     if all(r["status"] == "met" for r in register["rows"]):
-        return []
+        return [], []
     # the head's register (carried SDD 02 §13): an uncommitted edit is not what reviewers saw
     head = _blob(root, f"HEAD:{p.json}")
     if head is None or hashlib.sha256(head).hexdigest() != _file_hash(root, p.json):
-        return [f"{p.json} has uncommitted changes: commit the register before it is reviewed"]
+        return [f"{p.json} has uncommitted changes: commit the register before it is reviewed"], []
     current = register_hash(head)
     change_pr = _change_pr(root, a, github, pr)
     if isinstance(change_pr, str):
-        return [change_pr]
+        return [change_pr], []
     if change_pr.base != gov.base:
-        return [f"the PR targets {change_pr.base}, but {a.change_id}'s base is {gov.base}"]
+        return [f"the PR targets {change_pr.base}, but {a.change_id}'s base is {gov.base}"], []
     try:
         reviews = github.reviews(root, change_pr.number)
     except Exception as err:  # whatever the GitHub client raises, the check fails closed
-        return [f"cannot read the change PR: {err}"]
+        return [f"cannot read the change PR: {err}"], []
     named = requester(a) or ""
     requesters = [_login(w) for w in (gov.requester, named) if w]
-    approvers, notes = current_approvals(root, reviews, p.json, current)
+    approvers, notes, reviewed = current_approvals(root, reviews, p.json, current)
     register12 = current[:12] if current else "none"
+
+    # upstream's ref is the PR's URL, else `PR #<n>`: `PullRequest` carries no URL (D-50)
+    def entry(who: str, role: str) -> dict[str, str]:
+        return {"login": f"@{who}", "role": role, "ref": f"PR #{change_pr.number}", "commit": reviewed[who]}
+
     if not catalogue.is_regulated(gov.profile):
-        if any(w in map(_login, gov.owners.product_owners) for w in approvers):
-            return []
+        owners = [w for w in approvers if w in map(_login, gov.owners.product_owners)]
+        if owners:
+            return [], [entry(w, "product-owner") for w in owners]
         return [
             *notes,
             f"PR #{change_pr.number} needs an approving review by a product owner "
             f"({', '.join(gov.owners.product_owners)}) of the current register (content sha256 {register12}) for its "
             "non-met rows: one product owner's approving review on the change PR accepts its inspected, deferred, "
             "partial, diverged and dropped rows; a later change of the register needs a new review",
-        ]
-    if regulated_pair(approvers, gov.owners, requesters):
-        return []
+        ], []
+    pair = regulated_pair(approvers, gov.owners, requesters)
+    if pair:
+        return [], [entry(pair[0], "product-owner"), entry(pair[1], "tech-lead")]
     return [
         *notes,
         f"PR #{change_pr.number} needs approving reviews by a product owner and a tech lead, two people, neither the "
         f"requester {gov.requester or named or 'unknown'}, of the current register (content sha256 {register12})",
-    ]
+    ], []
