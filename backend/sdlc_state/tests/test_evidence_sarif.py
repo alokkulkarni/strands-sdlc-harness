@@ -7,6 +7,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/evidence-sarif.test.ts` 17
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from sdlc_state.evidence import sarif_scans, security_block_on
@@ -111,3 +112,19 @@ def test_a_rule_index_out_of_range_and_a_score_that_is_no_finite_number_fall_bac
 def test_a_report_nested_too_deep_to_read_counts_nothing(tmp_path: Path) -> None:  # regulated.test.ts:1104's input
     (tmp_path / "scan.sarif").write_text("[" * 200_000)
     assert sarif_scans(tmp_path, "scan.sarif", ["critical"]) == []
+
+
+def test_sarif_scans_reads_many_results_against_many_rules_in_linear_time(tmp_path: Path) -> None:  # m13-edges 334
+    def at(n: int) -> float:
+        rules = [{"id": f"r{i}", "defaultConfiguration": {"level": "error"}} for i in range(n)]
+        results = [{"ruleId": f"r{n - 1 - i}"} for i in range(n)]
+        report = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "x", "rules": rules}}, "results": results}]}
+        (tmp_path / "big.sarif").write_text(json.dumps(report))
+        t = time.perf_counter()
+        [scan] = sarif_scans(tmp_path, "big.sarif", ["high"])
+        assert scan["blocking"] == n
+        return (time.perf_counter() - t) * 1000
+
+    at(2000)
+    t1, t2 = at(60_000), at(120_000)
+    assert t2 < 1000 or t2 / t1 < 3, f"{t1} ms, then {t2} ms"

@@ -65,7 +65,7 @@ def chain(n: int, extra: dict[str, Any] | None = None) -> str:
 # audit.test.ts: harness audit verify (M04 test 7)
 
 
-def test_passes_an_intact_chain_the_hook_wrote(tmp_path: Path) -> None:  # audit 36
+def test_passes_an_intact_chain_the_hook_wrote(tmp_path: Path) -> None:  # audit 34
     repo, _ = recorded(tmp_path)
     r = audit_verify(repo)
     assert (r.ok, r.files, r.records, r.failures) == (True, 1, 3, [])
@@ -80,7 +80,7 @@ def test_passes_an_intact_chain_the_hook_wrote(tmp_path: Path) -> None:  # audit
     ],
     ids=["modified", "removed", "reordered"],
 )
-def test_detects_a_modified_removed_or_reordered_record_and_names_it(tmp_path: Path, tamper: Any) -> None:  # 43
+def test_detects_a_modified_removed_or_reordered_record_and_names_it(tmp_path: Path, tamper: Any) -> None:  # 41
     repo, file = recorded(tmp_path)
     file.write_text("\n".join(tamper(file.read_text().strip().split("\n"))) + "\n")
     r = audit_verify(repo)
@@ -88,7 +88,7 @@ def test_detects_a_modified_removed_or_reordered_record_and_names_it(tmp_path: P
     assert any(f.startswith(f"{RUN}:2: ") for f in r.failures), r.failures
 
 
-def test_passes_when_there_is_nothing_recorded_yet(tmp_path: Path) -> None:  # audit 57
+def test_passes_when_there_is_nothing_recorded_yet(tmp_path: Path) -> None:  # audit 56
     r = audit_verify(scratch_repo(tmp_path))
     assert (r.ok, r.files, r.records) == (True, 0, 0)
 
@@ -96,7 +96,7 @@ def test_passes_when_there_is_nothing_recorded_yet(tmp_path: Path) -> None:  # a
 # audit.test.ts: review of M04e (critic, validator)
 
 
-def test_reports_a_line_that_is_not_a_json_object_instead_of_crashing(tmp_path: Path) -> None:  # audit 66
+def test_reports_a_line_that_is_not_a_json_object_instead_of_crashing(tmp_path: Path) -> None:  # audit 65
     repo, file = recorded(tmp_path)
     file.write_text(file.read_text().split("\n")[0] + "\nnull\n")
     assert f"{RUN}:2: not a JSON record" in audit_verify(repo).failures
@@ -104,7 +104,7 @@ def test_reports_a_line_that_is_not_a_json_object_instead_of_crashing(tmp_path: 
 
 def test_agrees_with_the_hook_on_the_squad_session_of_a_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:  # audit 74: the session cache the hook wrote with the fixture chain
+) -> None:  # audit 73: the session cache the hook wrote with the fixture chain
     monkeypatch.delenv("HARNESS_SQUAD_SESSION_ID", raising=False)
     repo, file = recorded(tmp_path)
     put(repo, ".harness/tmp/sessions/current", (FIXTURES / "sessions-current").read_text())
@@ -115,7 +115,7 @@ def test_agrees_with_the_hook_on_the_squad_session_of_a_checkout(
 # audit.test.ts: critic re-check on 6cac61a
 
 
-def test_verifies_the_main_checkouts_log_when_run_from_a_worktree(tmp_path: Path) -> None:  # audit 89
+def test_verifies_the_main_checkouts_log_when_run_from_a_worktree(tmp_path: Path) -> None:  # audit 87
     repo, file = recorded(tmp_path)
     file.write_text("\n".join(file.read_text().split("\n")[:2]) + "\n")
     tree = repo / ".harness/worktrees/n3"
@@ -124,7 +124,7 @@ def test_verifies_the_main_checkouts_log_when_run_from_a_worktree(tmp_path: Path
     assert (r.ok, r.files, r.records) == (True, 1, 2)
 
 
-def test_goes_on_checking_after_a_broken_line_as_the_hook_goes_on_recording(tmp_path: Path) -> None:  # audit 99
+def test_goes_on_checking_after_a_broken_line_as_the_hook_goes_on_recording(tmp_path: Path) -> None:  # audit 97
     repo, file = recorded(tmp_path, "hook-broken.jsonl")
     # the hook chained its next record on the broken line's SHA-256, from seq 1: only the broken line is reported
     assert audit_verify(repo).failures == [f"{RUN}:2: not a JSON record"]
@@ -234,8 +234,13 @@ def test_cli_audit_ready_passes_a_missing_or_intact_chain(tmp_path: Path) -> Non
     [
         ('{"seq":1,"x":NaN,"prevHash":"","hash":"h"}', "not a JSON record"),
         ('{"seq":1,"x":Infinity,"prevHash":"","hash":"h"}', "not a JSON record"),
+        ('{"seq":1,"x":1e400,"prevHash":"","hash":"h"}', "not a JSON record"),
+        ('{"seq":1,"x":-1e400,"prevHash":"","hash":"h"}', "not a JSON record"),
         ('{"seq":true,"prevHash":"","hash":"h"}', "seq true, expected 1"),
         ('{"seq":1.0,"prevHash":"","hash":"h"}', "seq 1.0, expected 1"),
+        ('{"seq":null,"prevHash":"","hash":"h"}', "seq null, expected 1"),
+        ('{"seq":"1","prevHash":"","hash":"h"}', "seq 1, expected 1"),
+        ('{"prevHash":"","hash":"h"}', "seq undefined, expected 1"),
     ],
 )
 def test_json_python_reads_but_javascript_does_not_is_no_record(tmp_path: Path, line: str, why: str) -> None:
@@ -252,7 +257,7 @@ def test_bytes_that_are_not_utf8_are_reported_not_raised(tmp_path: Path) -> None
 
 def test_only_line_feeds_end_a_record(tmp_path: Path) -> None:
     repo = scratch_repo(tmp_path)
-    put(repo, ".harness/audit/S/run.jsonl", chain(1, {"note": f"a{chr(0x2028)}b{chr(0x0B)}c"}))
+    put(repo, ".harness/audit/S/run.jsonl", chain(1, {"note": f"a{chr(0x2028)}b{chr(0x2029)}c{chr(0x85)}d"}))
     assert audit_verify(repo).failures == []
 
 
@@ -285,4 +290,52 @@ def test_a_record_javascript_wrote_with_a_lone_surrogate_and_non_ascii_text_veri
         '"hash":"3f8ab8827a05ffbb9231537f534a4e835f2c518254f376ff7ca0ec4bff9aa42c"}'
     )
     put(repo, ".harness/audit/S/run.jsonl", line + "\n")
+    assert audit_verify(repo).failures == []
+
+
+# Review of PR 6a (critic, validator)
+
+
+def test_a_relinked_record_breaks_the_chain_at_its_prev_hash(tmp_path: Path) -> None:
+    # record 2 removed; record 3 renumbered and rehashed, its prevHash still record 2's
+    repo = scratch_repo(tmp_path)
+    first, _, third = (json.loads(line) for line in chain(3).strip().split("\n"))
+    body = {k: v for k, v in third.items() if k != "hash"} | {"seq": 2}
+    relinked = {**body, "hash": sha256(json.dumps(body, ensure_ascii=False, separators=(",", ":")))}
+    lines = [json.dumps(r, separators=(",", ":")) for r in (first, relinked)]
+    put(repo, ".harness/audit/S/run.jsonl", "\n".join(lines) + "\n")
+    assert audit_verify(repo).failures == [".harness/audit/S/run.jsonl:2: prevHash does not match the record before it"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+def test_a_folder_it_cannot_read_fails_verify(tmp_path: Path) -> None:
+    repo = scratch_repo(tmp_path)
+    put(repo, ".harness/audit/S/run.jsonl", "garbage\n")
+    locked = repo / ".harness/audit/S"
+    locked.chmod(0)
+    try:
+        failures = audit_verify(repo).failures
+    finally:
+        locked.chmod(0o755)
+    assert len(failures) == 1
+    assert failures[0].startswith(".harness/audit/S: cannot be read")
+
+
+def test_the_cli_appender_never_writes_through_a_symbolic_link(tmp_path: Path) -> None:
+    for linked in (".harness/audit", ".harness/audit/cli", ".harness/audit/cli/plan-budget.jsonl"):
+        repo = scratch_repo(tmp_path / linked.replace("/", "_"))
+        outside = tmp_path / linked.replace("/", "_") / "outside"
+        outside.mkdir()
+        target = outside if not linked.endswith(".jsonl") else outside / "chain.jsonl"
+        (repo / linked).parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, repo / linked)
+        with pytest.raises(RefusedError, match="symbolic link"):
+            append_cli_audit(repo, "plan-budget", {"actor": "@tl"})
+        assert list(outside.iterdir()) == []
+
+
+def test_numbers_are_hashed_as_written_by_this_writer(tmp_path: Path) -> None:
+    # the hook's records hold strings and integers only; a float field is hashed as Python writes it (ledger)
+    repo = scratch_repo(tmp_path)
+    append_cli_audit(repo, "plan-budget", {"usd": 0.00001, "n": 2})
     assert audit_verify(repo).failures == []

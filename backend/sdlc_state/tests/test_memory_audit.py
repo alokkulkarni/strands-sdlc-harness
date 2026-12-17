@@ -11,16 +11,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from scratch import STATE, configure, git, onboarded
+from sdlc_state import audit
 from sdlc_state.audit import MEMORY_LOG, audit_verify, record_memory_deletion
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import commit_files
-from sdlc_state.state import StateError, state_file, state_tip
+from sdlc_state.state import StateError, Write, state_file, state_tip, write_state
 
 ENTRY = hashlib.sha256(b"the entry's text").hexdigest()
 AT = datetime(2026, 12, 17, 9, 30, 0, 123000, tzinfo=UTC)
@@ -144,3 +146,52 @@ def test_a_memory_log_too_large_to_read_fails_verify(tmp_path: Path, monkeypatch
     failures = audit_verify(repo).failures
     assert len(failures) == 1
     assert failures[0].startswith(f"{WHERE}: cannot be read")
+
+
+# Review of PR 6a (critic)
+
+
+def test_verify_reads_the_memory_log_from_a_subfolder_of_the_checkout(tmp_path: Path) -> None:
+    repo, _ = onboarded(tmp_path, remote=False)
+    record_memory_deletion(repo, maintainer="@maint", agent="spec-author", entry_sha256=ENTRY, at=AT)
+    (repo / "src").mkdir()
+    r = audit_verify(repo / "src")
+    assert (r.files, r.records) == (1, 1)
+
+
+def test_a_write_that_loses_the_race_chains_on_the_winner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, origin = onboarded(tmp_path)
+    assert origin is not None
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(origin), str(other))
+    configure(other, "Other", "other@example.invalid")
+    git(other, "fetch", "-q", "origin", f"{STATE}:{STATE}")
+    git(other, "switch", "-q", "develop")
+    raced: list[str] = []
+
+    def racing(cwd: Path | str, branch: str, build: Callable[[str], Write[int]]) -> int:
+        def before_push() -> None:
+            if not raced:  # the other clone lands its record first, once (its own write passes through here too)
+                raced.append("other")
+                record_memory_deletion(other, maintainer="@other", agent="critic", entry_sha256=ENTRY)
+
+        return write_state(cwd, branch, build, before_push=before_push)
+
+    monkeypatch.setattr(audit, "write_state", racing)
+    assert record_memory_deletion(repo, maintainer="@maint", agent="spec-author", entry_sha256=ENTRY) == 2
+    held = [
+        json.loads(line)
+        for line in git(tmp_path, "--git-dir", str(origin), "show", f"{STATE}:{MEMORY_LOG}").split("\n")
+    ]
+    assert [(r["seq"], r["maintainer"]) for r in held] == [(1, "@other"), (2, "@maint")]
+    assert held[1]["prevHash"] == held[0]["hash"]
+
+
+def test_a_log_too_large_to_read_refuses_the_next_deletion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, _ = onboarded(tmp_path, remote=False)
+    record_memory_deletion(repo, maintainer="@maint", agent="spec-author", entry_sha256=ENTRY, at=AT)
+    tip = git(repo, "rev-parse", STATE)
+    monkeypatch.setattr(audit, "MAX_LOG_BYTES", 10)
+    with pytest.raises(RefusedError, match=f"cannot record memory-delete: {WHERE} cannot be read"):
+        record_memory_deletion(repo, maintainer="@maint", agent="spec-author", entry_sha256=ENTRY)
+    assert git(repo, "rev-parse", STATE) == tip
