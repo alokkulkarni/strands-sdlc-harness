@@ -2,13 +2,17 @@
 REQ-ORC-005; carried SDD 02 §13).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/evidence.ts`: `currentTraceability` and `replacedAttachments`
-with the index reader they need (`readIndex`, `validEntry`, `placed`, `planNodes`, `unowned`). The writers
-(`evidence attach`, `evidence build`) and the rest of the module come with evidence (M04 PR 5b).
-Upstream's "run harness trace build --out" hints are dropped: trace build is not one of the `sdlc` commands (D-51).
+with the index reader they need (`readIndex`, `validEntry`, `placed`, `planNodes`, `unowned`), and `evidence attach`
+(`evidenceAttach`, `replacedEntry`, `toHistory`), the `evidence_attach` library function (the agents' typed tool in M06,
+D-51). Upstream's "run harness trace build --out" hints are dropped: trace build is not one of the `sdlc` commands
+(D-51). Beyond upstream (CLAUDE.md rule 19): attach writes through no folder link, inside the repository or not, and
+opens what it writes without following a link.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import stat
 from pathlib import Path, PurePosixPath
@@ -18,8 +22,9 @@ from sdlc_core.load import DataError, parse_json
 from sdlc_core.schemas import validate_schema
 
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.git import git, git_ok
-from sdlc_state.repo_files import MAX_FILE_BYTES, read_text
+from sdlc_state.git import GitError, git, git_ok
+from sdlc_state.plan_dag import active_plan
+from sdlc_state.repo_files import MAX_FILE_BYTES, linked_folder, read_regular, read_text
 
 # The attachment kinds of the evidence-pack schema (`attachments[].kind`).
 ATTACHMENT_KINDS = (
@@ -34,6 +39,9 @@ ATTACHMENT_KINDS = (
     "delivery-report",
     "other",
 )
+# Kinds only the harness writes (carried SDD 02 §13, §3): attach refuses them, naming the operation that writes them
+_HARNESS_WRITTEN = {"solution-architecture": "docs render", "delivery-report": "delivery verify"}
+_REPLACED = re.compile(r"\.replaced-[0-9]+(?=\.[^.]*$|$)")
 _ENTRY_KEYS = frozenset({"kind", "path", "description", "replaces"})
 _HEAD = re.compile(r"[0-9a-f]{40}")
 
@@ -181,3 +189,283 @@ def current_traceability(root: Path | str, directory: str, *, under_release: boo
     if any(not p.startswith((".harness/", "docs/")) for p in since):
         raise RefusedError(f"{path} is out of date (code changed after it was built)")
     return t
+
+
+def _record_of(change_id: str, kind: str, file: str) -> str:
+    """Where an attachment made in a node worktree is recorded: one file per attachment (REQ-ORC-005)."""
+    return f"{_dir_of(change_id)}/evidence/index/{kind}/{file}.json"
+
+
+def _history_name(name: str, n: int) -> str:
+    """A replaced copy's history name: `<name>` with `.replaced-<n>` before its extension (carried DEV-207)."""
+    stem, ext = os.path.splitext(name)
+    return f"{stem}.replaced-{n}{ext}"
+
+
+def _original_name(path: str) -> str:
+    """The name a history copy had before it was replaced."""
+    return _REPLACED.sub("", PurePosixPath(path).name, count=1)
+
+
+def _inside(root: Path, path: Path | str) -> bool:
+    """True when `path`, its links resolved, lies inside the repository root."""
+    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
+    return rel != "." and not os.path.isabs(rel) and rel.split(os.sep)[0] != ".."
+
+
+def _confined(root: Path, rel: str, label: str) -> None:
+    """Refuses a folder `rel` reached through a symbolic link (upstream refused one that resolves outside; beyond
+    upstream, CLAUDE.md rule 19, one inside is refused too), then creates it."""
+    link = linked_folder(root, root / rel / "_")
+    if link is not None:
+        if not _inside(root, link):
+            raise UsageError(f"{label} resolves outside the repository")
+        raise UsageError(f"{label} is reached through a symbolic link")
+    (root / rel).mkdir(parents=True, exist_ok=True)
+
+
+def _write(path: Path, data: bytes) -> None:
+    """Writes a regular file, never through a link at `path`."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+
+
+def _write_json(root: Path, rel: str, value: Any) -> None:
+    _write(root / rel, f"{json.dumps(value, indent=2, ensure_ascii=False)}\n".encode())
+
+
+def _is_sarif(path: Path) -> bool:
+    """A SARIF report that can be read and counted: a version, and runs whose results and rules are lists (a file that
+    cannot be read is never "no findings")."""
+    try:
+        data = read_regular(path, MAX_FILE_BYTES)
+        s = parse_json(data.decode("utf-8")) if data is not None else None
+    except (OSError, UnicodeDecodeError, DataError):
+        return False
+
+    def listed(v: object) -> bool:
+        return v is None or isinstance(v, list)
+
+    def rules(run: dict[str, Any]) -> object:
+        tool = run.get("tool")
+        driver = tool.get("driver") if isinstance(tool, dict) else None
+        return driver.get("rules") if isinstance(driver, dict) else None
+
+    return (
+        isinstance(s, dict)
+        and isinstance(s.get("version"), str)
+        and isinstance(s.get("runs"), list)
+        and all(isinstance(r, dict) and listed(r.get("results")) and listed(rules(r)) for r in s["runs"])
+    )
+
+
+def _replaced_entry(
+    change_id: str,
+    entries: list[dict[str, Any]],
+    kind: str,
+    node: str | None,
+    named: str,
+    copy: str,
+    same: bool,
+    nodes: set[str],
+) -> str:
+    """The earlier copy `replaces` names (carried DEV-195): its file name under `evidence/<kind>/` or its path, an
+    attachment of the change of the same kind and node, not replaced already and not the file being attached."""
+    base = PurePosixPath(named).name
+    folder = f"{_dir_of(change_id)}/evidence/{kind}"
+    hit = next(
+        (e for e in entries if e["kind"] == kind and e["path"] == (named if "/" in named else f"{folder}/{named}")),
+        None,
+    )
+    own = next((e for e in entries if e["path"] == copy), None)
+    recorded: str | None = own.get("replaces") if own else None
+    # carried DEV-207: the same attach again, after its replacement moved the earlier copy to the history, is a repeat
+    # (by name or by the path it had), and so is a same-name replacement attached again
+    if (
+        same
+        and recorded is not None
+        and (
+            (hit is not None and hit["path"] == copy)
+            or (hit is None and ("/" not in named or named == f"{folder}/{base}") and _original_name(recorded) == base)
+        )
+    ):
+        return recorded
+    if hit is None:
+        # a copy already replaced has moved to the history (carried DEV-207): name the one that replaced it
+        gone = next(
+            (
+                e
+                for e in entries
+                if "replaces" in e
+                and e["replaces"].startswith(_history_of(change_id, kind))
+                and _original_name(e["replaces"]) == base
+            ),
+            None,
+        )
+        if gone:
+            raise UsageError(f"{base} is already replaced by {gone['path']}: replace that one")
+        raise UsageError(
+            f"no {kind} attachment {named} in {change_id}: --replaces names an earlier copy by its file name in "
+            f"evidence/{kind}/"
+        )
+    hit_name = PurePosixPath(hit["path"]).name
+    copy_name = PurePosixPath(copy).name
+    if not hit_name.startswith(f"{node}.") and not _unowned(nodes, hit["path"]):
+        raise UsageError(
+            f"{hit_name} is not {node}'s: a report replaces one of its own node (or one attached without --node)"
+        )
+    # carried DEV-207: a different file under the same name replaces it; the identical file is not its own replacement
+    if hit["path"] == copy and same:
+        raise UsageError("--replaces names the file being attached: name the earlier copy")
+    # the same attach again is a repeat; a replaced copy never replaces its successor (a cycle would hide both)
+    replaced_by = next((e for e in entries if e.get("replaces") == copy), None)
+    if replaced_by:
+        raise UsageError(f"{copy_name} is replaced by {replaced_by['path']}: attach a newer report replacing that one")
+    if hit["path"] != copy and recorded is not None and recorded != hit["path"]:
+        raise UsageError(
+            f"{copy_name} already replaces {_original_name(recorded)} ({recorded}): a recorded replacement is not "
+            f"moved (attach a newer report replacing {copy_name})"
+        )
+    later = next((e for e in entries if e.get("replaces") == hit["path"] and e["path"] != copy), None)
+    if later:
+        raise UsageError(f"{hit_name} is already replaced by {later['path']}: replace that one")
+    return str(hit["path"])
+
+
+def _to_history(root: Path, change_id: str, kind: str, entries: list[dict[str, Any]], path: str) -> str:
+    """Carried DEV-207: moves a replaced copy to `evidence/history/<kind>/<name>.replaced-<n><ext>` (the first `n`
+    free) and its record with it: a node worktree's own record file is renamed to the new name, an entry of the shared
+    index is re-pointed. Returns the copy's new path."""
+    folder = _history_of(change_id, kind)
+    _confined(root, folder.rstrip("/"), f"evidence/history/{kind}/")
+    name = PurePosixPath(path).name
+
+    def taken(p: str) -> bool:
+        other = PurePosixPath(p).name
+        return (
+            os.path.lexists(root / p)
+            or any(e["path"] == p or PurePosixPath(e["path"]).name == other for e in entries)
+            or os.path.lexists(root / _record_of(change_id, kind, other))
+        )
+
+    n = 1
+    while taken(f"{folder}{_history_name(name, n)}"):
+        n += 1
+    moved = f"{folder}{_history_name(name, n)}"
+    record = _record_of(change_id, kind, name)
+    own = _read_json(root, record)
+    os.rename(root / path, root / moved)
+    if isinstance(own, dict) and own.get("path") == path:
+        _write_json(root, _record_of(change_id, kind, PurePosixPath(moved).name), {**own, "path": moved})
+        (root / record).unlink()
+    else:
+        index = f"{_dir_of(change_id)}/evidence/attachments.json"
+        listed = _read_json(root, index)
+        listed = listed if isinstance(listed, list) else []
+        _write_json(root, index, [{**e, "path": moved} if e.get("path") == path else e for e in listed])
+    return moved
+
+
+def evidence_attach(
+    root: Path | str,
+    change: str | None,
+    *,
+    kind: str,
+    path: str,
+    description: str | None = None,
+    cwd: Path | str | None = None,
+    node: str | None = None,
+    replaces: str | None = None,
+) -> dict[str, Any]:
+    """`evidence attach` (carried SDD §4.1): copies a report from inside the repository into
+    `.harness/changes/<id>/evidence/<kind>/` and records it, in `evidence/attachments.json` on the change's branch, or
+    in its own record under `evidence/index/<kind>/` in a node worktree, so parallel nodes never write the same file
+    (REQ-ORC-005). With `node`, the copy is named `<node-id>.<file>` (unless it starts so), which is how tests-red-first
+    finds a node's reports (REQ-AGT-007). The path is resolved from `cwd`; a file outside the repository (through a link
+    too), a folder and a scan report that is not SARIF are refused, and a different file of the same name never
+    overwrites a copy. With `replaces` (carried DEV-195), a later round's report names the earlier copy of its node and
+    kind; the earlier copy moves to `evidence/history/<kind>/` with its record (carried DEV-207). Returns the entry."""
+    if replaces is not None and node is None:
+        raise UsageError("--replaces needs --node: a report replaces an earlier one of the same node and kind")
+    a = active_plan(root, change)
+    root = a.root
+    nodes = {n["id"] for n in a.plan["nodes"]}
+    if node is not None and node not in nodes:
+        raise UsageError(f"no node {node} in {a.change_id}")
+    writer = _HARNESS_WRITTEN.get(kind)
+    if writer:
+        raise UsageError(f"attachments of kind {kind} are written by {writer}, not attached")
+    if kind not in ATTACHMENT_KINDS:
+        allowed = ", ".join(k for k in ATTACHMENT_KINDS if k not in _HARNESS_WRITTEN)
+        raise UsageError(f"unknown attachment kind {kind} (one of {allowed})")
+    given = Path(path) if os.path.isabs(path) else Path(cwd if cwd is not None else root) / path
+    if not os.path.exists(given):
+        raise UsageError(f"{path} not found")
+    if not _inside(root, given):
+        raise UsageError(f"{path} is outside the repository; attach only files from the change")
+    real = Path(os.path.realpath(given))
+    if not real.is_file():
+        raise UsageError(f"{path} is not a regular file")
+    if kind == "scan-report" and not _is_sarif(real):
+        raise UsageError(
+            f"{path} is not a SARIF report; scan reports are attached as SARIF 2.1.0 (an image's Trivy JSON report "
+            "comes with the delivery node, M10)"
+        )
+    entries = read_index(root, a.change_id)
+    folder = f"{_dir_of(a.change_id)}/evidence/{kind}"
+    _confined(root, folder, f"evidence/{kind}/")
+    name = real.name if node is None or real.name.startswith(f"{node}.") else f"{node}.{real.name}"
+    copy = f"{folder}/{name}"
+    try:
+        st = (root / copy).lstat()
+    except FileNotFoundError:
+        st = None
+    if st is not None and not stat.S_ISREG(st.st_mode):
+        raise UsageError(f"{copy} is a symbolic link or not a regular file; remove it before attaching")
+    data = real.read_bytes()
+    same = st is None or (root / copy).read_bytes() == data
+    # a repeat without `replaces` keeps the recorded replacement (it never makes the earlier round current again)
+    own = next((e for e in entries if e["path"] == copy), None)
+    replaced = (
+        (own.get("replaces") if own else None)
+        if replaces is None
+        else _replaced_entry(a.change_id, entries, kind, node, replaces, copy, same, nodes)
+    )
+    if not same and replaced != copy:
+        raise UsageError(
+            f"evidence/{kind}/ already holds a different {name}; a later round's report of the same node replaces it: "
+            f"attach it with --replaces {name}"
+        )
+    try:
+        branch = git(root, ["branch", "--show-current"])
+    except GitError:
+        branch = ""
+    worktree = branch != a.plan["branch"]
+    record = _record_of(a.change_id, kind, name)
+    if worktree:
+        _confined(root, f"{_dir_of(a.change_id)}/evidence/index/{kind}", f"evidence/index/{kind}/")
+        if (root / record).is_symlink():
+            raise UsageError(f"{record} is a symbolic link; remove it before attaching")
+    # carried DEV-207: the replaced copy moves to the kind's history, its record with it
+    if replaced is not None and replaces is not None and not replaced.startswith(_history_of(a.change_id, kind)):
+        replaced = _to_history(root, a.change_id, kind, entries, replaced)
+        entries = read_index(root, a.change_id)
+    _write(root / copy, data)
+    entry: dict[str, Any] = {"kind": kind, "path": copy}
+    if description:
+        entry["description"] = description
+    if replaced:
+        entry["replaces"] = replaced
+    if worktree:  # a node worktree: its own record, never the shared index (REQ-ORC-005)
+        _write_json(root, record, entry)
+        return entry
+    # the shared index keeps only what was attached on the branch; worktree records stay in their own files
+    shared = [
+        e
+        for e in entries
+        if e["path"] != copy
+        and not os.path.lexists(root / _record_of(a.change_id, e["kind"], PurePosixPath(e["path"]).name))
+    ]
+    _write_json(root, f"{_dir_of(a.change_id)}/evidence/attachments.json", [*shared, entry])
+    return entry

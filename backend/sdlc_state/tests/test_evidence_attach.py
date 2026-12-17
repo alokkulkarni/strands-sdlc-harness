@@ -452,7 +452,8 @@ def test_never_writes_through_a_folder_link_inside_the_repository(change: Callab
 # evidence-review.test.ts:300 (the attach half)
 def test_refuses_sarif_whose_results_or_rules_are_not_lists(change: Callable[..., Path]) -> None:
     repo = change()
-    for run in ({"results": {}}, {"tool": {"driver": {"name": "x", "rules": {}}}, "results": []}):
+    runs: list[dict[str, Any]] = [{"results": {}}, {"tool": {"driver": {"name": "x", "rules": {}}}, "results": []}]
+    for run in runs:
         put(repo, "bad.sarif", json.dumps({"version": "2.1.0", "runs": [run]}))
         with pytest.raises(UsageError, match="not a SARIF report"):
             attach(repo, "bad.sarif", kind="scan-report")
