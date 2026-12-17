@@ -24,6 +24,7 @@ from sdlc_state.clarifications import MAX_CLARIFICATIONS_BYTES, read_clarificati
 from sdlc_state.conformance import conformance_accepted
 from sdlc_state.diff_hash import diff_stale_issue
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.evidence_pack import evidence_complete
 from sdlc_state.freeze import _freeze_record, _unfrozen, is_spec_file, spec_folder, walk
 from sdlc_state.gate_binding import ReferenceIndex, binding_problems, reference_index
 from sdlc_state.git import GitError, ref_exists, safe_git
@@ -116,7 +117,7 @@ def gate_verify(
         found = conformance_accepted(a.root, a, gov, github, catalogue=catalogue, pr=pr)
         failures += [f"conformance-accepted: {p}" for p in found]
     if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete"):
-        failures.append("evidence-complete: the evidence pack comes in M04 PR 5b (D-52)")
+        failures += [f"evidence-complete: {p}" for p in evidence_complete(a.root, a, pr)]
     if plan.get("branching") == "three-level" and want("branching") and gov:
         failures.append("branching: three-level changes come with three-level branching (M04 PR 7, D-52)")
     if gov:

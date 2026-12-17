@@ -1,16 +1,17 @@
 """evidence build: the change's evidence pack, `evidence/evidence.json`, assembled from its records (carried SDD 02 §6,
 §13; REQ-GOV-003, REQ-GOV-009, REQ-MDL-003).
 
-Ported from sdlc-harness `21adf8c` `packages/cli/src/evidence.ts` `evidenceBuild`, the `evidence_build` library
-function (the agents' typed tool in M06, D-51): the freeze, the nodes that ran (with the executor they ran on), the
-verdicts, the human approvals, the current traceability's results, the attached SARIF scans and SBOM, the conformance
-register's hash and who accepted it, and the versions. Nothing is made up. Before the PR the pack has no number; `pr`
-adds it.
+Ported from sdlc-harness `21adf8c` `packages/cli/src/evidence.ts` `evidenceBuild` and `evidenceComplete`: the
+`evidence_build` library function (the agents' typed tool in M06, D-51): the freeze, the nodes that ran (with the
+executor they ran on), the verdicts, the human approvals, the current traceability's results, the attached SARIF scans
+and SBOM, the conformance register's hash and who accepted it, and the versions. Nothing is made up. Before the PR the
+pack has no number; `pr` adds it.
 
 Not here, each where it comes (D-52): the regulated pack ships the audit log first and references its shipped records
 (`auditRefs`), so a regulated build refuses until the audit store comes (M13); the MCP servers the change used are read
 from its audit log (M04 PR 6), so until then the pack lists none and says so. `versions.harness` is the installed
-sdlc-state's version (upstream's `cliVersion()` is its CLI's build stamp).
+sdlc-state's version (upstream's `cliVersion()` is its CLI's build stamp). evidence-complete proves each auditRef
+against the audit log (M04 PR 6) and the audit store (M13), so a regulated pack with refs fails naming them.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from sdlc_state.evidence import (
     sarif_scans,
     security_block_on,
 )
-from sdlc_state.git import GitError, git, has_remote, safe_git_bytes
+from sdlc_state.git import GitError, git, git_ok, has_remote, safe_git_bytes
 from sdlc_state.github import GitHub
 from sdlc_state.governance import governance
 from sdlc_state.plan_create import load_config
@@ -101,8 +102,7 @@ def evidence_build(
             )
 
     entries = read_index(root, a.change_id)
-    replaced = {e["replaces"] for e in entries if "replaces" in e}
-    attachments = [e for e in entries if e["path"] not in replaced]
+    attachments = _current(entries)
     notes = [
         f"{e['replaces']} was replaced by {e['path']}; the evidence lists the newer" for e in entries if "replaces" in e
     ]
@@ -277,3 +277,124 @@ def _feature(feature: Mapping[str, Any]) -> dict[str, Any]:
         **({"platform": feature["platform"]} if feature.get("platform") else {}),
         **({"jiraKey": feature["jiraKey"]} if feature.get("jiraKey") else {}),
     }
+
+
+def _current(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The index's attachments that no later one replaces (carried DEV-195)."""
+    replaced = {e["replaces"] for e in entries if "replaces" in e}
+    return [e for e in entries if e["path"] not in replaced]
+
+
+# --- evidence-complete (carried SDD 10 §1-2, SDD 01 §4, REQ-GOV-003) ------------------------------------------------
+
+_AUDIT_REF = re.compile(r"([A-Za-z0-9._/-]+\.jsonl)#([1-9]\d*):([0-9a-f]{64})")
+_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+
+
+def evidence_complete(root: Path | str, a: ActivePlan, pr: int | None = None) -> list[str]:
+    """`evidence-complete`: the change's committed `evidence.json` is a valid pack for this change, profile and
+    enforcement, attached to its PR (a number, the one verified when `pr` is given), with the regulated sections:
+    `auditRefs` (well formed; each proven against the audit log from M04 PR 6 and the audit store from M13,
+    D-52), `tddCommits` (recomputed from the attached reports, each red commit with a failing test, each green
+    one passing, both in this branch) and at least one approval, each a recorded human verdict; every verdict it
+    lists exists. One line per problem."""
+    root = Path(root)
+    folder = f"{CHANGES}/{a.change_id}"
+    path = f"{folder}/evidence/evidence.json"
+    if not os.path.lexists(root / path):
+        return [f"no evidence pack ({path}): build it for the PR and commit it"]
+    try:
+        e = parse_json(read_text(root, path, MAX_FILE_BYTES))
+    except (UnicodeDecodeError, DataError):
+        return [f"{path} is not valid JSON"]
+    except OSError as err:
+        return [f"{path} cannot be read ({err})"]
+    if not isinstance(e, dict):
+        return [f"{path} is not a valid evidence pack"]
+    out: list[str] = []
+    config = load_config(root)
+    if e.get("changeId") != a.change_id:
+        out.append(f"{path} is for {e.get('changeId')}, not {a.change_id}")
+    if e.get("profile") != config.get("profile"):
+        out.append(f"{path} says profile {e.get('profile')}; the repository's is {config.get('profile')}")
+    enforcement = (config.get("github") or {}).get("enforcement") or "harness-fallback"
+    if e.get("enforcement") != enforcement:
+        out.append(f"{path} says enforcement {e.get('enforcement')}; the repository's is {enforcement}")
+    number = e["pr"].get("number") if isinstance(e.get("pr"), dict) else None
+    if not isinstance(number, int) or isinstance(number, bool):
+        out.append(f"{path} has no PR number: build it for the PR")
+    elif pr is not None and number != pr:
+        out.append(f"{path} is for PR #{number}, not #{pr}")
+
+    refs = e.get("auditRefs")
+    if not isinstance(refs, list) or not refs:
+        out.append("no auditRefs: the change's shipped audit records")
+    else:
+        for r in refs:
+            m = _AUDIT_REF.fullmatch(r) if isinstance(r, str) else None
+            if not m or ".." in m[1].split("/"):
+                out.append(f"auditRefs: {r} is not <chain>.jsonl#<seq>:<hash>")
+        out.append("auditRefs: each ref is proven against the audit log (M04 PR 6) and the audit store (M13) (D-52)")
+
+    tdd = e.get("tddCommits")
+    if not isinstance(tdd, list) or not tdd:
+        out.append("no tddCommits: a red and a green result per acceptance criterion (REQ-AGT-007)")
+    else:
+        # the pack's numbers are recomputed from the committed test reports and verdicts, never taken on its word
+        recomputed: object
+        try:
+            recomputed = tdd_commits(a, _current(read_index(root, a.change_id)), [], [])
+        except (OSError, UsageError, RefusedError, GitError) as err:
+            recomputed = str(err)
+        if recomputed != tdd:
+            out.append("tddCommits do not match the attached test reports and verdicts: rebuild the evidence")
+    for t in tdd if isinstance(tdd, list) else []:
+        t = t if isinstance(t, dict) else {}
+        red: dict[str, Any] = t["red"] if isinstance(t.get("red"), dict) else {}
+        green: dict[str, Any] = t["green"] if isinstance(t.get("green"), dict) else {}
+        if not _count(red.get("failed")) > 0:
+            out.append(f"tddCommits {t.get('ac')}: the red commit {str(red.get('commit'))[:7]} has no failing test")
+        if _count(green.get("failed"), 1) != 0 or not _count(green.get("passed")) > 0:
+            out.append(f"tddCommits {t.get('ac')}: the green commit {str(green.get('commit'))[:7]} does not pass")
+        for c in (red.get("commit"), green.get("commit")):
+            if (
+                isinstance(c, str)
+                and _COMMIT.fullmatch(c)
+                and not git_ok(root, ["merge-base", "--is-ancestor", c, "HEAD"])
+            ):
+                out.append(f"tddCommits {t.get('ac')}: {c[:7]} is not in this branch")
+
+    verdicts: list[Any] = e["verdicts"] if isinstance(e.get("verdicts"), list) else []
+    for v in verdicts:
+        if not isinstance(v, str) or not v.startswith(f"{folder}/verdicts/") or ".." in v or not read_verdict(root, v):
+            out.append(f"verdicts: {v} is not a recorded verdict of {a.change_id}")
+
+    approvals = e.get("approvals")
+    if not isinstance(approvals, list) or not approvals:
+        out.append("no approval: regulated evidence needs at least one human approval")
+    else:
+        human = [
+            v
+            for f in _verdict_files(root, f"{folder}/verdicts")
+            if (v := read_verdict(root, f)) and v["reviewer"]["kind"] == "human"
+        ]
+        for ap in approvals:
+            ap = ap if isinstance(ap, dict) else {}
+            if not any(
+                v["gate"] == ap.get("gate")
+                and v["reviewer"]["id"] == ap.get("by")
+                and ("reference" not in ap or v["reviewer"].get("reference") == ap["reference"])
+                for v in human
+            ):
+                out.append(f"the approval of {ap.get('gate')} by {ap.get('by')} has no recorded human verdict")
+    if not out:
+        check = validate_schema("evidence-pack", e)
+        if not check.ok:
+            issues = "; ".join(f"{i.path} {i.message}" for i in check.issues)
+            out.append(f"{path} is not a valid evidence pack: {issues}")
+    return out
+
+
+def _count(n: object, default: int = 0) -> int | float:
+    """A count from the pack, or `default` when it is none (a bool is no count)."""
+    return n if isinstance(n, (int, float)) and not isinstance(n, bool) else default
