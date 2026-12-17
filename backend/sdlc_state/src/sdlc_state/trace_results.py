@@ -4,7 +4,8 @@ DEV-213, DEV-214, DEV-230; owner decision 133 for Playwright's projects), never 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/trace.ts`: `decode`, `RUNNERS`, `detectRunner`, `junitCases`,
 `layoutAt`, `under`, `candidates`, `classMatches`, `SEPARATORS`, `methodOf`, `titleOf`, `specIds`, `worst`,
 `resolveResults`, `templateHits` and `goPackages`. A character reference no code point has (past U+10FFFF, or a
-surrogate) is kept as written, where upstream's `String.fromCodePoint` throws.
+surrogate) is kept as written: upstream's `String.fromCodePoint` throws past U+10FFFF and returns a lone surrogate,
+which UTF-8 cannot write.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any
 
 from sdlc_state.git import safe_git_bytes
 from sdlc_state.trace import criteria_in, outcome_across
-from sdlc_state.trace_titles import matches_case
+from sdlc_state.trace_titles import _S, matches_case
 
 # the test runners whose reports trace build normalises (DEV-213); `junit` is any other JUnit XML
 RUNNERS = ("vitest", "surefire", "playwright", "junit")
@@ -37,9 +38,9 @@ _HEX_REF = re.compile(r"&#x([0-9a-fA-F]+);")
 _DEC_REF = re.compile(r"&#([0-9]+);")
 _VITEST_ROOT = re.compile(r"(vitest|vite)\.config\.[cm]?[jt]s\Z|package\.json\Z")
 _PLAYWRIGHT_CONFIG = re.compile(f"playwright(\\.[{_W}.-]+)?\\.config\\.[cm]?[jt]s\\Z")
-_TEST_DIR = re.compile(f"(?<![{_W}])testDir\\s*:\\s*(['\"`])([^'\"`$]+)\\1")
-_ANY_TEST_DIR = re.compile(f"(?<![{_W}])testDir\\s*:")
-_GO_MODULE = re.compile(r'^module\s+"?([^"\s]+)"?', re.M)
+_TEST_DIR = re.compile(f"(?<![{_W}])testDir[{_S}]*:[{_S}]*(['\"`])([^'\"`$]+)\\1")
+_ANY_TEST_DIR = re.compile(f"(?<![{_W}])testDir[{_S}]*:")
+_GO_MODULE = re.compile(f'^module[{_S}]+"?([^"{_S}]+)"?', re.M)
 _INNER = re.compile(f"\\${_DOT}*\\Z")
 _EXTENSION = re.compile(r"\.[^/.]+\Z")
 _METHOD = re.compile(f"([{_W}$]+)(?:\\([^()]*\\))?(?:\\[[0-9]+\\])?")
@@ -47,7 +48,7 @@ _METHOD = re.compile(f"([{_W}$]+)(?:\\([^()]*\\))?(?:\\[[0-9]+\\])?")
 _STACK_ID = re.compile(
     r"(?<![A-Za-z0-9])(?:REQ[-_ ]([A-Za-z][A-Za-z0-9]*)[-_ ]([0-9]{3,})|NFR[-_ ]?([0-9]{3,})|AC[-_ ]?([0-9]+))"
     r"(?![0-9])",
-    re.I,
+    re.I | re.A,  # JavaScript's `/i` never folds a non-ASCII letter into an ASCII one (long s is not s)
 )
 _MODULE_FILES = ("pom.xml", "build.gradle", "build.gradle.kts")
 # the separators each runner joins describe titles with: the title follows the last one that leaves a known title
@@ -96,7 +97,10 @@ class Resolved:
 
 
 def _code_point(m: re.Match[str], base: int) -> str:
-    n = int(m[1], base)
+    digits = m[1].lstrip("0") or "0"
+    if len(digits) > 7:  # past U+10FFFF in either base (and past Python's int() digit limit)
+        return m[0]
+    n = int(digits, base)
     return chr(n) if n <= 0x10FFFF and not 0xD800 <= n <= 0xDFFF else m[0]
 
 
@@ -115,7 +119,7 @@ def detect_runner(xml: str) -> str:
         return "surefire"
     if re.search(f'<testsuites(?![{_W}])[^>]*(?<![{_W}])name="vitest tests"', top):
         return "vitest"
-    if re.search(r'<testsuites\s+id=""\s+name=""', top):
+    if re.search(f'<testsuites[{_S}]+id=""[{_S}]+name=""', top):
         return "playwright"
     return "junit"
 
@@ -444,7 +448,7 @@ def resolve_results(
         else:
             leftover.append({"c": c, "where": f})
     # by IDs, for a traced test no title claimed: the unclaimed cases of its file whose IDs are its criteria
-    used: list[JUnitCase] = []
+    used: set[int] = set()  # the cases the IDs gave, by identity
     for f, ft in files.items():
         pool = loose.get(f, [])
         if not pool:
@@ -460,8 +464,8 @@ def resolve_results(
             for k, c in enumerate(pool):
                 if _same_set(ids[k], mine):
                     claim(key, c)
-                    used.append(c)
-        leftover += [{"c": c, "where": f} for c in pool if not any(c is u for u in used)]
+                    used.add(id(c))
+        leftover += [{"c": c, "where": f} for c in pool if id(c) not in used]
     for key, cs in out.claimed.items():
         # a test run in projects (Playwright): each project's outcome, then the outcome across the required ones; its
         # runs outside projects (no project named) still fail it

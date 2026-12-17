@@ -40,7 +40,18 @@ from sdlc_state.trace_results import (
     resolve_results,
     spec_ids,
 )
-from sdlc_state.trace_titles import COMMENT, EACH_SCAN, HOLES_MAX, OVER_BUDGET, TEMPLATE_MAX, Steps, tests_in
+from sdlc_state.trace_titles import (
+    _DOT,
+    _S,
+    _SPACES,
+    COMMENT,
+    EACH_SCAN,
+    HOLES_MAX,
+    OVER_BUDGET,
+    TEMPLATE_MAX,
+    Steps,
+    tests_in,
+)
 
 # upstream git()'s maxBuffer: a diff or file larger is refused (GitError), never read in part
 MAX_GIT_READ = 64 * 1024 * 1024
@@ -54,11 +65,12 @@ TEST_FILE = re.compile(
 _TEST_SUPPORT = re.compile(f"(^|/)(tests?|__tests__|spec)/(helpers?|fixtures?|support|setup|mocks?)(\\.[{_W}.]+\\Z|/)")
 _GENERATED = re.compile(f"[^{_W}]*(?:@generated(?![{_W}])|GENERATED(?![{_W}])[^\n]*[Dd]o not edit)")
 _SAFE_DIFF = ("--no-ext-diff", "--no-textconv", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/")
-_NAMED = re.compile(r"([a-z]+):(.+)", re.S)
+_JS_SPACE = "".join(sorted(_SPACES))  # what JavaScript's trim() and `\s` take as space (Python's differ)
+_NAMED = re.compile(f"([a-z]+):({_DOT}+)")  # upstream's `^([a-z]+):(.+)$`: the path is one line
 _HUNK = re.compile(r"@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@")
-_BINARY = re.compile(r"Binary files (.+) and (.+) differ")
-_CLOSING = re.compile(r"\s*[}\])]")
-_DECORATOR = re.compile(f"\\s*@[{_W}]+")
+_BINARY = re.compile(f"Binary files ({_DOT}+) and ({_DOT}+) differ")
+_CLOSING = re.compile(f"[{_S}]*[}}\\])]")
+_DECORATOR = re.compile(f"[{_S}]*@[{_W}]+")
 
 
 @dataclass
@@ -164,7 +176,7 @@ def _enclosing_annotations(lines: list[str], start: int, end: int) -> list[str]:
         return lines[i] if 0 <= i < len(lines) else ""
 
     def code(i: int) -> bool:  # comments in the hunk belong to the hunk, never to an annotation above it
-        return line_at(i).strip() != "" and not COMMENT.match(line_at(i))
+        return line_at(i).strip(_JS_SPACE) != "" and not COMMENT.match(line_at(i))
 
     first = start - 1
     while first < end - 1 and not code(first):
@@ -176,9 +188,9 @@ def _enclosing_annotations(lines: list[str], start: int, end: int) -> list[str]:
     i = first
     while i >= 0 and indent > 0:
         line = line_at(i)
-        own = len(line) - len(line.lstrip())
+        own = len(line) - len(line.lstrip(_JS_SPACE))
         i -= 1
-        if line.strip() == "" or COMMENT.match(line) or own >= indent:
+        if line.strip(_JS_SPACE) == "" or COMMENT.match(line) or own >= indent:
             continue
         if _CLOSING.match(line):  # a block closing less indented than this scope ends above it: a sibling's
             break
@@ -197,7 +209,7 @@ def _reports(given: Sequence[str], base: Path) -> list[tuple[Path, str | None]]:
     per class), each with the runner `<runner>:<path>` names when its report does not say (DEV-213)."""
     reports: list[tuple[Path, str | None]] = []
     for arg in given:
-        named = _NAMED.match(arg)
+        named = _NAMED.fullmatch(arg)
         runner = named[1] if named and named[1] in RUNNERS else None
         report = named[2] if runner and named else arg
         file = Path(report) if Path(report).is_absolute() else base / report
@@ -333,7 +345,7 @@ def trace_build(
         if cases is not None
         else None
     )
-    traced: set[str] = set()
+    traced: dict[str, None] = {}  # insertion-ordered, as upstream's Set
     with_result: set[str] = set()
     unmapped: list[dict[str, str]] = []
     statuses = {"deleted": "deleted", "binary": "binary file", "mode": "mode changed", "empty": "empty file"}
@@ -368,7 +380,7 @@ def trace_build(
                         )
                     continue
                 r = resolved.results.get(test_id) if resolved else None
-                traced.add(test_id)
+                traced[test_id] = None
                 if r:
                     with_result.add(test_id)
                 for c in named:
@@ -438,7 +450,7 @@ def _listed(lines: Sequence[str], head: str) -> list[str]:
 
 
 def _report_warnings(
-    resolved: Resolved | None, traced: set[str], with_result: set[str], reports: int, given: bool
+    resolved: Resolved | None, traced: Mapping[str, None], with_result: set[str], reports: int, given: bool
 ) -> list[str]:
     """What the reports gave, never silent (DEV-213): disagreeing runs, cases given to no test, traced tests left
     without a result."""
@@ -471,7 +483,7 @@ def _report_warnings(
 def counts_of(
     requirements: list[dict[str, Any]],
     unmapped: list[dict[str, str]],
-    traced: set[str],
+    traced: Mapping[str, None],
     resolved: Resolved | None,
     run: tuple[int, list[JUnitCase]] | None,
 ) -> dict[str, Any]:

@@ -903,7 +903,8 @@ def built_with_e2e(repo: Path, tmp_path: Path, required: list[str] | None = None
     e2e.write_text(f'<testsuites id="" name="" tests="3">{runs}</testsuites>\n')
     trace_build(repo, None, out=True, results=[str(unit), str(e2e)])
     commit(repo, "chore: traceability")
-    return json.loads(read(repo, f"{CHG}/traceability.json"))
+    built: dict[str, Any] = json.loads(read(repo, f"{CHG}/traceability.json"))
+    return built
 
 
 def criterion_of(t: dict[str, Any], req: str, c: str) -> dict[str, Any]:
