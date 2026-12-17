@@ -20,6 +20,7 @@ import pytest
 from scratch import git
 from sdlc_state.audit import append_cli_audit, audit_verify, cli_audit_ready
 from sdlc_state.errors import RefusedError
+from sdlc_state.sessions import squad_session
 
 FIXTURES = Path(__file__).parent / "fixtures/audit"
 RUN = ".harness/audit/SQS-default-01MA2F0HR3F1CW57B8C8HSS6VA/main-1ed8de85-a329-4b1a-b07b-239ad5cffff7.jsonl"
@@ -99,6 +100,16 @@ def test_reports_a_line_that_is_not_a_json_object_instead_of_crashing(tmp_path: 
     repo, file = recorded(tmp_path)
     file.write_text(file.read_text().split("\n")[0] + "\nnull\n")
     assert f"{RUN}:2: not a JSON record" in audit_verify(repo).failures
+
+
+def test_agrees_with_the_hook_on_the_squad_session_of_a_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # audit 74: the session cache the hook wrote with the fixture chain
+    monkeypatch.delenv("HARNESS_SQUAD_SESSION_ID", raising=False)
+    repo, file = recorded(tmp_path)
+    put(repo, ".harness/tmp/sessions/current", (FIXTURES / "sessions-current").read_text())
+    cached = json.loads(file.read_text().split("\n")[0])["squadSessionId"]
+    assert squad_session(repo, "default") == cached
 
 
 # audit.test.ts: critic re-check on 6cac61a
