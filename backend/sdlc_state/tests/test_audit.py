@@ -348,3 +348,9 @@ def test_a_seq_with_control_characters_is_shown_escaped(tmp_path: Path) -> None:
     repo = scratch_repo(tmp_path)
     put(repo, ".harness/audit/S/run.jsonl", '{"seq":"\\u001b[31m1\\u009b","prevHash":"","hash":"h"}\n')
     assert audit_verify(repo).failures == [".harness/audit/S/run.jsonl:1: seq \\u001b[31m1\\u009b, expected 1"]
+
+
+def test_a_chain_file_name_with_control_characters_is_shown_escaped(tmp_path: Path) -> None:
+    repo = scratch_repo(tmp_path)
+    put(repo, f".harness/audit/S{chr(0x1B)}[2J/run{chr(0x07)}.jsonl", "garbage\n")
+    assert audit_verify(repo).failures == [".harness/audit/S\\u001b[2J/run\\u0007.jsonl:1: not a JSON record"]
