@@ -204,11 +204,14 @@ def record_solution_render(root: Path | str, change_id: str, paths: Sequence[str
     if others is None or not all(_valid_entry(root, change_id, e, nodes) for e in others):
         raise UsageError(f"{index} is not a valid attachment list (or a copy is missing); restore it from git")
     records = root / evidence / "index/solution-architecture"
+    if linked_folder(root, records) is not None:  # beyond upstream (rule 19): nothing is listed or removed through it
+        raise UsageError(f"{evidence}/index/solution-architecture is reached through a symbolic link")
     if os.path.lexists(records):
         if not stat.S_ISDIR(os.lstat(records).st_mode):
             raise UsageError(f"{evidence}/index/solution-architecture is a link or not a folder")
         for f in os.listdir(records):
-            (records / f).unlink(missing_ok=True)
+            if not stat.S_ISDIR(os.lstat(records / f).st_mode):  # a record file (unlink never follows a link)
+                (records / f).unlink(missing_ok=True)
     added = [
         {
             "kind": "solution-architecture",
