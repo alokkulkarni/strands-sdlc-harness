@@ -1,8 +1,8 @@
 """Agents, skills and profiles from `definitions/` (plan M03: every agent and skill loads).
 
-Agent cases are ported from sdlc-harness `agents.test.ts` and `definitions.test.ts`. Skill loading is new here
-(owner's answer, 2026-12-12): sdlc-harness only copied skill folders, and its plugin-scoped skill rule
-(`loader-rules.ts`) goes with the plugins, which are not ported.
+Agent cases are ported from sdlc-harness `agents.test.ts`, `definitions.test.ts` and `trace-counts-defs.test.ts`.
+Skill loading is new here (owner's answer, 2026-12-12): sdlc-harness only copied skill folders, and its plugin-scoped
+skill rule (`loader-rules.ts`) goes with the plugins, which are not ported.
 """
 
 import copy
@@ -220,3 +220,40 @@ def test_a_profile_that_does_not_validate_fails_to_load(tmp_path: Path) -> None:
     (tmp_path / "lite.yaml").write_text("name: lite\nrequiredGates: [no-such-gate]\n")
     with pytest.raises(ValueError, match=r"lite\.yaml"):
         load_profiles(tmp_path)
+
+
+# trace-counts-defs.test.ts (DEV-232, REQ-AGT-005): the validator reports trace build's counts and reads files with its
+# Read, Glob and Grep tools, never counting by hand with the shell; its allowlist stays read-only, without `git grep`.
+VALIDATOR = agent("validator")
+
+
+# trace-counts-defs 16
+def test_the_validator_names_the_counts_trace_build_prints_and_where_json_puts_them() -> None:
+    assert "prints the counts you report" in VALIDATOR.prompt
+    assert "`--json`: `counts`" in VALIDATOR.prompt
+
+
+# trace-counts-defs 20
+def test_the_validator_never_counts_by_hand_or_with_the_shell() -> None:
+    for words in (
+        "never count by hand or with the shell",
+        "no `cat`, `ls`, `git grep`, pipes or loops",
+        "read files with the Read tool, find them with the Glob tool and search them with the Grep tool",
+        "never a shell `grep`",
+        "never count declarations, tests or cases yourself, not even to cross-check",
+    ):
+        assert words in VALIDATOR.prompt
+
+
+# trace-counts-defs 31
+def test_the_validator_keeps_its_tools_and_a_read_only_allowlist_without_git_grep() -> None:
+    assert VALIDATOR.definition["tools"] == ["Read", "Grep", "Glob", "Bash"]
+    assert VALIDATOR.definition["readOnly"] is True
+    assert "git grep" not in VALIDATOR.definition["bashAllow"]
+
+
+# trace-counts-defs 37
+def test_the_spec_traceability_skill_points_at_the_same_counts() -> None:
+    skill = next(s for s in SKILLS if s.name == "spec-traceability")
+    assert "`--json` `counts`" in skill.body
+    assert "template title" in skill.body
