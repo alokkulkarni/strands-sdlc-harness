@@ -338,6 +338,7 @@ def test_an_ended_record_of_another_node_is_never_overwritten(change: Callable[.
     other = {**started(repo, "r1"), "node": "N05-solution-arch", "status": "succeeded"}
     put(repo, f"{RUNS}/r1.json", f"{json.dumps(other)}\n")
     commit(repo, "chore: another node's run (fixture)")
+    put_verdict(repo, "N01-clarify", "clarified")
     err = refusal(lambda: complete(repo, "N01-clarify", catalogue=CATALOGUE, now=at(1)))
     assert str(err).startswith(f"{RUNS}/r1.json records run r1 on N05-solution-arch (succeeded)")
     assert record(repo, "r1") == other
