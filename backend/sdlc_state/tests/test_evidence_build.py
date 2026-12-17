@@ -11,8 +11,8 @@ evidence half), at the library level (`evidence_build`, the agents' typed tool i
 Departures, each listed in the port ledger:
 - the regulated pack ships the audit log first and references its records (auditRefs): the audit store comes in M13,
   so a regulated build refuses naming it (D-52) where upstream names the store's variables (evidence-review 242);
-- the MCP list is read from the audit log, which comes in M04 PR 6: until then it is left out with a warning
-  (evidence.test.ts 153 waits for PR 6);
+- the MCP list is read from the audit log's tool-call records, which the policy plugin writes from M06: until then it
+  is left out with a warning (evidence.test.ts 153 waits for M06);
 - `versions.harness` is the installed sdlc-state's version (upstream's `cliVersion()`, a build stamp of the CLI);
 - an acceptance's `ref` is `PR #<n>`, upstream's own when the PR has no URL: `PullRequest` carries none (D-50);
 - `pr` is a whole number from 1 to 2^53 - 1, given as an int (upstream's `--pr` parsing is the command's).
@@ -120,11 +120,11 @@ def test_before_the_pr_schema_valid_with_the_freeze_plan_verdicts_approvals_and_
     # every enabled plugin, on the channel named explicitly (this fixture enables more than upstream's sdlc-core)
     assert e["versions"]["plugins"] == PLUGIN_VERSIONS
     assert "number" not in e["pr"]
-    # New (PR 6): the MCP list is the audit log's, which comes with M04 PR 6
+    # New: the MCP list is read from the audit log's tool-call records, which the policy plugin writes from M06
     assert "mcp" not in e
     assert (
-        "mcp: the MCP servers a change used are read from its audit log, which comes in M04 PR 6 (D-52)"
-        in r["warnings"]
+        "mcp: the MCP servers a change used are read from its audit log's tool calls, which the policy plugin records "
+        "from M06 (D-52)" in r["warnings"]
     )
 
 
