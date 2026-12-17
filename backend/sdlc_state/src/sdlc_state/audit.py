@@ -1,0 +1,297 @@
+"""The audit chain: `audit verify`, the CLI's own chains, the memory audit log (REQ-GOV-004, REQ-POL-007, REQ-STA-006).
+
+Ported from sdlc-harness `21adf8c` `packages/cli/src/audit.ts` (carried SH-10 §3, SDD §9.5). A chain is one `.jsonl`
+file; a record holds `seq` (from 1), `prevHash` (the previous record's `hash`, `""` for the first) and `hash`, the
+SHA-256 of its own JSON without `hash` as JavaScript's `JSON.stringify` writes it. Every chain below the main
+checkout's `.harness/audit/` is checked, and so is the memory audit log, one chain per repository on its state branch
+(`.harness/audit/memory/deletions.jsonl`, SDD §8, D-52), written with git plumbing so it never reaches a working tree.
+
+Not here, each where it comes (D-52): the per-run writer (the policy plugin and the worker, M06); shipping, its
+watermarks and `--shipped` (M13), so a watermark fails verify naming M13; `auditRefs` (M13, with the store).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sdlc_state.errors import RefusedError
+from sdlc_state.git import MAX_SAFE_READ, GitError, safe_git, safe_git_bytes
+from sdlc_state.plan_create import load_config
+from sdlc_state.plan_dag import iso
+from sdlc_state.refs import assert_branch_name
+from sdlc_state.state import Write, state_tip, write_state
+
+AUDIT = ".harness/audit"
+MEMORY_LOG = f"{AUDIT}/memory/deletions.jsonl"
+SHIPPED = ".shipped.json"
+# the most of the memory log a read holds (git's output; a bigger log is reported, never read in part)
+MAX_LOG_BYTES = MAX_SAFE_READ
+
+_NAME = re.compile(r"[a-z][a-z0-9-]+")  # an event or agent ID: one safe path segment
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_CHAINED = ("seq", "prevHash", "hash")
+
+
+@dataclass
+class AuditReport:
+    """What `audit verify` found: the chain files and records read, and each broken link."""
+
+    files: int = 0
+    records: int = 0
+    failures: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.failures
+
+
+@dataclass
+class _Chain:
+    lines: list[str]
+    records: list[dict[str, Any] | None]
+    failures: list[str]
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _no_constant(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")  # JSON.parse refuses NaN and Infinity; json.loads would take them
+
+
+def _dumps(value: object) -> str:
+    """JSON as JavaScript's `JSON.stringify` writes it: compact, non-ASCII as is, a lone surrogate escaped."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return _LONE_SURROGATE.sub(lambda m: f"\\u{ord(m.group()):04x}", text)
+
+
+def hash_of(record: Mapping[str, Any]) -> str | None:
+    """The SHA-256 of a record's JSON without its `hash` (how it was chained); None when it cannot be serialised."""
+    try:
+        return _sha256(_dumps({k: v for k, v in record.items() if k != "hash"}))
+    except RecursionError:
+        return None
+
+
+def _parse(line: str) -> tuple[dict[str, Any] | None, bool]:
+    """A line's JSON object, or None; and whether it was too deeply nested to read."""
+    try:
+        value = json.loads(line, parse_constant=_no_constant)
+    except RecursionError:
+        return None, True
+    except ValueError:
+        return None, False
+    return (value if isinstance(value, dict) else None), False
+
+
+def _shown(value: object) -> str:
+    return "undefined" if value is None else _dumps(value)
+
+
+def _check_chain(text: str, where: str) -> _Chain:
+    """One chain, checked as the hook writes it (carried SH-10 §3). A line that is no JSON record is reported, and the
+    records after it are checked as the hook chains them (on that line's hash, from seq 1); any other break ends the
+    check, as the records after it cannot be trusted. Only a line feed ends a line, as in JavaScript's split."""
+    lines = [line for line in text.split("\n") if line != ""]
+    out = _Chain(lines, [], [])
+    prev, seq = "", 1
+    for i, line in enumerate(lines, 1):
+        at = f"{where}:{i}"
+        record, deep = _parse(line)
+        own = hash_of(record) if record is not None else None
+        if record is not None and own is None:
+            record, deep = None, True
+        out.records.append(record)
+        if record is None:
+            out.failures.append(
+                f"{at}: the record is unreadable (nested too deeply)" if deep else f"{at}: not a JSON record"
+            )
+            prev, seq = _sha256(line), 1
+            continue
+        got = record.get("seq")
+        if type(got) is not int or got != seq:  # True == 1 in Python, never in JavaScript
+            out.failures.append(f"{at}: seq {_shown(got)}, expected {seq}")
+        elif record.get("prevHash") != prev:
+            out.failures.append(f"{at}: prevHash does not match the record before it")
+        elif record.get("hash") != own:
+            out.failures.append(f"{at}: the record was changed (hash)")
+        else:
+            prev, seq = str(record["hash"]), seq + 1
+            continue
+        break
+    return out
+
+
+def _read(path: Path) -> str:
+    return path.read_bytes().decode("utf-8", errors="replace")
+
+
+def _files_in(top: Path) -> list[str]:
+    """Every regular file below `top`, relative and `/`-separated, sorted; never through a symbolic link."""
+    if top.is_symlink() or not top.is_dir():
+        return []
+    found = []
+    for at, _dirs, files in os.walk(top):  # a linked directory is listed, never entered
+        for name in files:
+            path = Path(at) / name
+            if stat.S_ISREG(path.lstat().st_mode):
+                found.append(path.relative_to(top).as_posix())
+    return sorted(found)
+
+
+def audit_dir(checkout: Path | str) -> tuple[Path, Path]:
+    """The main checkout and its `.harness/audit`: every work tree's runs are recorded there."""
+    root = Path(checkout)
+    try:
+        root = Path(safe_git(checkout, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).parent
+    except GitError:
+        pass  # not a git checkout: its own
+    return root, root / AUDIT
+
+
+def _state_branch(root: Path) -> str:
+    config = load_config(root)
+    g = config.get("git")
+    return assert_branch_name(
+        root, (g if isinstance(g, dict) else {}).get("stateBranch", "harness-state"), "git.stateBranch"
+    )
+
+
+def _blob(root: Path, tip: str, path: str) -> str | None:
+    """A file on the state branch at `tip`, untrimmed; None when absent. GitError when it cannot be read."""
+    if not safe_git(root, ["ls-tree", "--name-only", tip, "--", path]):
+        return None
+    return safe_git_bytes(root, ["cat-file", "blob", f"{tip}:{path}"], limit=MAX_LOG_BYTES).decode("utf-8", "replace")
+
+
+def _add(report: AuditReport, chain: _Chain) -> None:
+    report.files += 1
+    report.records += len(chain.lines)
+    report.failures.extend(chain.failures)
+
+
+def audit_verify(checkout: Path | str) -> AuditReport:
+    """`sdlc audit verify` (REQ-GOV-004, D-51): every `.jsonl` below the main checkout's `.harness/audit/` is a chain of
+    its own; a modified, removed, inserted or reordered record breaks it at that line. The memory audit log is read
+    from the state branch as this checkout last fetched it (a write fetches first). A shipping watermark fails: it is
+    checked against the audit store, which comes in M13 (D-52)."""
+    _root, top = audit_dir(checkout)
+    report = AuditReport()
+    names = _files_in(top)
+    for name in names:
+        if name.endswith(".jsonl"):
+            _add(report, _check_chain(_read(top / name), f"{AUDIT}/{name}"))
+        elif name.endswith(f".jsonl{SHIPPED}"):
+            report.failures.append(
+                f"{AUDIT}/{name}: a shipping watermark is checked against the audit store, which comes in M13 (D-52)"
+            )
+    here = Path(checkout)
+    if not (here / ".harness/config.yaml").exists():
+        return report  # not onboarded: no state branch to read
+    branch = _state_branch(here)
+    tip = state_tip(here, branch, fetch=False)
+    where = f"{branch}:{MEMORY_LOG}"
+    try:
+        text = _blob(here, tip, MEMORY_LOG) if tip else None
+    except GitError as err:
+        report.failures.append(f"{where}: cannot be read ({err})")
+        return report
+    if text is not None:
+        _add(report, _check_chain(text, where))
+    return report
+
+
+def _extended(text: str, chain: _Chain, fields: Mapping[str, Any]) -> tuple[str, int]:
+    """The chain's text with one record appended (seq and prevHash from its last record) and the new seq."""
+    last = chain.records[-1] if chain.records else None
+    prev = last.get("hash") if last else None
+    body = {"seq": len(chain.lines) + 1, **fields, "prevHash": prev if isinstance(prev, str) else ""}
+    line = _dumps({**body, "hash": _sha256(_dumps(body))})
+    sep = "\n" if text and not text.endswith("\n") else ""
+    return f"{text}{sep}{line}\n", body["seq"]
+
+
+def _event(event: str) -> None:
+    if not isinstance(event, str) or not _NAME.fullmatch(event):
+        raise ValueError(f"event {json.dumps(event)} is not a name: lowercase letters, digits and hyphens")
+
+
+def _cli_chain(checkout: Path | str, event: str) -> tuple[Path, str, _Chain]:
+    _event(event)
+    _root, top = audit_dir(checkout)
+    path = top / "cli" / f"{event}.jsonl"
+    text = _read(path) if path.exists() else ""
+    chain = _check_chain(text, f"{AUDIT}/cli/{event}.jsonl")
+    if chain.failures:
+        raise RefusedError(f"cannot record {event}: {chain.failures[0]} (sdlc audit verify)")
+    return path, text, chain
+
+
+def append_cli_audit(checkout: Path | str, event: str, fields: Mapping[str, Any]) -> None:
+    """A person's decision the CLI records (upstream's `appendCliAudit`; its first caller, plan budget, is M13's), as a
+    record of its own chain `.harness/audit/cli/<event>.jsonl` in the main checkout, chained as the hook chains, so
+    `audit verify` checks it. A chain it cannot extend (broken) is refused, never forked; so are fields that would set
+    the chain's own keys."""
+    _event(event)
+    named = [k for k in _CHAINED if k in fields]
+    if named:
+        raise ValueError(f"fields may not set {', '.join(named)}: the chain sets them")
+    path, text, chain = _cli_chain(checkout, event)
+    record = {"at": iso(datetime.now(UTC)), "event": event, "platform": "cli", **fields}
+    new, _seq = _extended(text, chain, record)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(new[len(text) :])
+
+
+def cli_audit_ready(checkout: Path | str, event: str) -> None:
+    """Refuses when `append_cli_audit` could not extend the event's chain (checked before the decision it records)."""
+    _cli_chain(checkout, event)
+
+
+def record_memory_deletion(
+    checkout: Path | str, *, maintainer: str, agent: str, entry_sha256: str, at: datetime | None = None
+) -> int:
+    """Records a maintainer's deletion of a memory entry (REQ-STA-006, SDD §8) in the repository's memory audit log on
+    its state branch and returns the record's seq. The record names the maintainer, the agent role, the time and the
+    entry's SHA-256, never its content. A broken log refuses the record (sdlc audit verify names the break)."""
+    if not isinstance(maintainer, str) or not maintainer or len(maintainer) > 256 or not maintainer.isprintable():
+        raise ValueError("maintainer must be the maintainer's login: printable text, at most 256 characters")
+    if not isinstance(agent, str) or not _NAME.fullmatch(agent):
+        raise ValueError(f"agent {json.dumps(agent)} is not an agent ID")
+    if not isinstance(entry_sha256, str) or not _SHA256.fullmatch(entry_sha256):
+        raise ValueError("entry_sha256 must be the entry's SHA-256: 64 lowercase hex digits")
+    root = Path(checkout)
+    branch = _state_branch(root)
+    record = {
+        "at": iso(at or datetime.now(UTC)),
+        "event": "memory-delete",
+        "maintainer": maintainer,
+        "agent": agent,
+        "entrySha256": entry_sha256,
+    }
+
+    def build(tip: str) -> Write[int]:
+        where = f"{branch}:{MEMORY_LOG}"
+        try:
+            text = _blob(root, tip, MEMORY_LOG) or ""
+        except GitError as err:
+            raise RefusedError(f"cannot record memory-delete: {where} cannot be read ({err})") from None
+        chain = _check_chain(text, where)
+        if chain.failures:
+            raise RefusedError(f"cannot record memory-delete: {chain.failures[0]} (sdlc audit verify)")
+        new, seq = _extended(text, chain, record)
+        return Write({MEMORY_LOG: new}, f"chore(harness): memory audit {seq}: an entry of {agent} deleted", seq)
+
+    return write_state(root, branch, build)
