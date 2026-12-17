@@ -1501,8 +1501,10 @@ def test_ids_in_any_spelling_never_fold_a_non_ascii_letter() -> None:
 def test_an_annotation_led_by_a_byte_order_mark_encloses_the_hunk() -> None:
     from sdlc_state.trace_build import _enclosing_annotations
 
-    lines = ['﻿@Traces("REQ-STM-001")', "class S {", "  int x;", "}"]
-    assert _enclosing_annotations(lines, 3, 3) == ['﻿@Traces("REQ-STM-001")']
+    bom = chr(0xFEFF)
+    lines = [f'{bom}@Traces("REQ-STM-001")', "class S {", "  int x;", "}"]
+    # the hunk's line, then its enclosing class with the annotation above it (the BOM as Python sees it: no annotation)
+    assert _enclosing_annotations(lines, 3, 3) == ["  int x;", f'{bom}@Traces("REQ-STM-001")\nclass S {{']
 
 
 # critic nit: upstream's `^([a-z]+):(.+)$` names a runner only when the rest is one line; else the whole is the path
