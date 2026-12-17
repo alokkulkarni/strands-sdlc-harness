@@ -4,15 +4,16 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/solution-arch.test.ts`: th
 395 and 820 (513's is `test_solution_arch.py`'s, beside its plan complete half). Upstream's `underRelease` assertions
 are left out: gate verify under a release comes with releases (M13).
 
-The render check (`renderProblems`) reads the PDF and DOCX that `docs render` records in the change's evidence index;
-both come with the evidence pack in M04 PR 5b, so where upstream's check would run (the change touched
-docs/architecture/) it fails, naming that (D-52); its refusal of a change with no solution.md (820) is ported.
+The render check (`renderProblems`) reads the PDF and DOCX that `docs render` records in the change's evidence index
+(`test_solution_render.py` records them); here a change that touched docs/architecture/ with no render fails, and its
+refusal of a change with no solution.md (820) is ported.
 Upstream's hint "then harness freeze --supersede" names the re-freeze, a typed tool from M06 (D-51), as "the re-freeze
 (--supersede)".
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -29,7 +30,11 @@ POST_FREEZE = (
     "changes docs/architecture/ after the freeze: the approval covered the architecture as frozen; re-freeze: new "
     "critic reviews of the solution-arch and spec nodes, a new spec-freeze-approval, then the re-freeze (--supersede)"
 )
-RENDER = "chain: docs/architecture/ changed in this change; its render check comes with docs render in M04 PR 5b (D-52)"
+RENDER = re.compile(
+    r"chain: docs/architecture/ changed in this change but its render solution-[0-9a-f]{12}\.pdf and "
+    r"solution-[0-9a-f]{12}\.docx is not in the evidence: render docs/architecture/solution\.md to PDF and DOCX and "
+    r"commit the change's evidence"
+)
 pytestmark = pytest.mark.usefixtures("no_actor")
 _refs = iter(range(2, 1_000_000))
 
@@ -175,16 +180,17 @@ def test_a_change_that_touches_docs_architecture_without_a_solution_md_cannot_be
     ]
 
 
-# D-52: where upstream's render check runs, it fails until docs render is placed
-def test_a_change_that_touches_docs_architecture_fails_its_render_check_until_docs_render_comes(
+# solution-arch.test.ts:639, its first gate verify: a change that touches docs/architecture/ needs the head's render
+def test_a_change_that_touches_docs_architecture_fails_its_render_check_until_it_is_rendered(
     change: Callable[..., Path],
 ) -> None:
     repo = change()
     assert verify(repo, "chain") == []
     put(repo, DOC, "# Accounts\n")
     commit(repo, "docs: architecture")
-    assert verify(repo, "chain") == [RENDER]
-    assert RENDER not in verify(repo, "spec-integrity")
+    [failure] = verify(repo, "chain")
+    assert RENDER.fullmatch(failure)
+    assert not any(RENDER.fullmatch(f) for f in verify(repo, "spec-integrity"))
 
 
 # solution-arch.test.ts 490, gate verify's reading: a base that is not here fails each check that compares with it
