@@ -604,7 +604,7 @@ every case left out and why).
 | plan-extend-repos | 238 `covers` (`test_plan_extend.py`); 451 `literalDir`, 464 `outputPathspecs` (`test_plan_claim.py`) | the rest: platform mode, M13 (owner, 2026-12-16) |
 | equivalence, upgrade, init-plugins | equivalence 217, 244, upgrade 189, 200, init-plugins 469 as `later_nodes` cases (`test_plan_extend.py`) | equivalence 256 on, upgrade 235 on: plan next's lock, characterise and the recipe (M11) |
 | detect | 44, 91, 104, 126, and 32's and 85's module halves (`test_detect.py`) | the printed tables (no `sdlc detect` command) |
-| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 (trace build, PR 5b; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
+| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (ported, PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 (trace build, PR 5c; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
 | conformance-cases | 17, 28 (`test_conformance.py`) | — |
 | trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | evidence build and evidence attach: PR 5b (below); trace build: PR 5c |
 | solution-arch | 490, 513's plan complete and gate verify halves (`test_solution_arch.py`); 313, 323, 346's freeze halves (`test_freeze.py`, PR 4); 192, 346's gate verify half, 377, 395, 820 (`test_gate_verify_solution_arch.py`, PR 5a) | the render's record and check, 609, 639, 730, 793, 832: PR 5b (below); the render's run waits with the draw.io export; 233 (the footprint, M13) |
@@ -905,7 +905,7 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 | gates 835, 899 | a tests-red-first attestation without its red commit | the red-commit halves ported (`test_gate_verify.py`); the attached report's, PR 5b (`test_gate_record.py`, `test_gate_verify.py`) |
 | gates-review 379 | a cleared specFreeze, a missing or malformed record, without crashing | ported (`test_gate_verify.py`) |
 | gates-edges 149, 216, 290 | unreadable verdicts, unknown node gates, other changes; a red-first without a red commit, a review without session; a frozen file that disappears | ported (`test_gate_verify.py`) |
-| gates-edges 170 | security and validator attestations need their attached reports | ported (`test_gate_verify.py`; security's scan reports in PR 5b) |
+| gates-edges 171 | security and validator attestations need their attached reports | ported (`test_gate_verify.py`; security's scan reports in PR 5b) |
 | gate-integrity 186 | names the node and gate, with and without a gate, while the node is still running | the failures ported (`test_gate_verify.py`); the ✗ line is the command's (PR 8) |
 | gate-integrity 473 | a gate name that is no gate and no check of its own is refused, listing them | the function half ported (`gate_verify` and `pending_gate_notes` raise UsageError, `test_gate_verify.py`); exit code 2 and `--skip-gate`'s own refusals are the command's (PR 8) |
 | gate-integrity 571, 620 | a complete node's stale or malformed diagram exports, under its gate, with the way back | ported (`test_gate_verify.py`) |
@@ -965,19 +965,20 @@ Departures in PR 5a, for the owner to accept (renamed, stricter or deferred):
 | evidence-replaces 93, 140, 247, 305, 322, 350, 392, 408, 428 (attach), 475, 494, 513, 530, 544 | replacing an attachment, its history copy, the index's rules | ported (`test_evidence_attach.py`) |
 | evidence-replaces 262, 374, 428 (gate) | tests-red-first and security read the newest report | ported (`test_gate_verify_evidence.py`) |
 | evidence-replaces 279 | the pack lists the newer copy and notes the replaced one | ported (`test_evidence_build.py`) |
-| evidence-replaces 588 | a repeated `--kind` | the command's (PR 8) |
+| evidence-replaces 588; stacks 567 | a repeated `--kind`; attaching several files at once | the command's (PR 8) |
+| stacks 619 | gate verify reads a failing TRX report as red | ported (`test_gate_verify.py`) |
 | evidence-review 111, 151, 278, 300 | attach's halves of the critic's evidence findings | ported (`test_evidence_attach.py`) |
 | evidence-review 170, 331 | scan counting follows SARIF; only suppressions all accepted suppress | ported (`test_evidence_build.py`) |
 | evidence-review 233, 242, 250 (build), 269 | the build's halves: a claimed node, the regulated refusal, current traceability, the PR number | ported (`test_evidence_build.py`; 242 names M13, D-52) |
 | evidence-sarif 17, 63, 81 | `sarifScans`, `securityBlockOn` | ported (`test_evidence_sarif.py`) |
 | tdd 7–170 (all 11) | a test's criteria from its name; a report's results per criterion | ported (`test_tdd.py`) |
-| stacks 653, 722, 760, 845, 905, 955, 996, 1017, 1065, 1095 | `tddCommits` through evidence build | ported (`test_tdd_commits.py`) |
-| regulated 505, 546, 879 (tddCommits half) | evidence-complete, section by section; the gate in regulated only; tddCommits recomputed | ported (`test_evidence_complete.py`); the auditRefs proofs are M04 PR 6 and M13 |
-| regulated 472, 488, 1351, 1384, 1497, 1584, 1603 (store half) | the regulated build with the audit log; auditRefs against the local log and the store | M04 PR 6 (audit log) and M13 (audit store); 1603's skip half is `test_gate_verify.py`'s |
-| regulated 581, 1130 | security at the regulated floor; broken scan reports | ported (`test_gate_verify_evidence.py`) |
-| gates 835, 899; gates-edges 170; gate-integrity 211 | tests-red-first and security read their attached evidence | ported (`test_gate_record.py`, `test_gate_verify.py`) |
+| stacks 654, 722, 760, 845, 905, 955, 996, 1027, 1065, 1095 | `tddCommits` through evidence build | ported (`test_tdd_commits.py`) |
+| regulated 505, 549, 879 (tddCommits half) | evidence-complete, section by section; the gate in regulated only; tddCommits recomputed | ported (`test_evidence_complete.py`); the auditRefs proofs are M04 PR 6 and M13 |
+| regulated 472, 492, 1351, 1384, 1455, 1486, 1497, 1554, 1563, 1584, 1603 (store half), 1634, 1692 | the regulated build with the audit log; auditRefs against the local log and the store | M04 PR 6 (audit log) and M13 (audit store); 1603's skip half is `test_gate_verify.py`'s |
+| regulated 581, 1104 | security at the regulated floor; broken scan reports | ported (`test_gate_verify_evidence.py`) |
+| gates 835, 899; gates-edges 171; gate-integrity 211 | tests-red-first and security read their attached evidence | ported (`test_gate_record.py`, `test_gate_verify.py`) |
 | conformance 809, 843, 869, 888, 901, 918, 949 | the pack's conformance section and who accepted it | ported (`test_evidence_build.py`) |
-| post-merge 474 | evidence build on a post-merge branch | its refusal ported (`test_evidence_build.py`); the post-merge plan is PR 7's |
+| post-merge 437 | evidence build on a post-merge branch | its refusal ported (`test_evidence_build.py`); the post-merge plan is PR 7's |
 | solution-arch 609, 639 (record and check), 730 (embeds), 793 (record), 832 | the render hash, the recorded pair, gate verify's render check, attach refusing the render's kind | ported (`test_solution_render.py`, `test_gate_verify_solution_arch.py`, `test_evidence_attach.py`) |
 | solution-arch 639 (run), 698, 730 (pandoc's arguments), 793 (temporary files) | the render's run: pandoc, the Playwright CLI, tool lookup | waits with the draw.io export (owner, 2026-12-17; the milestone is an owner question) |
 
@@ -991,6 +992,9 @@ Departures in PR 5b, for the owner to accept (renamed, stricter or deferred):
   (PR 6) with a warning. A delivery node's image scans (Trivy JSON) are M10's, so security fails there naming M10.
 - `versions.harness` is the installed sdlc-state's version. An acceptance's `ref` is `PR #<n>`: `PullRequest` has no
   URL (D-50). A post-merge branch builds no evidence.
+- A boolean SARIF `security-severity` is not a score (the level decides); upstream's `Number(true)` counts it as low.
+- `models` is empty, as upstream's build leaves it; models and cost from run records come with run records (M04 PR 6).
+- `record_solution_render` is the record half of the command map's `docs_render` typed tool, which will wrap it.
 - `tddCommits` reads a report up to 16 MiB (the harness's read cap), where upstream's cap is 20 MB.
 - Beyond upstream (rule 19): reports, requirements.md and the register are read through `read_regular` (no link); the
   render's record refuses a link at any folder above its records and removes only record files.

@@ -1,13 +1,14 @@
 """The evidence pack's `tddCommits`: one red and one green result per acceptance criterion (carried REQ-AGT-007, SDD 10
 §2; DEV-118, DEV-266, DEV-267; D-32 and owner decision 52 for the node's commit).
 
-Ported from sdlc-harness `21adf8c`: `packages/cli/test/stacks.test.ts` 653, 722, 760, 845, 905, 955, 996, 1017, 1065
+Ported from sdlc-harness `21adf8c`: `packages/cli/test/stacks.test.ts` 654, 722, 760, 845, 905, 955, 996, 1027, 1065
 and 1095, through evidence build. A java + react change frozen and extended as upstream's `extendedChange` leaves it:
 two QA nodes, then one build node per stack depending on both.
 
 Departure: a report over 16 MiB (the harness's file-read cap, `MAX_FILE_BYTES`) is not read, where upstream's cap is
 20 MB; evidence attach refuses such a file, so the case replaces the stored copy after attaching it. Not here: the
-regulated halves (regulated.test.ts 472, 519, 879), since regulated evidence build waits for the audit store (M13).
+regulated build (regulated.test.ts 472, M13's audit store); 505 and 879's tddCommits half are
+`test_evidence_complete.py`'s.
 """
 
 from __future__ import annotations
@@ -92,7 +93,7 @@ def entry(ac: str, red: tuple[str, str], green: tuple[str, str]) -> dict[str, An
     }
 
 
-# stacks.test.ts:653
+# stacks.test.ts:654
 def test_warns_never_invents_a_red_ac_with_no_green_report_and_a_build_node_with_no_trailer_commit(
     extended: Callable[[], Path],
 ) -> None:
@@ -297,7 +298,7 @@ def test_two_test_nodes_feeding_one_build_node_both_reporting_a_criterion_still_
     ) in built(repo)["warnings"]
 
 
-# stacks.test.ts:1017 (DEV-266)
+# stacks.test.ts:1027 (DEV-266)
 def test_two_test_nodes_of_one_build_node_warn_even_when_another_build_node_recorded_the_criterion_first(
     extended: Callable[[], Path],
 ) -> None:

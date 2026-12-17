@@ -108,6 +108,6 @@ def test_a_rule_index_out_of_range_and_a_score_that_is_no_finite_number_fall_bac
     assert (run["critical"], run["high"], run["medium"], run["low"]) == (0, 0, 3, 4)
 
 
-def test_a_report_nested_too_deep_to_read_counts_nothing(tmp_path: Path) -> None:  # regulated.test.ts:1130's input
+def test_a_report_nested_too_deep_to_read_counts_nothing(tmp_path: Path) -> None:  # regulated.test.ts:1104's input
     (tmp_path / "scan.sarif").write_text("[" * 200_000)
     assert sarif_scans(tmp_path, "scan.sarif", ["critical"]) == []

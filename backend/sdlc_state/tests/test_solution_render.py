@@ -1,5 +1,5 @@
 """The solution architecture's render, its record and check halves (carried SDD 02 §13, SDD 07 §5, D-44 (13);
-REQ-DOC-004): the render hash over the markdown and the PNGs it embeds, the embeds it refuses, the PDF and DOCX pair
+REQ-AGT-010): the render hash over the markdown and the PNGs it embeds, the embeds it refuses, the PDF and DOCX pair
 recorded in the change's evidence index, and gate verify's check that the head's pair is there.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/solution-arch.test.ts` 609, and the record and check halves of

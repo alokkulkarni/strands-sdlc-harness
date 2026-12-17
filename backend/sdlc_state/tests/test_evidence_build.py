@@ -4,7 +4,7 @@ REQ-MDL-003; carried DEV-195, DEV-219, DEV-268, DEV-291).
 Ported from sdlc-harness `21adf8c` `packages/cli/test/evidence.test.ts` 96, 108, 118, 175, 184, 194, 286 (its build
 half) and 355; `evidence-version.test.ts` 95; `evidence-review.test.ts` 233, 242, 250 (its build half) and 269;
 `evidence-replaces.test.ts` 279; `evidence-review.test.ts` 170 and 331 (SARIF counting); `conformance.test.ts` 809, 843,
-869, 888, 901, 918 and 949; `post-merge.test.ts` 474 (its evidence build refusal), at the library level
+869, 888, 901, 918 and 949; `post-merge.test.ts` 437 (its evidence build refusal), at the library level
 (`evidence_build`, the agents' typed tool in M06, D-51). The change PR is read from `FakeGitHub` (D-50).
 
 Departures, each listed in the port ledger:
@@ -48,6 +48,12 @@ REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
 ASKED = FakeGitHub(unreadable=True)  # any call to it fails: a build that asks GitHub reports it
 
 pytestmark = pytest.mark.usefixtures("no_actor")
+
+# the plugins this repository's onboarded fixture enables, each on its channel (upstream's enables sdlc-core only)
+PLUGIN_VERSIONS = {
+    p: "channel:stable"
+    for p in ("sdlc-core", "sdlc-design", "sdlc-docs", "sdlc-modernise", "sdlc-quality", "sdlc-release", "sdlc-reverse")
+}
 
 
 def built(repo: Path, gh: FakeGitHub = ASKED, **options: Any) -> dict[str, Any]:
@@ -111,8 +117,7 @@ def test_before_the_pr_schema_valid_with_the_freeze_plan_verdicts_approvals_and_
         {"gate": "spec-freeze-approval", "by": "@po", "reference": REF}
     ]
     # every enabled plugin, on the channel named explicitly (this fixture enables more than upstream's sdlc-core)
-    assert e["versions"]["plugins"]["sdlc-core"] == "channel:stable"
-    assert set(e["versions"]["plugins"].values()) == {"channel:stable"}
+    assert e["versions"]["plugins"] == PLUGIN_VERSIONS
     assert "number" not in e["pr"]
     # New (PR 6): the MCP list is the audit log's, which comes with M04 PR 6
     assert "mcp" not in e
@@ -265,7 +270,7 @@ def test_lists_only_nodes_whose_executor_is_known_and_versions_name_the_channel(
     built(repo)
     e = pack(repo)
     assert e["plan"]["nodes"] == []
-    assert set(e["versions"]["plugins"].values()) == {"channel:stable"}
+    assert e["versions"]["plugins"] == PLUGIN_VERSIONS
     # beyond upstream: a node that holds a claim lists the executor it runs on, with its attempts
     claim = {"runId": "r1", "executor": "claude-code", "leaseUntil": "2026-12-01T00:00:00Z"}
     edit(repo, lambda p: p["nodes"][1].update(status="running", claim=claim))
@@ -309,7 +314,7 @@ def test_a_plan_without_a_freeze_node_has_no_freeze_and_builds(change: Callable[
     assert pack(repo)["specFreeze"] is None
 
 
-# post-merge.test.ts:474, its evidence build refusal (carried DEV-291)
+# post-merge.test.ts:437, its evidence build refusal (carried DEV-291)
 def test_a_post_merge_branch_builds_no_evidence(change: Callable[..., Path]) -> None:
     repo = frozen(change)
     edit(repo, lambda p: p.update(branch="docs/CHG-0001-statements"))

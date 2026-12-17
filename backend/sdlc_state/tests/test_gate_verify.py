@@ -548,7 +548,7 @@ def tool(agent: str) -> dict[str, Any]:
     return {"reviewer": {"kind": "tool", "id": agent}}
 
 
-# gates-edges.test.ts:170
+# gates-edges.test.ts:171
 def test_security_and_validator_attestations_need_their_attached_reports(change: Callable[..., Path]) -> None:
     repo = drafted(change)
     add(repo, "N05-security", "security-reviewer", "6", ["security"])
@@ -586,7 +586,8 @@ def test_a_red_first_attestation_names_a_red_commit_of_this_change(change: Calla
     passing = '<testsuite tests="2" failures="0"/>\n'
     put(repo, f"{CHG}/evidence/test-report/N06-tests.xml", passing)
     assert red_first(red) == ["N06-tests.tests-red-first: the attached report shows no failing test"]
-    # any of the failure marks upstream reads; another node's report is not this node's
+    # any of the failure marks upstream reads (a TRX's outcome: stacks.test.ts:619); another node's report is not
+    # this node's
     for failing in ('failures="2"', 'errors="1"', "<failure/>", "<failure>", 'outcome="Failed"'):
         put(repo, f"{CHG}/evidence/test-report/N06-tests.xml", f"<testsuite {failing}/>\n")
         assert red_first(red) == [], failing

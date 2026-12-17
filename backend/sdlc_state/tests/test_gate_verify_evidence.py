@@ -2,9 +2,9 @@
 (carried SDD 02 §5, SDD 10 §1 "stricter security thresholds"; REQ-AGT-007, REQ-GOV-001; carried DEV-195, DEV-207).
 
 Ported from sdlc-harness `21adf8c`: `packages/cli/test/evidence-replaces.test.ts` 262, 374 and 428 (their gate halves,
-on `attestationProblems`, here `attestation_problems`) and `regulated.test.ts` 581 and 1130 (through gate verify; the
+on `attestationProblems`, here `attestation_problems`) and `regulated.test.ts` 581 and 1104 (through gate verify; the
 verdict is written to its file, as gate record writes it, since a tool verdict's record adds nothing verify reads).
-gates.test.ts 835 and 899 and gate-integrity.test.ts 211 are `test_gate_record.py`'s; gates-edges.test.ts 170 is
+gates.test.ts 835 and 899 and gate-integrity.test.ts 211 are `test_gate_record.py`'s; gates-edges.test.ts 171 is
 `test_gate_verify.py`'s.
 
 Not here: an image's Trivy JSON report and the delivery report's images (D-57 (14), M10). Until then a plan with a
@@ -121,7 +121,7 @@ def test_a_passing_security_verdict_fails_when_an_attached_scan_has_a_finding_th
     ]
 
 
-# regulated.test.ts:1130
+# regulated.test.ts:1104
 def test_an_unreadable_or_unparsable_scan_report_fails_a_regulated_security_verdict_naming_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -140,7 +140,7 @@ def test_an_unreadable_or_unparsable_scan_report_fails_a_regulated_security_verd
         ], broken[:20]
 
 
-# gates-edges.test.ts:170's lite half, beyond it: a failing verdict is not counted in any profile
+# gates-edges.test.ts:171's lite half, beyond it: a failing verdict is not counted in any profile
 def test_lite_and_a_failing_verdict_leave_the_findings_to_the_reviewer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

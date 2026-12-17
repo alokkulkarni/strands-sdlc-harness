@@ -120,7 +120,7 @@ def test_recomputes_tdd_commits_from_the_attached_reports(built_change: Path) ->
     ) in failures(repo)
 
 
-# regulated.test.ts:546
+# regulated.test.ts:549
 def test_is_part_of_every_gate_verify_in_the_regulated_profile_and_not_required_in_lite(
     extended: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
