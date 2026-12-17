@@ -288,3 +288,150 @@ def test_a_record_that_would_be_invalid_is_never_written(change: Callable[..., P
     with pytest.raises(RefusedError, match=r"^the run record .*/runs/r1\.json would be invalid: /agent "):
         start_run(a, {"id": "N01-clarify"}, {**claim, "claimedAt": "2026-12-17T10:00:00.000Z"}, who="plan claim")
     assert not (repo / RUNS).exists()
+
+
+# --- the critic's round 1 ---------------------------------------------------------------------------------------------
+
+
+def test_a_running_node_without_a_claim_is_claimed_with_no_run_to_end(change: Callable[..., Path]) -> None:
+    repo = change()
+    edit(repo, lambda p: p["nodes"][0].update(status="awaiting-gates"))
+    put_verdict(repo, "N01-clarify", "clarified", "changes-required")
+    refusal(lambda: complete(repo, "N01-clarify", catalogue=CATALOGUE))  # running again, with no claim
+    assert node(repo, "N01-clarify")["status"] == "running"
+    take(repo, "N01-clarify", run_id="r2", now=at(0))
+    assert [p.name for p in (repo / RUNS).iterdir()] == ["r2.json"]
+    assert record(repo, "r2")["attempt"] == 2
+
+
+def test_a_commit_that_fails_after_staging_leaves_nothing_staged(change: Callable[..., Path]) -> None:
+    from sdlc_state.git import GitError
+
+    repo = change()
+    git(repo, "config", "commit.gpgsign", "true")
+    git(repo, "config", "gpg.program", "false")  # the commit fails once its paths are staged
+    with pytest.raises(GitError):
+        take(repo, "N01-clarify", run_id="r1")
+    assert git(repo, "diff", "--cached", "--name-only") == ""
+    assert git(repo, "status", "--porcelain") == ""
+    assert not (repo / RUNS).exists()
+
+
+def test_a_valid_record_of_another_run_is_never_carried_on_or_overwritten(change: Callable[..., Path]) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    forged = started(repo, "zzz", attempt=7, startedAt="2020-01-01T00:00:00.000Z")
+    put(repo, f"{RUNS}/r1.json", f"{json.dumps(forged)}\n")
+    commit(repo, "chore: a hand edit")
+    err = refusal(lambda: release(repo, "N01-clarify", "r1", catalogue=CATALOGUE, now=at(1)))
+    assert str(err) == (
+        f"{RUNS}/r1.json records run zzz on N01-clarify (running), not this claim's run r1: a run record is never "
+        "overwritten; correct or remove it"
+    )
+    assert record(repo, "r1") == forged
+    assert node(repo, "N01-clarify")["status"] == "running"
+
+
+def test_an_ended_record_of_another_node_is_never_overwritten(change: Callable[..., Path]) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    other = {**started(repo, "r1"), "node": "N05-solution-arch", "status": "succeeded"}
+    put(repo, f"{RUNS}/r1.json", f"{json.dumps(other)}\n")
+    commit(repo, "chore: another node's run (fixture)")
+    err = refusal(lambda: complete(repo, "N01-clarify", catalogue=CATALOGUE, now=at(1)))
+    assert str(err).startswith(f"{RUNS}/r1.json records run r1 on N05-solution-arch (succeeded)")
+    assert record(repo, "r1") == other
+
+
+def test_complete_and_release_refuse_a_claim_whose_run_id_is_not_one_path_segment(change: Callable[..., Path]) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    edit(repo, lambda p: p["nodes"][0]["claim"].update(runId="host:1"), "chore: a hand edit")
+    put_verdict(repo, "N01-clarify", "clarified")
+    message = (
+        "N01-clarify's claim names run 'host:1', which is not one path segment, so its run record cannot be written: "
+        "correct the claim in plan.json"
+    )
+    assert str(refusal(lambda: complete(repo, "N01-clarify", catalogue=CATALOGUE))) == message
+    assert str(refusal(lambda: release(repo, "N01-clarify", "host:1", catalogue=CATALOGUE))) == message
+    assert node(repo, "N01-clarify")["status"] == "running"
+
+
+def test_a_complete_refused_after_its_checks_leaves_the_record_running(
+    change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sdlc_state.plan_complete as plan_complete
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    put_verdict(repo, "N01-clarify", "clarified")
+
+    def broken(*_: object) -> list[str]:
+        raise OSError("git could not list the outputs")
+
+    monkeypatch.setattr(plan_complete, "_changed_outputs", broken)
+    with pytest.raises(OSError, match="git could not list the outputs"):
+        complete(repo, "N01-clarify", catalogue=CATALOGUE, now=at(1))
+    assert record(repo, "r1") == started(repo, "r1")
+
+
+def test_a_blocked_last_attempt_whose_plan_write_is_refused_leaves_the_record_running(
+    change: Callable[..., Path],
+) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="r", now=at(0))
+    edit(repo, lambda p: p["nodes"][0].update(attempts=2))
+    edit(repo, lambda p: p["nodes"][1]["dependsOn"].append("N02-requirements"), "chore: a bad hand edit")
+    put_verdict(repo, "N01-clarify", "clarified", "changes-required")
+    assert str(refusal(lambda: complete(repo, "N01-clarify", catalogue=CATALOGUE, now=at(5)))).startswith(
+        "refusing to write an invalid plan: "
+    )
+    assert record(repo, "r") == started(repo, "r")
+
+
+def test_a_takeover_whose_plan_write_is_refused_leaves_the_old_record_running(change: Callable[..., Path]) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    edit(repo, lambda p: p["nodes"][1]["dependsOn"].append("N02-requirements"), "chore: a bad hand edit")
+    assert str(refusal(lambda: take(repo, "N01-clarify", run_id="r2", now=at(20)))).startswith(
+        "refusing to write an invalid plan: "
+    )
+    assert record(repo, "r1") == started(repo, "r1")
+    assert not (repo / f"{RUNS}/r2.json").exists()
+
+
+def test_of_two_clones_claiming_one_node_the_loser_leaves_no_record(
+    change: Callable[..., Path], tmp_path: Path
+) -> None:
+    from scratch import configure
+
+    repo = change(remote=True)
+    git(repo, "push", "-q", "-u", "origin", "feature/CHG-0001-statements")
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(tmp_path / "scratch-True" / "origin.git"), str(other))
+    configure(other, "Other", "other@example.invalid")
+    git(other, "switch", "-q", "feature/CHG-0001-statements")
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    with pytest.raises(RefusedError, match="held by r1"):
+        take(other, "N01-clarify", run_id="r2", now=at(1))
+    assert not (other / f"{RUNS}/r2.json").exists()
+    assert record(other, "r1") == started(repo, "r1")  # the winner's, fetched with its claim
+    assert git(other, "status", "--porcelain") == ""
+
+
+def test_a_folder_where_the_record_goes_is_refused(change: Callable[..., Path]) -> None:
+    repo = change()
+    (repo / f"{RUNS}/r1.json").mkdir(parents=True)
+    put(repo, f"{RUNS}/r1.json/keep", "x\n")
+    commit(repo, "chore: a folder (fixture)")
+    err = refusal(lambda: take(repo, "N01-clarify", run_id="r1"))
+    assert str(err) == f"{RUNS}/r1.json is not a regular file; plan claim writes a run record only as one"
+
+
+def test_an_expired_lease_python_cannot_read_ends_its_run_at_the_takeover(change: Callable[..., Path]) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    # Ajv's date-time takes a lowercase `z`; datetime.fromisoformat does not, so the lease is no live one
+    edit(repo, lambda p: p["nodes"][0]["claim"].update(leaseUntil="2026-12-17T10:15:00.000z"), "chore: a hand edit")
+    take(repo, "N01-clarify", run_id="r2", now=at(20))
+    assert (record(repo, "r1")["status"], record(repo, "r1")["endedAt"]) == ("expired", "2026-12-17T10:20:00.000Z")
