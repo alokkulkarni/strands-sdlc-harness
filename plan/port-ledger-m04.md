@@ -1084,6 +1084,8 @@ Departures in PR 6a, for the owner to accept (stricter, or deferred):
   and moves those keys first. The hook writes neither; a CLI record with a float verifies here, not in upstream.
 - A folder below `.harness/audit/` that cannot be read fails verify, as Node's recursive read throws there.
 - `audit_verify` finds the checkout's config and state branch from any subfolder of it.
+- Verify's messages show a chain's file names and a `seq` value with each non-printing character as `\uXXXX`
+  (upstream prints them as they are): a hand-edited chain never drives the terminal.
 - `append_cli_audit` refuses an event that is not one lowercase name (it becomes a file name) and fields naming `seq`,
   `prevHash` or `hash`; it starts a new line after a last record without its newline, as the hook does; it refuses a
   linked `.harness/audit`, `cli/` or chain file, which verify would never read (upstream appends through a link). Its
