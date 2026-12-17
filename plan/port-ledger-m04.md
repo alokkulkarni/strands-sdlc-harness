@@ -7,7 +7,7 @@ upstream files it draws on. Upstream paths are under `packages/cli/test/`; ours 
 
 M04 PRs, in order: 1 git, state branch, change IDs, the `.harness/` write rule; 2 plan checks, create, validate,
 next, status; 3 leases, complete, reopen, extend, plan md, abandon; 4 verdicts, gate record, freeze, re-freeze,
-clarifications; 5a gate verify, 5b evidence (the evidence pack, docs render's record and check), 5c trace build; 6 audit chain, memory audit log, run records; 7 three-level branching;
+clarifications; 5a gate verify, 5b evidence (the evidence pack, docs render's record and check), 5c trace build; 6a audit chain and memory audit log, 6b run records; 7 three-level branching;
 8 `sdlc init` and `merge_request`.
 
 Departures in PR 1, for the owner to accept (all stricter, renamed or deferred):
@@ -960,7 +960,7 @@ Departures in PR 5a, for the owner to accept (renamed, stricter or deferred):
 | --- | --- | --- |
 | evidence 96, 108, 118, 175, 184, 194, 286 (build), 355 | evidence build: the pack, model access, the PR number, verdicts, approvals, versions, a docs-only plan | ported (`test_evidence_build.py`) |
 | evidence 265, 286, 323, 335 (attach halves) | evidence attach: the index, its links, re-attaching, a node's test report | ported (`test_evidence_attach.py`) |
-| evidence 153 | the MCP servers a change used, from its audit log | M04 PR 6 (the audit log); until then the pack lists none with a warning |
+| evidence 153 | the MCP servers a change used, from its audit log | M06 (the policy plugin's tool-call records, owner 2026-12-17); until then the pack lists none with a warning |
 | evidence-version 95 | `versions.harness` | ported (`test_evidence_build.py`; the installed sdlc-state's version) |
 | evidence-replaces 93, 140, 247, 305, 322, 350, 392, 408, 428 (attach), 475, 494, 513, 530, 544 | replacing an attachment, its history copy, the index's rules | ported (`test_evidence_attach.py`) |
 | evidence-replaces 262, 374, 428 (gate) | tests-red-first and security read the newest report | ported (`test_gate_verify_evidence.py`) |
@@ -973,8 +973,8 @@ Departures in PR 5a, for the owner to accept (renamed, stricter or deferred):
 | evidence-sarif 17, 63, 81 | `sarifScans`, `securityBlockOn` | ported (`test_evidence_sarif.py`) |
 | tdd 7–170 (all 11) | a test's criteria from its name; a report's results per criterion | ported (`test_tdd.py`) |
 | stacks 654, 722, 760, 845, 905, 955, 996, 1027, 1065, 1095 | `tddCommits` through evidence build | ported (`test_tdd_commits.py`) |
-| regulated 505, 549, 879 (tddCommits half) | evidence-complete, section by section; the gate in regulated only; tddCommits recomputed | ported (`test_evidence_complete.py`); the auditRefs proofs are M04 PR 6 and M13 |
-| regulated 472, 492, 1351, 1384, 1455, 1486, 1497, 1554, 1563, 1584, 1603 (store half), 1634, 1692 | the regulated build with the audit log; auditRefs against the local log and the store | M04 PR 6 (audit log) and M13 (audit store); 1603's skip half is `test_gate_verify.py`'s |
+| regulated 505, 549, 879 (tddCommits half) | evidence-complete, section by section; the gate in regulated only; tddCommits recomputed | ported (`test_evidence_complete.py`); the auditRefs proofs are M13's (they read the shipped log) |
+| regulated 472, 492, 1351, 1384, 1455, 1486, 1497, 1554, 1563, 1584, 1603 (store half), 1634, 1692 | the regulated build with the audit log; auditRefs against the local log and the store | M13 (the shipped log and the audit store); 1603's skip half is `test_gate_verify.py`'s |
 | regulated 581, 1104 | security at the regulated floor; broken scan reports | ported (`test_gate_verify_evidence.py`) |
 | gates 835, 899; gates-edges 171; gate-integrity 211 | tests-red-first and security read their attached evidence | ported (`test_gate_record.py`, `test_gate_verify.py`) |
 | conformance 809, 843, 869, 888, 901, 918, 949 | the pack's conformance section and who accepted it | ported (`test_evidence_build.py`) |
@@ -988,12 +988,13 @@ Departures in PR 5b, for the owner to accept (renamed, stricter or deferred):
   `evidence_complete` (gate verify's `evidence-complete`), and the render's `record_solution_render`. Hints that named
   `harness evidence build`, `harness evidence attach` or `harness docs render` are dropped; the text stays.
 - A regulated evidence build refuses naming M13 (the audit store and `auditRefs`); evidence-complete fails a pack with
-  well-formed auditRefs naming M04 PR 6 (the audit log) and M13 (the store), D-52. The MCP list waits for the audit log
-  (PR 6) with a warning. A delivery node's image scans (Trivy JSON) are M10's, so security fails there naming M10.
+  well-formed auditRefs naming M13 (the shipped log and the store), D-52. The MCP list waits for M06's tool-call
+  records with a warning. A delivery node's image scans (Trivy JSON) are M10's, so security fails there naming M10.
 - `versions.harness` is the installed sdlc-state's version. An acceptance's `ref` is `PR #<n>`: `PullRequest` has no
   URL (D-50). A post-merge branch builds no evidence.
 - A boolean SARIF `security-severity` is not a score (the level decides); upstream's `Number(true)` counts it as low.
-- `models` is empty, as upstream's build leaves it; models and cost from run records come with run records (M04 PR 6).
+- `models` is empty, as upstream's build leaves it; models and cost come from run records, written from PR 6b, whose
+  model and cost fields M06 fills.
 - `record_solution_render` is the record half of the command map's `docs_render` typed tool, which will wrap it.
 - `tddCommits` reads a report up to 16 MiB (the harness's read cap), where upstream's cap is 20 MB.
 - Beyond upstream (rule 19): reports, requirements.md and the register are read through `read_regular` (no link); the
@@ -1037,3 +1038,45 @@ Departures in PR 5c, for the owner to accept (renamed, stricter or deferred):
   U+10FFFF and gives a lone surrogate, which UTF-8 cannot write.
 - Kept from upstream, for the owner: reading a report's `<testcase>` elements takes time quadratic in the unclosed
   `<testcase` tags it holds (upstream's pattern, slower in Python); the 16 MiB cap bounds its bytes, not its time.
+
+## PR 6a: audit chain and memory audit log
+
+Owner, 2026-12-17: PR 6 splits into 6a (audit chain, `audit verify`, memory audit log) and 6b (run records, after a
+small version-2 run-record schema proposed there); the per-run writer and evidence's MCP list come with M06's policy
+plugin; shipping, watermarks and `--shipped` with M13. `audit verify` is a library function here (`audit_verify`);
+the `sdlc audit verify` command is PR 8's (D-51). Upstream's records come from its audit-log hook: the fixtures in
+`tests/fixtures/audit/` are chains that hook (`plugins/sdlc-core/hooks/bin/audit-log.js` at `21adf8c`) wrote.
+
+| Case | What | Here |
+| --- | --- | --- |
+| audit 36, 43, 57 | an intact hook chain passes; a modified, removed or reordered record is named; nothing recorded passes | ported (`test_audit.py`) |
+| audit 66, 89, 99 | a line that is no JSON object; a work tree reads the main checkout's log; checking goes on after a broken line | ported (`test_audit.py`) |
+| audit 74 | the hook and the CLI agree on a checkout's squad session | ported (`test_audit.py`, with the cache the hook wrote) |
+| audit 80 | init git-ignores `.harness/audit/` | PR 8 (`sdlc init`) |
+| m13-edges 222, 308, 361 | a CLI decision is never appended to a broken chain; verify and append stay linear | ported (`test_audit.py`) |
+| m13-edges 379 (verify half) | a record nested 200,000 deep is unreadable, never a crash | ported (`test_audit.py`); its ship, refs and store halves are M13's |
+| m13-edges 138 | a watermark that is not one; a chain changed after shipping | M13; until then any watermark fails verify naming M13 (`test_audit.py`) |
+| m13-edges 156, 200, 235, 276 | the store's records, a relinked stored chain, refs of a broken or short-shipped chain, a cut download | M13 (ship, the store, `auditRefs`) |
+| audit-ship 116, 135, 143, 160, 174, 193, 203, 226, 237, 251, 281 | `audit ship` and `audit verify --shipped` | M13 |
+| mcp-usage 31, 56 | the MCP servers a change used, from its tool-call records | M06 (owner, 2026-12-17: the policy plugin names the calls) |
+
+New tests (`test_memory_audit.py`; `21adf8c` has no long-term memory): a deletion is recorded on the state branch,
+never in a working tree, naming the maintainer, the agent role, the time and the entry's SHA-256; records chain and
+`audit_verify` checks the log; a tampered log fails verify and refuses the next record; a malformed deletion is refused
+before anything is written; with origin, each writer chains on the tip origin holds; no state branch or config refuses;
+a log too large to read fails verify.
+
+Departures in PR 6a, for the owner to accept (stricter, or deferred):
+
+- The memory audit log is one chain per repository, `.harness/audit/memory/deletions.jsonl` on its state branch
+  (owner, 2026-12-17), records `{seq, at, event: "memory-delete", maintainer, agent, entrySha256, prevHash, hash}`;
+  `audit_verify` reads it as this checkout last fetched the state branch, up to 8 MiB (a bigger log fails verify).
+- Any shipping watermark (`<chain>.jsonl.shipped.json`) fails verify naming M13, where upstream checks it against the
+  chain (D-52).
+- JSON that Python reads but `JSON.parse` does not (`NaN`, `Infinity`) is no record; a `seq` that is `true` or `1.0`
+  is not seq 1; bytes that are not UTF-8 are replaced, as Node's decoder does, and reported, never raised.
+- `append_cli_audit` refuses an event that is not one lowercase name (it becomes a file name) and fields naming `seq`,
+  `prevHash` or `hash`; it starts a new line after a last record without its newline, as the hook does. Its first
+  caller, plan budget, is M13's.
+- A chain behind a symbolic link (a linked file, or a linked `.harness/audit`) is not read, as upstream skips a linked
+  file.
