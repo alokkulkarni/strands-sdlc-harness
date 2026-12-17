@@ -604,9 +604,9 @@ every case left out and why).
 | plan-extend-repos | 238 `covers` (`test_plan_extend.py`); 451 `literalDir`, 464 `outputPathspecs` (`test_plan_claim.py`) | the rest: platform mode, M13 (owner, 2026-12-16) |
 | equivalence, upgrade, init-plugins | equivalence 217, 244, upgrade 189, 200, init-plugins 469 as `later_nodes` cases (`test_plan_extend.py`) | equivalence 256 on, upgrade 235 on: plan next's lock, characterise and the recipe (M11) |
 | detect | 44, 91, 104, 126, and 32's and 85's module halves (`test_detect.py`) | the printed tables (no `sdlc detect` command) |
-| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (ported, PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 (trace build, PR 5c; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
+| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (ported, PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 ported through trace build (PR 5c, `test_conformance.py`; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
 | conformance-cases | 17, 28 (`test_conformance.py`) | — |
-| trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | evidence build and evidence attach: PR 5b (below); trace build: PR 5c |
+| trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | evidence build and evidence attach: PR 5b (below); trace build: PR 5c (below) |
 | solution-arch | 490, 513's plan complete and gate verify halves (`test_solution_arch.py`); 313, 323, 346's freeze halves (`test_freeze.py`, PR 4); 192, 346's gate verify half, 377, 395, 820 (`test_gate_verify_solution_arch.py`, PR 5a) | the render's record and check, 609, 639, 730, 793, 832: PR 5b (below); the render's run waits with the draw.io export; 233 (the footprint, M13) |
 | run-integrity | 110, 137, 156, 184, 215, 243, 272, 323, 329, 336, 377, 535, 564, 586, 636, 656 (`test_node_outputs.py`); 498, 680's plan halves (`test_plan_complete.py`) | — (gate record's authors, 401–473, 608, 617: ported in PR 4, `test_gate_sessions.py`) |
 | diagram | the `--check` halves: 198, 291, 442, 535, 558, 589, 639, 1237, 1297 (`test_diagram_export.py`) | the export itself with 708 `contentBounds` (its frame), `--adopt` and settings options: later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
@@ -1001,3 +1001,33 @@ Departures in PR 5b, for the owner to accept (renamed, stricter or deferred):
 - The extended fixture's freeze record, the change's `feature.platform` and the enabled plugins follow this repository's
   fixtures; the expected values that depend on them are noted in each test.
 
+## PR 5c: trace build
+
+| Case | What | Here |
+| --- | --- | --- |
+| trace 87, 130 (library half), 162 (missing requirements), 172 | the traceability: criteria to tests and code, a requirement without criteria, the refusals | ported (`test_trace_build.py`); 130's printing is the command's (PR 8) |
+| trace 138, 162 (unreadable report) | results from a report; a report it cannot read is refused | ported (`test_trace_results.py`) |
+| trace-review 43, 58, 81, 91, 108, 120, 130, 151 | code mapping, unmapped hunks and their classes | ported (`test_trace_build.py`) |
+| trace-review 171, 195 | a report directory; a report path relative to where it runs | ported (`test_trace_results.py`; `cwd` is the command's working directory) |
+| trace-rereview 75 (refusal), 84, 99, 117, 351, 364, 376, 387, 406 | definition requirements, member annotations, mode changes, empty and binary files | ported (`test_trace_build.py`) |
+| trace-rereview 153, 167 | results by IDs in any stack's spelling | ported (`test_trace_results.py`) |
+| trace-rereview 263, 419 | a completed node's executor in the evidence; a gateless hand-edited plan refused | ported (`test_evidence_build.py`, `test_plan_claim.py`; found mapping the trace files) |
+| trace-results-runners (all 21) | Surefire, Vitest, Playwright, gotestsum and pytest reports read as each runner writes them | ported (`test_trace_results.py`) |
+| trace-templates 60–572 (20 cases) | template titles (`.each`, `$key`, `${x}`) matched as patterns, never a guess | ported (`test_trace_results.py`; 491 and 572's loops are parametrised) |
+| trace-templates 638, 713, 747, 775; trace-templates-unit 167 | the counts and `count_lines` | ported (`test_trace_counts.py`); 713's order of count lines before warnings is the command's printing (PR 8) |
+| trace-templates-unit 15–209 (13 cases) | `tests_in`, `each_title`, `template_of` and their bounded matching | ported (`test_trace_titles.py`) |
+| trace-counts-defs 16, 20, 31, 37 | the validator reports trace build's counts and never counts with the shell | ported (`sdlc_core/tests/test_definitions.py`; the definitions already carry the wording) |
+| conformance 1410, 1421 | each Playwright project's outcome and `tests.requiredProjects` | ported through trace build (`test_conformance.py`) |
+
+Departures in PR 5c, for the owner to accept (renamed, stricter or deferred):
+
+- trace build is a library function (D-51): `trace_build(root, change, out=, results=, cwd=)` returns the traceability,
+  the warnings and the counts; the `trace_build` typed tool is M06's. The command's printing (count lines, then
+  `warning:` lines, `--json`) is PR 8's.
+- The diff and files are read untrimmed as bytes (`safe_git_bytes`, `--no-ext-diff`, `--no-textconv`, explicit
+  prefixes), so line numbers stay exact; upstream trims `git`'s output. Each read is bounded at 64 MiB, upstream's
+  buffer, and fails closed past it.
+- A report is read up to 16 MiB (the harness's read cap; upstream reads any size), regular files only.
+- JavaScript's `\w`, `\d`, `\b` (ASCII), `\s` (Unicode) and `.` are spelled out; scan budgets count code points
+  where upstream counts UTF-16 units.
+- A character reference past U+10FFFF or a surrogate is kept as written, where upstream's `String.fromCodePoint` throws.
