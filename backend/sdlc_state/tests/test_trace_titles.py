@@ -18,8 +18,8 @@ from sdlc_state.trace_titles import (
     matches_case,
     matches_template,
     template_of,
-    tests_in,
 )
+from sdlc_state.trace_titles import tests_in as declarations
 
 
 # trace-templates-unit.test.ts:15
@@ -153,7 +153,7 @@ def test_matching_a_case_does_work_linear_in_the_names_length_separators_everywh
 def test_reads_a_file_of_each_lines_with_unclosed_comments_in_work_linear_in_its_length() -> None:
     def steps(n: int) -> int:
         count = Steps()
-        tests_in("\n".join(["it.each(/*"] * n), [], count)
+        declarations("\n".join(["it.each(/*"] * n), [], count)
         return count.steps
 
     assert steps(4_000) / steps(2_000) < 2.5
@@ -179,7 +179,7 @@ def test_reading_one_long_line_takes_time_linear_in_its_length() -> None:
         best = float("inf")
         for _ in range(5):
             t0 = time.perf_counter()
-            tests_in(line)
+            declarations(line)
             best = min(best, time.perf_counter() - t0)
         return best
 
