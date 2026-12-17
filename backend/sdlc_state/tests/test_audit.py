@@ -341,3 +341,10 @@ def test_numbers_are_hashed_as_written_by_this_writer(tmp_path: Path) -> None:
     repo = scratch_repo(tmp_path)
     append_cli_audit(repo, "plan-budget", {"usd": 0.00001, "n": 2})
     assert audit_verify(repo).failures == []
+
+
+def test_a_seq_with_control_characters_is_shown_escaped(tmp_path: Path) -> None:
+    # a hand-edited chain's text reaches the command's output only with its control characters escaped
+    repo = scratch_repo(tmp_path)
+    put(repo, ".harness/audit/S/run.jsonl", '{"seq":"\\u001b[31m1\\u009b","prevHash":"","hash":"h"}\n')
+    assert audit_verify(repo).failures == [".harness/audit/S/run.jsonl:1: seq \\u001b[31m1\\u009b, expected 1"]
