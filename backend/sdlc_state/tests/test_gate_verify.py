@@ -487,11 +487,13 @@ def test_a_plan_with_an_intent_fails_intent_accepted_until_intents_come(change: 
     assert "intent-accepted: intents come in M13 (D-52)" not in verify(repo, gate="spec-integrity")
 
 
-def test_the_regulated_profile_fails_evidence_complete_until_the_evidence_pack_comes(
+# regulated.test.ts:1603, its skip half: --skip-gate evidence-complete leaves only that gate out
+def test_the_regulated_profile_fails_evidence_complete_without_an_evidence_pack(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = regulated(tmp_path, monkeypatch)
-    assert verify(repo) == ["evidence-complete: the evidence pack comes in M04 PR 5b (D-52)"]
+    pack = f"{CHG}/evidence/evidence.json"
+    assert verify(repo) == [f"evidence-complete: no evidence pack ({pack}): build it for the PR and commit it"]
     assert verify(repo, skip=["evidence-complete"]) == []
 
 

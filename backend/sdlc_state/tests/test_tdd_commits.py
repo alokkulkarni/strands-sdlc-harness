@@ -36,16 +36,18 @@ QA, WQA, JAVA, REACT = "N05-tests-backend", "N06-tests-web", "N07-build-java", "
 
 
 @pytest.fixture
-def extended(frozen: Callable[..., Path]) -> Callable[[], Path]:  # noqa: F811 (the imported fixture)
+def extended(frozen: Callable[..., Path]) -> Callable[..., Path]:  # noqa: F811 (the imported fixture)
     """Upstream's `extendedChange`: java and react, frozen with REQ-ACC-010 (3 criteria) and REQ-ACC-011 (1), then
     extended with service/ and web/ as their modules."""
 
-    def make() -> Path:
-        repo = frozen(stacks="java,react", plugins="sdlc-core,sdlc-backend,sdlc-web,sdlc-quality")
+    def make(profile: str = "lite") -> Path:
+        plugins = "sdlc-core,sdlc-backend,sdlc-web,sdlc-quality"
+        repo = frozen(stacks="java,react", plugins=plugins, profile=profile)
         put(repo, f"{SPEC}/requirements.md", REQUIREMENTS)
         sha = hashlib.sha256(REQUIREMENTS.encode()).hexdigest()
-        record_ = {"files": {f"{SPEC}/requirements.md": sha}, "approvedBy": "@po", "approvedAt": "2026-12-01T00:00:00Z"}
-        put(repo, FREEZE, json.dumps(record_))
+        files = {f"{SPEC}/requirements.md": sha}
+        approved = {"approvedBy": "@po", "approvedAt": "2026-12-01T00:00:00Z", "requestedBy": "@dev"}
+        put(repo, FREEZE, json.dumps({"schemaVersion": 1, "changeId": "CHG-0001", "files": files, **approved}))
         commit_all(repo, "chore: requirements and freeze record (fixture)")
         run(repo, "java=service", "react=web")
         return repo
