@@ -8,16 +8,16 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/conformance.test.ts` 260, 
 
 The fixture stands in for commands not ported yet: the freeze record and the validator's verdict are written as files
 (freeze and gate record are M04 PR 4), `traceability.json` is written as `trace build --out --results` leaves it (trace
-build is PR 5b's) and a test report is attached by writing its copy and index entry as `evidence attach` does (PR 5b).
+build is PR 5c's) and a test report is attached by writing its copy and index entry as `evidence attach` leaves them.
 `register_problems` is what plan complete asks; 1170's, 1590's and 1602's `plan complete` halves are here too.
 
 Not ported, with the reason:
 - 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the `conformance-accepted` halves of 323, 569,
   1098, 1804: `test_conformance_accepted.py` (gate verify); 464 is not carried (ADR-0004) and 569's merge half is the
   `sdlc` command's (PR 8).
-- 809, 843, 869, 888, 901, 918, 934, 949: the evidence pack's conformance section and acceptance (M04 PR 5b);
-  `register_hash` is `test_conformance_accepted.py`'s.
-- 1410, 1421: trace build's per-project results (trace build, PR 5b); their `outcomeAcross` halves are in
+- 809, 843, 869, 888, 901, 918, 949: the evidence pack's conformance section and acceptance, `test_evidence_build.py`;
+  934 (`register_hash`) is `test_conformance_accepted.py`'s.
+- 1410, 1421: trace build's per-project results (trace build, PR 5c); their `outcomeAcross` halves are in
   `test_trace.py`.
 - 1619: plan extend and three-level branching (not ported; PR 7 for three-level).
 - 1672's `--help` half: the command's help text (no command here).

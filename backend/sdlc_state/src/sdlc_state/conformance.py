@@ -11,10 +11,11 @@ their own terminal) builds a register outside the tests.
 
 `conformance_accepted` (upstream's `conformanceAccepted`, with `currentApprovals`, `regulatedPair` and `registerHash`)
 is gate verify's `conformance-accepted` gate (M04 PR 5a); its change PR is the open pull request whose head is the
-change's branch, on the `GitHub` interface (D-50), or the one `pr` names. Not ported here: `conformanceAcceptance`'s
-`acceptedBy` (the evidence pack's acceptance, M04 PR 5b), upstream's `underRelease` (releases, M13) and the lite PR
-author's Comment approval (ADR-0004). Upstream's "run harness conformance build", "run harness trace build" and
-"harness evidence attach" hints are dropped (none is one of D-51's `sdlc` commands); the rest of each message stays.
+change's branch, on the `GitHub` interface (D-50), or the one `pr` names. `conformance_acceptance` also gives the
+evidence pack's `acceptedBy`: who accepted the register, by role, on the commit they reviewed. Not ported here:
+upstream's `underRelease` (releases, M13) and the lite PR author's Comment approval (ADR-0004). Upstream's "run harness
+conformance build", "run harness trace build" and "harness evidence attach" hints are dropped (none is one of D-51's
+`sdlc` commands); the rest of each message stays.
 """
 
 from __future__ import annotations
