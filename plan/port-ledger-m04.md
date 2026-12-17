@@ -1097,8 +1097,9 @@ Departures in PR 6a, for the owner to accept (stricter, or deferred):
 
 Owner, 2026-12-17: the run record becomes version 2 with the node run's fields the plan write fills (schemaVersion,
 runId, changeId, node, agent, attempt, status and startedAt required; endedAt, durationMs, profile and executor
-optional); M06 adds the agent runs, models, tokens and cost with their source under its run-record change (D-55,
-D-56). Version 1 had no writer, so version 2 replaces it: `core_oracle.py`'s `_run_record_version_2` applies it to the
+optional); M06 adds the agent runs, models, tokens and cost with their source under its run-record change (REQ-OBS-002;
+spec PR #22, not merged), and SDD §8's other start fields (definitions commit, model alias, Strands version, policy
+bundle hash) with its worker. Version 1 had no writer, so version 2 replaces it: `core_oracle.py`'s `_run_record_version_2` applies it to the
 carried schema, and the carried `run.json` example is superseded. `21adf8c` has no run-record writer or reader, so
 there is no upstream case to port: the writer is built from carried SH-10 §9.2 and SH-02 §2 (D-52).
 
@@ -1110,7 +1111,12 @@ review leaves the run going and the last one ends it as failed; a run ID that is
 claim, and an expired claim's at the next claim; a run that has ended, or runs another node, never claims again; a
 linked `runs/` is never written through; a record that is invalid, another run's, or holds a start time Python cannot
 read is written again from the claim; a claim without a start time ends without a record; a refused plan write leaves
-the record as it was; a clock behind the claim gives a zero duration.
+the record as it was; a clock behind the claim gives a zero duration; a record that would be invalid is never written,
+nor is one for a refused claim. After review: a running node without a claim (a failed review of a node completed
+without one) is claimed with no run to end; a commit that fails after staging leaves nothing staged; a valid record of
+another run or node is never carried on or overwritten; a refused complete, blocking review or takeover leaves the
+record as it was; a race's loser leaves no record; a folder where the record goes is refused; a lease Python cannot
+read ends its run at the takeover.
 
 Departures in PR 6b, for the owner to accept (stricter, or new):
 
@@ -1120,7 +1126,17 @@ Departures in PR 6b, for the owner to accept (stricter, or new):
 - A run ID is one path segment (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`), checked at claim, where upstream takes any string;
   an empty `run_id` is refused, where the claim used to generate one. A hand-edited expired claim whose run ID is not
   one refuses the next claim, naming plan.json.
-- A run ID whose record has ended, or that runs another node, refuses the claim: a record is never overwritten.
+- A run ID whose record has ended, or that runs another node, refuses the claim; a valid record that is not this
+  run's running record on this node refuses complete, release and the takeover too: a valid record is never
+  overwritten. An invalid one (or one whose start time Python cannot read) is written again from the claim; a folder,
+  or a file over 64 KiB, where the record goes refuses the write.
+- Complete, release and a blocking review refuse a claim whose run ID is not one path segment, as the next claim does.
+- A record written again from the claim after failed reviews takes the attempt under review (the node's attempts plus
+  one), as its claim-time attempt is lost with it.
+- Run IDs differing only in case share one file on a case-insensitive file system (macOS): the second claim is refused
+  as that file's run.
+- A plan write whose commit fails after staging unstages every path it took, not only plan.json (the verdict moves of
+  plan complete were left staged before).
 - An expired run ends at its lease's end (`leaseUntil`), or the takeover's time when the lease cannot be read.
 - A claim taken before run records (no `claimedAt`) ends without a record, rather than one with an invented start.
 - `complete` and `release` take `now`, as `claim` and `heartbeat` do.

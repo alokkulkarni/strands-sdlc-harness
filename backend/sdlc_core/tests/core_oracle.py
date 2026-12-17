@@ -130,7 +130,7 @@ RUN_STATUSES = ["running", "succeeded", "released", "expired", "failed", "aborte
 def _run_record_version_2(schema: Any) -> None:
     """D-52, owner (2026-12-17): the run record becomes version 2, a node run's fields that the plan write fills
     (carried SH-10 §9.2, SH-02 §2): written at claim, complete, release and a claim after an expired lease. The run
-    ID is one path segment (the record's file name). M06 adds its agent runs, models, tokens and cost (D-55, D-56)."""
+    ID is one path segment (the record's file name). M06 adds its agent runs, models, tokens and cost (spec PR #22)."""
     if schema.get("$id", "").endswith("/run-record.schema.json"):
         schema["required"] = ["schemaVersion", "runId", "changeId", "node", "agent", "attempt", "status", "startedAt"]
         schema["properties"] = {

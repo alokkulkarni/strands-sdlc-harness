@@ -3,8 +3,8 @@ run-record version 2, committed with the plan write that starts or ends the run.
 
 Built from the carried design, as sdlc-harness `21adf8c` has no run-record writer: a claim starts the run (SDD §8's
 start fields); complete, release and the next claim after an expired lease end it (carried SH-10 §9.2, SH-02 §2), as
-does a failed review that blocks the node (owner, 2026-12-17). M06 adds the agent runs, models, tokens and cost (D-55,
-D-56).
+does a failed review that blocks the node (owner, 2026-12-17). M06 adds the agent runs, models, tokens and cost
+(REQ-OBS-002; spec PR #22).
 """
 
 from __future__ import annotations

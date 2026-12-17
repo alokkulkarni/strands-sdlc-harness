@@ -2,7 +2,7 @@
 
 The node run's fields the plan write fills (carried SH-10 §9.2, SH-02 §2), written at claim, complete, release and a
 claim after an expired lease. The run ID is the file's name: one path segment. M06 adds the agent runs, models, tokens
-and cost (D-55, D-56).
+and cost (REQ-OBS-002; the run-record change of spec PR #22).
 """
 
 from typing import Annotated, Literal
