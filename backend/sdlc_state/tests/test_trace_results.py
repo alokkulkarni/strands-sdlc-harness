@@ -1406,7 +1406,7 @@ def test_results_records_each_tests_result_from_a_junit_report(change: Callable[
 # trace.test.ts:162 (the unreadable report half: upstream asserts exit code 2 alone)
 def test_refuses_an_unreadable_report(change: Callable[..., Path]) -> None:
     repo = statements(change)
-    with pytest.raises(UsageError):
+    with pytest.raises(UsageError, match=r"test report missing\.xml not found"):
         trace_build(repo, None, results=["missing.xml"])
 
 
@@ -1475,3 +1475,65 @@ def test_reads_attributes_containing_a_greater_than_sign_and_numeric_entities(ch
     )
     t, _ = traced(repo, "r.xml")
     assert list(crit(t, "REQ-STM-001", "REQ-STM-001/AC-1")["results"].values()) == ["fail"]
+
+
+# Beyond the upstream cases: the critic's findings on PR 5c, and the refusals the port ledger lists as departures.
+
+
+# critic F-2: a reference too long to be a code point is decoded as upstream decodes it, never a traceback
+def test_a_long_decimal_reference_decodes_as_upstream_does() -> None:
+    from sdlc_state.trace_results import decode
+
+    assert decode("&#" + "0" * 5000 + "65;") == "A"
+    assert decode("&#" + "9" * 5000 + ";") == "&#" + "9" * 5000 + ";"
+
+
+# critic F-3: JavaScript's case-insensitive match never folds a non-ASCII letter into an ASCII one
+def test_ids_in_any_spelling_never_fold_a_non_ascii_letter() -> None:
+    from sdlc_state.trace_results import spec_ids
+
+    long_s = chr(0x17F)  # LATIN SMALL LETTER LONG S, whose upper case is S
+    assert spec_ids(f"REQ_{long_s}tm_001") == f"REQ_{long_s}tm_001"
+    assert spec_ids("REQ_stm_001") == " REQ-STM-001 "
+
+
+# critic F-4: JavaScript's `\s` is Unicode, so a line led by a byte order mark is still an annotation line
+def test_an_annotation_led_by_a_byte_order_mark_encloses_the_hunk() -> None:
+    from sdlc_state.trace_build import _enclosing_annotations
+
+    lines = ['﻿@Traces("REQ-STM-001")', "class S {", "  int x;", "}"]
+    assert _enclosing_annotations(lines, 3, 3) == ['﻿@Traces("REQ-STM-001")']
+
+
+# critic nit: upstream's `^([a-z]+):(.+)$` names a runner only when the rest is one line; else the whole is the path
+def test_a_runner_prefix_names_a_runner_only_before_a_one_line_path(change: Callable[..., Path]) -> None:
+    repo = statements(change)
+    put(repo, "vitest:a\nb.xml", suite())
+    assert trace_build(repo, None, results=["vitest:a\nb.xml"])["counts"]["results"]["reports"] == 1
+
+
+# departure: a report is read up to 16 MiB (upstream reads any size)
+def test_refuses_a_report_larger_than_16_mib(change: Callable[..., Path]) -> None:
+    repo = statements(change)
+    (repo / "big.xml").write_bytes(b" " * (16 * 1024 * 1024 + 1))
+    with pytest.raises(UsageError, match="larger than 16 MiB"):
+        trace_build(repo, None, results=["big.xml"])
+
+
+# departure: a report that is neither a file nor a directory (a FIFO) is refused, never opened
+def test_refuses_a_report_that_is_not_a_file_or_a_directory(change: Callable[..., Path]) -> None:
+    import os
+
+    repo = statements(change)
+    os.mkfifo(repo / "pipe.xml")
+    with pytest.raises(UsageError, match="is not a file or a directory"):
+        trace_build(repo, None, results=["pipe.xml"])
+
+
+# departure: a report directory holding a broken link is refused, naming it
+def test_refuses_a_report_directory_holding_a_broken_link(change: Callable[..., Path]) -> None:
+    repo = statements(change)
+    (repo / "reports").mkdir()
+    (repo / "reports" / "gone.xml").symlink_to(repo / "nowhere.xml")
+    with pytest.raises(UsageError, match=r"gone\.xml cannot be read \(a broken link\?\)"):
+        trace_build(repo, None, results=["reports"])

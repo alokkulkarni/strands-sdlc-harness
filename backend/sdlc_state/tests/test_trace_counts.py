@@ -227,3 +227,13 @@ def test_count_lines_lists_20_files_with_unmatched_cases_then_counts_the_rest() 
     line = next((x for x in lines if x.startswith("unmatched by file:")), "")
     assert len(line.split("; ")) == 21
     assert re.search(r"; and 5 more files\Z", line)
+
+
+# critic F-1 (upstream's `Set` keeps insertion order): the traced tests without a result, in the order they are traced
+def test_the_traced_tests_without_a_result_keep_the_order_they_are_traced_in(change: Callable[..., Path]) -> None:
+    repo = specced(change, REQS)
+    names = [f"REQ-STM-001 AC-1 case {n}" for n in ("h", "c", "f", "a", "g", "b", "e", "d")]
+    put(repo, "web/a.test.ts", "".join(f"it('{n}', () => {{}});\n" for n in names))
+    commit(repo, "test: eight cases")
+    built = trace_build(repo, None)
+    assert built["counts"]["tests"]["without"] == [f"web/a.test.ts::{n}" for n in names]
