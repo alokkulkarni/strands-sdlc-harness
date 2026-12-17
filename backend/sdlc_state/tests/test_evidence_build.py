@@ -148,7 +148,7 @@ def test_refuses_a_plan_with_a_freeze_node_whose_spec_is_not_frozen_yet(change: 
     assert not (repo / EVIDENCE).exists()
 
 
-def traceability(repo: Path, head: str) -> None:
+def traceability(repo: Path, head: str, criteria: list[dict[str, Any]] | None = None) -> None:
     criterion = {"id": "AC-1", "tests": ["t::a", "t::b"], "code": [], "results": {"t::a": "pass", "t::b": "fail"}}
     put(
         repo,
@@ -159,7 +159,7 @@ def traceability(repo: Path, head: str) -> None:
                 "changeId": "CHG-0001",
                 "base": "a",
                 "head": head,
-                "requirements": [{"id": "REQ-STM-001", "inScope": True, "acceptanceCriteria": [criterion]}],
+                "requirements": [{"id": "REQ-STM-001", "inScope": True, "acceptanceCriteria": criteria or [criterion]}],
                 "unmappedHunks": [],
             }
         ),
@@ -203,6 +203,24 @@ def test_summarises_test_results_from_traceability_and_scans_from_attached_sarif
         ],
         "sbom": "",
     }
+
+
+# Beyond the cases (critic F-1): a test named under several criteria is one test of the suite, as upstream's results Map
+# keyed by test name (evidence.ts:831) counts it
+def test_a_test_under_several_criteria_counts_once_in_the_suite(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    shared = {"t::a": "pass", "t::b": "fail"}
+    traceability(
+        repo,
+        git(repo, "rev-parse", "HEAD"),
+        [
+            {"id": "AC-1", "tests": ["t::a", "t::b"], "code": [], "results": shared},
+            {"id": "AC-2", "tests": ["t::a"], "code": [], "results": {"t::a": "pass"}},
+        ],
+    )
+    built(repo)
+    suite = pack(repo)["tests"]["suites"][0]
+    assert (suite["passed"], suite["failed"]) == (1, 1)
 
 
 # evidence-review.test.ts:250, its build half (the read half is test_evidence.py's)
