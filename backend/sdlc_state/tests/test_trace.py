@@ -1,11 +1,11 @@
 """The requirements a change traces, and a test's outcome across its projects (REQ-GOV-009; carried SDD 02 §13, owner
 decision 133).
 
-Ported from sdlc-harness `21adf8c`, the halves that are `parseRequirements` and `outcomeAcross` (trace build itself is
-not ported; upstream tests both only through it): `trace.test.ts` 87 (REQ-STM-003, a requirement without criteria),
-`trace-rereview.test.ts` 66, 75 and 331 (subheadings, numbered and checkbox criteria, definition lines, none found) and
-`conformance.test.ts` 1410 and 1421 (each project's outcome, with and without `tests.requiredProjects`). The rest are
-coverage top-ups, each marked.
+Ported from sdlc-harness `21adf8c`, the halves that are `parseRequirements` and `outcomeAcross` (upstream tests both
+only through trace build, whose other halves are `test_trace_build.py`'s): `trace.test.ts` 87 (REQ-STM-003, a
+requirement without criteria), `trace-rereview.test.ts` 66, 75 and 331 (subheadings, numbered and checkbox criteria,
+definition lines, none found) and `conformance.test.ts` 1410 and 1421 (each project's outcome, with and without
+`tests.requiredProjects`). The rest are coverage top-ups, each marked.
 """
 
 from __future__ import annotations
