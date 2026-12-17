@@ -108,12 +108,16 @@ _ABSENT = object()
 
 
 def _shown(value: object) -> str:
-    """A value as JavaScript's `String()` shows it in upstream's messages."""
+    """A value as JavaScript's `String()` shows it in upstream's messages, a character that does not print as `\\uXXXX`
+    (the text is a hand-edited file's, and the command prints it)."""
     if value is _ABSENT:
         return "undefined"
-    if isinstance(value, str):
-        return value
-    return _dumps(value)
+    return _printable(value if isinstance(value, str) else _dumps(value))
+
+
+def _printable(text: str) -> str:
+    """`text` with each character that does not print as `\\uXXXX`: repository content never drives a terminal."""
+    return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in text)
 
 
 def _check_chain(text: str, where: str) -> _Chain:
@@ -163,7 +167,8 @@ def _files_in(top: Path, failures: list[str]) -> list[str]:
 
     def unreadable(err: OSError) -> None:
         folder = Path(err.filename or top).relative_to(top).as_posix()
-        failures.append(f"{AUDIT}{'' if folder == '.' else '/' + folder}: cannot be read ({err.strerror})")
+        where = _printable(f"{AUDIT}{'' if folder == '.' else '/' + folder}")
+        failures.append(f"{where}: cannot be read ({err.strerror})")
 
     for at, _dirs, files in os.walk(top, onerror=unreadable):  # a linked directory is listed, never entered
         for name in files:
@@ -214,10 +219,11 @@ def audit_verify(checkout: Path | str) -> AuditReport:
     names = _files_in(top, report.failures)
     for name in names:
         if name.endswith(".jsonl"):
-            _add(report, _check_chain(_read(top / name), f"{AUDIT}/{name}"))
+            _add(report, _check_chain(_read(top / name), _printable(f"{AUDIT}/{name}")))
         elif name.endswith(f".jsonl{SHIPPED}"):
+            where = _printable(f"{AUDIT}/{name}")
             report.failures.append(
-                f"{AUDIT}/{name}: a shipping watermark is checked against the audit store, which comes in M13 (D-52)"
+                f"{where}: a shipping watermark is checked against the audit store, which comes in M13 (D-52)"
             )
     here = Path(checkout)
     try:
