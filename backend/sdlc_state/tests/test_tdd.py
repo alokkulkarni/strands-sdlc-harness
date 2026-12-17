@@ -3,7 +3,7 @@
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/tdd.test.ts` (all 11 cases, on `acOf`, `reportResults` and
 `reportScan`, here `ac_of`, `report_results` and `report_scan`). `tddCommits` itself is read through the evidence pack:
-its cases (stacks.test.ts, regulated.test.ts) are `test_evidence_build.py`'s.
+its cases are `test_tdd_commits.py`'s (stacks.test.ts) and `test_evidence_complete.py`'s (regulated.test.ts).
 """
 
 from __future__ import annotations

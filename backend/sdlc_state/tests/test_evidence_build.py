@@ -3,9 +3,9 @@ REQ-MDL-003; carried DEV-195, DEV-219, DEV-268, DEV-291).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/evidence.test.ts` 96, 108, 118, 175, 184, 194, 286 (its build
 half) and 355; `evidence-version.test.ts` 95; `evidence-review.test.ts` 233, 242, 250 (its build half) and 269;
-`evidence-replaces.test.ts` 279; `conformance.test.ts` 809, 843, 869, 888, 901, 918 and 949; `post-merge.test.ts` 474
-(its evidence build refusal), at the library level (`evidence_build`, the agents' typed tool in M06, D-51). The change
-PR is read from `FakeGitHub` (D-50).
+`evidence-replaces.test.ts` 279; `evidence-review.test.ts` 170 and 331 (SARIF counting); `conformance.test.ts` 809, 843,
+869, 888, 901, 918 and 949; `post-merge.test.ts` 474 (its evidence build refusal), at the library level
+(`evidence_build`, the agents' typed tool in M06, D-51). The change PR is read from `FakeGitHub` (D-50).
 
 Departures, each listed in the port ledger:
 - the regulated pack ships the audit log first and references its records (auditRefs): the audit store comes in M13,
@@ -433,3 +433,52 @@ def test_a_change_without_a_register_has_no_conformance_section(ready: Callable[
     repo = ready(validator=False)
     built(repo)
     assert "conformance" not in pack(repo)
+
+
+# evidence-review.test.ts:170 (critic M8: scan counting follows SARIF)
+def test_scan_counting_uses_the_rules_level_skips_non_failures_maps_security_severity_one_entry_per_run(
+    change: Callable[..., Path],
+) -> None:
+    repo = frozen(change)
+    gitleaks = {
+        "tool": {"driver": {"name": "gitleaks", "rules": [{"id": "aws", "defaultConfiguration": {"level": "error"}}]}},
+        "results": [{"ruleId": "aws"}, {"ruleId": "aws", "level": "none"}, {"ruleId": "aws", "kind": "pass"}],
+    }
+    semgrep = {
+        "tool": {"driver": {"name": "semgrep", "rules": [{"id": "sqli", "properties": {"security-severity": "9.8"}}]}},
+        "results": [{"ruleId": "sqli", "level": "warning"}],
+    }
+    put(repo, "scan.sarif", json.dumps({"version": "2.1.0", "runs": [gitleaks, semgrep]}))
+    evidence_attach(repo, None, kind="scan-report", path="scan.sarif")
+    built(repo)
+    report = f"{CHG}/evidence/scan-report/scan.sarif"
+    counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    assert pack(repo)["security"]["scans"] == [
+        {"tool": "gitleaks", "kind": "secrets", "blocking": 1, **counts, "high": 1, "report": report},
+        {"tool": "semgrep", "kind": "sast", "blocking": 1, **counts, "critical": 1, "report": report},
+    ]
+    put(repo, "notes.txt", "not sarif\n")
+    with pytest.raises(UsageError, match="not a SARIF report"):
+        evidence_attach(repo, None, kind="scan-report", path="notes.txt")
+
+
+# evidence-review.test.ts:331 (critic M9: only suppressions that are all accepted suppress)
+def test_only_suppressions_that_are_all_accepted_suppress(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+
+    def result(*suppressions: dict[str, str]) -> dict[str, Any]:
+        return {"ruleId": "r", "level": "error", "suppressions": list(suppressions)}
+
+    results = [
+        result({"kind": "inSource", "status": "rejected"}),
+        result({"kind": "external", "status": "underReview"}),
+        result({"kind": "inSource"}),
+        result({"kind": "external", "status": "accepted"}),
+        result({"kind": "inSource"}, {"kind": "external", "status": "rejected"}),
+    ]
+    run = {"tool": {"driver": {"name": "semgrep", "rules": [{"id": "r"}]}}, "results": results}
+    put(repo, "scan.sarif", json.dumps({"version": "2.1.0", "runs": [run]}))
+    evidence_attach(repo, None, kind="scan-report", path="scan.sarif")
+    built(repo)
+    scan = pack(repo)["security"]["scans"][0]
+    assert (scan["high"], scan["blocking"]) == (3, 3)
