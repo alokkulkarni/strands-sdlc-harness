@@ -114,7 +114,7 @@ def test_a_passing_security_verdict_fails_when_an_attached_scan_has_a_finding_th
     put(repo, f"{CHG}/evidence/scan-report/semgrep.sarif", sarif_with("note"))  # note is low
     assert verify(repo, gate="security") == []
     config = repo / ".harness/config.yaml"
-    config.write_text(f"{config.read_text()}security:\n  blockOn: [critical, high, medium, low]\n")
+    config.write_text(config.read_text().replace("    - medium\n", "    - medium\n    - low\n", 1))
     assert verify(repo, gate="security") == [
         "N05-security.security: 1 blocking finding(s) at critical, high, medium, low in the attached scans "
         "(semgrep 1): the regulated profile blocks them"

@@ -1,26 +1,30 @@
 """A change's current traceability and its attachment index, as the conformance register reads them (REQ-GOV-009,
 REQ-ORC-005; carried SDD 02 §13).
 
-Ported from sdlc-harness `21adf8c` `packages/cli/src/evidence.ts`: `currentTraceability` and `replacedAttachments`
-with the index reader they need (`readIndex`, `validEntry`, `placed`, `planNodes`, `unowned`), and `evidence attach`
+Ported from sdlc-harness `21adf8c` `packages/cli/src/evidence.ts`: `currentTraceability` and `replacedAttachments` with
+the index reader they need (`readIndex`, `validEntry`, `placed`, `planNodes`, `unowned`), and `evidence attach`
 (`evidenceAttach`, `replacedEntry`, `toHistory`), the `evidence_attach` library function (the agents' typed tool in M06,
-D-51). Upstream's "run harness trace build --out" hints are dropped: trace build is not one of the `sdlc` commands
-(D-51). Beyond upstream (CLAUDE.md rule 19): attach writes through no folder link, inside the repository or not, and
-opens what it writes without following a link.
+D-51), and the security gate's SARIF reading (`readableSarif`, `sarifScans`, `securityBlockOn`; a profile's floor is its
+`securityBlockOn` in `definitions/profiles`). Upstream's "run harness trace build --out" hints are dropped: trace build
+is not one of the `sdlc` commands (D-51). Beyond upstream (CLAUDE.md rule 19): attach writes through no folder link,
+inside the repository or not, and opens what it writes without following a link.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import stat
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sdlc_core.load import DataError, parse_json
 from sdlc_core.schemas import validate_schema
 
+from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git, git_ok
 from sdlc_state.plan_dag import active_plan
@@ -44,6 +48,12 @@ _HARNESS_WRITTEN = {"solution-architecture": "docs render", "delivery-report": "
 _REPLACED = re.compile(r"\.replaced-[0-9]+(?=\.[^.]*$|$)")
 _ENTRY_KEYS = frozenset({"kind", "path", "description", "replaces"})
 _HEAD = re.compile(r"[0-9a-f]{40}")
+# the severities a scan's findings are counted in, most severe first (carried SDD 10 §1)
+SEVERITIES = ("critical", "high", "medium", "low")
+# a security-severity score written as a decimal number (JavaScript's Number of a string, less hex and Infinity)
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_SECRETS = re.compile(r"gitleaks|trufflehog|secret", re.IGNORECASE)
+_SCA = re.compile(r"trivy|snyk|osv|dependency", re.IGNORECASE)
 
 
 def _dir_of(change_id: str) -> str:
@@ -235,7 +245,7 @@ def _write_json(root: Path, rel: str, value: Any) -> None:
     _write(root / rel, f"{json.dumps(value, indent=2, ensure_ascii=False)}\n".encode())
 
 
-def _is_sarif(path: Path) -> bool:
+def readable_sarif(path: Path) -> bool:
     """A SARIF report that can be read and counted: a version, and runs whose results and rules are lists (a file that
     cannot be read is never "no findings")."""
     try:
@@ -407,7 +417,7 @@ def evidence_attach(
     real = Path(os.path.realpath(given))
     if not real.is_file():
         raise UsageError(f"{path} is not a regular file")
-    if kind == "scan-report" and not _is_sarif(real):
+    if kind == "scan-report" and not readable_sarif(real):
         raise UsageError(
             f"{path} is not a SARIF report; scan reports are attached as SARIF 2.1.0 (an image's Trivy JSON report "
             "comes with the delivery node, M10)"
@@ -469,3 +479,87 @@ def evidence_attach(
     ]
     _write_json(root, f"{_dir_of(a.change_id)}/evidence/attachments.json", [*shared, entry])
     return entry
+
+
+def _at(value: object, *keys: str) -> Any:
+    """`value[k1][k2]…`, or None where a step is not an object (JavaScript's optional chaining)."""
+    for key in keys:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def _first(*values: object) -> Any:
+    """The first value that is not None (JavaScript's `??`)."""
+    return next((v for v in values if v is not None), None)
+
+
+def _objects(value: object) -> list[dict[str, Any]]:
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def _score(raw: object) -> float | None:
+    """A security-severity score: a finite number, or a string that writes one; anything else (a bool, "nan", "inf",
+    "1_0") is no score, so the level counts."""
+    if isinstance(raw, str) and _NUMBER.fullmatch(raw.strip()):
+        raw = float(raw)
+    if isinstance(raw, int | float) and not isinstance(raw, bool) and math.isfinite(raw):
+        return float(raw)
+    return None
+
+
+def sarif_scans(root: Path | str, path: str, block_on: Sequence[str]) -> list[dict[str, Any]]:
+    """Each run of the SARIF report at `path`: its tool, the tool's kind, its findings by severity and how many of them
+    are at `block_on` (carried SDD 10 §1). A result counts unless it is no failure, every suppression of it is
+    accepted, it is gone since the baseline or its level is none; a security-severity score (≥9 critical, ≥7 high, ≥4
+    medium) decides its severity, else its level (error high, note low, else medium). A report that cannot be read
+    has no runs: the security gate refuses it first (`readable_sarif`)."""
+    sarif = _read_json(Path(root), path)
+    out = []
+    for run in _objects(_at(sarif, "runs")):
+        counts = dict.fromkeys(SEVERITIES, 0)
+        declared = _at(run, "tool", "driver", "rules")
+        rules = declared if isinstance(declared, list) else []  # unfiltered, so ruleIndex points at the right rule
+        by_id: dict[str, Any] = {}  # by id once, the first rule winning (linear in results and rules)
+        for x in _objects(rules):
+            if isinstance(x.get("id"), str):
+                by_id.setdefault(x["id"], x)
+        for r in _objects(run.get("results")):
+            suppressions = _objects(r.get("suppressions"))
+            if (
+                ("kind" in r and r["kind"] != "fail")
+                or (suppressions and all(x.get("status", "accepted") == "accepted" for x in suppressions))
+                or r.get("baselineState") == "absent"
+            ):
+                continue
+            rule_id = _first(r.get("ruleId"), _at(r, "rule", "id"))
+            index = _first(r.get("ruleIndex"), _at(r, "rule", "index"))
+            in_range = isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(rules)
+            if rule_id is not None:  # an id is looked up by id alone, as upstream's Map (a non-string finds none)
+                rule = by_id.get(rule_id) if isinstance(rule_id, str) else None
+            else:
+                rule = rules[index] if in_range else None
+            level = _first(r.get("level"), _at(rule, "defaultConfiguration", "level"), "warning")
+            if level == "none":
+                continue
+            raw = _first(_at(r, "properties", "security-severity"), _at(rule, "properties", "security-severity"))
+            score = None if raw == "" else _score(raw)
+            if score is not None:
+                counts["critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low"] += 1
+            else:
+                counts["high" if level == "error" else "low" if level == "note" else "medium"] += 1
+        name = _at(run, "tool", "driver", "name")
+        tool = name if isinstance(name, str) and name else "unknown"
+        kind = "secrets" if _SECRETS.search(tool) else "sca" if _SCA.search(tool) else "sast"
+        blocking = sum(counts.get(s, 0) for s in block_on)
+        out.append({"tool": tool, "kind": kind, "blocking": blocking, **counts, "report": path})
+    return out
+
+
+def security_block_on(catalogue: Catalogue, profile: str | None, configured: Sequence[str] | None = None) -> list[str]:
+    """The severities that block a passing security verdict: the profile's floor (`securityBlockOn`; the regulated
+    profile's for a profile this harness does not know, failing closed), raised by what the repository's
+    `security.blockOn` adds, in severity order (carried DEV-215)."""
+    floors = catalogue.security_block_on
+    floor = floors.get(profile or "", floors.get("regulated", SEVERITIES))
+    named = {*floor, *(configured or ())}
+    return [s for s in SEVERITIES if s in named]

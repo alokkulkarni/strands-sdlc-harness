@@ -11,11 +11,11 @@ A person's approval (`human`) cites a GitHub review or Actions run (`ref`), or i
 (`pr`, `approvals.pr_approval`); in the regulated profile GitHub confirms it (`approvals.approval_problems`), and it is
 bound to its gate node (`gate_binding.binding_problems`, DEV-099). GitHub is reached through `github.GitHub` (D-50).
 
-Refused, not ported, each until its re-check comes (a passing attestation is re-checked before it is written):
-tests-red-first (M04 PR 5b, with its attached report), characterisation-green and equivalence (M11), delivery-valid
-(M10). Three-level plans (their node and phase PRs: `writerHead`, `gateCuts`, `gatePr`, `approvalChange`) are refused
-until PR 7. A Jira approval (`jiraApproval`) is refused until Jira comes (M13). A passing clarified is re-checked
-against the clarifications file.
+A passing tests-red-first is re-checked before it is written (`attestation.attestation_problems`: its red commit and a
+failing attached report). Refused, not ported, each until its re-check comes: characterisation-green and equivalence
+(M11), delivery-valid (M10). Three-level plans (their node and phase PRs: `writerHead`, `gateCuts`, `gatePr`,
+`approvalChange`) are refused until PR 7. A Jira approval (`jiraApproval`) is refused until Jira comes (M13). A passing
+clarified is re-checked against the clarifications file.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from sdlc_core.load import DataError, parse_json
 from sdlc_core.schemas import validate_schema
 
 from sdlc_state.approvals import approval_problems, pr_approval
+from sdlc_state.attestation import DEFERRED_RECHECK, attestation_problems
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.clarifications import clarified_problems
 from sdlc_state.diff_hash import review_diff_hash
@@ -45,13 +46,6 @@ from sdlc_state.verdict_shape import WRITTEN, input_problems, summary_limit, ver
 from sdlc_state.verdicts import APPROVAL_REF_HELP, approval_ref, freeze_hash, is_attestation_gate, verdict_issues
 
 PLACEHOLDER_SQS = "SQS-default-00000000000000000000000000"
-# a passing attestation of these gates is re-checked before it is written; until that check is ported it is refused
-DEFERRED_RECHECK = {
-    "tests-red-first": "M04 PR 5b",
-    "characterisation-green": "M11",
-    "equivalence": "M11",
-    "delivery-valid": "M10",
-}
 _AUTHORS = "authors must be a list of agent sessions ({squadSessionId, changeId, agent, agentRunId}), or left out"
 
 
@@ -387,9 +381,13 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     # carried DEV-099: the approval is bound to this gate node (given while it waited; never another node's)
     if not issues:
         issues += binding_problems(a, node, verdict)
-    # phase 0 is checked when it passes: nothing after it builds on unanswered questions (carried M05g smoke)
+    # phase 0 is checked when it passes: nothing after it builds on unanswered questions (carried M05g smoke); so is
+    # tests-red-first (its red commit and a failing report; security keeps its profile check in gate verify), so a node
+    # never completes on one that does not hold (carried M09c run 5)
     if o.gate == "clarified" and verdict["verdict"] == "pass":
         issues += clarified_problems(a.root, a.change_id, node["id"])
+    if o.gate == "tests-red-first" and verdict["verdict"] == "pass" and is_attestation_gate(node, o.gate, catalogue):
+        issues += attestation_problems(a, verdict, catalogue=catalogue)
     deferred = DEFERRED_RECHECK.get(o.gate)
     if (
         deferred
