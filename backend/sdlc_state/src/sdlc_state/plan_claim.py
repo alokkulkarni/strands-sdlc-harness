@@ -5,7 +5,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`claim`, `cla
 claim (SDD §6.1). Not carried here (owner, 2026-12-15): the lease on harness-state and the squad's role slots (squads,
 M13), overlap footprints and the budget refusal (M13), Host mode for the delivery node (M10), a node of another
 repository (M16), and the cut of a writer node's branches and worktree (PR 7). The worker calls these from M07; the
-run records of release and of a claim after an expired lease come in PR 6 (D-52).
+run records of claim, release and of a claim after an expired lease come in PR 6b (D-52).
 """
 
 from __future__ import annotations

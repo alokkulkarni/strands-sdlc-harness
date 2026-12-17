@@ -6,9 +6,9 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/regulated.test.ts` 505, 54
 (`--gate evidence-complete`). Regulated evidence build ships the audit log first (M13), so the pack here is built in the
 lite profile and given its regulated fields, as upstream's builds it.
 
-Departures (D-52): each auditRef is proven against the local audit log, which comes in M04 PR 6, and the audit store,
-which comes in M13, so a pack whose refs are well formed fails naming them (upstream's "auditRef unknown" case, a ref
-the local log does not hold, waits with them). The hints name no command (D-51).
+Departures (D-52): each auditRef is proven to be the change's last shipped record, against the shipped audit log and
+the audit store, which come in M13, so a pack whose refs are well formed fails naming M13 (upstream's "auditRef
+unknown" case, a ref the local log does not hold, waits with them). The hints name no command (D-51).
 """
 
 from __future__ import annotations
@@ -31,7 +31,9 @@ from test_tdd_commits import extended as extended
 
 REF = "https://github.com/o/repo/pull/7#pullrequestreview-101"
 AUDIT_REF = f"sqs/run-java-1.jsonl#3:{'a' * 64}"
-AUDIT_LATER = "auditRefs: each ref is proven against the audit log (M04 PR 6) and the audit store (M13) (D-52)"
+AUDIT_LATER = (
+    "auditRefs: each ref is proven against the shipped audit log and the audit store, which come in M13 (D-52)"
+)
 
 
 def profile(repo: Path, name: str) -> None:
@@ -109,7 +111,7 @@ def test_fails_evidence_complete_for_each_missing_or_inconsistent_section_naming
     assert failures(repo) == [f"evidence-complete: no evidence pack ({EVIDENCE}): build it for the PR and commit it"]
 
 
-# regulated.test.ts:879, its tddCommits half (the audit record's hash waits for M04 PR 6)
+# regulated.test.ts:879, its tddCommits half (the audit record's hash waits for the shipped log, M13)
 def test_recomputes_tdd_commits_from_the_attached_reports(built_change: Path) -> None:
     repo = built_change
     e = json.loads(read(repo, EVIDENCE))

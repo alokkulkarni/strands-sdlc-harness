@@ -9,9 +9,10 @@ pack has no number; `pr` adds it.
 
 Not here, each where it comes (D-52): the regulated pack ships the audit log first and references its shipped records
 (`auditRefs`), so a regulated build refuses until the audit store comes (M13); the MCP servers the change used are read
-from its audit log (M04 PR 6), so until then the pack lists none and says so. `versions.harness` is the installed
-sdlc-state's version (upstream's `cliVersion()` is its CLI's build stamp). evidence-complete proves each auditRef
-against the audit log (M04 PR 6) and the audit store (M13), so a regulated pack with refs fails naming them.
+from its audit log's tool-call records, which the policy plugin writes from M06, so until then the pack lists none and
+says so. `versions.harness` is the installed sdlc-state's version (upstream's `cliVersion()` is its CLI's build stamp).
+evidence-complete proves each auditRef against the shipped audit log and the audit store (M13), so a regulated pack
+with refs fails naming them.
 """
 
 from __future__ import annotations
@@ -139,7 +140,10 @@ def evidence_build(
     warnings: list[str] = []
     tdd = tdd_commits(a, attachments, warnings, notes)  # carried REQ-AGT-007: red and green results per criterion
     conformance = _conformance(root, a, folder, catalogue, github, pr, warnings)
-    warnings.append("mcp: the MCP servers a change used are read from its audit log, which comes in M04 PR 6 (D-52)")
+    warnings.append(
+        "mcp: the MCP servers a change used are read from its audit log's tool calls, which the policy plugin records "
+        "from M06 (D-52)"
+    )
     github_config = config.get("github") or {}
     marketplace = config.get("marketplace") or {}
     channel = marketplace.get("pin") or f"channel:{marketplace.get('channel') or 'stable'}"
@@ -297,9 +301,9 @@ _COMMIT = re.compile(r"[0-9a-f]{7,40}")
 def evidence_complete(root: Path | str, a: ActivePlan, pr: int | None = None) -> list[str]:
     """`evidence-complete`: the change's committed `evidence.json` is a valid pack for this change, profile and
     enforcement, attached to its PR (a number, the one verified when `pr` is given), with the regulated sections:
-    `auditRefs` (well formed; each proven against the audit log from M04 PR 6 and the audit store from M13,
-    D-52), `tddCommits` (recomputed from the attached reports, each red commit with a failing test, each green
-    one passing, both in this branch) and at least one approval, each a recorded human verdict; every verdict it
+    `auditRefs` (well formed; each proven against the shipped audit log and the audit store from M13, D-52),
+    `tddCommits` (recomputed from the attached reports, each red commit with a failing test, each green one passing,
+    both in this branch) and at least one approval, each a recorded human verdict; every verdict it
     lists exists. One line per problem."""
     root = Path(root)
     folder = f"{CHANGES}/{a.change_id}"
@@ -337,7 +341,9 @@ def evidence_complete(root: Path | str, a: ActivePlan, pr: int | None = None) ->
             m = _AUDIT_REF.fullmatch(r) if isinstance(r, str) else None
             if not m or ".." in m[1].split("/"):
                 out.append(f"auditRefs: {r} is not <chain>.jsonl#<seq>:<hash>")
-        out.append("auditRefs: each ref is proven against the audit log (M04 PR 6) and the audit store (M13) (D-52)")
+        out.append(
+            "auditRefs: each ref is proven against the shipped audit log and the audit store, which come in M13 (D-52)"
+        )
 
     tdd = e.get("tddCommits")
     if not isinstance(tdd, list) or not tdd:

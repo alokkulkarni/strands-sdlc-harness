@@ -1,0 +1,3 @@
+{"seq":1,"at":"2026-12-17T16:57:59.849Z","event":"PostToolUse","platform":"claude","tool":"Bash","squadSessionId":"SQS-default-01MA2F0W971G2V0943DSQFG9JK","changeId":"none","inputHash":"b2c8e8e314185338f3bebb7f386ddfaa0922b4280fdde5a2e3d515925213aa95","prevHash":"","hash":"2d6b6692746d60df2a83c8fdeb50eb372f81465c83f3dedede3f840cbd8593e3"}
+{"seq":2,
+{"seq":1,"at":"2026-12-17T16:57:59.969Z","event":"PostToolUse","platform":"claude","tool":"Bash","squadSessionId":"SQS-default-01MA2F0W971G2V0943DSQFG9JK","changeId":"none","inputHash":"b2c8e8e314185338f3bebb7f386ddfaa0922b4280fdde5a2e3d515925213aa95","prevHash":"378da5eaee3971808d31a5f07eb14bb20711e2ea3612c2e01b80c68da20ab905","hash":"3e3c90bce6899db09ac81842565793d2737716a1a14c32900cbf73c252f04d61"}
