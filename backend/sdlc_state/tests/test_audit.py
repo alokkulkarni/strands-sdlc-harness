@@ -323,8 +323,10 @@ def test_a_folder_it_cannot_read_fails_verify(tmp_path: Path) -> None:
 
 def test_the_cli_appender_never_writes_through_a_symbolic_link(tmp_path: Path) -> None:
     for linked in (".harness/audit", ".harness/audit/cli", ".harness/audit/cli/plan-budget.jsonl"):
-        repo = scratch_repo(tmp_path / linked.replace("/", "_"))
-        outside = tmp_path / linked.replace("/", "_") / "outside"
+        base = tmp_path / linked.replace("/", "_")
+        base.mkdir()
+        repo = scratch_repo(base)
+        outside = base / "outside"
         outside.mkdir()
         target = outside if not linked.endswith(".jsonl") else outside / "chain.jsonl"
         (repo / linked).parent.mkdir(parents=True, exist_ok=True)
