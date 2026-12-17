@@ -2,9 +2,9 @@
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/plan-dag.test.ts`, `plan-dag-edges.test.ts`,
 `plan-dag-review.test.ts`, `lease-expired.test.ts`, `lease-length.test.ts`, `slots.test.ts` and `run.test.ts`: their
-plan halves. The lease is the plan's claim alone; the lease on harness-state and the squad's role slots come with
-squads in M13 (owner, 2026-12-15). Claim, heartbeat and release are library functions, the worker's from M07 (D-51
-lists no `sdlc` command for them). `plan/port-ledger-m04.md` maps every case.
+plan halves; and `trace-rereview.test.ts` 419. The lease is the plan's claim alone; the lease on harness-state and the
+squad's role slots come with squads in M13 (owner, 2026-12-15). Claim, heartbeat and release are library functions, the
+worker's from M07 (D-51 lists no `sdlc` command for them). `plan/port-ledger-m04.md` maps every case.
 """
 
 from __future__ import annotations
@@ -470,6 +470,16 @@ def test_the_plan_write_refuses_a_branch_that_has_diverged_from_origin(
     edit(repo, expire("N01-clarify"))
     with pytest.raises(RefusedError, match=f"{BRANCH} has diverged from origin; reconcile it first"):
         take(repo, "N01-clarify", run_id="r2")
+
+
+# trace-rereview.test.ts:419 (a RefusedError, as every plan write refusal here since PR 3; upstream exits 2)
+def test_a_hand_edited_plan_whose_node_has_no_gates_is_refused_at_the_next_plan_write_naming_the_rule(
+    change: Callable[..., Path],
+) -> None:
+    repo = change()
+    edit(repo, lambda p: p["nodes"][1].update(gates=[]))
+    with pytest.raises(RefusedError, match=r"refusing to write an invalid plan: .*misses"):
+        take(repo, "N01-clarify", run_id="r1")
 
 
 def test_the_plan_write_refuses_a_hand_edited_plan_that_breaks_a_rule(change: Callable[..., Path]) -> None:

@@ -1,8 +1,8 @@
 """The requirements a change traces and a test's outcome across its projects (REQ-GOV-009; carried SDD 02 §13).
 
-Ported from sdlc-harness `21adf8c` `packages/cli/src/trace.ts`: `parseRequirements` and `outcomeAcross`, which the
-conformance register reads. `trace build` itself (the test and code mapping, the JUnit results) is not ported here: the
-register reads the `traceability.json` it wrote. JavaScript's `\\d` and `\\b` are ASCII, so the patterns spell them out.
+Ported from sdlc-harness `21adf8c` `packages/cli/src/trace.ts`: `parseRequirements`, `outcomeAcross` and
+`criteriaIn`, which the conformance register and trace build read (trace build is `trace_build.py`, its results
+`trace_results.py`). JavaScript's `\\d`, `\\w` and `\\b` are ASCII, so the patterns spell them out.
 """
 
 from __future__ import annotations
@@ -18,6 +18,43 @@ _AC_LINE = re.compile(r"(?:(?:[-*+]|[0-9]+[.)])\s+)?(?:\[[ xX]\]\s+)?\**AC-([0-9
 _HEADING = re.compile(r"(#{1,6})\s+([^\n\r\u2028\u2029]*)")
 _CELL = re.compile(r"\|\s*\**([^|*]+?)\**\s*\|")
 _DEFINITION = re.compile(r"\**(REQ-[A-Z0-9]+-[0-9]{3,}|NFR-[0-9]{3,})\**\s*:")
+
+_W = "A-Za-z0-9_"
+TOKEN = re.compile(f"(REQ-[A-Z0-9]+-[0-9]{{3,}}|NFR-[0-9]{{3,}})(?![0-9])|(?<![{_W}])AC-([0-9]+)(?![{_W}])")
+
+
+def criteria_in(text: str, reqs: list[dict[str, Any]], whole_requirement: bool = False) -> list[dict[str, Any]]:
+    """The criteria a piece of text names: each `AC-<n>` pairs with the requirement ID before it; unknown IDs name
+    nothing. A requirement named alone stands for its single criterion when it has no AC lines; for code
+    (`whole_requirement`) it stands for all of its criteria (code implements a requirement), but a test must name the
+    criterion it proves."""
+    out: list[dict[str, Any]] = []
+
+    def add(c: dict[str, Any]) -> None:
+        if not any(x is c for x in out):
+            out.append(c)
+
+    def alone(r: dict[str, Any] | None) -> None:
+        if r and whole_requirement:
+            for c in r["acceptanceCriteria"]:
+                add(c)
+        elif r and len(r["acceptanceCriteria"]) == 1 and r["acceptanceCriteria"][0]["id"] == r["id"]:
+            add(r["acceptanceCriteria"][0])
+
+    req: dict[str, Any] | None = None
+    pending: dict[str, Any] | None = None
+    for m in TOKEN.finditer(text):
+        if m[1]:
+            alone(pending)
+            req = next((r for r in reqs if r["id"] == m[1]), None)
+            pending = req
+        elif m[2] and req:
+            pending = None
+            c = next((x for x in req["acceptanceCriteria"] if x["id"] == f"{req['id']}/AC-{m[2]}"), None)
+            if c:
+                add(c)
+    alone(pending)
+    return out
 
 
 def parse_requirements(text: str) -> list[dict[str, Any]]:

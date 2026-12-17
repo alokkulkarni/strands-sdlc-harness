@@ -2,13 +2,15 @@
 SDD 02 §13, DEV-211, owner decisions 133, 134, 138).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/conformance.test.ts` 260, 284, 323, 334, 569, 691, 708, 731, 980,
-1019, 1064, 1098, 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1672, 1696, 1714, 1804, 1835, 1869 and
-`conformance-cases.test.ts` 17, 28, at the library level: `conformance_build` has no command here, so a case's
-`harness conformance build` is a call, and its hook simulation (`hookSim`) is `call_of`, the hooks' record of the call.
+1019, 1064, 1098, 1170, 1250, 1268, 1291, 1327, 1410, 1421, 1429, 1485, 1530, 1590, 1672, 1696, 1714, 1804, 1835,
+1869 and `conformance-cases.test.ts` 17, 28, at the library level: `conformance_build` has no command here, so a
+case's `harness conformance build` is a call, and its hook simulation (`hookSim`) is `call_of`, the hooks' record of
+the call.
 
 The fixture stands in for commands not ported yet: the freeze record and the validator's verdict are written as files
-(freeze and gate record are M04 PR 4), `traceability.json` is written as `trace build --out --results` leaves it (trace
-build is PR 5c's) and a test report is attached by writing its copy and index entry as `evidence attach` leaves them.
+(freeze and gate record are M04 PR 4), `traceability.json` is written as `trace build --out --results` leaves it (1410
+and 1421 run trace build itself) and a test report is attached by writing its copy and index entry as `evidence
+attach` leaves them.
 `register_problems` is what plan complete asks; 1170's, 1590's and 1602's `plan complete` halves are here too.
 
 Not ported, with the reason:
@@ -17,8 +19,6 @@ Not ported, with the reason:
   `sdlc` command's (PR 8).
 - 809, 843, 869, 888, 901, 918, 949: the evidence pack's conformance section and acceptance, `test_evidence_build.py`;
   934 (`register_hash`) is `test_conformance_accepted.py`'s.
-- 1410, 1421: trace build's per-project results (trace build, PR 5c); their `outcomeAcross` halves are in
-  `test_trace.py`.
 - 1619: plan extend and three-level branching (not ported; PR 7 for three-level).
 - 1672's `--help` half: the command's help text (no command here).
 """
@@ -55,6 +55,7 @@ from sdlc_state.gate_verify import gate_verify
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import active_plan
+from sdlc_state.trace_build import trace_build
 from test_diagram_export import NOT_REGULAR, promptly
 from test_plan_claim import CATALOGUE, plan
 
@@ -868,6 +869,68 @@ def with_e2e(repo: Path, *, results: dict[str, str] | None = None) -> None:
         tests={"REQ-STM-002/AC-1": [T3, E2E]},
         projects={"REQ-STM-002/AC-1": E2E_PROJECTS},
     )
+
+
+def built_with_e2e(repo: Path, tmp_path: Path, required: list[str] | None = None) -> dict[str, Any]:
+    """Upstream's `withE2e`: trace build run on the e2e test with the unit report and a Playwright report (chromium and
+    webkit pass, firefox fails), `tests.requiredProjects` set when given."""
+    if required:
+        config = repo / ".harness/config.yaml"
+        config.write_text(f"{config.read_text()}tests:\n  requiredProjects: [{', '.join(required)}]\n")
+    put(repo, "web/playwright.config.ts", "export default { testDir: './e2e' };\n")
+    put(
+        repo,
+        "web/e2e/list.spec.ts",
+        "test.describe('export', () => {\n  test('REQ-STM-002 AC-1 exports csv', async () => {});\n});\n",
+    )
+    commit(repo, "test: e2e")
+    unit = tmp_path / f"junit-{repo.name}.xml"
+    unit.write_text(
+        "<testsuites>"
+        + "".join(f'<testcase classname="web/a.test.ts" name="{t.split("::")[1]}"/>' for t in (T1, T2, T3))
+        + "</testsuites>\n"
+    )
+
+    def one(project: str, failed: bool) -> str:
+        error = '<error message="browserType.launch: Failed to launch the browser process."/>' if failed else ""
+        return (
+            f'<testsuite name="list.spec.ts" hostname="{project}"><testcase classname="list.spec.ts" '
+            f'name="export \u203a REQ-STM-002 AC-1 exports csv">{error}</testcase></testsuite>'
+        )
+
+    e2e = tmp_path / f"e2e-{repo.name}.xml"
+    runs = one("chromium", False) + one("webkit", False) + one("firefox", True)
+    e2e.write_text(f'<testsuites id="" name="" tests="3">{runs}</testsuites>\n')
+    trace_build(repo, None, out=True, results=[str(unit), str(e2e)])
+    commit(repo, "chore: traceability")
+    built: dict[str, Any] = json.loads(read(repo, f"{CHG}/traceability.json"))
+    return built
+
+
+def criterion_of(t: dict[str, Any], req: str, c: str) -> dict[str, Any]:
+    r = next(r for r in t["requirements"] if r["id"] == req)
+    return next(a for a in r["acceptanceCriteria"] if a["id"] == c)
+
+
+# conformance.test.ts 1410
+def test_keeps_each_projects_outcome_with_no_required_projects_every_project_counts(
+    ready: Callable[..., Path], tmp_path: Path
+) -> None:
+    t = built_with_e2e(ready(), tmp_path)
+    assert t["schemaVersion"] == 2
+    assert validate_schema("traceability", t).issues == []
+    c = criterion_of(t, "REQ-STM-002", "REQ-STM-002/AC-1")
+    assert c["projects"] == {E2E: {"chromium": "pass", "webkit": "pass", "firefox": "fail"}}
+    assert c["results"][E2E] == "fail"
+    assert c["results"][T3] == "pass"  # a runner without projects keeps a plain outcome
+
+
+# conformance.test.ts 1421
+def test_required_projects_chromium_webkit_pass_with_firefox_fail(ready: Callable[..., Path], tmp_path: Path) -> None:
+    two = built_with_e2e(ready(), tmp_path, ["chromium", "webkit"])
+    assert criterion_of(two, "REQ-STM-002", "REQ-STM-002/AC-1")["results"][E2E] == "pass"
+    three = built_with_e2e(ready(), tmp_path, ["chromium", "webkit", "firefox"])
+    assert criterion_of(three, "REQ-STM-002", "REQ-STM-002/AC-1")["results"][E2E] == "fail"
 
 
 # conformance.test.ts 1429

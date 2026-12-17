@@ -123,7 +123,8 @@ def test_complete_passes_with_passing_verdicts_drops_the_claim_and_unlocks_the_n
     n = node(repo, "N01-clarify")
     assert n["status"] == "complete"
     assert "claim" not in n
-    assert n["executor"] == "claude-code"  # the executor it ran on stays, for the evidence
+    # trace-rereview.test.ts:263 (its plan complete half): the executor it ran on stays, for the evidence
+    assert n["executor"] == "claude-code"
     assert git(repo, "status", "--porcelain") == ""
     assert git(repo, "log", "-1", "--format=%s") == "chore(harness): complete N01-clarify"
     assert plan_next(repo).nodes == ["N02-requirements"]
