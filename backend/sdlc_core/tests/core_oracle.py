@@ -65,8 +65,9 @@ FIXTURES: dict[str, str] = {
 # Not ported: plugin-definition (plugins are not carried, SDD §16).
 NOT_PORTED = {"plugin-definition"}
 
-# Documents written here for schemas that changed (D-45): the register at version 2.
-NEW_EXAMPLES: dict[str, str] = {"governance/models.yaml": "model-register"}
+# Documents written here for schemas that changed: the register at version 2 (D-45), the run record at version 2
+# (D-52).
+NEW_EXAMPLES: dict[str, str] = {"governance/models.yaml": "model-register", "runs/run.json": "run-record"}
 
 
 def _add_smart_profile(node: Any) -> None:
@@ -122,7 +123,38 @@ def _add_abandonment(schema: Any) -> None:
         }
 
 
-DEVIATIONS: list[Callable[[Any], None]] = [_add_smart_profile, _register_version_2, _add_abandonment]
+EXECUTORS = ["claude-code", "claude-code-headless", "copilot-ide", "copilot-cli", "copilot-cloud", "macos-host"]
+RUN_STATUSES = ["running", "succeeded", "released", "expired", "failed", "aborted", "paused-budget"]
+
+
+def _run_record_version_2(schema: Any) -> None:
+    """D-52, owner (2026-12-17): the run record becomes version 2, a node run's fields that the plan write fills
+    (carried SH-10 §9.2, SH-02 §2): written at claim, complete, release and a claim after an expired lease. The run
+    ID is one path segment (the record's file name). M06 adds its agent runs, models, tokens and cost (D-55, D-56)."""
+    if schema.get("$id", "").endswith("/run-record.schema.json"):
+        schema["required"] = ["schemaVersion", "runId", "changeId", "node", "agent", "attempt", "status", "startedAt"]
+        schema["properties"] = {
+            "schemaVersion": {"const": 2},
+            "runId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+            "changeId": {"type": "string", "pattern": "^CHG-[0-9]{4,}$"},
+            "node": {"type": "string"},
+            "agent": {"type": "string"},
+            "attempt": {"type": "integer", "minimum": 1},
+            "status": {"enum": RUN_STATUSES},
+            "startedAt": {"type": "string", "format": "date-time"},
+            "endedAt": {"type": "string", "format": "date-time"},
+            "durationMs": {"type": "integer", "minimum": 0},
+            "profile": {"enum": ["lite", "regulated", "smart"]},
+            "executor": {"enum": EXECUTORS},
+        }
+
+
+DEVIATIONS: list[Callable[[Any], None]] = [
+    _add_smart_profile,
+    _register_version_2,
+    _add_abandonment,
+    _run_record_version_2,
+]
 
 
 def reference_schemas() -> dict[str, dict[str, Any]]:
