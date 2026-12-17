@@ -6,25 +6,29 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/solution-arch.ts` (`solutio
 `freezeArchitectureProblems`) and `diff-hash.ts` (`baseRefOf`, `forkPoint`, `rawGit`); `lintLine` is
 `diagram_lint.lint_line`. `plan complete` refuses a drawio-architect node with `<node id> cannot complete: ` and the
 problems joined by `; `, without spending an attempt. gate verify's checks are `postFreezeArchitecture`,
-`firstChangeConflict` and `renderProblems` (`post_freeze_architecture`, `render_problems`). The render itself (carried
-D-44 (13), `docs render`) comes with the evidence pack in M04 PR 5b: until then, where upstream's render check runs (the
-change touched docs/architecture/), `render_problems` fails naming where it comes (D-52).
-`plan_complete` calls this module, so its helpers are imported where they are used, never at the top (a cycle).
+`firstChangeConflict` and `renderProblems` (`post_freeze_architecture`, `render_problems`), with the render hash
+(`embeddedPngs`, `renderHash`: `embedded_pngs`, `render_hash`); the render's record is
+`evidence.record_solution_render`. The render's run (carried D-44 (13), `docs render` with pandoc and the Playwright
+CLI) waits with the draw.io export. `plan_complete` calls this module, so its helpers are imported where they are used,
+never at the top (a cycle).
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
+import posixpath
 import re
 import stat
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from sdlc_state.diagram_lint import lint_drawio_file, lint_line
-from sdlc_state.git import _GIT, SAFE_GIT, GitError, safe_env, safe_git
-from sdlc_state.plan_dag import ActivePlan
+from sdlc_state.errors import UsageError
+from sdlc_state.git import _GIT, SAFE_GIT, GitError, safe_env, safe_git, safe_git_bytes
+from sdlc_state.plan_dag import CHANGES, ActivePlan
 from sdlc_state.templates import ARCHITECTURE_DIR
 
 __all__ = [
@@ -32,12 +36,14 @@ __all__ = [
     "SOLUTION_DOC",
     "base_ref_of",
     "drawio_node_problems",
+    "embedded_pngs",
     "first_change_conflict",
     "fork_point",
     "freeze_architecture_problems",
     "lint_line",
     "missing_base",
     "post_freeze_architecture",
+    "render_hash",
     "render_problems",
     "solution_arch_node",
 ]
@@ -232,11 +238,86 @@ def post_freeze_architecture(root: Path | str, a: ActivePlan) -> list[str]:
     ]
 
 
+# --- the render (carried D-44 (13)) --------------------------------------------------------------------------------
+
+_EMBED_RULE = f"embed only PNGs under {ARCHITECTURE_DIR}/ (![alt](png/<name>.png))"
+# the one form pandoc and this check read alike: no bracket, backslash or backtick in the alt text, a png/ path (in <…>
+# or bare) with no space, %, # or ?, and at most a quoted title
+_STRICT = re.compile(
+    r'!\[[^\[\]\\\n`]*\]\((?:<(png/[A-Za-z0-9._-]+\.png)>|(png/[A-Za-z0-9._-]+\.png))(?:[ \t]+"[^"\n]*")?\)'
+)
+_IMAGE = re.compile(r"!\[[^\]\n]*\]\(([^)\n]*)\)")
+_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+# the frontmatter block and the blank line after it (as chain stamp writes it)
+_FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|\Z)(?:\r?\n)?")
+_RENDER_FIX = f"render {SOLUTION_DOC} to PDF and DOCX and commit the change's evidence"
+# upstream's maxBuffer for a blob the render hashes
+_BLOB_LIMIT = 64 * 1024 * 1024
+
+
+def embedded_pngs(markdown: str) -> dict[str, Any]:
+    """The PNGs a markdown document embeds, in order of first use, deduplicated, as repository paths (`{"pngs": …}`);
+    or the first embed the render cannot check (`{"problem": …}`): pandoc reads markdown without raw HTML, so markdown
+    images are the only embeds. An image form other than `![alt](target)` (a reference image, brackets in the alt
+    text), or a target that is a URL, absolute, outside docs/architecture/ or not a PNG. Linear scans."""
+    for m in _IMAGE.finditer(markdown):
+        raw = m[1].strip()
+        target = raw[1 : raw.find(">")] if raw.startswith("<") else (raw.split() or [""])[0]
+        # a %, #, ? or backslash is refused outright, so the target needs no decoding (upstream's decodeURI)
+        bad = any(c in target for c in "%#?\\") or _SCHEME.match(target) or target.startswith("/")
+        p = None if bad else posixpath.normpath(posixpath.join(posixpath.dirname(SOLUTION_DOC), target))
+        if not p or not p.startswith(f"{ARCHITECTURE_DIR}/") or not p.lower().endswith(".png"):
+            return {"problem": f"{SOLUTION_DOC} embeds {target}: {_EMBED_RULE}"}
+    strict = list(_STRICT.finditer(markdown))
+    # every image must be in the strict form (a looser one could make pandoc embed another file)
+    if len(strict) != markdown.count("!["):
+        return {
+            "problem": f"{SOLUTION_DOC} has an image the render cannot check: write each as ![alt](png/<name>.png), "
+            "with no brackets or backslash in the alt text and no space in the path"
+        }
+    pngs: list[str] = []
+    for m in strict:
+        p = f"{ARCHITECTURE_DIR}/{m[1] or m[2]}"
+        if p not in pngs:
+            pngs.append(p)
+    return {"pngs": pngs}
+
+
+def render_hash(read: Callable[[str], bytes | None]) -> dict[str, Any]:
+    """The render hash (`{"hash": …, "pngs": …}`): the first 12 hex digits of the SHA-256 over the markdown's bytes,
+    then for each PNG it embeds (in order of first use) a NUL, its repository path, a NUL and its bytes. `read` gives a
+    file's bytes (the working tree for the render, HEAD for gate verify); a missing or outside PNG is a problem
+    (`{"problem": …}`)."""
+    md = read(SOLUTION_DOC)
+    if md is None:
+        return {"problem": f"{SOLUTION_DOC} is missing"}
+    h = hashlib.sha256(md)
+    # the body is what pandoc renders: the frontmatter is chain metadata, never read as markdown
+    embeds = embedded_pngs(_FRONTMATTER.sub("", md.decode("utf-8", "replace"), count=1))
+    if "problem" in embeds:
+        return embeds
+    for p in embeds["pngs"]:
+        data = read(p)
+        if data is None:
+            return {"problem": f"{SOLUTION_DOC} embeds {p}, which is missing"}
+        h.update(b"\0" + p.encode() + b"\0" + data)
+    return {"hash": h.hexdigest()[:12], "pngs": embeds["pngs"]}
+
+
+def _blob_at(root: Path, rev: str, path: str) -> bytes | None:
+    """A file's exact bytes at a commit (`cat-file blob`: no filter or textconv), or None when it has none."""
+    try:
+        return safe_git_bytes(root, ["cat-file", "blob", f"{rev}:{path}"], limit=_BLOB_LIMIT)
+    except GitError:
+        return None
+
+
 def render_problems(root: Path | str, a: ActivePlan) -> list[str]:
-    """gate verify's render check (SDD 02 §13): when the head differs from its merge-base under docs/architecture/,
-    upstream asks for the PDF and DOCX `docs render` records in the change's evidence. `docs render` comes with the
-    evidence pack in M04 PR 5b, so until then this fails there (D-52); a change with no solution.md is refused as
-    upstream refuses it."""
+    """gate verify's render check (carried SDD 02 §13): when the head differs from its merge-base under
+    docs/architecture/, the change's evidence holds a PDF and a DOCX named with the head's render hash, both recorded
+    and present."""
+    from sdlc_state.evidence import solution_renders  # here, not at the top: see the module's note
+
     root = Path(root)
     base = base_ref_of(root, a.plan["baseBranch"])
     if not base:
@@ -246,12 +327,25 @@ def render_problems(root: Path | str, a: ActivePlan) -> list[str]:
         return [f"HEAD has no merge-base with {a.plan['baseBranch']}"]
     if not safe_git(root, ["diff", "--name-only", "--no-renames", fork, "HEAD", "--", f"{ARCHITECTURE_DIR}/"]):
         return []
-    if not _has(root, "HEAD"):
-        return [
-            f"{SOLUTION_DOC} is missing, so its render cannot be checked: write the solution architecture there "
-            f"(drawio-architect), or keep other files out of {ARCHITECTURE_DIR}/"
-        ]
-    return [f"{ARCHITECTURE_DIR}/ changed in this change; its render check comes with docs render in M04 PR 5b (D-52)"]
+    r = render_hash(lambda p: _blob_at(root, "HEAD", p))
+    if "problem" in r:
+        fix = (
+            f"write the solution architecture there (drawio-architect), or keep other files out of {ARCHITECTURE_DIR}/"
+            if r["problem"] == f"{SOLUTION_DOC} is missing"
+            else _RENDER_FIX
+        )
+        return [f"{r['problem']}, so its render cannot be checked: {fix}"]
+    try:
+        recorded = solution_renders(root, a.change_id)
+    except UsageError as err:
+        return [str(err)]
+    folder = f"{CHANGES}/{a.change_id}/evidence/solution-architecture"
+    want = [f"{folder}/solution-{r['hash']}.{x}" for x in ("pdf", "docx")]
+    missing = [p for p in want if p not in recorded or not (root / p).exists()]
+    if not missing:
+        return []
+    names = " and ".join(posixpath.basename(p) for p in missing)
+    return [f"{ARCHITECTURE_DIR}/ changed in this change but its render {names} is not in the evidence: {_RENDER_FIX}"]
 
 
 def _has(root: Path, rev: str) -> bool:

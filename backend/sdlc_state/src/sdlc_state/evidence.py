@@ -179,6 +179,48 @@ def replaced_attachments(root: Path | str, change_id: str) -> set[str]:
     return {e["replaces"] for e in read_index(root, change_id) if "replaces" in e}
 
 
+def solution_renders(root: Path | str, change_id: str) -> list[str]:
+    """The recorded solution-architecture attachments' paths (the render's pair); an invalid index refuses."""
+    return [e["path"] for e in read_index(root, change_id) if e["kind"] == "solution-architecture"]
+
+
+def record_solution_render(root: Path | str, change_id: str, paths: Sequence[str]) -> None:
+    """Records the render's new pair (carried SDD 02 §13): the index keeps every other attachment as it was (each still
+    valid) and replaces the change's solution-architecture entries, whose earlier copies the render has removed; their
+    worktree records go too. Never through a link: the index, the records folder and the folders above them."""
+    root = Path(root)
+    evidence = f"{_dir_of(change_id)}/evidence"
+    _confined(root, evidence, evidence)
+    index = f"{evidence}/attachments.json"
+    if os.path.lexists(root / index) and not stat.S_ISREG(os.lstat(root / index).st_mode):
+        raise UsageError(f"{index} is a link or not a file: restore it from git")
+    listed = _read_json(root, index) if os.path.lexists(root / index) else []
+    nodes = _plan_nodes(root, change_id)
+    others = (
+        [e for e in listed if not (isinstance(e, dict) and e.get("kind") == "solution-architecture")]
+        if isinstance(listed, list)
+        else None
+    )
+    if others is None or not all(_valid_entry(root, change_id, e, nodes) for e in others):
+        raise UsageError(f"{index} is not a valid attachment list (or a copy is missing); restore it from git")
+    records = root / evidence / "index/solution-architecture"
+    if os.path.lexists(records):
+        if not stat.S_ISDIR(os.lstat(records).st_mode):
+            raise UsageError(f"{evidence}/index/solution-architecture is a link or not a folder")
+        for f in os.listdir(records):
+            (records / f).unlink(missing_ok=True)
+    added = [
+        {
+            "kind": "solution-architecture",
+            "path": p,
+            "description": "the solution architecture rendered by docs render "
+            f"({'PDF' if PurePosixPath(p).name.endswith('.pdf') else 'DOCX'})",
+        }
+        for p in paths
+    ]
+    _write_json(root, index, [*others, *added])
+
+
 def current_traceability(root: Path | str, directory: str, *, under_release: bool = False) -> dict[str, Any] | None:
     """The change's traceability, if built: valid, for a commit in this branch, and current — no change outside
     `.harness/` and `docs/` (what trace build ignores) since it was built. Under a release (carried DEV-114) only valid:

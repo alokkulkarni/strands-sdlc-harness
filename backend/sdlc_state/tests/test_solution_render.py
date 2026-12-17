@@ -81,12 +81,13 @@ def test_hashes_the_markdown_and_the_pngs_it_embeds_in_order_deduplicated() -> N
     assert embedded_pngs("![s](drawio/s.svg)") == {"problem": f"{DOC} embeds drawio/s.svg: {EMBED_RULE}"}
     files = {DOC: b"![a](png/a.png)", "docs/architecture/png/a.png": b"A"}
     h = hashlib.sha256(b"![a](png/a.png)" + b"\0docs/architecture/png/a.png\0" + b"A").hexdigest()[:12]
-    assert render_hash(files.get) == {"hash": h, "pngs": ["docs/architecture/png/a.png"]}
+    assert render_hash(lambda p: files.get(p)) == {"hash": h, "pngs": ["docs/architecture/png/a.png"]}
     files[DOC] = b"![a](../../../x.png)"
-    assert render_hash(files.get) == {"problem": f"{DOC} embeds ../../../x.png: {EMBED_RULE}"}
+    assert render_hash(lambda p: files.get(p)) == {"problem": f"{DOC} embeds ../../../x.png: {EMBED_RULE}"}
     files[DOC] = b"![a](png/missing.png)"
-    assert render_hash(files.get) == {"problem": f"{DOC} embeds docs/architecture/png/missing.png, which is missing"}
-    assert render_hash({}.get) == {"problem": f"{DOC} is missing"}
+    missing = f"{DOC} embeds docs/architecture/png/missing.png, which is missing"
+    assert render_hash(lambda p: files.get(p)) == {"problem": missing}
+    assert render_hash(lambda p: None) == {"problem": f"{DOC} is missing"}
 
 
 # solution-arch.test.ts:730, the embeds the render refuses (its hash comes first)
@@ -113,14 +114,14 @@ def test_hashes_the_markdown_and_the_pngs_it_embeds_in_order_deduplicated() -> N
 )
 def test_refuses_embeds_it_cannot_check(body: str, why: str) -> None:
     files = {DOC: f"# Accounts\n\n{body}\n".encode(), PNG: b"png bytes"}
-    r = render_hash(files.get)
+    r = render_hash(lambda p: files.get(p))
     assert "problem" in r and re.search(why, r["problem"]), r
 
 
 # solution-arch.test.ts:730, its frontmatter half: the frontmatter is chain metadata, never read as markdown
 def test_the_frontmatter_is_hashed_but_never_read_for_embeds() -> None:
     doc = '---\ntitle: "![x](config.json)"\ncss: config.json\n---\n\n# Accounts\n\n<iframe src="file:///x"></iframe>\n'
-    r = render_hash({DOC: doc.encode()}.get)
+    r = render_hash(lambda p: doc.encode() if p == DOC else None)
     assert r == {"hash": hashlib.sha256(doc.encode()).hexdigest()[:12], "pngs": []}
 
 
@@ -152,15 +153,15 @@ def test_records_the_pdf_and_docx_and_gate_verify_wants_the_heads_pair(with_docu
     assert verify(repo, "chain") == []
 
 
-# solution-arch.test.ts:639: a recorded pair whose copy is gone is not in the evidence
-def test_a_recorded_pair_whose_copy_is_gone_is_not_in_the_evidence(with_document: Path) -> None:
+# solution-arch.test.ts:639: a recorded copy that is gone makes the index unreadable, which fails the check (fails
+# closed, as upstream's renderProblems returns readIndex's refusal)
+def test_a_recorded_copy_that_is_gone_fails_the_render_check(with_document: Path) -> None:
     repo = with_document
-    h, pair = rendered(repo)
+    _, pair = rendered(repo)
     (repo / pair[1]).unlink()
     commit(repo, "chore: render, half of it")
     assert verify(repo, "chain") == [
-        f"chain: docs/architecture/ changed in this change but its render solution-{h}.docx is not in the evidence: "
-        f"{FIX}"
+        f"chain: {INDEX} is not a valid attachment list (or a copy is missing); restore it from git"
     ]
 
 
