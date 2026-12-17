@@ -1026,10 +1026,14 @@ Departures in PR 5c, for the owner to accept (renamed, stricter or deferred):
 - trace build is a library function (D-51): `trace_build(root, change, out=, results=, cwd=)` returns the traceability,
   the warnings and the counts; the `trace_build` typed tool over it is M06's. Upstream's printing (count lines, then
   `warning:` lines, `--json`) has no command here: trace build is not an `sdlc` command.
-- The diff and files are read untrimmed as bytes (`safe_git_bytes`, `--no-ext-diff`, `--no-textconv`, explicit
-  prefixes), so line numbers stay exact; upstream trims `git`'s output. Each read is bounded at 64 MiB, upstream's
-  buffer, and fails closed past it.
+- The diff and files are read untrimmed as bytes (`safe_git_bytes`, `--no-ext-diff`, `--no-textconv`,
+  `--no-relative`, explicit prefixes), so line numbers stay exact; upstream trims `git`'s output. Each read is bounded
+  at 64 MiB, upstream's buffer: the diff and the tree listing fail closed past it; a file at HEAD past it reads as
+  absent, as upstream's catch leaves it.
 - A report is read up to 16 MiB (the harness's read cap; upstream reads any size), regular files only.
 - JavaScript's `\w`, `\d`, `\b` (ASCII), `\s` (Unicode) and `.` are spelled out; scan budgets count code points
   where upstream counts UTF-16 units.
-- A character reference past U+10FFFF or a surrogate is kept as written, where upstream's `String.fromCodePoint` throws.
+- A character reference past U+10FFFF or a surrogate is kept as written: upstream's `String.fromCodePoint` throws past
+  U+10FFFF and gives a lone surrogate, which UTF-8 cannot write.
+- Kept from upstream, for the owner: reading a report's `<testcase>` elements takes time quadratic in the unclosed
+  `<testcase` tags it holds (upstream's pattern, slower in Python); the 16 MiB cap bounds its bytes, not its time.
