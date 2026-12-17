@@ -3,8 +3,9 @@ and result, traced tests by outcome, the reports' cases by runner and file, and 
 by hand; `count_lines` is the text a reviewer reports from.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/trace-templates.test.ts` 638, 713 (its library half: the lines
-`count_lines` returns, in their order; that the command prints them before its warnings is PR 8's, D-51), 747 and 775;
-`trace-templates-unit.test.ts` 167. Upstream's `--json` `counts` is `trace_build(...)["counts"]`, and its printed
+`count_lines` returns, in their order; upstream's command prints them before its warnings, but trace build is the
+validator's `trace_build` typed tool (M06), not an `sdlc` command, D-51), 747 and 775; `trace-templates-unit.test.ts`
+167. Upstream's `--json` `counts` is `trace_build(...)["counts"]`, and its printed
 count lines are `count_lines(counts)`.
 """
 
@@ -103,8 +104,8 @@ def test_counts_criteria_by_status_and_result_traced_tests_by_outcome_cases_by_r
     }
 
 
-# trace-templates.test.ts:713 (the library half: `count_lines` gives these lines in this order; that the command prints
-# them before its warnings is PR 8's, but upstream's last assertion needs a warning to print, so one is asserted here)
+# trace-templates.test.ts:713 (the library half: `count_lines` gives these lines in this order; no command prints them
+# before the warnings (D-51), but upstream's last assertion needs a warning to print, so one is asserted here)
 def test_the_count_lines_carry_the_same_counts_in_order(change: Callable[..., Path]) -> None:
     from sdlc_state.trace_build import count_lines
 

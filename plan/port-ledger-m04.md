@@ -1003,18 +1003,20 @@ Departures in PR 5b, for the owner to accept (renamed, stricter or deferred):
 
 ## PR 5c: trace build
 
+DEV-213, DEV-214, DEV-230, DEV-231 and DEV-232 are upstream's (`docs/conformance/deviations.md` at 21adf8c).
+
 | Case | What | Here |
 | --- | --- | --- |
-| trace 87, 130 (library half), 162 (missing requirements), 172 | the traceability: criteria to tests and code, a requirement without criteria, the refusals | ported (`test_trace_build.py`); 130's printing is the command's (PR 8) |
+| trace 87, 130 (library half), 162 (missing requirements), 172 | the traceability: criteria to tests and code, a requirement without criteria, the refusals | ported (`test_trace_build.py`); 130's printing has no command here (trace build is the `trace_build` typed tool, M06, D-51) |
 | trace 138, 162 (unreadable report) | results from a report; a report it cannot read is refused | ported (`test_trace_results.py`) |
 | trace-review 43, 58, 81, 91, 108, 120, 130, 151 | code mapping, unmapped hunks and their classes | ported (`test_trace_build.py`) |
 | trace-review 171, 195 | a report directory; a report path relative to where it runs | ported (`test_trace_results.py`; `cwd` is the command's working directory) |
 | trace-rereview 75 (refusal), 84, 99, 117, 351, 364, 376, 387, 406 | definition requirements, member annotations, mode changes, empty and binary files | ported (`test_trace_build.py`) |
 | trace-rereview 153, 167 | results by IDs in any stack's spelling | ported (`test_trace_results.py`) |
-| trace-rereview 263, 419 | a completed node's executor in the evidence; a gateless hand-edited plan refused | ported (`test_evidence_build.py`, `test_plan_claim.py`; found mapping the trace files) |
+| trace-rereview 263, 419 | a completed node's executor in the evidence; a gateless hand-edited plan refused | ported (`test_evidence_build.py` and `test_plan_complete.py`, its two halves, the node as plan complete leaves it; `test_plan_claim.py`, a RefusedError as every plan write refusal since PR 3, where upstream exits 2; found mapping the trace files) |
 | trace-results-runners (all 21) | Surefire, Vitest, Playwright, gotestsum and pytest reports read as each runner writes them | ported (`test_trace_results.py`) |
 | trace-templates 60–572 (20 cases) | template titles (`.each`, `$key`, `${x}`) matched as patterns, never a guess | ported (`test_trace_results.py`; 491 and 572's loops are parametrised) |
-| trace-templates 638, 713, 747, 775; trace-templates-unit 167 | the counts and `count_lines` | ported (`test_trace_counts.py`); 713's order of count lines before warnings is the command's printing (PR 8) |
+| trace-templates 638, 713, 747, 775; trace-templates-unit 167 | the counts and `count_lines` | ported (`test_trace_counts.py`); 713's order of count lines before warnings is printing, which has no command here (D-51) |
 | trace-templates-unit 15–209 (13 cases) | `tests_in`, `each_title`, `template_of` and their bounded matching | ported (`test_trace_titles.py`) |
 | trace-counts-defs 16, 20, 31, 37 | the validator reports trace build's counts and never counts with the shell | ported (`sdlc_core/tests/test_definitions.py`; the definitions already carry the wording) |
 | conformance 1410, 1421 | each Playwright project's outcome and `tests.requiredProjects` | ported through trace build (`test_conformance.py`) |
@@ -1022,8 +1024,8 @@ Departures in PR 5b, for the owner to accept (renamed, stricter or deferred):
 Departures in PR 5c, for the owner to accept (renamed, stricter or deferred):
 
 - trace build is a library function (D-51): `trace_build(root, change, out=, results=, cwd=)` returns the traceability,
-  the warnings and the counts; the `trace_build` typed tool is M06's. The command's printing (count lines, then
-  `warning:` lines, `--json`) is PR 8's.
+  the warnings and the counts; the `trace_build` typed tool over it is M06's. Upstream's printing (count lines, then
+  `warning:` lines, `--json`) has no command here: trace build is not an `sdlc` command.
 - The diff and files are read untrimmed as bytes (`safe_git_bytes`, `--no-ext-diff`, `--no-textconv`, explicit
   prefixes), so line numbers stay exact; upstream trims `git`'s output. Each read is bounded at 64 MiB, upstream's
   buffer, and fails closed past it.

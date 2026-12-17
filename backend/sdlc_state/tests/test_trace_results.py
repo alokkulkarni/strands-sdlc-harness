@@ -10,9 +10,10 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/trace-results-runners.test
 `test_trace_build.py`'s); `trace-review.test.ts` 171 and 195; `trace-rereview.test.ts` 153 and 167.
 
 Upstream's `harness trace build --out --results <r>` is `trace_build(root, None, out=True, results=[r])` and its
-`--json` output the returned dict (D-51). Its exit code 2 is a UsageError. The command prints each warning as
-`warning: <w>` (PR 8's); a case that reads `warning: X` from the printed output reads a warning that starts with X here,
-and `unmatched(out)` (the printed lines naming "matched no traced test") the warnings that name it.
+`--json` output the returned dict: trace build is the validator's `trace_build` typed tool (M06), not an `sdlc` command
+(D-51). Its exit code 2 is a UsageError. Upstream prints each warning as `warning: <w>`; a case that reads `warning: X`
+from the printed output reads a warning that starts with X here, and `unmatched(out)` (the printed lines naming
+"matched no traced test") the warnings that name it.
 """
 
 from __future__ import annotations
@@ -1183,7 +1184,7 @@ def test_rows_of_one_each_test_that_differ_are_not_runs_that_disagree(change: Ca
     assert not mentions(built, r"results differ between runs")
 
 
-# trace-templates.test.ts:436 (the printed count line is `count_lines`'s; its printing is PR 8's)
+# trace-templates.test.ts:436 (the printed count line is `count_lines`'s; no command prints it, D-51)
 def test_a_case_naming_two_files_keeps_the_one_whose_literal_title_it_is_one_naming_two_literal_titles_is_unmatched(
     change: Callable[..., Path],
 ) -> None:

@@ -472,7 +472,7 @@ def test_the_plan_write_refuses_a_branch_that_has_diverged_from_origin(
         take(repo, "N01-clarify", run_id="r2")
 
 
-# trace-rereview.test.ts:419
+# trace-rereview.test.ts:419 (a RefusedError, as every plan write refusal here since PR 3; upstream exits 2)
 def test_a_hand_edited_plan_whose_node_has_no_gates_is_refused_at_the_next_plan_write_naming_the_rule(
     change: Callable[..., Path],
 ) -> None:

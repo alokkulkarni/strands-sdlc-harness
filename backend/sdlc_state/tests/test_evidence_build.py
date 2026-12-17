@@ -287,7 +287,8 @@ def test_lists_only_nodes_whose_executor_is_known_and_versions_name_the_channel(
     ]
 
 
-# trace-rereview.test.ts:263 (the evidence half; plan complete keeping the executor is test_plan_complete.py's)
+# trace-rereview.test.ts:263 (the evidence half: the node as plan complete leaves it; plan complete keeping the claim's
+# executor is test_plan_complete.py's, so the two halves are driven apart)
 def test_a_completed_node_keeps_the_executor_it_ran_on_so_evidence_lists_it(change: Callable[..., Path]) -> None:
     repo = frozen(change)
     complete(repo, "N04-spec-freeze", catalogue=CATALOGUE)

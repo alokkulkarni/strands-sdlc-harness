@@ -146,7 +146,7 @@ def test_maps_requirements_to_criteria_to_tests_and_code_and_reports_unmapped_hu
     ]
 
 
-# trace.test.ts:130 (the library half: the command's printing is PR 8's)
+# trace.test.ts:130 (the library half: no command prints it, trace build is a typed tool in M06, D-51)
 def test_without_out_returns_the_traceability_and_writes_nothing(change: Callable[..., Path]) -> None:
     repo = statements(change)
     built = trace_build(repo, None)
