@@ -43,6 +43,7 @@ from sdlc_state.governance import governance
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
 from sdlc_state.repo_files import MAX_FILE_BYTES, read_regular, read_text
+from sdlc_state.tdd import tdd_commits
 from sdlc_state.verdicts import read_verdict
 
 # the largest pull request number a JSON reader takes exactly (JavaScript's Number.MAX_SAFE_INTEGER)
@@ -133,6 +134,7 @@ def evidence_build(
     feature = feature if isinstance(feature, dict) else None
 
     warnings: list[str] = []
+    tdd = tdd_commits(a, attachments, warnings, notes)  # carried REQ-AGT-007: red and green results per criterion
     conformance = _conformance(root, a, folder, catalogue, github, pr, warnings)
     warnings.append("mcp: the MCP servers a change used are read from its audit log, which comes in M04 PR 6 (D-52)")
     github_config = config.get("github") or {}
@@ -166,6 +168,7 @@ def evidence_build(
             for e in attachments
         ],
         "verdicts": verdicts,
+        **({"tddCommits": tdd} if tdd else {}),
         "tests": {"suites": suites},
         "security": {"scans": scans, "sbom": sbom},
         "models": [],
