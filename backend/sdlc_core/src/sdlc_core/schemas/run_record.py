@@ -1,57 +1,34 @@
-"""run-record: `.harness/changes/<id>/runs/<run-id>.json`, the source of cost and model data for evidence."""
+"""run-record: `.harness/changes/<id>/runs/<run-id>.json`, one per node run, version 2 (D-52; owner, 2026-12-17).
+
+The node run's fields the plan write fills (carried SH-10 §9.2, SH-02 §2), written at claim, complete, release and a
+claim after an expired lease. The run ID is the file's name: one path segment. M06 adds the agent runs, models, tokens
+and cost (D-55, D-56).
+"""
 
 from typing import Annotated, Literal
 
 from pydantic import Field
 
-from sdlc_core.schemas._base import CHANGE_ID, SLUG, DateTime, Int, One, Opt, Profile, Strict
+from sdlc_core.schemas._base import CHANGE_ID, DateTime, Int, NotBool, Opt, Profile, Strict
 
 NAME = "run-record"
 
+RUN_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+
 Executor = Literal["claude-code", "claude-code-headless", "copilot-ide", "copilot-cli", "copilot-cloud", "macos-host"]
-Count = Annotated[Int, Field(ge=0)]
-
-
-class RunModel(Strict):
-    alias: str
-    binding: Literal["claude-code", "copilot-ide", "copilot-cli", "copilot-cloud", "model-tasks"]
-    provider: str
-    model: str
-    routed_via_gateway: Opt[bool] = None
-
-
-class Usage(Strict):
-    input_tokens: Count
-    output_tokens: Count
-    cache_read_tokens: Opt[Count] = None
-    cost_usd: Annotated[float, Field(ge=0)]
-    source: Opt[Literal["gateway", "client-report", "estimate"]] = None
-
-
-class Identity(Strict):
-    mode: Literal["person", "service"]
-    requested_by: str
-    acting_identity: str
+Status = Literal["running", "succeeded", "released", "expired", "failed", "aborted", "paused-budget"]
 
 
 class Model(Strict):
-    schema_version: One
-    run_id: str
+    schema_version: Annotated[Literal[2], NotBool]
+    run_id: Annotated[str, Field(pattern=RUN_ID)]
     change_id: Annotated[str, Field(pattern=CHANGE_ID)]
-    profile: Opt[Profile] = None
     node: str
     agent: str
-    executor: Executor
-    squad_session_id: Annotated[str, Field(pattern=r"^SQS-[a-z][a-z0-9-]*-[0-9A-HJKMNP-TV-Z]{26}$")]
-    agent_run_id: Annotated[str, Field(min_length=1)]
-    parent_agent_run_id: Opt[Annotated[str, Field(min_length=1)]] = None
+    attempt: Annotated[Int, Field(ge=1)]
+    status: Status
     started_at: DateTime
     ended_at: Opt[DateTime] = None
-    status: Literal["running", "succeeded", "failed", "aborted", "paused-budget"]
-    attempt: Opt[Annotated[Int, Field(ge=1)]] = None
-    model: RunModel
-    usage: Usage
-    commits: Opt[list[str]] = None
-    pr: Opt[Int] = None
-    squad: Opt[Annotated[str, Field(pattern=SLUG)]] = None
-    identity: Identity
+    duration_ms: Opt[Annotated[Int, Field(ge=0)]] = None
+    profile: Opt[Profile] = None
+    executor: Opt[Executor] = None
