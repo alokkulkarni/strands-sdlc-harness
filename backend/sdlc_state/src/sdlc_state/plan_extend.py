@@ -66,6 +66,17 @@ TESTERS: dict[str, str] = {
     "react-native": "mobile-qa",
     "flutter": "mobile-qa",
 }
+
+
+def tester_of_coder(coder: str | None) -> str | None:
+    """The QA agent whose red tests a build node's coder turns green (carried DEV-118): a build node depends on every
+    phase 4 node, so its red side is chosen by stack, not by `dependsOn`. The upgrade engineer builds Java and .NET."""
+    if coder == "upgrade-engineer":
+        return TESTERS["java"]
+    stack = next((k for k, v in CODERS.items() if v == coder), None)
+    return TESTERS.get(stack) if stack else None
+
+
 TESTER_KEY: dict[str, str] = {"backend-qa": "backend", "web-qa": "web", "mobile-qa": "mobile"}
 UI_STACKS = frozenset({"react", "swift", "kotlin", "react-native", "flutter"})
 # Where a stack's tests live inside its module (Maven and Gradle); other stacks keep tests beside the code.

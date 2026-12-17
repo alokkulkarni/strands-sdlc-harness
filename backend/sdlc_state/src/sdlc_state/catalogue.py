@@ -33,6 +33,8 @@ class Catalogue:
     # each profile's `requiredGates` and `allowedEnforcement` (gate verify, carried REQ-GOV-003, REQ-GOV-008)
     required_gates: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     allowed_enforcement: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # each profile's `securityBlockOn`: the severities its passing security verdict may not leave in the attached scans
+    security_block_on: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def is_regulated(self, profile: str | None) -> bool:
         """Regulated unless the profile says otherwise: an unknown profile is regulated (fails closed)."""
@@ -77,4 +79,5 @@ def load_catalogue(definitions: Path) -> Catalogue:
         orchestrators=frozenset(orchestrators),
         required_gates={n: tuple(p.get("requiredGates") or ()) for n, p in profiles.items()},
         allowed_enforcement={n: tuple(p.get("allowedEnforcement") or ()) for n, p in profiles.items()},
+        security_block_on={n: tuple(p["securityBlockOn"]) for n, p in profiles.items() if "securityBlockOn" in p},
     )

@@ -34,7 +34,7 @@ from sdlc_state.plan_write import Change, by_id, write_plan
 from sdlc_state.readiness import REFREEZE, readiness, reopen_reason
 from sdlc_state.repo_files import MAX_FILE_BYTES, no_link, read_text
 from sdlc_state.solution_arch import drawio_node_problems
-from sdlc_state.verdicts import read_verdict, stale_issue, verdict_issues
+from sdlc_state.verdicts import is_attestation_gate, read_verdict, stale_issue, verdict_issues
 
 # git reads pathspec magic only when the environment does not turn it off (GIT_LITERAL_PATHSPECS and kin)
 PATHSPEC_ENV = {
@@ -173,6 +173,27 @@ def binding_holds(a: ActivePlan, node: Mapping[str, Any]) -> list[GateProblem]:
     return out
 
 
+def attestation_holds(a: ActivePlan, node: Mapping[str, Any], catalogue: Catalogue) -> list[GateProblem]:
+    """The node's own tests-red-first still passes its re-check (gate verify's), so it never completes on one that does
+    not hold (carried M09c run 5); clarified is re-checked at record, the rest (security's thresholds) by gate
+    verify."""
+    from sdlc_state.attestation import attestation_problems  # attestation reads plan create, which reads this module
+
+    out = []
+    for gate in node["gates"]:
+        if gate != "tests-red-first" or not is_attestation_gate(node, gate, catalogue):
+            continue
+        file = verdict_path(a.change_id, node["id"], gate)
+        v = read_verdict(a.root, file)
+        if v and v["verdict"] == "pass":
+            label = f"{node['id']}.{gate}: "
+            out += [
+                GateProblem(gate, "invalid", detail.removeprefix(label), file)
+                for detail in attestation_problems(a, v, catalogue=catalogue)
+            ]
+    return out
+
+
 def _changed_outputs(a: ActivePlan, node: Mapping[str, Any]) -> list[str]:
     """The node's outputs that differ from HEAD (new, modified or deleted), inside the repository, never an operating
     system's stray file."""
@@ -301,7 +322,12 @@ def complete(
         except Exception as err:
             drawio = [f"the diagrams could not be linted: {err}"]
         gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue) if human else None
-        problems = gate_problems(a, gov, node, catalogue) or coverage_problems(a, node) or binding_holds(a, node)
+        problems = (
+            gate_problems(a, gov, node, catalogue)
+            or coverage_problems(a, node)
+            or binding_holds(a, node)
+            or attestation_holds(a, node, catalogue)
+        )
         if problems:
             if not any(p.kind == "failed" for p in problems):
                 raise RefusedError(_summary(node_id, drawio, problems))

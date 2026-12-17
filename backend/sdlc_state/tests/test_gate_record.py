@@ -7,14 +7,13 @@ hook's records are written by the tests (`gate_hooks`). Not here, each with wher
 - the halves that run `gate verify` (gates.test.ts:602, gates-diffhash.test.ts:103 and 138 to 200,
   gates-review.test.ts:164, 181, 212, 229, gate-integrity.test.ts:186, 338, 488, gates-edges.test.ts:149, 216): gate
   verify's modules (PR 5a; 602's here);
-- a passing tests-red-first's record-time re-check (gate-integrity.test.ts:211's "no red commit", gates.test.ts:835,
-  899): M04 PR 5b, with its attached report; here it is refused naming PR 5b. characterisation-green and
-  equivalence: M11; delivery-valid: M10;
+- a passing attestation's record-time re-check of characterisation-green and equivalence (M11) and delivery-valid
+  (M10): here it is refused naming where it comes;
 - the clarified re-check's gate verify halves (gates.test.ts:620; gates-edges.test.ts:268's first half):
   `test_gate_verify.py`;
 - `--file` (`verdictFile`; gate-integrity.test.ts:275 and 506's second half): the `sdlc gate record` command (PR 8);
-- the message naming `harness evidence attach` (gate-integrity.test.ts:211): evidence attach is not ported, so the
-  unknown-key refusal does not name it;
+- the message naming `harness evidence attach` (gate-integrity.test.ts:211): evidence attach is a library function,
+  not an `sdlc` command (D-51), so the unknown-key refusal does not name it;
 - the ULID (gates-edges.test.ts:69): ported with the squad session (test_sessions.py);
 - freeze, plan complete and plan extend halves (gates.test.ts:434 to 600, 664 to 835, 936's set-up): their own
   ports; here the nodes are added to the plan by hand.
@@ -27,6 +26,7 @@ import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from gate_hooks import (
@@ -48,6 +48,7 @@ from scratch import IDENTITY, git, put, read
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_record import RecordOptions, gate_record
 from sdlc_state.gate_verify import gate_verify
+from sdlc_state.plan_complete import complete
 from sdlc_state.verdict_shape import verdict_shape
 
 SQS = r"SQS-default-[0-9A-HJKMNP-TV-Z]{26}"
@@ -340,12 +341,11 @@ def test_refuses_a_citations_reviewed_commit_that_is_not_head_or_behind_it(repo:
 
 
 # New (PR 4): a passing attestation whose record-time re-check is not ported yet is refused, naming where it comes
-# (tests-red-first: M04 PR 5b, with its attached report; characterisation-green and equivalence: M11; delivery-valid:
-# M10); a failing one is recorded.
+# (characterisation-green and equivalence: M11; delivery-valid: M10); a failing one is recorded. tests-red-first's
+# re-check came with M04 PR 5b (gates.test.ts:835, below).
 @pytest.mark.parametrize(
     ("agent", "gate", "where"),
     [
-        ("backend-qa", "tests-red-first", "M04 PR 5b"),
         ("characterisation-tester", "characterisation-green", "M11"),
         ("characterisation-tester", "equivalence", "M11"),
         ("release-manager", "delivery-valid", "M10"),
@@ -364,11 +364,81 @@ def test_a_passing_attestation_whose_re_check_is_not_ported_is_refused(
     assert verdict(repo, "N07-x", gate)["verdict"] == "fail"
 
 
-# gate-integrity.test.ts:211 (tests-red-first: an attestation names its red commit itself, never HEAD)
+# gate-integrity.test.ts:211 (tests-red-first: an attestation names its red commit itself, never HEAD; a passing one
+# without it is refused)
 def test_tests_red_first_is_never_given_head(repo: Path) -> None:
     replan(repo, lambda p: p["nodes"].append(agent_node("N07-x", "backend-qa", "4", ["tests-red-first"])))
+    with pytest.raises(RefusedError, match=r"no red commit \(reviewedCommit\)"):
+        record(repo, "N07-x", "tests-red-first", tool("backend-qa"))
     record(repo, "N07-x", "tests-red-first", {**tool("backend-qa"), "verdict": "fail"})
     assert "reviewedCommit" not in verdict(repo, "N07-x", "tests-red-first")
+
+
+RED = '<testsuite tests="2" failures="2"><testcase name="a"><failure/></testcase></testsuite>\n'
+GREEN = '<testsuite tests="2" failures="0"/>\n'
+
+
+def verify_gate(repo: Path, gate: str) -> list[str]:
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=FakeGitHub(), gate=gate)
+
+
+# gates.test.ts:835 (gate record re-checks a passing tests-red-first, as it does clarified: its red commit and a
+# failing attached report; gate verify catches a report changed after the record; plan complete refuses a node whose
+# attestation no longer holds). The node is added by hand and set running (its claim is plan claim's).
+def test_re_checks_tests_red_first_at_record_verify_and_complete(repo: Path) -> None:
+    replan(repo, lambda p: p["nodes"].append(agent_node("N07-x", "backend-qa", "4", ["tests-red-first"])))
+    put(repo, "api/src/test/StatementsTest.java", "class StatementsTest {}\n")
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "test(api): statements — red")
+    red = git(repo, "rev-parse", "HEAD")
+    attest = tool("backend-qa", reviewedCommit=red)
+    with pytest.raises(RefusedError, match="no test report attached"):
+        record(repo, "N07-x", "tests-red-first", attest)
+    report = f"{CHG}/evidence/test-report/N07-x.xml"
+    put(repo, report, GREEN)
+    with pytest.raises(RefusedError, match="report shows no failing test"):
+        record(repo, "N07-x", "tests-red-first", attest)
+    put(repo, report, RED)
+    with pytest.raises(RefusedError, match="no red commit"):
+        record(repo, "N07-x", "tests-red-first", tool("backend-qa"))
+    record(repo, "N07-x", "tests-red-first", attest)
+    assert verify_gate(repo, "tests-red-first") == []
+    with pytest.raises(RefusedError, match=r"red commit 0{7} is not in this branch"):
+        record(repo, "N07-x", "tests-red-first", tool("backend-qa", reviewedCommit="0" * 40))
+    # gate verify still catches a report changed after the record
+    put(repo, report, GREEN)
+    assert verify_gate(repo, "tests-red-first") == ["N07-x.tests-red-first: the attached report shows no failing test"]
+    # ...and plan complete refuses a node whose attestation no longer holds
+    put(repo, report, RED)
+    record(repo, "N07-x", "tests-red-first", attest)
+    replan(repo, lambda p: p["nodes"][-1].update(status="running"))
+    (repo / report).unlink()
+    with pytest.raises(RefusedError, match=r"^N07-x cannot complete: tests-red-first: no test report attached$"):
+        complete(repo, "N07-x", catalogue=CATALOGUE)
+
+
+# gates.test.ts:899 (gate verify re-checks a tests-red-first verdict written straight to its file; security is not
+# re-checked at record: its profile thresholds are gate verify's)
+def test_verify_re_checks_a_written_red_first_verdict_and_security_is_not_re_checked_at_record(repo: Path) -> None:
+    def nodes(p: Any) -> None:
+        p["nodes"].append(agent_node("N07-x", "backend-qa", "4", ["tests-red-first"]))
+        p["nodes"].append(agent_node("N08-sec", "security-reviewer", "6", ["security"]))
+
+    replan(repo, nodes)
+    written = {
+        "schemaVersion": 1,
+        "changeId": "CHG-0001",
+        "node": "N07-x",
+        "gate": "tests-red-first",
+        "verdict": "pass",
+        "reviewer": {"kind": "tool", "id": "backend-qa"},
+        "createdAt": "2026-10-24T12:00:00Z",
+        "findings": [],
+    }
+    put(repo, f"{CHG}/verdicts/N07-x.tests-red-first.json", json.dumps(written))
+    assert "N07-x.tests-red-first: no red commit (reviewedCommit)" in verify_gate(repo, "tests-red-first")
+    record(repo, "N08-sec", "security", tool("security-reviewer"))
+    assert "N08-sec.security: no scan report attached" in verify_gate(repo, "security")
 
 
 # New (PR 4): a three-level plan's verdicts are recorded on node and phase PRs (D-48), which come with PR 7.

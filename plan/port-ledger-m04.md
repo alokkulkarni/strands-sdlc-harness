@@ -7,7 +7,7 @@ upstream files it draws on. Upstream paths are under `packages/cli/test/`; ours 
 
 M04 PRs, in order: 1 git, state branch, change IDs, the `.harness/` write rule; 2 plan checks, create, validate,
 next, status; 3 leases, complete, reopen, extend, plan md, abandon; 4 verdicts, gate record, freeze, re-freeze,
-clarifications; 5a gate verify, 5b evidence (the evidence pack, trace build, docs render); 6 audit chain, memory audit log, run records; 7 three-level branching;
+clarifications; 5a gate verify, 5b evidence (the evidence pack, docs render's record and check), 5c trace build; 6 audit chain, memory audit log, run records; 7 three-level branching;
 8 `sdlc init` and `merge_request`.
 
 Departures in PR 1, for the owner to accept (all stricter, renamed or deferred):
@@ -557,7 +557,7 @@ Departures in PR 3, for the owner to accept (renamed, stricter or deferred):
 - Complete carries the verdict rules, coverage, the conformance register (REQ-GOV-009), the drawio lint and the
   outputs check (D-44). Not carried yet: Jira approval references (M13; `approval_ref` takes GitHub's only, and its
   how-to drops the Jira clause), the brownfield and migration locks (M11), the attestation binding (PR 4),
-  tests-red-first's red commit (PR 5b, with its attached report), awaiting-merge (PR 7), recipe nodes (M11).
+  tests-red-first's red commit (PR 5b, with its attached report: `plan_complete.attestation_holds`), awaiting-merge (PR 7), recipe nodes (M11).
 - Stricter (fails closed): an unreadable freeze record makes a phase 3+ verdict stale; a review whose commit is not in
   the branch fails; an agent's passing review with no `reviewedCommit` refuses (upstream skipped the check); a plan that
   is invalid after a write's change is restored and the write refused.
@@ -604,10 +604,10 @@ every case left out and why).
 | plan-extend-repos | 238 `covers` (`test_plan_extend.py`); 451 `literalDir`, 464 `outputPathspecs` (`test_plan_claim.py`) | the rest: platform mode, M13 (owner, 2026-12-16) |
 | equivalence, upgrade, init-plugins | equivalence 217, 244, upgrade 189, 200, init-plugins 469 as `later_nodes` cases (`test_plan_extend.py`) | equivalence 256 on, upgrade 235 on: plan next's lock, characterise and the recipe (M11) |
 | detect | 44, 91, 104, 126, and 32's and 85's module halves (`test_detect.py`) | the printed tables (no `sdlc detect` command) |
-| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 (trace build, PR 5b; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
+| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (ported, PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 (trace build, PR 5c; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
 | conformance-cases | 17, 28 (`test_conformance.py`) | — |
-| trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | trace build, evidence build and evidence attach (PR 5b) |
-| solution-arch | 490, 513's plan complete and gate verify halves (`test_solution_arch.py`); 313, 323, 346's freeze halves (`test_freeze.py`, PR 4); 192, 346's gate verify half, 377, 395, 820 (`test_gate_verify_solution_arch.py`, PR 5a) | the render check (docs render, PR 5b; until then gate verify fails where upstream's check runs, D-52); 639 (PR 5b); 233 (the footprint, M13) |
+| trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | evidence build and evidence attach: PR 5b (below); trace build: PR 5c |
+| solution-arch | 490, 513's plan complete and gate verify halves (`test_solution_arch.py`); 313, 323, 346's freeze halves (`test_freeze.py`, PR 4); 192, 346's gate verify half, 377, 395, 820 (`test_gate_verify_solution_arch.py`, PR 5a) | the render's record and check, 609, 639, 730, 793, 832: PR 5b (below); the render's run waits with the draw.io export; 233 (the footprint, M13) |
 | run-integrity | 110, 137, 156, 184, 215, 243, 272, 323, 329, 336, 377, 535, 564, 586, 636, 656 (`test_node_outputs.py`); 498, 680's plan halves (`test_plan_complete.py`) | — (gate record's authors, 401–473, 608, 617: ported in PR 4, `test_gate_sessions.py`) |
 | diagram | the `--check` halves: 198, 291, 442, 535, 558, 589, 639, 1237, 1297 (`test_diagram_export.py`) | the export itself with 708 `contentBounds` (its frame), `--adopt` and settings options: later milestone: `sdlc docs diagram` (command map) is not in D-51's M04 command list |
 
@@ -638,7 +638,7 @@ repository writes them until the runtime's hooks (M06).
 | 434–600, 664–835 | freeze, plan complete and plan extend cases | their own ports; here nodes are added to the plan by hand |
 | 602 | a review passes with a fresh reviewer; one whose reviewer is an author, or from another change, is refused | gate record and gate verify halves ported: `test_gate_record.py` (PR 5a) |
 | 620 | re-checks clarified: every question in clarifications.md answered or waived | ported (`test_gate_verify.py`, PR 5a) |
-| 835, 899 | a passing tests-red-first is re-checked at record time | refused naming M04 PR 5b (`test_gate_record.py`); the re-check with its attached report (PR 5b) |
+| 835, 899 | a passing tests-red-first is re-checked at record time | ported (`test_gate_record.py`, PR 5b: record, verify and complete read the attached report) |
 | 936 | tests-red-first is the node agent's own attestation | ported: `test_gate_record.py` |
 | 982 | --human --pr reads the approval from the pull request itself | ported: `test_gate_approvals.py` (its approval is an APPROVED review: ADR-0004) |
 | 1090 | --human --pr refuses another branch's PR, a full first page, a dismissed or someone else's approval | ported: `test_gate_approvals.py` (APPROVED reviews; the lite how-to and the uncounted-comment note are not carried: ADR-0004) |
@@ -683,7 +683,7 @@ repository writes them until the runtime's hooks (M06).
 
 | Case | What | Status |
 |------|------|--------|
-| gate-integrity 211 | a tool verdict records HEAD; tests-red-first needs its red commit; an unknown key is refused by name | ported (`test_gate_record.py`), but the "no red commit" re-check (PR 5b) and the message naming `harness evidence attach` (not ported) |
+| gate-integrity 211 | a tool verdict records HEAD; tests-red-first needs its red commit; an unknown key is refused by name | ported (`test_gate_record.py`; the "no red commit" re-check in PR 5b); the hint naming `harness evidence attach` is dropped (D-51) |
 | gate-integrity 249 | every problem at once | ported: `test_gate_record.py` |
 | gate-integrity 506 | no JSON object; a reviewer kind other than agent or tool; a --file that is a directory or over 1 MiB | the first two ported (`test_gate_record.py`); `--file` with the command (PR 8) |
 | gate-integrity 275 | `--file` | the command (PR 8) |
@@ -739,7 +739,7 @@ The gate record halves of 161, 179, 190, 204, 217, 233, 273, 281, 325, 378, 388 
 - A Jira approval (`jiraApproval`, gate-jira.test.ts): refused with a message naming M13.
 - Gates given on phase PRs and writer heads (`gateCuts`, `gatePr`, `writerHead`, `approvalChange`, `waitingOnPhase`):
   a three-level plan's gate record is refused naming PR 7.
-- A passing attestation's re-check: tests-red-first (PR 5b, with its attached report); characterisation-green and equivalence (M11);
+- A passing attestation's re-check: tests-red-first (ported in PR 5b, with its attached report); characterisation-green and equivalence (M11);
   delivery-valid (M10, any pass). Each refused naming where it comes.
 - The clarified re-check at record time is `clarifications.clarified_problems`.
 - `attestationProblems`: not ported here (caller wires it).
@@ -902,10 +902,10 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 | gates 478, 498 | an edit to a frozen file fails spec-integrity for that change only; a merged change's freeze binds nothing | ported (`test_gate_verify.py`) |
 | gates 1258 | a complete node needs its passing verdicts; verify reports ok when everything holds | ported (`test_gate_verify.py`; the ok line is the command's, PR 8) |
 | gates 1308 | a committed human verdict whose approver exists only on the change branch | ported (`test_gate_verify.py`) |
-| gates 835, 899 | a tests-red-first attestation without its red commit | the red-commit halves ported (`test_gate_verify.py`); the attached report (PR 5b) |
+| gates 835, 899 | a tests-red-first attestation without its red commit | the red-commit halves ported (`test_gate_verify.py`); the attached report's, PR 5b (`test_gate_record.py`, `test_gate_verify.py`) |
 | gates-review 379 | a cleared specFreeze, a missing or malformed record, without crashing | ported (`test_gate_verify.py`) |
 | gates-edges 149, 216, 290 | unreadable verdicts, unknown node gates, other changes; a red-first without a red commit, a review without session; a frozen file that disappears | ported (`test_gate_verify.py`) |
-| gates-edges 170 | security and validator attestations need their attached reports | the validator half ported (`test_gate_verify.py`); security's scan reports fail naming PR 5b (D-52) |
+| gates-edges 171 | security and validator attestations need their attached reports | ported (`test_gate_verify.py`; security's scan reports in PR 5b) |
 | gate-integrity 186 | names the node and gate, with and without a gate, while the node is still running | the failures ported (`test_gate_verify.py`); the ✗ line is the command's (PR 8) |
 | gate-integrity 473 | a gate name that is no gate and no check of its own is refused, listing them | the function half ported (`gate_verify` and `pending_gate_notes` raise UsageError, `test_gate_verify.py`); exit code 2 and `--skip-gate`'s own refusals are the command's (PR 8) |
 | gate-integrity 571, 620 | a complete node's stale or malformed diagram exports, under its gate, with the way back | ported (`test_gate_verify.py`) |
@@ -925,11 +925,10 @@ Departures in PR 5a, for the owner to accept (renamed, stricter or deferred):
 - conformance-accepted finds the change PR as the open pull request whose head is the change's branch, or the one `pr`
   names; none, or several, fail closed (upstream's `gh pr view <branch>` took GitHub's choice). The PR's `head_repo`
   is not compared (owner question). Its lite message drops the PR author's Comment approval (ADR-0004);
-  `acceptedBy` is the evidence pack's (PR 5b); `underRelease` comes with releases (M13). `register_hash` writes the
+  `acceptedBy` is the evidence pack's (`conformance_acceptance`, PR 5b); `underRelease` comes with releases (M13). `register_hash` writes the
   canonical JSON with non-ASCII escaped, so a register with non-ASCII text hashes differently from upstream's; the hash
   is only compared with itself.
-- The render check (`docs render`'s PDF and DOCX in the evidence index) is PR 5b's: until then, where upstream's check
-  runs (the change touched docs/architecture/), gate verify fails naming PR 5b (D-52).
+- The render check (`docs render`'s PDF and DOCX in the evidence index) came with PR 5b (`render_problems`).
 - Beyond upstream (fail closed): a verdicts or history folder gate verify cannot read (a file, a link, or reached
   through one) is reported, never listed as empty or through the link; the post-freeze check fails when the base is not
   here, the freeze record is not in HEAD or git cannot recompute a merge; a merge is recomputed with attributes from the
@@ -954,3 +953,51 @@ Departures in PR 5a, for the owner to accept (renamed, stricter or deferred):
   with `\r\n` and `\r` as `\n`, as before the bound.
 - `baseCommit` and `safeGitPaths` (governance-units 37) are re-placed to the first command that compares with a PR's
   base (`models`, `mcp`, `login`, the squad check's `--base`): upstream's gate verify has no `--base`.
+
+## PR 5b: the evidence pack and docs render's record and check
+
+| Case | What | Here |
+| --- | --- | --- |
+| evidence 96, 108, 118, 175, 184, 194, 286 (build), 355 | evidence build: the pack, model access, the PR number, verdicts, approvals, versions, a docs-only plan | ported (`test_evidence_build.py`) |
+| evidence 265, 286, 323, 335 (attach halves) | evidence attach: the index, its links, re-attaching, a node's test report | ported (`test_evidence_attach.py`) |
+| evidence 153 | the MCP servers a change used, from its audit log | M04 PR 6 (the audit log); until then the pack lists none with a warning |
+| evidence-version 95 | `versions.harness` | ported (`test_evidence_build.py`; the installed sdlc-state's version) |
+| evidence-replaces 93, 140, 247, 305, 322, 350, 392, 408, 428 (attach), 475, 494, 513, 530, 544 | replacing an attachment, its history copy, the index's rules | ported (`test_evidence_attach.py`) |
+| evidence-replaces 262, 374, 428 (gate) | tests-red-first and security read the newest report | ported (`test_gate_verify_evidence.py`) |
+| evidence-replaces 279 | the pack lists the newer copy and notes the replaced one | ported (`test_evidence_build.py`) |
+| evidence-replaces 588; stacks 567 | a repeated `--kind`; attaching several files at once | the command's (PR 8) |
+| stacks 619 | gate verify reads a failing TRX report as red | ported (`test_gate_verify.py`) |
+| evidence-review 111, 151, 278, 300 | attach's halves of the critic's evidence findings | ported (`test_evidence_attach.py`) |
+| evidence-review 170, 331 | scan counting follows SARIF; only suppressions all accepted suppress | ported (`test_evidence_build.py`) |
+| evidence-review 233, 242, 250 (build), 269 | the build's halves: a claimed node, the regulated refusal, current traceability, the PR number | ported (`test_evidence_build.py`; 242 names M13, D-52) |
+| evidence-sarif 17, 63, 81 | `sarifScans`, `securityBlockOn` | ported (`test_evidence_sarif.py`) |
+| tdd 7–170 (all 11) | a test's criteria from its name; a report's results per criterion | ported (`test_tdd.py`) |
+| stacks 654, 722, 760, 845, 905, 955, 996, 1027, 1065, 1095 | `tddCommits` through evidence build | ported (`test_tdd_commits.py`) |
+| regulated 505, 549, 879 (tddCommits half) | evidence-complete, section by section; the gate in regulated only; tddCommits recomputed | ported (`test_evidence_complete.py`); the auditRefs proofs are M04 PR 6 and M13 |
+| regulated 472, 492, 1351, 1384, 1455, 1486, 1497, 1554, 1563, 1584, 1603 (store half), 1634, 1692 | the regulated build with the audit log; auditRefs against the local log and the store | M04 PR 6 (audit log) and M13 (audit store); 1603's skip half is `test_gate_verify.py`'s |
+| regulated 581, 1104 | security at the regulated floor; broken scan reports | ported (`test_gate_verify_evidence.py`) |
+| gates 835, 899; gates-edges 171; gate-integrity 211 | tests-red-first and security read their attached evidence | ported (`test_gate_record.py`, `test_gate_verify.py`) |
+| conformance 809, 843, 869, 888, 901, 918, 949 | the pack's conformance section and who accepted it | ported (`test_evidence_build.py`) |
+| post-merge 437 | evidence build on a post-merge branch | its refusal ported (`test_evidence_build.py`); the post-merge plan is PR 7's |
+| solution-arch 609, 639 (record and check), 730 (embeds), 793 (record), 832 | the render hash, the recorded pair, gate verify's render check, attach refusing the render's kind | ported (`test_solution_render.py`, `test_gate_verify_solution_arch.py`, `test_evidence_attach.py`) |
+| solution-arch 639 (run), 698, 730 (pandoc's arguments), 793 (temporary files) | the render's run: pandoc, the Playwright CLI, tool lookup | waits with the draw.io export (owner, 2026-12-17; the milestone is an owner question) |
+
+Departures in PR 5b, for the owner to accept (renamed, stricter or deferred):
+
+- evidence attach, build and complete are library functions (D-51): `evidence_attach`, `evidence_build`,
+  `evidence_complete` (gate verify's `evidence-complete`), and the render's `record_solution_render`. Hints that named
+  `harness evidence build`, `harness evidence attach` or `harness docs render` are dropped; the text stays.
+- A regulated evidence build refuses naming M13 (the audit store and `auditRefs`); evidence-complete fails a pack with
+  well-formed auditRefs naming M04 PR 6 (the audit log) and M13 (the store), D-52. The MCP list waits for the audit log
+  (PR 6) with a warning. A delivery node's image scans (Trivy JSON) are M10's, so security fails there naming M10.
+- `versions.harness` is the installed sdlc-state's version. An acceptance's `ref` is `PR #<n>`: `PullRequest` has no
+  URL (D-50). A post-merge branch builds no evidence.
+- A boolean SARIF `security-severity` is not a score (the level decides); upstream's `Number(true)` counts it as low.
+- `models` is empty, as upstream's build leaves it; models and cost from run records come with run records (M04 PR 6).
+- `record_solution_render` is the record half of the command map's `docs_render` typed tool, which will wrap it.
+- `tddCommits` reads a report up to 16 MiB (the harness's read cap), where upstream's cap is 20 MB.
+- Beyond upstream (rule 19): reports, requirements.md and the register are read through `read_regular` (no link); the
+  render's record refuses a link at any folder above its records and removes only record files.
+- The extended fixture's freeze record, the change's `feature.platform` and the enabled plugins follow this repository's
+  fixtures; the expected values that depend on them are noted in each test.
+

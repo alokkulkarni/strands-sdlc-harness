@@ -17,16 +17,17 @@ from typing import Any
 from sdlc_core.gates import VERIFY_NAMES
 
 from sdlc_state.approvals import approval_problems
+from sdlc_state.attestation import attestation_problems
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.chain import stale_upstreams
-from sdlc_state.clarifications import MAX_CLARIFICATIONS_BYTES, clarified_problems, read_clarifications
+from sdlc_state.clarifications import MAX_CLARIFICATIONS_BYTES, read_clarifications
 from sdlc_state.conformance import conformance_accepted
 from sdlc_state.diff_hash import diff_stale_issue
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.evidence_pack import evidence_complete
 from sdlc_state.freeze import _freeze_record, _unfrozen, is_spec_file, spec_folder, walk
 from sdlc_state.gate_binding import ReferenceIndex, binding_problems, reference_index
-from sdlc_state.gate_record import DEFERRED_RECHECK
-from sdlc_state.git import GitError, git_ok, ref_exists, safe_git
+from sdlc_state.git import GitError, ref_exists, safe_git
 from sdlc_state.github import GitHub
 from sdlc_state.governance import Governance, governance
 from sdlc_state.node_outputs import export_problems, touches_diagrams
@@ -116,7 +117,7 @@ def gate_verify(
         found = conformance_accepted(a.root, a, gov, github, catalogue=catalogue, pr=pr)
         failures += [f"conformance-accepted: {p}" for p in found]
     if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete"):
-        failures.append("evidence-complete: the evidence pack comes in M04 PR 5b (D-52)")
+        failures += [f"evidence-complete: {p}" for p in evidence_complete(a.root, a, pr)]
     if plan.get("branching") == "three-level" and want("branching") and gov:
         failures.append("branching: three-level changes come with three-level branching (M04 PR 7, D-52)")
     if gov:
@@ -230,7 +231,8 @@ def _verdicts(
         if diff:
             out.append(f"{label}{' is ' if diff.startswith('stale') else ': '}{diff}")
         if is_attestation_gate(node, v["gate"], catalogue) or v["gate"] == "delivery-valid":
-            out += _attestation(a, v)
+            profile = gov.profile if gov else a.plan.get("profile")
+            out += attestation_problems(a, v, catalogue=catalogue, profile=profile)
         if node and v["verdict"] == "pass" and gov:
             out += [f"{label}: {what} is checked from M11 (D-52)" for what in _m11_checks(a, node, v)]
     return out
@@ -255,46 +257,6 @@ def _m11_checks(a: ActivePlan, node: Mapping[str, Any], v: Mapping[str, Any]) ->
     if v["gate"] == "citations":
         out.append("the citation sample")
     return out
-
-
-def _attestation(a: ActivePlan, v: Mapping[str, Any]) -> list[str]:
-    """An attestation's mechanical re-check (carried SDD 02 §5 table)."""
-    label = f"{v['node']}.{v['gate']}"
-    match v["gate"]:
-        case "clarified":
-            return clarified_problems(a.root, a.change_id, v["node"])
-        case "tests-red-first":
-            return _red_first(a, v, label)
-        case "validator":
-            attached = os.path.isfile(trace := a.root / CHANGES / a.change_id / "traceability.json")
-            return [] if attached and not os.path.islink(trace) else [f"{label}: traceability.json is not attached"]
-        case "security":
-            return [f"{label}: its scan reports are checked from M04 PR 5b (D-52)"]
-        case "docs-valid":
-            return [f"{label}: its re-check, docs validate, is not placed in the build plan yet (D-52)"]
-        case g if g in DEFERRED_RECHECK:
-            return [f"{label}: its re-check comes in {DEFERRED_RECHECK[g]} (D-52)"]
-    return []
-
-
-def _red_first(a: ActivePlan, v: Mapping[str, Any], label: str) -> list[str]:
-    """tests-red-first names its red commit: a commit of this branch, not of the base it came from; then the attached
-    report shows a failing test (M04 PR 5b)."""
-    red = v.get("reviewedCommit")
-    if not red:
-        return [f"{label}: no red commit (reviewedCommit)"]
-    if not (git_ok(a.root, ["cat-file", "-e", f"{red}^{{commit}}"]) and _ancestor(a.root, red, "HEAD")):
-        return [f"{label}: red commit {red[:7]} is not in this branch"]
-    branch = a.plan["baseBranch"]
-    remote = f"refs/remotes/origin/{branch}"
-    base = remote if ref_exists(a.root, remote) else f"refs/heads/{branch}"
-    if ref_exists(a.root, base) and _ancestor(a.root, red, base):
-        return [f"{label}: red commit {red[:7]} is from {branch}, not this change"]
-    return [f"{label}: its attached test report is checked from M04 PR 5b (D-52)"]
-
-
-def _ancestor(root: Path, commit: str, of: str) -> bool:
-    return git_ok(root, ["merge-base", "--is-ancestor", commit, of])
 
 
 def _recipe(a: ActivePlan) -> list[str]:
