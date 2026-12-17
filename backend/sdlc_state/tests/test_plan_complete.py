@@ -487,7 +487,12 @@ def test_a_node_without_outputs_in_the_repository_commits_only_its_verdicts(chan
     claim(repo, "N01-clarify", run_id="r", catalogue=CATALOGUE)
     put_verdict(repo, "N01-clarify", "clarified")
     complete(repo, "N01-clarify", catalogue=CATALOGUE)
-    assert sorted(f for f in shown(repo) if f) == [f"{CHG}/plan.json", f"{CHG}/verdicts/N01-clarify.clarified.json"]
+    # and the run's record (D-52, PR 6b)
+    assert sorted(f for f in shown(repo) if f) == [
+        f"{CHG}/plan.json",
+        f"{CHG}/runs/r.json",
+        f"{CHG}/verdicts/N01-clarify.clarified.json",
+    ]
 
 
 def test_a_phase_3_verdict_recorded_against_an_earlier_freeze_is_invalid(tmp_path: Path) -> None:

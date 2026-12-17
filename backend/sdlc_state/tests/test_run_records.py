@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from scratch import git, put, read
 from sdlc_core.schemas import validate_schema
-from sdlc_state.errors import UsageError
+from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_claim import release
 from sdlc_state.plan_complete import complete
 from test_plan_claim import CATALOGUE, PLAN, edit, node, take
@@ -245,4 +245,46 @@ def test_a_refused_claim_writes_no_record(change: Callable[..., Path]) -> None:
     assert str(refusal(lambda: take(repo, "N01-clarify", run_id="r1"))).startswith(
         "refusing to write an invalid plan: "
     )
+    assert not (repo / RUNS).exists()
+
+
+def test_a_run_id_running_another_node_cannot_claim(change: Callable[..., Path]) -> None:
+    repo = change()
+    other = {**started(repo, "r1"), "node": "N05-solution-arch", "agent": "solution-architect"}
+    put(repo, f"{RUNS}/r1.json", f"{json.dumps(other)}\n")
+    commit(repo, "chore: another node's run (fixture)")
+    err = refusal(lambda: take(repo, "N01-clarify", run_id="r1"))
+    assert str(err) == "run r1 is running N05-solution-arch: claim N01-clarify under a new run ID"
+
+
+def test_a_start_time_the_schema_takes_but_python_cannot_read_is_written_again_from_the_claim(
+    change: Callable[..., Path],
+) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    # Ajv's date-time takes a lowercase `z`; datetime.fromisoformat does not
+    put(repo, f"{RUNS}/r1.json", f"{json.dumps(started(repo, 'r1', startedAt='2026-12-17T09:00:00.000z'))}\n")
+    commit(repo, "chore: a hand edit")
+    release(repo, "N01-clarify", "r1", catalogue=CATALOGUE, now=at(1))
+    assert record(repo, "r1") == started(
+        repo, "r1", status="released", endedAt="2026-12-17T10:01:00.000Z", durationMs=60000
+    )
+
+
+def test_a_clock_behind_the_claim_never_gives_a_negative_duration(change: Callable[..., Path]) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="r1", now=at(0))
+    release(repo, "N01-clarify", "r1", catalogue=CATALOGUE, now=at(-3))
+    assert (record(repo, "r1")["endedAt"], record(repo, "r1")["durationMs"]) == ("2026-12-17T10:00:00.000Z", 0)
+
+
+def test_a_record_that_would_be_invalid_is_never_written(change: Callable[..., Path]) -> None:
+    from sdlc_state.plan_dag import active_plan
+    from sdlc_state.run_records import start_run
+
+    repo = change()
+    a = active_plan(repo)
+    claim = {"runId": "r1", "executor": "claude-code", "leaseUntil": "2026-12-17T10:15:00.000Z"}
+    with pytest.raises(RefusedError, match=r"^the run record .*/runs/r1\.json would be invalid: /agent "):
+        start_run(a, {"id": "N01-clarify"}, {**claim, "claimedAt": "2026-12-17T10:00:00.000Z"}, who="plan claim")
     assert not (repo / RUNS).exists()

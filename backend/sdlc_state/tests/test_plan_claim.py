@@ -160,7 +160,11 @@ def test_commits_only_the_plan_never_other_staged_work(change: Callable[..., Pat
     put(repo, "secret.txt", "staged by someone\n")
     git(repo, "add", "secret.txt")
     take(repo, "N01-clarify", run_id="r")
-    assert git(repo, "show", "--name-only", "--format=", "HEAD") == PLAN
+    # the plan and the run's record (D-52, PR 6b), never the staged work
+    assert git(repo, "show", "--name-only", "--format=", "HEAD").split("\n") == [
+        PLAN,
+        ".harness/changes/CHG-0001/runs/r.json",
+    ]
     assert git(repo, "diff", "--cached", "--name-only") == "secret.txt"
 
 
