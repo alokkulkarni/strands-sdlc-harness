@@ -335,8 +335,7 @@ def test_a_claim_whose_plan_write_lost_a_race_reuses_the_branches_it_pushed(exte
 
 def merge_the_tests_into_their_phase(repo: Path) -> None:
     """Both tests nodes merged into p4-tests (their PRs, merge_request in PR 8), p4's PR not merged yet; then plan md
-    writes the build nodes' plan files and the fixture commits them, as the orchestrator does (the state library's own
-    commit of them in a three-level change is PR 7c's, with gate record's)."""
+    writes the build nodes' plan files, committed and pushed by the state library (PR 7c)."""
     a, b = writers_of_phase4(repo)
     take(repo, a, run_id="run-a")
     take(repo, b, run_id="run-b")
@@ -347,8 +346,6 @@ def merge_the_tests_into_their_phase(repo: Path) -> None:
             n.pop("claim", None)
     save(repo, p, "chore: tests nodes merged into their phase (fixture)")
     plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
-    commit(repo, "docs(plan): plan md (fixture)")
-    git(repo, "push", "-q", "origin", BRANCH)
 
 
 def merge_phase(repo: Path, index: int, number: int) -> str:
@@ -416,9 +413,7 @@ def p5_cut_before_p4_merged(repo: Path, *, recorded: bool = True) -> tuple[str, 
         *([{"phase": "5", "branch": p5, "status": "open"}] if recorded else []),
     ]
     save(repo, p, "chore(harness): p4 merged, p5 cut before it (fixture)")
-    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
-    commit(repo, "docs(plan): plan md (fixture)")
-    git(repo, "push", "-q", "origin", BRANCH)
+    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")  # committed by the state library (PR 7c)
     return old, p4, p5
 
 
@@ -748,8 +743,7 @@ def test_a_live_write_lock_of_another_process_is_waited_for_then_refused_naming_
 
 def test_plan_md_never_rewrites_a_claimed_nodes_plan_file_on_the_change_branch(extended: Callable[..., Path]) -> None:
     repo = extended()
-    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
-    commit(repo, "docs(plan): plan md (fixture)")
+    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")  # committed by the state library (PR 7c)
     assert git(repo, "status", "--porcelain") == ""
     b, c = builds_of(repo)
     p = plan(repo)
