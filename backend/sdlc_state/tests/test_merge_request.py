@@ -26,18 +26,21 @@ from sdlc_state.merge_request import LevelMerge, merge_request
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
     CATALOGUE,
+    CHG,
     SPEC,
     awaiting_requirements,
     clone_of,
+    commit,
     head,
     origin_of,
     plan,
     requirements_claimed,
+    run_record,
     save,
     three,
 )
 from test_gate_levels import SLUG, on_github
-from test_merge_levels import verify
+from test_merge_levels import verdict, verify
 
 NODE = "N02-requirements"
 NODE_BRANCH = f"{BRANCH}--{NODE}"
@@ -344,3 +347,50 @@ def test_a_record_of_one_head_does_not_cover_githubs_merge_of_another(
     with pytest.raises(RefusedError, match=r"PR #1 was merged outside merge_request"):
         merge(repo, gh, 1)
     assert node_of(repo)["status"] == "awaiting-merge"
+
+
+# pr-levels.test.ts:479, the draft run's node PR (its freeze half needs freeze --supersede's copy: the exit fixture's,
+# PR 8c): a re-freeze's spec node holds its claim until its PR merges into its -s1 cut, so the merge ends its run
+def test_a_refreeze_draft_runs_node_pr_merges_into_its_s1_cut_and_ends_its_run(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo = three()
+    on_github(repo)
+    s1n, s1p = f"{BRANCH}--N03-spec-s1", f"{BRANCH}--p2-spec-s1"
+    git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{s1p}")
+    run = clone_of(repo, tmp_path / "run")
+    git(run, "switch", "-q", "-c", s1n, f"origin/{BRANCH}")
+    put(run, "docs/proposals/CHG-0001/supersede-1/sdd.md", "# SDD\n\nAmended.\n")
+    git(run, "add", "-A")
+    git(run, *IDENTITY, "commit", "-q", "-m", "docs: the draft\n\nHarness-Node: N03-spec")
+    git(run, "push", "-q", "origin", s1n)
+    draft = head(run)
+    p = plan(repo)
+    claim = {
+        "runId": "sa-2",
+        "executor": "claude-code",
+        "claimedAt": "2026-12-18T09:00:00.000Z",
+        "leaseUntil": "2099-01-01T00:00:00.000Z",
+    }
+    for n in p["nodes"]:
+        n["status"] = "complete"
+        if n["id"] == "N03-spec":
+            n.update(branch=s1n, claim=claim, pr={"number": 5})
+    p["phases"] = [{"phase": "2", "branch": s1p, "status": "open"}]
+    save(repo, p, "chore(harness): the re-freeze's draft run (fixture)")
+    put(repo, f"{CHG}/verdicts/N03-spec.critic-verdict.json", verdict("N03-spec", "critic-verdict", draft))
+    commit(repo, "chore(harness): record N03-spec.critic-verdict (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    gh = FakeGitHub()
+    opened(repo, gh, 5, s1n, s1p)
+    review(gh, 5, "tl", "APPROVED", draft)
+    r = merge(repo, gh, 5)
+    assert (r.level, r.base) == ("node", s1p)
+    n3 = next(n for n in plan(repo)["nodes"] if n["id"] == "N03-spec")
+    assert (n3["status"], "claim" in n3, n3["pr"]) == (
+        "complete",
+        False,
+        {"number": 5, "head": draft, "review": url(5, 501)},
+    )
+    assert run_record(repo, "sa-2")["status"] == "succeeded"
