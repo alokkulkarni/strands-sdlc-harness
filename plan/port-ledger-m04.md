@@ -1187,7 +1187,7 @@ plan's default. Merging node and phase PRs is merge_request's (PR 8): the tests 
 | 1248 | plan worktree refuses a lapsed claim | not carried (`plan worktree` withdrawn) |
 | 1266 | the change PR waits for the docs nodes | PR 8 (the post-merge rules, with merge_request) |
 | 1279 | a stale write lock is taken over by one writer | ported, with writers that never overlap, a live lock refused after the wait, the re-entrant lock and a lock with no readable pid (new) |
-| 1292 | branch and state git calls under a hostile config | claim's half and complete's node checkout ported (`test_branches.py::test_claim_and_completes_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor`); reopen's half PR 7b; plan worktree and state commit not carried |
+| 1292 | branch and state git calls under a hostile config | claim's half and the node checkout complete reads ported (`test_branches.py::test_claim_and_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor`; it plants hooks and fsmonitor only, which plain `git()` also turns off: the node checkout's other safe options (attributes file, system config, replace objects) are untested, critic R2-2); reopen's half PR 7b; plan worktree and state commit not carried |
 | 1336, 1384 | the orchestrator's bashAllow | not carried: the commands are typed tools (D-51), M06 |
 | 1352–1362 | the node-worktree hook's lock | M07 (the worker) |
 | 1398 | plan complete refuses a node branch's commit with no Harness-Node line | ported |
@@ -1203,7 +1203,7 @@ conformance.test.ts 1619's three-level half.
 After review (round 1): pr-levels-edges.test.ts 536 (a build node's window is its node branch's own commits) and 413
 (a red commit is read on the node branch; its `gate verify --node` half is PR 8's, with merge_request); a three-level
 build node refused through plan complete for code before its plan; a recorded node branch gone from origin; a push
-origin refuses for another reason, raised with nothing written; check_branch's refusal; complete without a node branch;
+origin refuses for another reason, raised with nothing written; check_branch's refusal; the node checkout without a node branch;
 the claim that lost the phase cut told to merge; the lock's edges (1279's row); 1292's claim half.
 
 Other upstream files with three-level cases, by file (each later PR adds its rows):
@@ -1212,7 +1212,7 @@ Other upstream files with three-level cases, by file (each later PR adds its row
 |------|-------|
 | `branching-optin.test.ts` | 59 (another model refused) ported (`test_plan_create.py`); 21, 42 (the default for `feature start` and intake): PR 8, M06, M13 |
 | `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 116, 307 (reviews and gates on node and phase PRs) 7c; 234, 403 (the `branching` check) 7c; 141, 175, 208, 254, 349, 374, 449 (merge_request, `gate verify --phase`) PR 8; 470 (re-freeze) 7b |
-| `pr-levels.test.ts` | 394, 418 (the `branching` check) 7c; 479 (p2-spec-s1) 7b and 7c; the rest (merges at each level, waiting PRs, `pr open`) PR 8 and M06 |
+| `pr-levels.test.ts` | 394 (the `branching` check) 7c; 418 (`gate verify --node` of a node commit without its trailer) PR 8, as 413's half; 479 (p2-spec-s1) 7b and 7c; the rest (merges at each level, waiting PRs, `pr open`) PR 8 and M06 |
 | `delivery-three-level.test.ts`, `delivery-levels.test.ts` | the delivery node's three-level plan ported (delivery-node 361, 368); its checks, report and delivery-valid M10; reopen `--conflict` 7b; `pr open` M06 |
 | `three-level-flows.test.ts`, `three-level-after-merge.test.ts` | PR 8 (end to end with merge_request) |
 | `three-level-jira.test.ts` | M13 (Jira) |
@@ -1228,7 +1228,7 @@ Departures in PR 7a, for the owner to accept:
   options in a temporary folder and removed afterwards, as upstream reads a cloud agent's node; its coverage,
   attestation, plan file, layout lint and untagged-commit checks read that head. The verdicts and the change's state
   stay in the main checkout. `git worktree prune` runs only when the checkout could not be removed, so another
-  worktree's registration is never dropped.
+  worktree's registration is dropped only then, and only if its folder is missing (critic R2-5).
 - The lock is upstream's (a folder in the git common directory holding the writer's pid, taken over when the pid is
   gone or after 5 s with none, 120 s of waiting). New: one waiter at a time takes a stale lock over, under an `flock`
   on `harness-state-write.lock.takeover` (it judges the lock stale again there), so two waiters never both take it

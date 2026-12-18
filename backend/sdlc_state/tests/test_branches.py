@@ -815,7 +815,7 @@ def test_a_build_nodes_window_is_its_node_branchs_own_commits_its_plan_file_read
 
 
 def test_a_red_commit_is_read_on_the_node_branch(three: Callable[..., Path], tmp_path: Path) -> None:
-    # pr-levels-edges.test.ts:413 (its gate verify --node half is PR 7c's)
+    # pr-levels-edges.test.ts:413 (its gate verify --node half is PR 8's, with merge_request)
     repo, run = requirements_claimed(three, tmp_path / "run")
     node_head = head(run)
     git(repo, "fetch", "-q", "origin", f"{BRANCH}--N02-requirements")
@@ -911,7 +911,9 @@ def test_a_name_git_would_not_take_as_a_branch_is_refused() -> None:
         check_branch(Path.cwd(), "-x")
 
 
-def test_complete_refuses_a_three_level_writer_node_with_no_node_branch_recorded(extended: Callable[..., Path]) -> None:
+def test_node_checkout_refuses_a_three_level_writer_node_with_no_node_branch_recorded(
+    extended: Callable[..., Path],
+) -> None:
     repo = extended()
     p = plan(repo)
     writer = next(n for n in p["nodes"] if n["id"] == writers_of_phase4(repo)[0])
@@ -978,7 +980,7 @@ def test_complete_reads_a_build_nodes_window_on_its_node_branch_code_before_its_
     assert node(repo, build)["status"] == "running"
 
 
-def test_claim_and_completes_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor(
+def test_claim_and_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor(
     three: Callable[..., Path], tmp_path: Path
 ) -> None:
     # branches.test.ts:1292's claim half (validator M1); its reopen half is PR 7b's
