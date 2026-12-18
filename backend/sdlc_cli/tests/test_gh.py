@@ -313,3 +313,77 @@ def test_answers_of_the_wrong_shape_raise(gh: Gh, repo: Path) -> None:
     gh.routes([{"args": "api user", "stdout": [1]}])
     with pytest.raises(RuntimeError, match="unexpected answer"):
         GhGitHub().login()
+
+
+# M04 PR 8b (merge_request): the single read of a PR carries what a merge is decided on, GitHub's own mergeable
+# included (the listing never computes it)
+@pytest.mark.parametrize(("mergeable", "want"), [(None, None), (False, False), (True, True)])
+def test_a_pull_request_read_by_number_carries_its_head_commit_draft_and_mergeable(
+    gh: Gh, repo: Path, mergeable: bool | None, want: bool | None
+) -> None:
+    pr = {
+        "number": 7,
+        "head": {"ref": "feature/x", "sha": "a" * 40, "repo": {"full_name": SLUG}},
+        "base": {"ref": "develop"},
+        "state": "open",
+        "draft": True,
+        "mergeable": mergeable,
+        "user": {"login": "dev"},
+    }
+    gh.routes([{"args": f"api repos/{SLUG}/pulls/7", "stdout": pr}])
+    got = GhGitHub().pull_request(repo, "7")
+    assert (got.head_sha, got.draft, got.mergeable) == ("a" * 40, True, want)
+
+
+# M04 PR 8b: the merge binds the head merge_request verified (GitHub refuses it when the head moved), with a merge
+# commit or squashed, then deletes the head branch, as upstream's gh pr merge --match-head-commit --delete-branch
+@pytest.mark.parametrize(("squash", "method"), [(False, "merge"), (True, "squash")])
+def test_merge_binds_the_verified_head_and_deletes_the_branch(gh: Gh, repo: Path, squash: bool, method: str) -> None:
+    gh.routes(
+        [
+            {"args": f"api -X PUT repos/{SLUG}/pulls/7/merge", "stdout": {"sha": "m" * 40, "merged": True}},
+            {"args": f"api -X DELETE repos/{SLUG}/git/refs/heads/feature/x", "stdout": ""},
+        ]
+    )
+    assert GhGitHub().merge(repo, 7, head="h" * 40, branch="feature/x", squash=squash) == "m" * 40
+    put_call, delete_call = gh.calls()
+    assert put_call == [
+        "api",
+        "-X",
+        "PUT",
+        f"repos/{SLUG}/pulls/7/merge",
+        "-f",
+        f"sha={'h' * 40}",
+        "-f",
+        f"merge_method={method}",
+    ]
+    assert delete_call == ["api", "-X", "DELETE", f"repos/{SLUG}/git/refs/heads/feature/x"]
+
+
+def test_a_merge_github_refuses_raises_its_message_and_deletes_nothing(gh: Gh, repo: Path) -> None:
+    gh.routes(
+        [
+            {
+                "args": f"api -X PUT repos/{SLUG}/pulls/7/merge",
+                "stderr": "gh: Head branch was modified. Review and try the merge again. (HTTP 409)\n",
+                "code": 1,
+            }
+        ]
+    )
+    with pytest.raises(RuntimeError, match="Head branch was modified"):
+        GhGitHub().merge(repo, 7, head="h" * 40, branch="feature/x", squash=False)
+    assert len(gh.calls()) == 1
+
+
+def test_a_head_branch_already_gone_after_the_merge_still_returns_the_merge_commit(gh: Gh, repo: Path) -> None:
+    gh.routes(
+        [
+            {"args": f"api -X PUT repos/{SLUG}/pulls/7/merge", "stdout": {"sha": "m" * 40, "merged": True}},
+            {
+                "args": f"api -X DELETE repos/{SLUG}/git/refs/heads/feature/x",
+                "stderr": "gh: Reference does not exist (HTTP 422)\n",
+                "code": 1,
+            },
+        ]
+    )
+    assert GhGitHub().merge(repo, 7, head="h" * 40, branch="feature/x", squash=False) == "m" * 40
