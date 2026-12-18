@@ -1,0 +1,285 @@
+"""GitHub through the person's own `gh` login (D-50): `sdlc_cli.gh.GhGitHub`, the `GitHub` the state library reads and
+init's repository reads (D-49), on `gh api`. A fake `gh` on PATH answers with canned output (upstream's `fakeGh`,
+`packages/cli/test/helpers.ts`): each route matches the arguments by their longest prefix.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from scratch import IDENTITY, configure, git, put
+from sdlc_cli.gh import GhGitHub
+from sdlc_state.errors import UsageError
+from sdlc_state.github import PullRequest, Review, WorkflowRun
+
+FAKE = """\
+import json, os, sys
+args = " ".join(sys.argv[1:])
+with open(os.environ["FAKE_GH_CALLS"], "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+routes = json.load(open(os.environ["FAKE_GH_ROUTES"]))
+best = None
+for r in routes:
+    if args.startswith(r["args"]) and (best is None or len(r["args"]) > len(best["args"])):
+        best = r
+if best is None:
+    sys.stderr.write("gh: no route for " + args + "\\n")
+    sys.exit(1)
+out = best.get("stdout", "")
+sys.stdout.write(out if isinstance(out, str) else json.dumps(out))
+sys.stderr.write(best.get("stderr", ""))
+sys.exit(best.get("code", 0))
+"""
+SLUG = "acme/web"
+
+
+class Gh:
+    def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        script = bin_dir / "gh"
+        script.write_text(f"#!{sys.executable}\n{FAKE}")
+        script.chmod(0o755)
+        self.routes_file = tmp / "routes.json"
+        self.calls_file = tmp / "calls.jsonl"
+        self.routes([])
+        monkeypatch.setenv("FAKE_GH_ROUTES", str(self.routes_file))
+        monkeypatch.setenv("FAKE_GH_CALLS", str(self.calls_file))
+        monkeypatch.setenv("PATH", f"{bin_dir}:{__import__('os').environ['PATH']}")
+
+    def routes(self, routes: list[dict[str, Any]]) -> None:
+        self.routes_file.write_text(json.dumps(routes))
+
+    def calls(self) -> list[list[str]]:
+        if not self.calls_file.exists():
+            return []
+        return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
+
+
+@pytest.fixture
+def gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Gh:
+    return Gh(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    r = tmp_path / "repo"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main")
+    configure(r, "T", "t@example.invalid")
+    put(r, "README.md", "x\n")
+    git(r, "add", "-A")
+    git(r, *IDENTITY, "commit", "-q", "-m", "i")
+    git(r, "remote", "add", "origin", f"https://github.com/{SLUG}.git")
+    return r
+
+
+def lines(*objs: dict[str, Any]) -> str:
+    return "".join(json.dumps(o) + "\n" for o in objs)
+
+
+def test_login_is_the_authenticated_user(gh: Gh, repo: Path) -> None:
+    gh.routes([{"args": "api user", "stdout": {"login": "dev", "id": 1}}])
+    assert GhGitHub().login() == "dev"
+    gh.routes([{"args": "api user", "stderr": "You are not logged into any GitHub hosts", "code": 1}])
+    with pytest.raises(RuntimeError, match="not logged into any GitHub hosts"):
+        GhGitHub().login()
+
+
+def test_without_gh_installed_the_command_says_how_to_get_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(UsageError, match="gh not found; install the GitHub CLI and run gh auth login"):
+        GhGitHub().login()
+
+
+def test_pull_requests_lists_every_state_and_every_page(gh: Gh, repo: Path) -> None:
+    gh.routes(
+        [
+            {
+                "args": f"api --paginate repos/{SLUG}/pulls?state=all&per_page=100",
+                "stdout": lines(
+                    {
+                        "number": 3,
+                        "head": {"ref": "feature/CHG-0001-x", "repo": {"full_name": SLUG}},
+                        "base": {"ref": "develop"},
+                        "state": "closed",
+                        "merged_at": "2026-12-01T00:00:00Z",
+                        "auto_merge": None,
+                        "user": {"login": "dev"},
+                    },
+                    {
+                        "number": 4,
+                        "head": {"ref": "fork-branch", "repo": None},
+                        "base": {"ref": "develop"},
+                        "state": "open",
+                        "merged_at": None,
+                        "auto_merge": {"merge_method": "squash"},
+                        "user": None,
+                    },
+                    {"number": 5, "head": {"ref": "y"}, "base": {"ref": "develop"}, "state": "closed"},
+                ),
+            }
+        ]
+    )
+    prs = GhGitHub().pull_requests(repo)
+    assert prs == [
+        PullRequest(3, "feature/CHG-0001-x", "develop", "merged", False, SLUG, "dev"),
+        PullRequest(4, "fork-branch", "develop", "open", True, "", ""),
+        PullRequest(5, "y", "develop", "closed", False, "", ""),
+    ]
+    assert gh.calls()[0][:2] == ["api", "--paginate"]
+    assert "--jq" in gh.calls()[0]
+
+
+def test_a_repository_without_a_github_remote_has_no_pull_requests_and_nothing_else(gh: Gh, repo: Path) -> None:
+    git(repo, "remote", "set-url", "origin", "/srv/origin.git")
+    assert GhGitHub().pull_requests(repo) == []
+    with pytest.raises(RuntimeError, match="origin is not a GitHub repository"):
+        GhGitHub().reviews(repo, 1)
+    assert gh.calls() == []
+
+
+def test_a_listing_cut_short_raises(gh: Gh, repo: Path) -> None:
+    gh.routes([{"args": "api --paginate", "stderr": "HTTP 502: Bad Gateway", "code": 1}])
+    with pytest.raises(RuntimeError, match="HTTP 502"):
+        GhGitHub().pull_requests(repo)
+    gh.routes([{"args": "api --paginate", "stdout": "{not json\n"}])
+    with pytest.raises(RuntimeError, match="not JSON"):
+        GhGitHub().pull_requests(repo)
+
+
+def test_pull_request_by_number_or_link(gh: Gh, repo: Path) -> None:
+    pr = {
+        "number": 7,
+        "head": {"ref": "feature/x", "repo": {"full_name": SLUG}},
+        "base": {"ref": "develop"},
+        "state": "open",
+        "user": {"login": "dev"},
+    }
+    gh.routes([{"args": f"api repos/{SLUG}/pulls/7", "stdout": pr}])
+    want = PullRequest(7, "feature/x", "develop", "open", False, SLUG, "dev")
+    assert GhGitHub().pull_request(repo, "7") == want
+    assert GhGitHub().pull_request(repo, f"https://github.com/{SLUG}/pull/7") == want
+    with pytest.raises(RuntimeError, match="not a pull request"):
+        GhGitHub().pull_request(repo, "seven")
+
+
+def test_reviews_every_page_in_githubs_order(gh: Gh, repo: Path) -> None:
+    gh.routes(
+        [
+            {
+                "args": f"api --paginate repos/{SLUG}/pulls/7/reviews?per_page=100",
+                "stdout": lines(
+                    {
+                        "id": 11,
+                        "user": {"login": "po"},
+                        "state": "APPROVED",
+                        "commit_id": "abc",
+                        "submitted_at": "2026-12-01T00:00:00Z",
+                        "html_url": "https://github.com/acme/web/pull/7#pullrequestreview-11",
+                        "body": "Approved",
+                    },
+                    {"id": 12, "user": None, "state": "COMMENTED"},
+                ),
+            }
+        ]
+    )
+    assert GhGitHub().reviews(repo, 7) == [
+        Review(11, "po", "APPROVED", "abc", "2026-12-01T00:00:00Z", "https://github.com/acme/web/pull/7#pullrequestreview-11", "Approved"),
+        Review(12, "", "COMMENTED", "", "", "", ""),
+    ]
+
+
+def test_workflow_run_with_its_environment_approvals(gh: Gh, repo: Path) -> None:
+    gh.routes(
+        [
+            {
+                "args": f"api repos/{SLUG}/actions/runs/99",
+                "stdout": {
+                    "head_sha": "abc",
+                    "head_branch": "release/1.0.0",
+                    "path": ".github/workflows/deploy.yml",
+                    "head_repository": {"full_name": SLUG},
+                    "actor": {"login": "rel"},
+                },
+            },
+            {
+                "args": f"api repos/{SLUG}/actions/runs/99/approvals",
+                "stdout": [
+                    {"state": "approved", "user": {"login": "rel"}},
+                    {"state": "rejected", "user": {"login": "x"}},
+                    {"state": "approved", "user": None},
+                ],
+            },
+        ]
+    )
+    assert GhGitHub().workflow_run(repo, "99") == WorkflowRun(
+        "abc", "release/1.0.0", ".github/workflows/deploy.yml", SLUG, ("rel",), "rel"
+    )
+    with pytest.raises(RuntimeError, match="not a workflow run"):
+        GhGitHub().workflow_run(repo, "../x")
+
+
+def test_compare_is_githubs_status(gh: Gh, repo: Path) -> None:
+    gh.routes([{"args": f"api repos/{SLUG}/compare/develop...feature/x", "stdout": {"status": "ahead"}}])
+    assert GhGitHub().compare(repo, "develop", "feature/x") == "ahead"
+
+
+def test_init_reads_the_repository_its_protection_and_prod_reviewers(gh: Gh, repo: Path) -> None:
+    gh.routes(
+        [
+            {
+                "args": f"api repos/{SLUG}",
+                "stdout": {"owner": {"login": "acme", "type": "Organization"}, "private": True, "default_branch": "main"},
+            },
+            {"args": f"api repos/{SLUG}/branches/develop/protection", "stdout": {"url": "x"}},
+            {
+                "args": f"api repos/{SLUG}/branches/main/protection",
+                "stderr": "gh: Branch not protected (HTTP 404)",
+                "code": 1,
+            },
+            {"args": f"api repos/{SLUG}/branches/gone/protection", "stderr": "gh: Not Found (HTTP 404)", "code": 1},
+            {
+                "args": f"api repos/{SLUG}/branches/free/protection",
+                "stderr": "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)",
+                "code": 1,
+            },
+            {"args": f"api repos/{SLUG}/branches/odd/protection", "stderr": "gh: HTTP 500", "code": 1},
+            {
+                "args": f"api repos/{SLUG}/environments/prod",
+                "stdout": {"protection_rules": [{"type": "wait_timer"}, {"type": "required_reviewers"}]},
+            },
+        ]
+    )
+    hub = GhGitHub()
+    r = hub.repository(repo)
+    assert (r.owner, r.owner_type, r.private, r.default_branch) == ("acme", "organization", True, "main")
+    assert hub.protected(repo, "develop") is True
+    assert hub.protected(repo, "main") is False
+    assert hub.protected(repo, "gone") is None
+    assert hub.protected(repo, "free") is False
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        hub.protected(repo, "odd")
+    assert hub.prod_reviewers(repo) is True
+    gh.routes(
+        [
+            {"args": f"api repos/{SLUG}/environments/prod", "stderr": "gh: Not Found (HTTP 404)", "code": 1},
+            {"args": f"api repos/{SLUG}", "stdout": {"owner": {"login": "dev", "type": "User"}, "private": False}},
+        ]
+    )
+    assert hub.prod_reviewers(repo) is False
+    r = hub.repository(repo)
+    assert (r.owner_type, r.private, r.default_branch) == ("user", False, "")
+
+
+def test_answers_of_the_wrong_shape_raise(gh: Gh, repo: Path) -> None:
+    gh.routes([{"args": f"api repos/{SLUG}", "stdout": {"owner": "acme"}}])
+    with pytest.raises(RuntimeError, match="unexpected answer"):
+        GhGitHub().repository(repo)
+    gh.routes([{"args": "api user", "stdout": [1]}])
+    with pytest.raises(RuntimeError, match="unexpected answer"):
+        GhGitHub().login()
