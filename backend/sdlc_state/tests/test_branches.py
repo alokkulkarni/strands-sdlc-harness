@@ -1,14 +1,15 @@
-"""Three-level branching, PR 7a (carried D-48, SH-ADR-0018, SDD 02 §3, §6; REQ-ORC-014, REQ-ORC-003, REQ-ORC-005):
-the plan model, the claim's phase and node branches, phase waits, awaiting-merge, the write lock, plan md's claimed
-node and abandon's branches.
+"""Three-level branching, PRs 7a and 7b (carried D-48, SH-ADR-0018, SDD 02 §3, §6, §7; REQ-ORC-014, REQ-ORC-003,
+REQ-ORC-005): the plan model, the claim's phase and node branches, phase waits, awaiting-merge, the write lock, plan
+md's claimed node and abandon's branches (7a); plan reopen's three-level forms, `-r<k>`, `--conflict` and `--refreeze`,
+node history and their run records (7b).
 
-Ported from sdlc-harness `21adf8c` `packages/cli/test/branches.test.ts` (the plan model, claim, awaiting-merge and
-round-1 cases) and `plan complete and a node branch's commit with no Harness-Node line`. Owner, 2026-12-18: a claim
-cuts, pushes and records the branches only; the worker prepares a node's worktree in its run's own git directory
-(M07), so `plan worktree`, its turn file and lock, `state commit` and the cases run from a node worktree are not
-ported here. Three-level is plan create's `branching` option until PR 8 makes it the greenfield default. Reopen's
-three-level forms are PR 7b's; gate record on node and phase PRs and gate verify's branching check are PR 7c's; node
-and phase merges are merge_request's (PR 8), so these tests record a merged phase by hand, as upstream's fixtures do.
+Ported from sdlc-harness `21adf8c` `packages/cli/test/branches.test.ts` (the plan model, claim, awaiting-merge,
+round-1 and three-level reopen cases) and `plan complete and a node branch's commit with no Harness-Node line`. Owner,
+2026-12-18: a claim or reopen cuts, pushes and records the branches only; the worker prepares a node's worktree in its
+run's own git directory (M07), so `plan worktree`, its turn file and lock, `state commit` and the cases run from a node
+worktree are not ported here. Three-level is plan create's `branching` option until PR 8 makes it the greenfield
+default. Gate record on node and phase PRs and gate verify's branching check are PR 7c's; node and phase merges are
+merge_request's (PR 8), so these tests record a merged phase by hand, as upstream's fixtures do.
 `plan/port-ledger-m04.md` maps every case.
 """
 
@@ -34,15 +35,16 @@ from sdlc_state import branching
 from sdlc_state.attestation import attestation_problems
 from sdlc_state.branching import as_three_level, check_branch, node_checkout, phase_branch_name, with_write_lock
 from sdlc_state.catalogue import load_catalogue
-from sdlc_state.errors import RefusedError
+from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError
 from sdlc_state.plan_abandon import abandon
-from sdlc_state.plan_claim import claim
+from sdlc_state.plan_claim import claim, release
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import active_plan, check_plan, plan_next, plan_status
 from sdlc_state.plan_extend import extend
 from sdlc_state.plan_md import build_node_problems, plan_md
+from sdlc_state.plan_reopen import reopen
 from test_plan_complete import AUTHOR, put_verdict, refusal, shown
 from test_plan_extend import PLUGINS, ROOTS, SDD, add_developers, set_config
 
@@ -1002,3 +1004,384 @@ def test_claim_and_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonito
     assert node(repo, "N02-requirements")["branch"] == f"{BRANCH}--N02-requirements"
     git(repo, "update-ref", "refs/heads/control", "HEAD")  # positive control: plain git runs the planted hook
     assert marker.exists()
+
+
+# --- PR 7b: plan reopen in a three-level change ----------------------------------------------------------------------
+
+
+def awaiting_requirements(three: Callable[..., Path], where: Path) -> tuple[Path, Path]:
+    """Upstream's `awaitingRequirements`: N02 (requirements) committed and pushed on its node branch, reviewed and
+    completed, so it awaits its PR's merge."""
+    repo, run = requirements_claimed(three, where)
+    reviewed(repo, head(run))
+    complete(repo, "N02-requirements", catalogue=CATALOGUE)
+    return repo, run
+
+
+def a_tests_node_merged(repo: Path, where: Path, *, merged: bool) -> tuple[str, str, str, str]:
+    """Upstream's `testsMerged`: a tests node's PR merged into p4-tests and, with `merged`, p4-tests into the change
+    branch, by hand (merge_request, PR 8). Returns the node, the phase branch, its tip and the node's first gate."""
+    a = writers_of_phase4(repo)[0]
+    take(repo, a, run_id="run-a")
+    run = clone_of(repo, where / "run")
+    git(run, "switch", "-q", f"{BRANCH}--{a}")
+    put(run, "api/src/test/ATest.java", "class ATest {}\n")
+    git(run, "add", "-A")
+    git(run, "commit", "-q", "-m", f"test: a\n\nHarness-Node: {a}")
+    git(run, "push", "-q", "origin", f"{BRANCH}--{a}")
+    node_head = head(run)
+    release(repo, a, "run-a", catalogue=CATALOGUE)  # its run gives its lease back (merge_request completes it, PR 8)
+    p4 = f"{BRANCH}--p4-tests"
+    side = clone_of(repo, where / "side")
+    git(side, "switch", "-q", p4)
+    git(side, "merge", "-q", "--no-ff", "-m", "Merge pull request #5", f"origin/{BRANCH}--{a}")
+    git(side, "push", "-q", "origin", p4)
+    p4head = head(side)
+    p = plan(repo)
+    n = next(x for x in p["nodes"] if x["id"] == a)
+    n["status"] = "complete"
+    n.pop("claim", None)
+    n["pr"] = {"number": 5, "head": node_head}
+    gate = n["gates"][0]
+    put(repo, f"{CHG}/verdicts/{a}.{gate}.json", "{}\n")
+    entry = next(x for x in p["phases"] if x["phase"] == "4")
+    if merged:
+        git(repo, "fetch", "-q", "origin", p4)
+        git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", "Merge pull request #6", "FETCH_HEAD")
+        entry.update(status="merged", pr={"number": 6, "head": p4head})
+    else:
+        entry.update(status="pr-open", pr={"number": 6})
+    save(repo, p, "chore(harness): node and phase PRs merged (fixture)")
+    return a, p4, p4head, gate
+
+
+def runs_of(repo: Path) -> list[str]:
+    return sorted(f.name for f in (repo / CHG / "runs").glob("*.json"))
+
+
+def run_record(repo: Path, run: str) -> Any:
+    return json.loads(read(repo, f"{CHG}/runs/{run}.json"))
+
+
+def test_an_awaiting_merge_node_goes_back_to_running_on_its_own_branch_attempts_kept(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    # branches.test.ts:801 (that the orchestrator runs it, not a person, is the CLI's, PR 8)
+    repo, _ = awaiting_requirements(three, tmp_path / "run")
+    r = reopen(repo, "N02-requirements", catalogue=CATALOGUE, run_id="r-2")
+    n = node(repo, "N02-requirements")
+    assert (n["status"], n["attempts"], n["branch"], n["claim"]["runId"]) == (
+        "running",
+        0,
+        f"{BRANCH}--N02-requirements",
+        "r-2",
+    )
+    # its verdicts stay: its gates are reviewed again (round 2, delta)
+    assert r.superseded == []
+    assert (repo / f"{CHG}/verdicts/N02-requirements.critic-verdict.json").is_file()
+    assert (
+        git(repo, "log", "-1", "--format=%s")
+        == f"chore(harness): reopen N02-requirements on {BRANCH}--N02-requirements"
+    )
+    # its run starts, at the attempt the node is on: no attempt is spent (SH-02 §6)
+    assert (run_record(repo, "r-2")["status"], run_record(repo, "r-2")["attempt"]) == ("running", 1)
+    assert f"{CHG}/runs/r-2.json" in shown(repo)
+    with pytest.raises(RefusedError, match="N02-requirements is running"):
+        reopen(repo, "N02-requirements", catalogue=CATALOGUE)
+
+
+def test_a_node_whose_pr_merged_works_on_r2_node_and_phase_branches_cut_from_the_change_branchs_head(
+    extended: Callable[..., Path], tmp_path: Path
+) -> None:
+    # branches.test.ts:875 (its worktree half is the worker's, M07)
+    repo = extended()
+    a, p4, _, gate = a_tests_node_merged(repo, tmp_path, merged=True)
+    start, origin = head(repo), origin_of(repo)
+    r = reopen(repo, a, catalogue=CATALOGUE, run_id="run-a2")
+    assert on_origin(origin, f"{p4}-r2") == start
+    assert on_origin(origin, f"{BRANCH}--{a}-r2") == start
+    n = node(repo, a)
+    assert (n["status"], n["branch"], n["claim"]["runId"], "pr" in n) == (
+        "running",
+        f"{BRANCH}--{a}-r2",
+        "run-a2",
+        False,
+    )
+    # the merged node PR stays on record, never deleted (Q2): the branching check reads it
+    assert len(n["history"]) == 1
+    assert n["history"][0]["branch"] == f"{BRANCH}--{a}"
+    assert n["history"][0]["pr"]["number"] == 5 and re.fullmatch(r"[0-9a-f]{40}", n["history"][0]["pr"]["head"])
+    assert [(x["branch"], x["status"]) for x in plan(repo)["phases"] if x["phase"] == "4"] == [
+        (p4, "merged"),
+        (f"{p4}-r2", "open"),
+    ]
+    # its verdicts are archived as superseded, never deleted
+    archived = f"{CHG}/verdicts/history/{a}.{gate}.superseded-1.json"
+    assert not (repo / f"{CHG}/verdicts/{a}.{gate}.json").exists()
+    assert (repo / archived).is_file() and r.superseded == [archived]
+    assert {archived, f"{CHG}/verdicts/{a}.{gate}.json", f"{CHG}/runs/run-a2.json"} <= set(shown(repo))
+    assert run_record(repo, "run-a2")["status"] == "running"
+
+
+@pytest.mark.parametrize(
+    "cut", [{"status": "pr-open", "pr": {"number": 6}}, {"status": "open"}], ids=["its-pr-open", "no-pr-yet"]
+)
+def test_conflict_cuts_the_r2_node_branch_from_the_nodes_original_phase_branch_while_it_is_not_merged(
+    extended: Callable[..., Path], tmp_path: Path, cut: dict[str, Any]
+) -> None:
+    # branches.test.ts:913; delivery-levels.test.ts:124's reopen half (D-57: a cut not merged with no PR yet; its
+    # delivery node's half is M10's)
+    repo = extended()
+    a, p4, p4head, _ = a_tests_node_merged(repo, tmp_path, merged=False)
+    if "pr" not in cut:
+        p = plan(repo)
+        entry = next(x for x in p["phases"] if x["phase"] == "4")
+        entry["status"] = "open"
+        entry.pop("pr")
+        save(repo, p, "chore: p4-tests has no PR yet (fixture)")
+    origin = origin_of(repo)
+    reopen(repo, a, "api image does not build", catalogue=CATALOGUE, conflict=True, run_id="run-a2")
+    assert on_origin(origin, f"{BRANCH}--{a}-r2") == p4head
+    assert on_origin(origin, f"{p4}-r2") == ""
+    n = node(repo, a)
+    assert (n["status"], n["branch"]) == ("running", f"{BRANCH}--{a}-r2")
+    assert [h["branch"] for h in n["history"]] == [f"{BRANCH}--{a}"]
+    assert [x for x in plan(repo)["phases"] if x["phase"] == "4"] == [{"phase": "4", "branch": p4, **cut}]
+    assert git(repo, "log", "-1", "--format=%s") == (
+        f"chore(harness): reopen {a} on {BRANCH}--{a}-r2: api image does not build"
+    )
+
+
+def test_a_plain_reopen_is_refused_while_the_nodes_phase_pr_is_open_naming_conflict(
+    extended: Callable[..., Path], tmp_path: Path
+) -> None:
+    # branches.test.ts:931 (Q3); a refused reopen pushes, archives and records nothing
+    repo = extended()
+    a, p4, _, gate = a_tests_node_merged(repo, tmp_path, merged=False)
+    before, runs = head(repo), runs_of(repo)
+    with pytest.raises(
+        RefusedError, match=rf"phase has a cut not merged yet \({re.escape(p4)}\): reopen {a} with --conflict"
+    ):
+        reopen(repo, a, catalogue=CATALOGUE)
+    assert (head(repo), runs_of(repo)) == (before, runs)
+    assert on_origin(origin_of(repo), f"{BRANCH}--{a}-r2") == ""
+    assert (repo / f"{CHG}/verdicts/{a}.{gate}.json").is_file()
+    assert git(repo, "status", "--porcelain") == ""
+
+
+def test_conflict_needs_the_nodes_merged_work_on_the_open_phase_branch(
+    extended: Callable[..., Path], tmp_path: Path
+) -> None:
+    # branches.test.ts:940
+    repo = extended()
+    a, p4, _, _ = a_tests_node_merged(repo, tmp_path, merged=False)
+    p = plan(repo)
+    next(x for x in p["nodes"] if x["id"] == a)["pr"]["head"] = head(repo)  # after the phase was cut, so not on it
+    save(repo, p, "chore: a PR head not on the phase branch (fixture)")
+    with pytest.raises(RefusedError, match=rf"{a}'s merged PR head is not on {re.escape(p4)}"):
+        reopen(repo, a, catalogue=CATALOGUE, conflict=True)
+
+
+def test_conflict_is_refused_once_the_phase_has_merged_and_a_pending_node_is_refused(
+    extended: Callable[..., Path], tmp_path: Path
+) -> None:
+    # branches.test.ts:952
+    repo = extended()
+    a, *_ = a_tests_node_merged(repo, tmp_path, merged=True)
+    with pytest.raises(
+        RefusedError, match="--conflict reopens a node on its phase branch while that phase's PR is open"
+    ):
+        reopen(repo, a, catalogue=CATALOGUE, conflict=True)
+    pending = builds_of(repo)[0]
+    with pytest.raises(RefusedError, match=f"{pending} is pending"):
+        reopen(repo, pending, catalogue=CATALOGUE)
+
+
+def test_a_complete_writer_node_whose_prs_merge_is_not_recorded_is_refused(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    # new (upstream's reopenRefusal has no case for it): no merged PR's head, nothing to reopen on new branches
+    repo, _ = awaiting_requirements(three, tmp_path / "run")
+    p = plan(repo)
+    next(x for x in p["nodes"] if x["id"] == "N02-requirements")["status"] = "complete"
+    save(repo, p, "chore: completed without a recorded merge (fixture)")
+    with pytest.raises(RefusedError, match="its PR's merge is not recorded"):
+        reopen(repo, "N02-requirements", catalogue=CATALOGUE)
+
+
+def test_refreeze_cuts_the_spec_nodes_s1_phase_and_node_branches_and_the_spec_node_stays_complete(
+    extended: Callable[..., Path],
+) -> None:
+    # branches.test.ts:965 (its worktree half is the worker's, M07)
+    repo = extended()
+    start, origin = head(repo), origin_of(repo)
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    assert on_origin(origin, f"{BRANCH}--p2-spec-s1") == start
+    assert on_origin(origin, f"{BRANCH}--N03-spec-s1") == start
+    n = node(repo, "N03-spec")
+    assert (n["status"], n["branch"], n["claim"]["runId"]) == ("complete", f"{BRANCH}--N03-spec-s1", "draft-1")
+    assert plan(repo)["phases"][-1] == {"phase": "2", "branch": f"{BRANCH}--p2-spec-s1", "status": "open"}
+    assert run_record(repo, "draft-1")["status"] == "running"
+    with pytest.raises(RefusedError, match="--refreeze reopens the spec node N03-spec"):
+        reopen(repo, "N02-requirements", catalogue=CATALOGUE, refreeze=True)
+    # a phase 0-2 node under the freeze changes by a re-freeze, not a reopen
+    with pytest.raises(RefusedError, match=r"under the spec freeze: .*--refreeze"):
+        reopen(repo, "N02-requirements", catalogue=CATALOGUE)
+
+
+def test_a_live_draft_run_refuses_another_a_released_or_lapsed_one_is_taken_again_on_the_same_s1_branches(
+    extended: Callable[..., Path],
+) -> None:
+    # branches.test.ts:996 (Q1; its plan worktree turns are the worker's, M07): plan release clears a draft run
+    repo = extended()
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    with pytest.raises(RefusedError, match=r"already holds a draft run \(draft-1"):
+        reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-2")
+    # released: the claim goes, the node stays complete and its run ends as released
+    release(repo, "N03-spec", "draft-1", catalogue=CATALOGUE)
+    n = node(repo, "N03-spec")
+    assert (n["status"], n["branch"], "claim" in n) == ("complete", f"{BRANCH}--N03-spec-s1", False)
+    assert run_record(repo, "draft-1")["status"] == "released"
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-2")
+    assert (node(repo, "N03-spec")["branch"], node(repo, "N03-spec")["claim"]["runId"]) == (
+        f"{BRANCH}--N03-spec-s1",
+        "draft-2",
+    )
+    assert len([x for x in plan(repo)["phases"] if x["branch"].endswith("-s1")]) == 1
+    # a lapsed draft claim is released the same way
+    p = plan(repo)
+    next(x for x in p["nodes"] if x["id"] == "N03-spec")["claim"]["leaseUntil"] = "2020-01-01T00:00:00.000Z"
+    save(repo, p, "chore: the draft claim lapsed (fixture)")
+    release(repo, "N03-spec", "draft-2", catalogue=CATALOGUE)
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-3")
+    assert node(repo, "N03-spec")["claim"]["runId"] == "draft-3"
+
+
+def test_a_lapsed_draft_claim_taken_over_by_refreeze_ends_its_run_as_expired(extended: Callable[..., Path]) -> None:
+    # new (M04 PR 6's rule: every path that drops a claim ends its run); upstream overwrote the lapsed claim
+    repo = extended()
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    p = plan(repo)
+    next(x for x in p["nodes"] if x["id"] == "N03-spec")["claim"]["leaseUntil"] = "2020-01-01T00:00:00.000Z"
+    save(repo, p, "chore: the draft claim lapsed (fixture)")
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-2")
+    assert node(repo, "N03-spec")["claim"]["runId"] == "draft-2"
+    assert (run_record(repo, "draft-1")["status"], run_record(repo, "draft-2")["status"]) == ("expired", "running")
+    assert {f"{CHG}/runs/draft-1.json", f"{CHG}/runs/draft-2.json"} <= set(shown(repo))
+
+
+def test_refreeze_moves_the_spec_nodes_merged_pr_to_its_history_once(extended: Callable[..., Path]) -> None:
+    # new (SH-02's `history`: reopen appends the node's branch and PR before it moves it to an -s<n> branch)
+    repo = extended()
+    p = plan(repo)
+    spec = next(x for x in p["nodes"] if x["id"] == "N03-spec")
+    spec["branch"], spec["pr"] = f"{BRANCH}--N03-spec", {"number": 3, "head": head(repo)}
+    save(repo, p, "chore: the spec node's PR merged (fixture)")
+    earlier = [{"branch": f"{BRANCH}--N03-spec", "pr": {"number": 3, "head": head(repo)}}]
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    assert (node(repo, "N03-spec")["history"], "pr" in node(repo, "N03-spec")) == (earlier, False)
+    release(repo, "N03-spec", "draft-1", catalogue=CATALOGUE)
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-2")  # joins -s1: nothing moves again
+    assert node(repo, "N03-spec")["history"] == earlier
+
+
+def test_an_open_refreeze_cut_makes_the_specs_dependants_of_another_phase_wait(extended: Callable[..., Path]) -> None:
+    # new: upstream's phaseWaits reads every cut of the parent's phase, a re-freeze's -s<n> too
+    repo = extended()
+    p = plan(repo)
+    p["phases"].insert(
+        0, {"phase": "2", "branch": f"{BRANCH}--p2-spec", "status": "merged", "pr": {"number": 2, "head": head(repo)}}
+    )
+    design = next(x for x in p["nodes"] if x["phase"] == "3")
+    design["status"] = "pending"  # as a re-freeze reopens it (carried DEV-180)
+    save(repo, p, "chore: p2-spec merged, the design node pending (fixture)")
+    assert design["id"] in plan_next(repo).nodes
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    assert design["id"] not in plan_next(repo).nodes
+
+
+def test_refreeze_before_the_freeze_is_refused(three: Callable[..., Path]) -> None:
+    # branches.test.ts:1038
+    repo = three()
+    with pytest.raises(RefusedError, match="not frozen yet"):
+        reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True)
+
+
+def test_reopening_a_three_level_change_marked_complete_opens_it_again(extended: Callable[..., Path]) -> None:
+    # pr-levels.test.ts:345's reopen half (its merge half is merge_request's, PR 8)
+    repo = extended()
+    p = plan(repo)
+    p["status"] = "complete"
+    save(repo, p, "chore: the change PR marked ready (fixture)")
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="sa-2")
+    assert plan(repo)["status"] == "active"
+
+
+def test_a_node_that_is_no_writer_keeps_the_persons_form_with_a_reason(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    # branches.test.ts:1045 (refused in an agent's run: the CLI's person-only check, PR 8)
+    repo, _ = awaiting_requirements(three, tmp_path / "run")
+    with pytest.raises(UsageError, match="--reason says why the node is reopened"):
+        reopen(repo, "N01-clarify", catalogue=CATALOGUE)
+    reopen(repo, "N01-clarify", "a follow-up question", catalogue=CATALOGUE)
+    assert node(repo, "N01-clarify")["status"] == "pending"
+    with pytest.raises(RefusedError, match="N01-clarify is not a writer node"):
+        reopen(repo, "N01-clarify", "x", catalogue=CATALOGUE, conflict=True)
+
+
+def test_a_plan_without_branching_still_needs_a_reason_and_refuses_conflict_and_refreeze(
+    extended: Callable[..., Path],
+) -> None:
+    # branches.test.ts:1059
+    repo = extended(earlier=True)
+    with pytest.raises(UsageError, match="--reason says why the node is reopened"):
+        reopen(repo, "N03-spec", catalogue=CATALOGUE)
+    for flag in ("conflict", "refreeze"):
+        with pytest.raises(RefusedError, match="not a three-level change"):
+            reopen(repo, "N03-spec", "x", catalogue=CATALOGUE, **{flag: True})
+    with pytest.raises(UsageError, match="--conflict or --refreeze"):
+        reopen(repo, "N03-spec", "x", catalogue=CATALOGUE, conflict=True, refreeze=True)
+
+
+def test_a_node_reopened_after_its_phase_merged_completes_again_from_its_r2_branch(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    # new: complete reads the -r2 node branch's own commits (its window starts at the -r2 phase cut)
+    repo, run = awaiting_requirements(three, tmp_path / "run")
+    p1, mine = f"{BRANCH}--p1-requirements", f"{BRANCH}--N02-requirements"
+    git(run, "switch", "-q", p1)
+    git(run, "merge", "-q", "--no-ff", "-m", "Merge pull request #7", mine)
+    git(run, "push", "-q", "origin", p1)
+    p = plan(repo)
+    n = next(x for x in p["nodes"] if x["id"] == "N02-requirements")
+    n["status"], n["pr"] = "complete", {"number": 7, "head": head(run, mine)}
+    save(repo, p, "chore(harness): N02's PR merged (fixture)")
+    merge_phase(repo, 0, 8)
+    reopen(repo, "N02-requirements", "the review asks for AC-2", catalogue=CATALOGUE, run_id="r-3")
+    assert node(repo, "N02-requirements")["branch"] == f"{mine}-r2"
+    git(run, "fetch", "-q", "origin")
+    git(run, "switch", "-q", f"{mine}-r2")
+    put(run, f"{SPEC}/requirements.md", "# Requirements\n\n## REQ-X-001 X\n- AC-1: works\n- AC-2: also\n")
+    git(run, "add", "-A")
+    git(run, "commit", "-q", "-m", "docs: AC-2\n\nHarness-Node: N02-requirements")
+    git(run, "push", "-q", "origin", f"{mine}-r2")
+    reviewed(repo, head(run))
+    assert complete(repo, "N02-requirements", catalogue=CATALOGUE)["status"] == "awaiting-merge"
+    assert run_record(repo, "r-3")["status"] == "succeeded"
+
+
+def test_reopen_runs_none_of_the_checkouts_hooks(extended: Callable[..., Path], tmp_path: Path) -> None:
+    # branches.test.ts:1292's reopen half
+    repo = extended()
+    a, *_ = a_tests_node_merged(repo, tmp_path, merged=True)
+    hooks, marker = tmp_path / "hooks", tmp_path / "ran"
+    hooks.mkdir()
+    for name in ("reference-transaction", "pre-push", "post-checkout", "fsmonitor"):
+        (hooks / name).write_text(f'#!/bin/sh\necho {name} >> "{marker}"\n')
+        (hooks / name).chmod(0o755)
+    git(repo, "config", "core.hooksPath", str(hooks))
+    git(repo, "config", "core.fsmonitor", str(hooks / "fsmonitor"))
+    reopen(repo, a, catalogue=CATALOGUE, run_id="run-a2")
+    assert node(repo, a)["branch"] == f"{BRANCH}--{a}-r2"
+    assert not marker.exists()
