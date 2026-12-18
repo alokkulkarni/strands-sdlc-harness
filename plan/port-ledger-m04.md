@@ -1330,10 +1330,10 @@ path 7a ported is dropped (owner: the Copilot surfaces are withdrawn, D-01).
 | branches 638 | a verdict a three-level change records is committed and pushed | ported (`test_gate_levels.py`), with plan md's files (a rerun that writes nothing commits nothing) and evidence attach's copy; a plan without branching leaves them for its caller |
 | branches 1158, 1174 | evidence attached and a verdict recorded, committed on the change branch | ported as 638; from a node worktree M07 |
 | pr-levels-edges 97 | a writer node's review covers its node branch's head; another commit refused | ported (the reviewed commit taken from the node branch on origin; its authors read there) |
-| pr-levels-edges 307 | a gate given on a phase PR is refused through `--ref` | ported |
+| pr-levels-edges 307 | a gate given on a phase PR is refused through `--ref` | ported; its `approvals list` half M06 and M13 |
 | pr-levels 479 | the re-freeze's approval on the p2-spec-s1 PR, bound to its recorded head | its approval half ported (the PR the plan records, an approval of another head refused, the verdict committed); the `-s1` phase's merge PR 8 |
-| pr-levels-edges 470 | the architecture a re-freeze amends is reviewed at the draft run's head | its head half ported (`writer_head`); its merge refusal PR 8 (`archReviewProblems` with merge_request) |
-| pr-levels 394 | a phase PR merged outside the harness fails `branching` | ported |
+| pr-levels-edges 470 | the architecture a re-freeze amends is reviewed at the draft run's head | `writer_head` only ported (upstream records the critic's review with N05's own branch gone); its merge refusal PR 8b (`archReviewProblems` with merge_request) |
+| pr-levels 394 | a phase PR merged outside the harness fails `branching` | ported, both arms (no recorded head; recorded but not merged); its `merge --pr` refusal afterwards PR 8b |
 | pr-levels-edges 234 | GitHub unreadable fails `branching`; a commit outside the state paths fails it | ported |
 | pr-levels-edges 403 | a commit dressed as plan create's that changes the intent fails `branching` | ported: here plan create commits the change's state only (intents are M13's), so no plan create commit is exempt |
 | branches 1238 | a copilot-cloud claim cuts the phase branch only | dropped (owner, D-01) |
@@ -1347,11 +1347,22 @@ commit, a merge that is not GitHub's); a commit pushed straight onto a phase bra
 only as a byte copy of its draft; an origin not on GitHub failing closed. `test_gate_verify.py`'s D-52 stub case now
 runs the check.
 
+After review (round 1): a regulated approval given on a phase PR re-read there by gate record and gate verify
+(validator M-1); an open cut's head a commit only the cut has, so 479's approval is recorded before its phase merges
+(validator M-2); a phase PR recorded but not as merged (394's own arm); a copilot-cloud claim gets its node branch;
+commit_state refuses a path it never wrote (upstream's `commitState`); a clean merge of the base passes and one with
+content of its own fails (critic F-1, the security review); a merge on a node branch adding a path outside its outputs
+fails; an octopus merge fails; a re-freeze whose record names another hash, or whose record is malformed, fails
+(F-3, F-5); gate record and plan md off the change branch write nothing (F-2, upstream's `mainCheckoutOnly`, here
+`plan_write.on_change_branch`, evidence attach too). Not tested here, with merge_request (PR 8b): a node or phase PR
+merged twice, a phase branch merging an unrecorded head, the 100-review cap, and a re-freeze's `-s<n>` cut walked as a
+merged phase.
+
 Departures, for the owner to accept:
 
-- The recorded review of a merged PR counts only an APPROVED review (ADR-0004), in every profile: upstream also counted
-  the lite PR author's Comment review whose first line is "Approved" (owner decision 23 there), which `pr_approval`
-  never ported either.
+- The recorded review of a merged PR counts only an APPROVED review, in every profile (ADR-0004; REQ-GOV-005 here
+  withdraws the lite rule): upstream also counted the lite PR author's Comment review whose first line is "Approved"
+  (owner decision 23 there), which `pr_approval` never ported either.
 - No plan create commit is exempt (upstream's `intentHolds`): our plan create commits `.harness/changes/<id>/` only,
   which is state already.
 - No Copilot cloud node's commits are exempt from the Harness-Node line (owner, D-01).
@@ -1362,6 +1373,17 @@ Departures, for the owner to accept:
   build's `traceability.json`, evidence build's pack and the conformance register command's files (and M10's
   delivery verify and M06's pr open): `trace_build` and `evidence_build` here still leave their files for the caller
   in a three-level change (for the owner: wire them as these three, or leave them to the worker, M07).
+- Stricter than upstream (critic F-1, the security review): a merge of the base on the change branch must be git's
+  clean automatic merge of its parents, with nothing of its own (SH-02 §6: the base arrives only through the CLI's
+  merge, a conflict is resolved on a node branch); upstream accepted it on its second parent alone. A merge on a node
+  branch is held to the node's outputs and kept out of the change's state for what it changes beyond the automatic
+  merge, and an octopus merge there fails; upstream read node branches with `--no-merges`.
+- The state library's own commit (`state_only`) skips `check_plan` (critic F-4): upstream's `writeLocked` checked the
+  plan on every write, `commitState`'s too, so it refused to commit a verdict while the plan broke a rule. These
+  commits never change the plan; plan validate and gate verify still report its problems.
+- Listed for the owner (the security review), not changed: the branching check reads node outputs from the plan on the
+  change branch, which a state-only commit may change; PR records are re-read from GitHub, outputs are not. Anchoring
+  them (to the plan at the freeze, or as each phase merged) would be new design.
 - Not changed, listed: `plan_dag`'s lease rule and `node_outputs`' untagged-commit rule still exempt a `copilot-cloud`
   claim (ported before 7c with upstream's cases, `test_plan_claim.py` 308 and `test_node_outputs.py` 514, 522); the
   owner's decision named 7a's claim path only.
