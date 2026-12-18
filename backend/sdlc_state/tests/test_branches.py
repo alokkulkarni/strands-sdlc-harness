@@ -1,0 +1,761 @@
+"""Three-level branching, PR 7a (carried D-48, SH-ADR-0018, SDD 02 §3, §6; REQ-ORC-014, REQ-ORC-003, REQ-ORC-005):
+the plan model, the claim's phase and node branches, phase waits, awaiting-merge, the write lock, plan md's claimed
+node and abandon's branches.
+
+Ported from sdlc-harness `21adf8c` `packages/cli/test/branches.test.ts` (the plan model, claim, awaiting-merge and
+round-1 cases) and `plan complete and a node branch's commit with no Harness-Node line`. Owner, 2026-12-18: a claim
+cuts, pushes and records the branches only; the worker prepares a node's worktree in its run's own git directory
+(M07), so `plan worktree`, its turn file and lock, `state commit` and the cases run from a node worktree are not
+ported here. Three-level is plan create's `branching` option until PR 8 makes it the greenfield default. Reopen's
+three-level forms are PR 7b's; gate record on node and phase PRs and gate verify's branching check are PR 7c's; node
+and phase merges are merge_request's (PR 8), so these tests record a merged phase by hand, as upstream's fixtures do.
+`plan/port-ledger-m04.md` maps every case.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from itertools import count
+from pathlib import Path
+from typing import Any
+
+import pytest
+from github_fake import FakeGitHub
+from scratch import IDENTITY, configure, git, onboarded, put, read
+from sdlc_state.branching import phase_branch_name, with_write_lock
+from sdlc_state.catalogue import load_catalogue
+from sdlc_state.errors import RefusedError
+from sdlc_state.plan_abandon import abandon
+from sdlc_state.plan_claim import claim
+from sdlc_state.plan_complete import complete
+from sdlc_state.plan_create import PlanCreateOptions, plan_create
+from sdlc_state.plan_dag import check_plan, plan_next, plan_status
+from sdlc_state.plan_extend import extend
+from sdlc_state.plan_md import plan_md
+from test_plan_complete import AUTHOR, put_verdict, refusal, shown
+from test_plan_extend import PLUGINS, ROOTS, SDD, add_developers, set_config
+
+CATALOGUE = load_catalogue(Path(__file__).resolve().parents[3] / "definitions")
+CHG = ".harness/changes/CHG-0001"
+PLAN = f"{CHG}/plan.json"
+SPEC = "docs/specs/CHG-0001"
+FREEZE = f"{CHG}/spec-freeze.json"
+BRANCH = "feature/CHG-0001-statements"
+
+pytestmark = pytest.mark.usefixtures("no_actor")
+
+
+def plan(repo: Path) -> Any:
+    return json.loads(read(repo, PLAN))
+
+
+def node(repo: Path, node_id: str) -> Any:
+    return next(n for n in plan(repo)["nodes"] if n["id"] == node_id)
+
+
+def ids(repo: Path, keep: Callable[[Any], bool]) -> list[str]:
+    return [n["id"] for n in plan(repo)["nodes"] if keep(n)]
+
+
+def tests_of(repo: Path) -> list[str]:
+    return ids(repo, lambda n: n["phase"] == "4")
+
+
+def builds_of(repo: Path) -> list[str]:
+    return ids(repo, lambda n: n["phase"] == "5")
+
+
+def head(repo: Path, ref: str = "HEAD") -> str:
+    return git(repo, "rev-parse", ref)
+
+
+def commit(repo: Path, message: str) -> None:
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", message)
+
+
+def save(repo: Path, p: Any, message: str, *, push: bool = True) -> None:
+    put(repo, PLAN, json.dumps(p, indent=2) + "\n")
+    commit(repo, message)
+    if push and (repo.parent / "origin.git").exists():
+        git(repo, "push", "-q", "origin", BRANCH)
+
+
+def origin_of(repo: Path) -> Path:
+    return repo.parent / "origin.git"
+
+
+def on_origin(origin: Path, ref: str) -> str:
+    """The branch's tip on origin, "" when it has none."""
+    try:
+        return git(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/{ref}")
+    except subprocess.CalledProcessError:
+        return ""
+
+
+def branches(origin: Path) -> list[str]:
+    return sorted(git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/").split())
+
+
+def take(repo: Path, node_id: str, **options: Any) -> Any:
+    return claim(repo, node_id, catalogue=CATALOGUE, **options)
+
+
+def clone_of(repo: Path, where: Path) -> Path:
+    git(where.parent, "clone", "-q", str(origin_of(repo)), str(where))
+    configure(where, "Other", "other@example.invalid")
+    return where
+
+
+@pytest.fixture
+def three(tmp_path: Path) -> Callable[..., Path]:
+    """Upstream's `change`: an onboarded repository with two stacks and the design plugin, so the plan has a
+    solution-arch node (phase 2) and a UX design node (phase 3), planned by @dev with `branching` (three-level unless
+    None), its change branch on origin."""
+    n = count()
+
+    def make(*, remote: bool = True, branching: str | None = "three-level") -> Path:
+        repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote)
+        set_config(repo, stacks=["java", "react"], plugins=PLUGINS)
+        add_developers(repo)
+        commit(repo, "chore: stacks and plugins (fixture)")
+        if remote:
+            git(repo, "push", "-q", "origin", "develop")
+        options = PlanCreateOptions(title="Statements", requested_by="@dev", branching=branching)
+        plan_create(repo, options, catalogue=CATALOGUE)
+        if remote:
+            git(repo, "push", "-q", "-u", "origin", BRANCH)
+        return repo
+
+    return make
+
+
+@pytest.fixture
+def extended(three: Callable[..., Path]) -> Callable[..., Path]:
+    """Upstream's `extended`: phases 0-2 done and the spec frozen by hand, the plan extended, then the UX design node
+    (phase 3) done and, in a three-level plan, its phase merged into the change branch (as merge_request records it,
+    PR 8), so the tests nodes are ready."""
+
+    def make(*, remote: bool = True, earlier: bool = False) -> Path:
+        repo = three(remote=remote, branching=None if earlier else "three-level")
+        p = plan(repo)
+        for x in p["nodes"]:
+            x["status"] = "complete"
+        p["specFreeze"] = FREEZE
+        put(repo, f"{SPEC}/requirements.md", "# Requirements\n\n## REQ-X-001 X\n- AC-1: works\n")
+        put(repo, f"{SPEC}/sdd.md", SDD)
+        put(repo, FREEZE, json.dumps({"schemaVersion": 1, "changeId": "CHG-0001", "files": {}}) + "\n")
+        save(repo, p, "chore: phases 0-2 and the freeze (fixture)")
+        extend(repo, catalogue=CATALOGUE, roots=ROOTS)
+        q = plan(repo)
+        for x in q["nodes"]:
+            if x["phase"] == "3":
+                x["status"] = "complete"
+        if not earlier:
+            q["phases"] = [
+                {
+                    "phase": "3",
+                    "branch": f"{BRANCH}--p3-design",
+                    "status": "merged",
+                    "pr": {"number": 1, "head": head(repo)},
+                }
+            ]
+        save(repo, q, "chore: the design phase merged (fixture)")
+        return repo
+
+    return make
+
+
+# --- the plan model --------------------------------------------------------------------------------------------------
+
+
+def test_plan_create_with_branching_writes_three_level_and_gives_every_writer_node_isolation_worktree(
+    three: Callable[..., Path],
+) -> None:
+    repo = three()
+    p = plan(repo)
+    assert p["branching"] == "three-level"
+    # the clarify node writes only the change's state; the freeze is a human gate: neither is a writer
+    assert {n["id"]: n.get("isolation") for n in p["nodes"]} == {
+        "N01-clarify": "none",
+        "N02-requirements": "worktree",
+        "N03-spec": "worktree",
+        "N04-spec-freeze": None,
+        "N05-solution-arch": "worktree",
+    }
+    assert check_plan(p, CATALOGUE) == []
+
+
+def test_without_branching_a_greenfield_plan_keeps_the_earlier_model_until_pr_8(three: Callable[..., Path]) -> None:
+    p = plan(three(branching=None))
+    assert "branching" not in p
+    assert {n.get("isolation") for n in p["nodes"]} <= {"none", None}
+
+
+def test_plan_validate_rejects_a_three_level_writer_node_without_isolation_worktree(
+    three: Callable[..., Path],
+) -> None:
+    repo = three()
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == "N03-spec")["isolation"] = "none"
+    issues = check_plan(p, CATALOGUE)
+    assert [i.rule for i in issues] == ["writer-isolation"]
+    assert "N03-spec writes" in issues[0].message
+    assert f"{SPEC}/sdd.md" in issues[0].message
+    assert "isolation worktree" in issues[0].message
+    del p["branching"]
+    assert check_plan(p, CATALOGUE) == []
+
+
+def test_plan_extend_gives_a_three_level_plans_writer_nodes_isolation_worktree_and_docs_before_verify(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    p = plan(repo)
+    assert check_plan(p, CATALOGUE) == []
+    docs = ids(repo, lambda n: n["phase"] == "8")
+    verify = ids(repo, lambda n: n["phase"] == "6")
+    assert docs
+    assert sorted(node(repo, docs[0])["dependsOn"]) == sorted(builds_of(repo))
+    for v in verify:
+        assert node(repo, v)["dependsOn"] == [docs[-1]]
+    order = [n["phase"] for n in p["nodes"][5:]]
+    assert order.index("8") < order.index("6")
+    # the register's rendering is the change's state, like .harness/changes/<id>/ (carried D-52 (2))
+    register = f"{SPEC}/conformance.md"
+    for n in p["nodes"][5:]:
+        writer = n["kind"] == "agent" and any(not o.startswith(f"{CHG}/") and o != register for o in n["outputs"])
+        assert n.get("isolation", "none") == ("worktree" if writer else "none"), n["id"]
+    validator = next(n for n in p["nodes"] if n.get("agent") == "validator")
+    assert register in validator["outputs"]
+    assert validator.get("isolation", "none") == "none"
+
+
+# --- plan claim cuts and pushes the phase and node branches ----------------------------------------------------------
+
+
+def test_claims_alone_cut_and_push_a_two_node_changes_phase_and_node_branches(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    origin = origin_of(repo)
+    a, b = tests_of(repo)
+    fork = head(repo)
+    take(repo, a, run_id="run-a")
+    phase = f"{BRANCH}--p4-tests"
+    # the phase cut from the change branch's head, the node from the phase's tip, both pushed
+    assert on_origin(origin, phase) == fork
+    assert on_origin(origin, f"{BRANCH}--{a}") == fork
+    assert node(repo, a)["status"] == "running"
+    assert node(repo, a)["branch"] == f"{BRANCH}--{a}"
+    assert plan(repo)["phases"][1:] == [{"phase": "4", "branch": phase, "status": "open"}]
+    # the claim is a commit on the change branch, pushed; nothing on the phase or node branch
+    assert on_origin(origin, BRANCH) == head(repo)
+    assert git(repo, "log", "-1", "--format=%s") == f"chore(harness): claim {a} (run-a)"
+
+    take(repo, b, run_id="run-b")
+    # the phase is cut once: the second claim branches from its tip, not from the change branch's new head
+    assert on_origin(origin, phase) == fork
+    assert on_origin(origin, f"{BRANCH}--{b}") == fork
+    assert plan(repo)["phases"][1:] == [{"phase": "4", "branch": phase, "status": "open"}]
+    assert branches(origin) == sorted(
+        ["develop", "harness-state", "main", BRANCH, phase, f"{BRANCH}--{a}", f"{BRANCH}--{b}"]
+    )
+    # the worker prepares a node's worktree in its run's own git directory (M07): the checkout stays as it was
+    assert git(repo, "status", "--porcelain") == ""
+    assert not (repo / ".harness/worktrees").exists()
+
+
+def test_claims_racing_from_two_clones_cut_the_phase_once_and_record_both_nodes(
+    extended: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo = extended()
+    origin = origin_of(repo)
+    a, b = tests_of(repo)
+    other = clone_of(repo, tmp_path / "other")
+    git(other, "switch", "-q", BRANCH)
+    errors: list[BaseException] = []
+
+    def run(at: Path, node_id: str, run_id: str) -> None:
+        try:
+            take(at, node_id, run_id=run_id)
+        except BaseException as err:
+            errors.append(err)
+
+    threads = [threading.Thread(target=run, args=args) for args in ((repo, a, "run-a"), (other, b, "run-b"))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    phase = f"{BRANCH}--p4-tests"
+    tip = on_origin(origin, phase)
+    assert on_origin(origin, f"{BRANCH}--{a}") == tip
+    assert on_origin(origin, f"{BRANCH}--{b}") == tip
+    git(repo, "pull", "-q", "--ff-only", "origin", BRANCH)
+    assert plan(repo)["phases"][1:] == [{"phase": "4", "branch": phase, "status": "open"}]
+    assert node(repo, a)["status"] == node(repo, b)["status"] == "running"
+
+
+def test_a_claim_whose_plan_write_lost_a_race_reuses_the_branches_it_pushed(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    origin = origin_of(repo)
+    (a, _) = tests_of(repo)
+    phase = f"{BRANCH}--p4-tests"
+    # a first attempt pushed the branches, then its plan write failed: the branches are on origin, the plan has none
+    was = head(repo)
+    git(repo, "push", "-q", "origin", f"{was}:refs/heads/{phase}", f"{was}:refs/heads/{BRANCH}--{a}")
+    put(repo, "notes.md", "moved on\n")
+    commit(repo, "docs: the change branch moves on (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    take(repo, a, run_id="run-a")
+    assert on_origin(origin, phase) == was
+    assert on_origin(origin, f"{BRANCH}--{a}") == was
+    assert plan(repo)["phases"][1:] == [{"phase": "4", "branch": phase, "status": "open"}]
+
+
+def tests_merged_into_their_phase(repo: Path) -> None:
+    """Both tests nodes merged into p4-tests (their PRs, merge_request in PR 8), p4's PR not merged yet; then plan md
+    writes the build nodes' plan files (it commits and pushes its own state)."""
+    a, b = tests_of(repo)
+    take(repo, a, run_id="run-a")
+    take(repo, b, run_id="run-b")
+    p = plan(repo)
+    for n in p["nodes"]:
+        if n["phase"] == "4":
+            n["status"] = "complete"
+            n.pop("claim", None)
+    save(repo, p, "chore: tests nodes merged into their phase (fixture)")
+    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
+    git(repo, "push", "-q", "origin", BRANCH)
+
+
+def merge_phase(repo: Path, index: int, number: int) -> str:
+    """The phase PR at `phases[index]` merged into the change branch with a merge commit, recorded (merge_request,
+    PR 8); returns the merged head."""
+    p = plan(repo)
+    branch = p["phases"][index]["branch"]
+    git(repo, "fetch", "-q", "origin", branch)
+    merged = head(repo, "FETCH_HEAD")
+    git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", f"Merge pull request #{number} (fixture)", merged)
+    p = plan(repo)
+    p["phases"][index] = {
+        **p["phases"][index],
+        "status": "merged",
+        "pr": {"number": number, "head": merged, "review": f"https://github.com/o/r/pull/{number}#pullrequestreview-1"},
+    }
+    save(repo, p, f"chore(harness): {branch} merged (fixture)")
+    return merged
+
+
+def test_a_node_waits_for_a_cross_phase_writer_parents_phase_pr_then_its_phase_is_cut_after_that_merge(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    origin = origin_of(repo)
+    tests_merged_into_their_phase(repo)
+    assert git(repo, "status", "--porcelain") == ""
+    assert plan_next(repo).nodes == []
+    build = builds_of(repo)[0]
+    early = refusal(lambda: take(repo, build, run_id="run-c"))
+    parents = [d for d in node(repo, build)["dependsOn"] if node(repo, d)["phase"] == "4"]
+    assert str(early) == (
+        f"{build} is not ready: it waits for phase 4 to merge into {BRANCH} ({', '.join(parents)}): its phase PR first"
+    )
+    merge_phase(repo, 1, 7)
+    assert sorted(plan_next(repo).nodes) == sorted(builds_of(repo))
+    cut = head(repo)
+    take(repo, build, run_id="run-c")
+    assert on_origin(origin, f"{BRANCH}--p5-build") == cut
+    assert [(x["phase"], x["status"]) for x in plan(repo)["phases"]] == [
+        ("3", "merged"),
+        ("4", "merged"),
+        ("5", "open"),
+    ]
+
+
+def test_a_node_whose_phase_was_cut_before_a_parents_phase_merged_is_claimed_from_the_phase_tip_and_told_to_merge(
+    extended: Callable[..., Path],
+) -> None:
+    """Carried D-51 (4): its node branch from the phase's tip; its agent first merges the change branch into it, so its
+    own PR brings that merge."""
+    repo = extended()
+    origin = origin_of(repo)
+    old = head(repo)
+    p4, p5 = f"{BRANCH}--p4-tests", f"{BRANCH}--p5-build"
+    # p5-build cut from the change branch before p4-tests merged; p4 merged later
+    git(repo, "push", "-q", "origin", f"{old}:refs/heads/{p5}", f"{old}:refs/heads/{p4}")
+    put(repo, "api/src/test/X.java", "class X {}\n")
+    commit(repo, "test: on the phase (fixture)")
+    p4head = head(repo)
+    git(repo, "push", "-q", "-f", "origin", f"HEAD:refs/heads/{p4}")
+    git(repo, "reset", "-q", "--hard", old)
+    git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", "Merge pull request #7 (fixture)", p4head)
+    p = plan(repo)
+    for n in p["nodes"]:
+        if n["phase"] == "4":
+            n["status"] = "complete"
+    p["phases"] = [
+        {"phase": "4", "branch": p4, "status": "merged", "pr": {"number": 7, "head": p4head}},
+        {"phase": "5", "branch": p5, "status": "open"},
+    ]
+    save(repo, p, "chore(harness): p4 merged, p5 cut before it (fixture)")
+    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
+    git(repo, "push", "-q", "origin", BRANCH)
+    build = builds_of(repo)[0]
+    notes: list[str] = []
+    take(repo, build, run_id="run-c", notes=notes)
+    assert on_origin(origin, f"{BRANCH}--{build}") == old
+    assert notes == [
+        f"{p5} was cut before {p4} merged: {build}'s agent first merges {BRANCH} into {BRANCH}--{build}, so its PR "
+        "brings that merge"
+    ]
+
+
+def test_a_parent_of_the_nodes_own_phase_must_be_merged_into_the_phase_branch_with_its_head_recorded(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    tests_merged_into_their_phase(repo)
+    merge_phase(repo, 1, 7)
+    first, second = builds_of(repo)
+    p = plan(repo)
+    later = next(n for n in p["nodes"] if n["id"] == second)
+    later["dependsOn"] = [*later["dependsOn"], first]
+    save(repo, p, "chore: the second build node after the first (fixture)")
+    take(repo, first, run_id="run-c")
+    p = plan(repo)
+    done = next(n for n in p["nodes"] if n["id"] == first)
+    done["status"] = "complete"
+    done.pop("claim")
+    save(repo, p, "chore: the first build node merged, no head recorded (fixture)")
+    unknown = refusal(lambda: take(repo, second, run_id="run-d"))
+    assert str(unknown) == (
+        f"{second} cannot be claimed: {first}'s PR has no merged head recorded (merge_request records it), so "
+        f"{first}'s work cannot be found"
+    )
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == first)["pr"] = {"number": 9, "head": head(repo)}
+    save(repo, p, "chore: a head not on the phase branch (fixture)")
+    apart = refusal(lambda: take(repo, second, run_id="run-d"))
+    assert str(apart) == (
+        f"{second} cannot be claimed: {first}'s PR ({first}) is not merged into {BRANCH}--p5-build; merge it first "
+        "(merge_request)"
+    )
+
+
+def test_a_cross_phase_merge_recorded_but_not_on_the_change_branch_is_refused(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    tests_merged_into_their_phase(repo)
+    build = builds_of(repo)[0]
+    parent = next(d for d in node(repo, build)["dependsOn"] if node(repo, d)["phase"] == "4")
+    # p4 recorded as merged at a commit that no branch has
+    nowhere = git(repo, "commit-tree", "-p", head(repo), "-m", "a commit nowhere (fixture)", "HEAD^{tree}")
+    p = plan(repo)
+    p["phases"][1] = {**p["phases"][1], "status": "merged", "pr": {"number": 7, "head": nowhere}}
+    save(repo, p, "chore: p4 recorded merged, never merged (fixture)")
+    err = refusal(lambda: take(repo, build, run_id="run-c"))
+    assert str(err) == (
+        f"{build} cannot be claimed: {BRANCH}--p4-tests ({parent}) is recorded as merged but its head is not on "
+        f"{BRANCH}"
+    )
+
+
+def test_reads_only_the_exact_branch_on_origin_a_ref_ending_in_the_same_path_is_no_phase_branch(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    origin = origin_of(repo)
+    (a, _) = tests_of(repo)
+    phase = f"{BRANCH}--p4-tests"
+    git(repo, "push", "-q", "origin", f"{head(repo, 'HEAD~1')}:refs/heads/x/refs/heads/{phase}")
+    now = head(repo)
+    take(repo, a, run_id="run-a")
+    assert on_origin(origin, phase) == now
+    assert on_origin(origin, f"{BRANCH}--{a}") == now
+
+
+def test_a_plan_without_branching_keeps_the_earlier_model_no_branches(extended: Callable[..., Path]) -> None:
+    repo = extended(earlier=True)
+    (a, _) = tests_of(repo)
+    take(repo, a, run_id="run-a")
+    assert branches(origin_of(repo)) == sorted(["develop", "harness-state", "main", BRANCH])
+    assert "branch" not in node(repo, a)
+    assert "phases" not in plan(repo)
+
+
+def test_without_a_remote_the_branches_are_cut_locally(extended: Callable[..., Path]) -> None:
+    repo = extended(remote=False)
+    (a, _) = tests_of(repo)
+    take(repo, a, run_id="run-a")
+    assert head(repo, f"refs/heads/{BRANCH}--p4-tests") == head(repo, f"refs/heads/{BRANCH}--{a}")
+    assert node(repo, a)["branch"] == f"{BRANCH}--{a}"
+
+
+def test_a_recorded_phase_branch_gone_from_origin_is_refused_never_cut_again(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    origin = origin_of(repo)
+    a, b = tests_of(repo)
+    take(repo, a, run_id="run-a")
+    git(origin, "update-ref", "-d", f"refs/heads/{BRANCH}--p4-tests")
+    err = refusal(lambda: take(repo, b, run_id="run-b"))
+    assert str(err).startswith(f"{BRANCH}--p4-tests is recorded in the plan but not on origin: push it back")
+    assert on_origin(origin, f"{BRANCH}--{b}") == ""
+
+
+def test_a_copilot_cloud_claim_cuts_the_phase_branch_only(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    origin = origin_of(repo)
+    (a, _) = tests_of(repo)
+    take(repo, a, run_id="run-a", executor="copilot-cloud")
+    assert on_origin(origin, f"{BRANCH}--p4-tests") != ""
+    assert on_origin(origin, f"{BRANCH}--{a}") == ""
+    assert "branch" not in node(repo, a)
+
+
+def test_a_node_waits_when_a_human_gate_parents_writer_parents_phase_has_not_merged(
+    extended: Callable[..., Path],
+) -> None:
+    """Carried D-51 (5): a migration's cutover after the parallel-run approval."""
+    repo = extended()
+    p = plan(repo)
+    p["nodes"] += [
+        {
+            "id": "N90-run-plan", "kind": "agent", "agent": "characterisation-tester", "phase": "6", "inputs": [],
+            "outputs": ["docs/migration/plan.md"], "dependsOn": ["N04-spec-freeze"], "gates": ["critic-verdict"],
+            "executor": "any", "isolation": "worktree", "status": "complete",
+        },
+        {
+            "id": "N91-approval", "kind": "human-gate", "phase": "6", "inputs": [], "outputs": [],
+            "approvers": ["@sme"], "dependsOn": ["N90-run-plan"], "gates": ["parallel-run-approval"],
+            "status": "complete",
+        },
+        {
+            "id": "N92-cutover", "kind": "agent", "agent": "validator", "phase": "7", "inputs": [],
+            "outputs": [f"{CHG}/evidence/x/"], "dependsOn": ["N91-approval"], "gates": ["critic-verdict"],
+            "executor": "any", "isolation": "none", "status": "pending",
+        },
+    ]  # fmt: skip
+    p["phases"].append({"phase": "6", "branch": f"{BRANCH}--p6-verify", "status": "pr-open", "pr": {"number": 9}})
+    save(repo, p, "chore: a migration's cutover (fixture)")
+    assert "N92-cutover" not in plan_next(repo).nodes
+    q = plan(repo)
+    q["phases"][-1]["status"] = "merged"
+    q["phases"][-1]["pr"]["head"] = head(repo)
+    save(repo, q, "chore: p6 merged (fixture)")
+    assert "N92-cutover" in plan_next(repo).nodes
+
+
+def test_a_phase_without_a_phase_branch_is_refused_naming_the_fix() -> None:
+    with pytest.raises(RefusedError, match=r"phase 7 has no phase branch \(phases 0, 7 and B4 have none\)"):
+        phase_branch_name({"branch": BRANCH}, "7")
+    assert phase_branch_name({"branch": BRANCH}, "B6", "-r2") == f"{BRANCH}--pB6-migration-plan-r2"
+
+
+# --- awaiting-merge --------------------------------------------------------------------------------------------------
+
+
+def requirements_claimed(three: Callable[..., Path], where: Path) -> tuple[Path, Path]:
+    """Phase 0 done and N02 (requirements, phase 1) claimed; its run committed its output with its Harness-Node line on
+    its node branch and pushed it (a clone stands in for the run's own git directory, M07)."""
+    repo = three()
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == "N01-clarify")["status"] = "complete"
+    save(repo, p, "chore: phase 0 done (fixture)")
+    take(repo, "N02-requirements", run_id="r-1")
+    run = clone_of(repo, where)
+    git(run, "switch", "-q", f"{BRANCH}--N02-requirements")
+    put(run, f"{SPEC}/requirements.md", "# Requirements\n\n## REQ-X-001 X\n- AC-1: works\n")
+    git(run, "add", "-A")
+    git(run, "commit", "-q", "-m", "docs: the requirements\n\nHarness-Node: N02-requirements")
+    git(run, "push", "-q", "origin", f"{BRANCH}--N02-requirements")
+    return repo, run
+
+
+def reviewed(repo: Path, commit_: str) -> None:
+    """The critic's passing review of the node branch's head, recorded on the change branch (gate record on node PRs
+    is PR 7c's; its file as gate record writes it)."""
+    put_verdict(
+        repo,
+        "N02-requirements",
+        "critic-verdict",
+        reviewer={
+            "kind": "agent",
+            "id": "critic",
+            "modelAlias": "harness/critic",
+            "session": {**AUTHOR, "agent": "critic", "agentRunId": "c-1"},
+        },
+        authors=[AUTHOR],
+        reviewedCommit=commit_,
+    )
+    commit(repo, "chore(harness): N02-requirements critic-verdict (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+
+
+def test_a_writer_node_whose_gates_pass_awaits_its_prs_merge_holding_no_lease_and_its_dependants_wait(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo, run = requirements_claimed(three, tmp_path / "run")
+    reviewed(repo, head(run))
+    done = complete(repo, "N02-requirements", catalogue=CATALOGUE)
+    assert done["status"] == "awaiting-merge"
+    n = node(repo, "N02-requirements")
+    assert (n["status"], n["attempts"], "claim" in n, n["executor"]) == ("awaiting-merge", 0, False, "claude-code")
+    assert git(repo, "log", "-1", "--format=%s") == (
+        "chore(harness): N02-requirements gates passed, awaiting its PR's merge"
+    )
+    # its outputs are on its node branch: the completion commits the plan and its run's record only
+    assert shown(repo) == [PLAN, f"{CHG}/runs/r-1.json"]
+    assert json.loads(read(repo, f"{CHG}/runs/r-1.json"))["status"] == "succeeded"
+    assert not (repo / f"{SPEC}/requirements.md").exists()
+    assert "N03-spec" not in plan_next(repo).nodes
+    assert plan_status(repo).counts["awaiting-merge"] == 1
+
+
+def test_complete_refuses_a_node_branch_commit_with_no_harness_node_line_naming_it(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo, run = requirements_claimed(three, tmp_path / "run")
+    put(run, "README.md", "# no trailer\n")
+    git(run, "add", "README.md")
+    git(run, "commit", "-q", "-m", "docs: no trailer")
+    bad = git(run, "rev-parse", "--short=7", "HEAD")
+    git(run, "push", "-q", "origin", f"{BRANCH}--N02-requirements")
+    reviewed(repo, head(run))
+    err = refusal(lambda: complete(repo, "N02-requirements", catalogue=CATALOGUE))
+    assert str(err) == (
+        f'N02-requirements: commit {bad} ("docs: no trailer") has no Harness-Node line and changes README.md: it stays '
+        "on the pushed node branch, and merge_request refuses the node's PR for it too (every commit of a node branch "
+        "carries the line): report it to a person; an agent never rewrites a pushed branch"
+    )
+    assert node(repo, "N02-requirements")["status"] == "running"
+
+
+def test_complete_reads_the_node_branch_a_review_of_an_earlier_head_does_not_cover_later_outputs(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo, run = requirements_claimed(three, tmp_path / "run")
+    reviewed(repo, head(run))
+    put(run, f"{SPEC}/requirements.md", "# Requirements\n\nchanged after the review\n")
+    git(run, "commit", "-q", "-am", "docs: after the review\n\nHarness-Node: N02-requirements")
+    git(run, "push", "-q", "origin", f"{BRANCH}--N02-requirements")
+    err = refusal(lambda: complete(repo, "N02-requirements", catalogue=CATALOGUE))
+    assert "critic-verdict: the node's outputs changed after the review" in str(err)
+    assert node(repo, "N02-requirements")["status"] == "running"
+
+
+def test_complete_refuses_a_writer_node_whose_node_branch_is_not_on_origin(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo, run = requirements_claimed(three, tmp_path / "run")
+    reviewed(repo, head(run))
+    git(origin_of(repo), "update-ref", "-d", f"refs/heads/{BRANCH}--N02-requirements")
+    err = refusal(lambda: complete(repo, "N02-requirements", catalogue=CATALOGUE))
+    assert str(err) == (
+        f"N02-requirements's node branch {BRANCH}--N02-requirements is not on origin: its run commits and pushes its "
+        "outputs there, then complete it"
+    )
+    assert node(repo, "N02-requirements")["status"] == "running"
+
+
+# --- one state writer at a time per checkout -------------------------------------------------------------------------
+
+
+def test_plan_writes_racing_in_one_checkout_all_land(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    a, b = tests_of(repo)
+    errors: list[BaseException] = []
+
+    def run(node_id: str, run_id: str) -> None:
+        try:
+            take(repo, node_id, run_id=run_id)
+        except BaseException as err:
+            errors.append(err)
+
+    threads = [threading.Thread(target=run, args=args) for args in ((a, "run-a"), (b, "run-b"))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert node(repo, a)["status"] == node(repo, b)["status"] == "running"
+
+
+def dead_pid() -> int:
+    """The pid of a process that has ended."""
+    child = subprocess.Popen([sys.executable, "-c", "0"])
+    child.wait()
+    return child.pid
+
+
+def test_a_stale_write_lock_its_pid_gone_is_taken_over_by_one_writer(three: Callable[..., Path]) -> None:
+    repo = three(remote=False)
+    lock = repo / ".git/harness-state-write.lock"
+    put(repo, ".git/harness-state-write.lock/owner", f"{dead_pid()}\n")
+    ran: list[int] = []
+    threads = [threading.Thread(target=with_write_lock, args=(repo, lambda: ran.append(1))) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert ran == [1, 1]
+    assert not lock.exists()
+
+
+def test_a_live_write_lock_of_another_process_is_waited_for_then_refused_naming_it(three: Callable[..., Path]) -> None:
+    repo = three(remote=False)
+    lock = repo / ".git/harness-state-write.lock"
+    put(repo, ".git/harness-state-write.lock/owner", f"{os.getppid()}\n")
+    with pytest.raises(RefusedError) as err:
+        with_write_lock(repo, lambda: None, wait_seconds=0.2)
+    assert str(err.value) == (
+        f"another sdlc command is writing this change's state ({lock}, pid {os.getppid()}): wait for it, or remove the "
+        "lock when no sdlc command runs"
+    )
+    assert lock.exists()
+
+
+# --- plan md and plan abandon ----------------------------------------------------------------------------------------
+
+
+def test_plan_md_never_rewrites_a_claimed_nodes_plan_file_on_the_change_branch(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
+    assert git(repo, "status", "--porcelain") == ""
+    b, c = builds_of(repo)
+    p = plan(repo)
+    for n in p["nodes"]:
+        if n["phase"] == "4":
+            n["status"] = "complete"
+    claimed = next(n for n in p["nodes"] if n["id"] == b)
+    claimed.update(
+        status="running",
+        branch=f"{BRANCH}--{b}",
+        claim={"runId": "r", "executor": "claude-code", "leaseUntil": "2099-01-01T00:00:00.000Z"},
+    )
+    put(repo, PLAN, json.dumps(p, indent=2) + "\n")
+    # both plan files gone from the change branch: plan md writes the unclaimed node's again, never the claimed one's
+    git(repo, "rm", "-q", f"{SPEC}/plan/{b}.md", f"{SPEC}/plan/{c}.md")
+    commit(repo, "chore: a claimed build node (fixture)")
+    written = plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-2")
+    assert not (repo / f"{SPEC}/plan/{b}.md").exists()
+    assert (repo / f"{SPEC}/plan/{c}.md").exists()
+    assert written.written == [f"{SPEC}/plan/{c}.md"]
+
+
+def test_abandon_lists_the_phase_and_node_branches_left_for_a_person(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    a, _ = tests_of(repo)
+    take(repo, a, run_id="run-a")
+    p = plan(repo)
+    p["nodes"] = [{**n, "status": "pending"} if n["id"] == a else n for n in p["nodes"]]
+    next(n for n in p["nodes"] if n["id"] == a).pop("claim")
+    save(repo, p, "chore: the run gave its node back (fixture)")
+    done = abandon(repo, "the wrong vehicle", github=FakeGitHub(), catalogue=CATALOGUE)
+    for b in (f"{BRANCH}--p4-tests", f"{BRANCH}--{a}"):
+        assert f"the branch {b} on origin: git push origin --delete {b}" in done.left
