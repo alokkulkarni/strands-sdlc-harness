@@ -15,6 +15,7 @@ applies, as for every state write (D-50).
 
 from __future__ import annotations
 
+import fcntl
 import os
 import random
 import re
@@ -32,7 +33,7 @@ from typing import Any
 from sdlc_core.plan import is_writer_node
 
 from sdlc_state.errors import RefusedError
-from sdlc_state.git import RECEIVE_PACK, UPLOAD_PACK, GitError, git, git_ok, has_remote
+from sdlc_state.git import RECEIVE_PACK, UPLOAD_PACK, GitError, git, git_ok, has_remote, safe_git
 
 THREE_LEVEL = "three-level"
 
@@ -164,7 +165,8 @@ def tip_of(root: Path | str, branch: str, remote: bool) -> str:
     if not _SHA.fullmatch(sha):
         return ""
     git(root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"])
-    return sha
+    # the tip fetched, which may be newer than the one ls-remote saw
+    return git(root, ["rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}^{{commit}}"])
 
 
 def _cut_once(root: Path | str, branch: str, sha: str, remote: bool) -> str:
@@ -182,7 +184,8 @@ def _cut_once(root: Path | str, branch: str, sha: str, remote: bool) -> str:
         if theirs:
             return theirs
         raise
-    git(root, ["update-ref", f"refs/remotes/origin/{branch}", sha])
+    with suppress(GitError):  # pushed: a later tip_of fetches the ref this would have set
+        git(root, ["update-ref", f"refs/remotes/origin/{branch}", sha])
     return sha
 
 
@@ -224,6 +227,9 @@ def cut_for_claim(root: Path | str, plan: dict[str, Any], node: dict[str, Any], 
     source = existing or git(root, ["rev-parse", "HEAD"])
     notes = _fork_notes(root, plan, node, phase_branch, source)
     tip = existing or _cut_once(root, phase_branch, source, remote)
+    if tip != source:
+        # another claim cut the phase first, from its own head: the node branches from that cut
+        notes = _fork_notes(root, plan, node, phase_branch, tip)
     if entry is None:
         plan["phases"] = [
             *(plan.get("phases") or []),
@@ -329,9 +335,10 @@ def node_checkout(root: Path, plan: Mapping[str, Any], node: Mapping[str, Any]) 
     branch = node.get("branch")
     if not branch:
         raise RefusedError(
-            f"{node['id']} has no node branch recorded: a Copilot cloud agent's node branch is its pull request's, "
-            "which its dispatch records (a later milestone)"
+            f"{node['id']} has no node branch recorded: its claim records it, and a copilot-cloud node's is its pull "
+            "request's, which nothing here records (the Copilot surfaces are withdrawn, D-01)"
         )
+    check_branch(root, branch)
     remote = has_remote(root)
     tip = tip_of(root, branch, remote)
     if not tip:
@@ -344,14 +351,19 @@ def node_checkout(root: Path, plan: Mapping[str, Any], node: Mapping[str, Any]) 
     folder = Path(tempfile.mkdtemp(prefix="sdlc-node-"))
     path = folder / node["id"]
     try:
-        git(root, ["worktree", "add", "-q", "--detach", str(path), tip])
+        # agent-pushed content: checked out with the safe options, as upstream's safeRun
+        safe_git(root, ["worktree", "add", "-q", "--detach", str(path), tip])
         yield NodeCheckout(path, tip, not_)
     finally:
-        with suppress(GitError):
+        try:
             git(root, ["worktree", "remove", "--force", str(path)])
+        except GitError:
+            # only when it could not be removed: prune forgets it once its folder is gone (never other worktrees'
+            # registrations while they are there)
+            shutil.rmtree(folder, ignore_errors=True)
+            with suppress(GitError):
+                git(root, ["worktree", "prune"])
         shutil.rmtree(folder, ignore_errors=True)
-        with suppress(GitError):
-            git(root, ["worktree", "prune"])
 
 
 # One state writer at a time per checkout (SDD 02 §6): a lock folder in the repository's git directory holding the
@@ -364,7 +376,8 @@ def _pid(owner: Path) -> int | None:
         text = owner.read_text(encoding="utf-8").strip()
     except OSError:
         return None
-    return int(text) if text.isdigit() and int(text) > 0 else None
+    # a pid the system could not have (out of range) is no pid
+    return int(text) if text.isdigit() and 0 < int(text) < 2**31 else None
 
 
 def _stale(owner: Path) -> bool:
@@ -375,16 +388,32 @@ def _stale(owner: Path) -> bool:
         try:
             return time.time() - owner.parent.stat().st_mtime > 5
         except OSError:
-            return True
+            return False  # gone: nothing to take over
     if pid == os.getpid():
         return False  # another thread of this process holds it
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return True
-    except PermissionError:
-        return False  # alive, another user's
+    except OSError:
+        return False  # alive, another user's (PermissionError), or not known: waited for (fails closed)
     return False
+
+
+def _take_over(lock: Path, owner: Path) -> None:
+    """Moves a stale lock away, one waiter at a time: under the takeover guard it is judged stale again, so a waiter
+    that judged it before another took it over never moves the new writer's lock (nothing makes the lock while the
+    stale one is there)."""
+    guard = os.open(lock.with_name(f"{lock.name}.takeover"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        if _stale(owner):
+            gone = lock.with_name(f"{lock.name}.stale-{os.getpid()}-{secrets.token_hex(4)}")
+            with suppress(OSError):
+                lock.rename(gone)
+                shutil.rmtree(gone, ignore_errors=True)
+    finally:
+        os.close(guard)  # releases the guard
 
 
 def with_write_lock[T](root: Path | str, fn: Callable[[], T], *, wait_seconds: float = LOCK_WAIT_SECONDS) -> T:
@@ -401,12 +430,9 @@ def with_write_lock[T](root: Path | str, fn: Callable[[], T], *, wait_seconds: f
             lock.mkdir()
         except FileExistsError:
             if _stale(owner):
-                # one waiter takes a stale lock over: the rename succeeds once, the others find it gone or new
-                gone = lock.with_name(f"{lock.name}.stale-{os.getpid()}-{secrets.token_hex(4)}")
-                with suppress(OSError):
-                    lock.rename(gone)
-                    shutil.rmtree(gone, ignore_errors=True)
-                continue
+                _take_over(lock, owner)
+                if not lock.exists():
+                    continue
             if time.monotonic() - start > wait_seconds:
                 raise RefusedError(
                     f"another sdlc command is writing this change's state ({lock}, pid {_pid(owner) or 'unknown'}): "

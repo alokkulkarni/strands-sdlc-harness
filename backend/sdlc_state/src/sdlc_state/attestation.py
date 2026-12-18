@@ -79,7 +79,8 @@ def _red_first(a: ActivePlan, v: Mapping[str, Any], label: str, head: str = "HEA
     if not red:
         return [f"{label}: no red commit (reviewedCommit)"]
     if not (git_ok(a.root, ["cat-file", "-e", f"{red}^{{commit}}"]) and _ancestor(a, red, head)):
-        return [f"{label}: red commit {red[:7]} is not in this branch"]
+        where = "this branch" if head == "HEAD" else "the node branch"
+        return [f"{label}: red commit {red[:7]} is not in {where}"]
     branch = a.plan["baseBranch"]
     remote = f"refs/remotes/origin/{branch}"
     base = remote if ref_exists(a.root, remote) else f"refs/heads/{branch}"

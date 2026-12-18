@@ -177,6 +177,8 @@ def claim(
     if unplanned:
         raise RefusedError(unplanned)
 
+    told: list[str] = []  # the claim's notes, handed out once it is written
+
     def mutate(a: ActivePlan) -> Change[dict[str, Any]]:
         t = clock()
         again = claim_refusal(a, node_id, run_id=run, executor=executor, now=t)  # on the plan as written
@@ -188,9 +190,7 @@ def claim(
         # carried D-48: a writer node's branches are cut and pushed before its claim is written; a claim that loses its
         # plan write reuses them on its retry
         if branched_node(a.plan, node):
-            told = cut_for_claim(a.root, a.plan, node, runs_on)
-            if notes is not None:
-                notes[:] = told
+            told[:] = cut_for_claim(a.root, a.plan, node, runs_on)
         old = node.get("claim") or {}
         ended = []
         # a stale lease, taken over (refused if live); a running node can hold no claim after a failed review
@@ -215,6 +215,8 @@ def claim(
         return Change(f"chore(harness): claim {node_id} ({run})", node, paths=runs.paths, undo=runs.undo)
 
     claimed = write_plan(first.root, change, mutate, catalogue=catalogue)
+    if notes is not None:
+        notes[:] = told  # only once the claim is written
     # a writer node of a three-level plan works on its node branch, never in this checkout
     if not branched_node(first.plan, claimed):
         _output_dirs(first.root, claimed.get("outputs") or [])
