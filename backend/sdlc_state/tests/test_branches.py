@@ -1,7 +1,7 @@
 """Three-level branching, PRs 7a and 7b (carried D-48, SH-ADR-0018, SDD 02 §3, §6, §7; REQ-ORC-014, REQ-ORC-003,
-REQ-ORC-005): the plan model, the claim's phase and node branches, phase waits, awaiting-merge, the write lock, plan
-md's claimed node and abandon's branches (7a); plan reopen's three-level forms, `-r<k>`, `--conflict` and `--refreeze`,
-node history and their run records (7b).
+REQ-ORC-005; REQ-OBS-002 for the run records): the plan model, the claim's phase and node branches, phase waits,
+awaiting-merge, the write lock, plan md's claimed node and abandon's branches (7a); plan reopen's three-level forms,
+`-r<k>`, `--conflict` and `--refreeze`, node history and their run records (7b).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/branches.test.ts` (the plan model, claim, awaiting-merge,
 round-1 and three-level reopen cases) and `plan complete and a node branch's commit with no Harness-Node line`. Owner,
@@ -1439,7 +1439,7 @@ def test_a_reopen_whose_plan_write_lost_a_race_reuses_its_cut_and_moves_nothing_
     a, p4, _, gate = a_tests_node_merged(repo, tmp_path, merged=True)
     other = clone_of(repo, tmp_path / "other")
     git(other, "switch", "-q", BRANCH)
-    real, cuts = plan_reopen.cut_for_reopen, count(1)
+    real, cuts = branching.cut_for_reopen, count(1)
 
     def racing(*args: Any, **kwargs: Any) -> None:
         real(*args, **kwargs)
