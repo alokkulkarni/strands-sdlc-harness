@@ -26,9 +26,11 @@ from sdlc_state.errors import RefusedError
 from sdlc_state.evidence import evidence_attach
 from sdlc_state.gate_record import Recorded, RecordOptions, gate_record
 from sdlc_state.gate_verify import gate_verify
+from sdlc_state.git import git_ok
 from sdlc_state.github import PullRequest, Review
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_md import plan_md
+from sdlc_state.plan_write import commit_state
 from sdlc_state.pr_levels import writer_head
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
@@ -183,11 +185,13 @@ def test_a_review_of_a_writer_node_whose_branch_is_not_on_origin_is_refused(
 def spec_waiting(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
     *cuts: tuple[int, str, str],
+    profile: str = "lite",
 ) -> Path:
     """Phases 0-2's agent nodes complete and the spec-freeze gate waiting, on GitHub, the plan recording phase 2's
-    `cuts` (PR number, status, branch suffix), each pushed and recorded at the change branch's head: upstream's p2-spec
-    PR opened by `pr open --phase 2`."""
-    repo = three()
+    `cuts` (PR number, status, branch suffix): upstream's p2-spec PR opened by `pr open --phase 2`. A merged cut's head
+    is the change branch's; an open cut's is a commit only that cut has (its node PRs merged, not yet the change
+    branch's)."""
+    repo = three(profile=profile)
     on_github(repo)
     p = plan(repo)
     for n in p["nodes"]:
@@ -197,8 +201,16 @@ def spec_waiting(
     p["phases"] = []
     for number, status, suffix in cuts:
         branch = f"{BRANCH}--p2-spec{suffix}"
-        git(repo, "push", "-q", "origin", f"{at}:refs/heads/{branch}")
-        p["phases"].append({"phase": "2", "branch": branch, "status": status, "pr": {"number": number, "head": at}})
+        cut_head = at
+        if status != "merged":
+            put(repo, f"{SPEC}/sdd.md", f"# SDD of {branch}\n")
+            commit(repo, f"Merge the spec node's PR into {branch} (fixture)")
+            cut_head = head(repo)
+            git(repo, "reset", "-q", "--hard", at)
+        git(repo, "push", "-q", "origin", f"{cut_head}:refs/heads/{branch}")
+        p["phases"].append(
+            {"phase": "2", "branch": branch, "status": status, "pr": {"number": number, "head": cut_head}}
+        )
     save(repo, p, "chore(harness): phase 2's nodes merged, its PR open (fixture)")
     return repo
 
@@ -242,6 +254,7 @@ def test_a_phase_pr_gate_is_read_from_the_pr_the_plan_records_and_bound_to_its_r
     # an approval of another commit than the recorded head counts for nothing
     with pytest.raises(RefusedError, match=r"no approving review by @po, @tl on PR #8 of its recorded head"):
         freeze_approval(repo, approval(8, 4, "po", head(repo), s1), pr=8)
+    assert not git_ok(repo, ["merge-base", "--is-ancestor", recorded, "HEAD"])  # the cut's head is not merged yet
     r = freeze_approval(repo, approval(8, 5, "po", recorded, s1), pr=8)
     assert r.verdict["reviewedCommit"] == recorded
     assert r.verdict["reviewer"]["reference"] == f"https://github.com/{SLUG}/pull/8#pullrequestreview-5"
@@ -343,9 +356,11 @@ def node_pushed(repo: Path, node_id: str, run: Path, commits: list[tuple[str, st
     return head(run)
 
 
-def merged_phase(repo: Path, gh: FakeGitHub, phase: str, number: int, *, record: bool = True) -> str:
+def merged_phase(
+    repo: Path, gh: FakeGitHub, phase: str, number: int, *, record: bool = True, status: str = "merged"
+) -> str:
     """Phase `phase`'s open cut merged into the change branch with a merge commit and, with `record`, recorded as
-    merge_request will (PR 8b). Returns the phase's merged head."""
+    merge_request will (PR 8b), its status `status`. Returns the phase's merged head."""
     p = plan(repo)
     cut = next(c for c in reversed(p["phases"]) if c["phase"] == phase and c["status"] != "merged")
     git(repo, "fetch", "-q", "origin", cut["branch"])
@@ -355,7 +370,7 @@ def merged_phase(repo: Path, gh: FakeGitHub, phase: str, number: int, *, record:
     if record:
         p = plan(repo)
         cut = next(c for c in p["phases"] if c["branch"] == cut["branch"])
-        cut.update(status="merged", pr={"number": number, "head": phase_head, "review": url})
+        cut.update(status=status, pr={"number": number, "head": phase_head, "review": url})
         save(repo, p, f"chore(harness): merge phase {phase}'s PR #{number} (fixture)")
     else:
         git(repo, "push", "-q", "origin", BRANCH)
@@ -440,6 +455,21 @@ def test_a_phase_pr_merged_outside_merge_request_fails_the_branching_check(
     merged_phase(repo, gh, "1", 2, record=False)  # a person merged it on GitHub
     found = branching(repo, gh)
     assert any(re.search(r"branching: .*no recorded phase PR's head.*merged outside merge_request", f) for f in found)
+
+
+# pr-levels.test.ts:394, upstream's own arm: the PR recorded, its merge not
+def test_a_phase_pr_recorded_but_not_as_merged_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = phase0_done(three)
+    run = tmp_path / "n02"
+    node_head = node_pushed(repo, "N02-requirements", run, [(f"{SPEC}/requirements.md", TAGGED)])
+    node_merged(repo, gh, "N02-requirements", 1, run, node_head)
+    merged_phase(repo, gh, "1", 2, status="pr-open")
+    found = branching(repo, gh)
+    want = r"merges phase PR #2 \(.*p1-requirements\), which merge_request has not recorded as merged"
+    assert any(re.search(want, f) for f in found), found
 
 
 # New (upstream's nodeCommitProblems; its cases through gate verify --node: PR 8b): a node's own commits
@@ -531,3 +561,34 @@ def test_a_refreeze_commit_is_the_state_librarys_own_only_when_it_copies_the_dra
     assert not any(subject in f for f in found)
     subject = refrozen(repo, REQS + "## REQ-X-003 Z\n", REQS + "## REQ-X-003 Z, changed on the way\n")
     assert any(subject in f and "the change branch takes only merges" in f for f in branching(repo, gh))
+
+
+# New (upstream's approvalChange, untested there): a regulated approval given on a phase PR is re-read on that PR, by
+# gate record and by gate verify (REQ-GOV-002)
+def test_a_regulated_phase_pr_approval_is_re_read_on_the_phase_pr_it_was_given_on(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = spec_waiting(three, (8, "pr-open", "-s1"), profile="regulated")
+    s1 = f"{BRANCH}--p2-spec-s1"
+    recorded = plan(repo)["phases"][0]["pr"]["head"]
+    gh = approval(8, 5, "po", recorded, s1)
+    freeze_approval(repo, gh, pr=8)
+    found = gate_verify(repo, None, catalogue=CATALOGUE, github=gh, gate="spec-freeze-approval")
+    assert not [f for f in found if "PR #8" in f], found
+    # the same review on a PR whose head and base are the change's is not the approval the verdict names
+    the_pr = gh.prs[0]
+    gh.prs[0] = PullRequest(8, BRANCH, "develop", "open", auto_merge=False, head_repo=SLUG, author="dev")
+    found = gate_verify(repo, None, catalogue=CATALOGUE, github=gh, gate="spec-freeze-approval")
+    assert [f for f in found if "PR #8" in f], found
+    gh.prs[0] = the_pr
+
+
+# New (validator m-3; upstream's commitState refusal): a path neither written nor tracked is refused, nothing committed
+def test_the_state_library_refuses_to_commit_a_path_it_never_wrote(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    before = head(repo)
+    with pytest.raises(RefusedError, match=rf"{CHG}/nowhere.json is not in .*: nothing of it to commit"):
+        commit_state(repo, None, [f"{CHG}/nowhere.json"], "nothing")
+    assert head(repo) == before

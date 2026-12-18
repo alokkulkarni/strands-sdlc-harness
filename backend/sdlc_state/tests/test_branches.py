@@ -26,6 +26,7 @@ from collections.abc import Callable
 from itertools import count
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pytest
 from github_fake import FakeGitHub
@@ -127,16 +128,19 @@ def three(tmp_path: Path) -> Callable[..., Path]:
     None), its change branch on origin."""
     n = count()
 
-    def make(*, remote: bool = True, branching: str | None = "three-level") -> Path:
-        repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote)
+    def make(*, remote: bool = True, branching: str | None = "three-level", profile: str = "lite") -> Path:
+        repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote, profile=profile)
         set_config(repo, stacks=["java", "react"], plugins=PLUGINS)
         add_developers(repo)
         put(repo, ".gitignore", ".harness/tmp/\n")  # as init writes it: the session cache is never committed
         commit(repo, "chore: stacks and plugins (fixture)")
         if remote:
             git(repo, "push", "-q", "origin", "develop")
-        options = PlanCreateOptions(title="Statements", requested_by="@dev", branching=branching)
-        plan_create(repo, options, catalogue=CATALOGUE)
+        # in the regulated profile the requester is the person running it (GITHUB_ACTOR), never an option
+        regulated = profile == "regulated"
+        options = PlanCreateOptions(title="Statements", requested_by=None if regulated else "@dev", branching=branching)
+        with mock.patch.dict(os.environ, {"GITHUB_ACTOR": "dev"} if regulated else {}):
+            plan_create(repo, options, catalogue=CATALOGUE)
         if remote:
             git(repo, "push", "-q", "-u", "origin", BRANCH)
         return repo
@@ -524,6 +528,15 @@ def test_a_recorded_phase_branch_gone_from_origin_is_refused_never_cut_again(ext
     err = refusal(lambda: take(repo, b, run_id="run-b"))
     assert str(err).startswith(f"{BRANCH}--p4-tests is recorded in the plan but not on origin: push it back")
     assert on_origin(origin, f"{BRANCH}--{b}") == ""
+
+
+# branches.test.ts:1238 dropped (owner, 2026-12-18; D-01): a copilot-cloud claim is cut a node branch like any other
+def test_a_copilot_cloud_claim_gets_its_node_branch_like_any_other(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    (a, _) = writers_of_phase4(repo)
+    take(repo, a, run_id="run-a", executor="copilot-cloud")
+    assert on_origin(origin_of(repo), f"{BRANCH}--{a}") != ""
+    assert node(repo, a)["branch"] == f"{BRANCH}--{a}"
 
 
 def test_a_node_waits_when_a_human_gate_parents_writer_parents_phase_has_not_merged(
