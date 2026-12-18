@@ -29,14 +29,21 @@ class GhError(RuntimeError):
         self.stderr = stderr
 
 
+GH_TIMEOUT = 120  # seconds; a paginated listing of a large repository stays well within it
+
+
 def gh(cwd: Path | str, args: Sequence[str]) -> str:
     """Runs the GitHub CLI and returns its trimmed standard output."""
     exe = shutil.which("gh")
     if exe is None:
         raise UsageError("gh not found; install the GitHub CLI and run gh auth login")
-    done = subprocess.run(  # noqa: S603 - an argument list, never a shell
-        [exe, *args], cwd=cwd, capture_output=True, text=True, check=False
-    )
+    try:
+        done = subprocess.run(  # noqa: S603 - an argument list, never a shell
+            [exe, *args], cwd=cwd, capture_output=True, text=True, check=False, timeout=GH_TIMEOUT
+        )
+    except subprocess.TimeoutExpired:
+        # CLAUDE.md rule 21: a read that hangs fails; init and gate verify refuse on it
+        raise GhError(args, f"no answer within {GH_TIMEOUT} s") from None
     if done.returncode != 0:
         raise GhError(args, done.stderr or done.stdout)
     return done.stdout.strip()

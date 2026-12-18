@@ -94,6 +94,7 @@ _ROSTER: dict[str, dict[str, Any]] = {
     },
 }
 # A GitHub login or team, or a Jira account: what the carried files name people by.
+_BRANCH = re.compile(r"[A-Za-z0-9._/][A-Za-z0-9._/-]*")  # upstream github.ts: a name safe in the API's path
 _PERSON = re.compile(r"@[A-Za-z0-9][A-Za-z0-9-]{0,38}(/[A-Za-z0-9][A-Za-z0-9._-]*)?|jira:[A-Za-z0-9:_.@-]+")
 
 
@@ -338,7 +339,8 @@ def enforcement_mode(root: Path, profile: str, integration: str, reads: RepoRead
         ) from None
     protected = _protected(reads, root, integration)
     on = integration
-    if protected is None and repo.default_branch and repo.default_branch != integration:
+    # the default branch goes into the request's path only when it is a branch name (upstream github.ts)
+    if protected is None and _BRANCH.fullmatch(repo.default_branch) and repo.default_branch != integration:
         on = repo.default_branch
         protected = _protected(reads, root, on)
     warnings: list[str] = []
@@ -357,8 +359,9 @@ def enforcement_mode(root: Path, profile: str, integration: str, reads: RepoRead
             )
     elif not repo.private:
         raise RefusedError(
-            f"{slug} is public and {on} has no branch protection: a public repository is onboarded only with branch "
-            f"protection (D-49); protect {integration}, then run sdlc init again"
+            f"{slug} is public and {on} has no branch protection, or none this login can read (reading it needs admin "
+            f"rights): a public repository is onboarded only with branch protection (D-49); protect {integration}, "
+            "then run sdlc init again as a repository admin"
         )
     elif not allows_fallback:
         raise RefusedError(
@@ -442,7 +445,8 @@ def _with_github(root: Path, block: Mapping[str, Any]) -> str:
 
 
 def init(root: Path | str, o: InitOptions, *, catalogue: Catalogue, github: RepoReads) -> InitResult:
-    """`sdlc init`: onboards the checkout at `root`; idempotent. Every refusal comes before the first write."""
+    """`sdlc init`: onboards the checkout at `root`; idempotent. Every check, D-49's refusals included, comes before
+    the first write; a git failure cutting the branches afterwards leaves the files written (as upstream)."""
     root = Path(root)
     if o.integration_branch is not None:
         assert_branch_name(root, o.integration_branch, "--integration-branch")
@@ -472,7 +476,13 @@ def init(root: Path | str, o: InitOptions, *, catalogue: Catalogue, github: Repo
 
     block = config.get("github")
     if isinstance(block, Mapping):
-        mode = _Mode(str(block.get("enforcement")), f"as {CONFIG} records it", dict(block), [])
+        recorded = block.get("enforcement")
+        if recorded not in catalogue.allowed_enforcement.get(profile, ()):  # D-49: whoever recorded it
+            raise RefusedError(
+                f"{CONFIG} records enforcement {recorded!r}, which the {profile} profile does not allow (D-49): "
+                f"protect {integration}, set github.enforcement through a reviewed PR, then run sdlc init again"
+            )
+        mode = _Mode(str(recorded), f"as {CONFIG} records it", dict(block), [])
         config_text = None
     else:
         mode = enforcement_mode(root, profile, integration, github, catalogue)
