@@ -394,3 +394,19 @@ def test_a_refreeze_draft_runs_node_pr_merges_into_its_s1_cut_and_ends_its_run(
         {"number": 5, "head": draft, "review": url(5, 501)},
     )
     assert run_record(repo, "sa-2")["status"] == "succeeded"
+
+
+# pr-levels.test.ts:394
+def test_a_phase_pr_merged_on_github_fails_the_branching_check_and_merge_request_never_records_it(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    merge(repo, gh, 1)
+    phase_head = phase_pr(repo, gh)
+    gh.merge(repo, 2, head=phase_head, branch=P1, squash=False)
+    git(repo, "pull", "-q", "--ff-only")
+    assert any("PR #2" in p for p in verify(repo, gh, node=NODE))
+    with pytest.raises(RefusedError, match=r"PR #2 was merged outside merge_request"):
+        merge(repo, gh, 2)
