@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +89,9 @@ def _pull(p: dict[str, Any]) -> PullRequest:
         _str(_get(p, "user", "login")),
         # an open PR's merge_commit_sha is GitHub's test merge, not a merge: only a merged PR's is kept
         _str(p.get("merge_commit_sha")) if state == "merged" else "",
+        _str(_get(p, "head", "sha")),
+        p.get("draft") is True,
+        mergeable if isinstance(mergeable := p.get("mergeable"), bool) else None,
     )
 
 
@@ -165,6 +169,20 @@ class GhGitHub:
 
     def compare(self, root: Path, base: str, head: str) -> str:
         return _str(self._api(root, f"repos/{self._slug(root)}/compare/{base}...{head}").get("status"))
+
+    def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
+        slug = self._slug(root)
+        method = "squash" if squash else "merge"
+        path = f"repos/{slug}/pulls/{number}/merge"
+        done = _object(
+            _json(gh(root, ["api", "-X", "PUT", path, "-f", f"sha={head}", "-f", f"merge_method={method}"]), path), path
+        )
+        sha = done.get("sha")
+        if done.get("merged") is not True or not isinstance(sha, str) or not sha:
+            raise RuntimeError(f"unexpected answer from GitHub for the merge of PR #{number}")
+        with suppress(GhError):  # merged: a head branch already gone (GitHub's own deletion, say) is no failure
+            gh(root, ["api", "-X", "DELETE", f"repos/{slug}/git/refs/heads/{branch}"])
+        return sha
 
     def repository(self, root: Path) -> Repository:
         slug = self._slug(root)

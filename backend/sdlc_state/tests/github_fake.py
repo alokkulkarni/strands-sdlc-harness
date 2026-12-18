@@ -1,12 +1,15 @@
 """The person's GitHub as `gh` reports it (D-50), for the tests: their login, the repository's pull requests, their
-reviews, Actions runs and comparisons. Shared by every test that reaches GitHub through `sdlc_state.github.GitHub`."""
+reviews, Actions runs and comparisons, and its merges, made on the fixture's bare origin as GitHub makes them. Shared
+by every test that reaches GitHub through `sdlc_state.github.GitHub`."""
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from scratch import GIT
 from sdlc_state.github import PullRequest, Review, WorkflowRun
 
 
@@ -21,6 +24,11 @@ class FakeGitHub:
     # (base, head) → GitHub's status; a pair not here is `diverged`
     compares: dict[tuple[str, str], str] = field(default_factory=dict)
     unreadable_compare: bool = False
+    # the bare repository GitHub serves (`github_origin`'s): merges are made there
+    origin: Path | None = None
+    # what the merge call refuses with, as GitHub's message, when set
+    refuse_merge: str | None = None
+    merges: list[int] = field(default_factory=list)
 
     def login(self) -> str:
         if self.user is None:
@@ -54,3 +62,44 @@ class FakeGitHub:
         if self.unreadable or self.unreadable_compare:
             raise RuntimeError("HTTP 502: Bad Gateway")
         return self.compares.get((base, head), "diverged")
+
+    def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
+        """GitHub's merge on the bare origin: refused when the branch's head is not `head` (409) or does not merge
+        cleanly (405); else a merge commit of the base and `head` (or a squash: `head`'s tree on the base alone), the
+        base moved to it, the head branch deleted and the PR merged."""
+        if self.unreadable:
+            raise RuntimeError("HTTP 502: the merge could not be made")
+        if self.refuse_merge is not None:
+            raise RuntimeError(self.refuse_merge)
+        assert self.origin is not None, "FakeGitHub.origin names the bare repository merges are made on"
+        pr = next(p for p in self.prs if p.number == number)
+        if pr.state != "open":
+            raise RuntimeError(f"Pull Request is not mergeable (HTTP 405): #{number} is {pr.state}")
+        if _git(self.origin, "rev-parse", f"refs/heads/{branch}") != head:
+            raise RuntimeError("Head branch was modified. Review and try the merge again. (HTTP 409)")
+        base = _git(self.origin, "rev-parse", f"refs/heads/{pr.base}")
+        tree = subprocess.run(
+            [GIT, "merge-tree", "--write-tree", base, head], cwd=self.origin, capture_output=True, text=True
+        )
+        if tree.returncode != 0:
+            raise RuntimeError("Merge conflict (HTTP 405)")
+        parents = ["-p", base] if squash else ["-p", base, "-p", head]
+        message = f"Merge pull request #{number} from {pr.head_repo}/{branch}"
+        made = _git(
+            self.origin,
+            *("-c", "user.name=GitHub", "-c", "user.email=noreply@github.com"),
+            "commit-tree",
+            tree.stdout.split("\n", 1)[0],
+            *parents,
+            "-m",
+            message,
+        )
+        _git(self.origin, "update-ref", f"refs/heads/{pr.base}", made, base)
+        _git(self.origin, "update-ref", "-d", f"refs/heads/{branch}")
+        self.prs[self.prs.index(pr)] = replace(pr, state="merged", merge_commit=made, head_sha=head)
+        self.merges.append(number)
+        return made
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run([GIT, *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
