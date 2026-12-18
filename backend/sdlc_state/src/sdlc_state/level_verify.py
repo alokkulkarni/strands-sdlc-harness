@@ -278,4 +278,6 @@ def level_verify(
         else []
     )
     head = recorded if cut["status"] == "merged" else tip
+    if not head:
+        raise RefusedError(f"{cut['branch']} has no head to verify: it is not on origin, nor is a merged head recorded")
     return moved + phase_verify_problems(a, cut, head, gov, github, catalogue)
