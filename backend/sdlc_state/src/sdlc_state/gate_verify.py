@@ -33,6 +33,7 @@ from sdlc_state.governance import Governance, governance
 from sdlc_state.node_outputs import export_problems, touches_diagrams
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, abandoned_problem, active_plan, change_record
+from sdlc_state.pr_levels import approval_change, branching_problems
 from sdlc_state.readiness import output_stale_issue
 from sdlc_state.refreeze_draft import draft_root, file_sha256, next_supersede
 from sdlc_state.repo_files import NotRegularError, read_regular
@@ -119,7 +120,7 @@ def gate_verify(
     if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete"):
         failures += [f"evidence-complete: {p}" for p in evidence_complete(a.root, a, pr)]
     if plan.get("branching") == "three-level" and want("branching") and gov:
-        failures.append("branching: three-level changes are verified from M04 PR 7c (D-52)")
+        failures += branching_problems(a, gov, github, catalogue)
     if gov:
         failures += _enforcement(a.root, catalogue)
     return failures
@@ -209,7 +210,7 @@ def _verdicts(
         issues = verdict_issues(a, gov, node, v, catalogue=catalogue, file=f"{vdir}/{f}")
         # carried REQ-GOV-002: a regulated approval is read again from GitHub on every verify
         if not issues and human_gate and gov and catalogue.is_regulated(gov.profile):
-            issues += approval_problems(a.root, github, v, a.plan["branch"], a.plan["baseBranch"])
+            issues += approval_problems(a.root, github, v, *approval_change(a.plan, v))
         if not issues:
             issues += binding_problems(a, node, v, refs)
         out += [f"{label}: {i}" for i in issues]

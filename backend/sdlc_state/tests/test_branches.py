@@ -8,8 +8,8 @@ round-1 and three-level reopen cases) and `plan complete and a node branch's com
 2026-12-18: a claim or reopen cuts, pushes and records the branches only; the worker prepares a node's worktree in its
 run's own git directory (M07), so `plan worktree`, its turn file and lock, `state commit` and the cases run from a node
 worktree are not ported here. Three-level is plan create's `branching` option until PR 8 makes it the greenfield
-default. Gate record on node and phase PRs and gate verify's branching check are PR 7c's; node and phase merges are
-merge_request's (PR 8), so these tests record a merged phase by hand, as upstream's fixtures do.
+default. Gate record on node and phase PRs and gate verify's branching check are test_gate_levels.py's; node and
+phase merges are merge_request's (PR 8), so these tests record a merged phase by hand, as upstream's fixtures do.
 `plan/port-ledger-m04.md` maps every case.
 """
 
@@ -26,6 +26,7 @@ from collections.abc import Callable
 from itertools import count
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pytest
 from github_fake import FakeGitHub
@@ -127,16 +128,19 @@ def three(tmp_path: Path) -> Callable[..., Path]:
     None), its change branch on origin."""
     n = count()
 
-    def make(*, remote: bool = True, branching: str | None = "three-level") -> Path:
-        repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote)
+    def make(*, remote: bool = True, branching: str | None = "three-level", profile: str = "lite") -> Path:
+        repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote, profile=profile)
         set_config(repo, stacks=["java", "react"], plugins=PLUGINS)
         add_developers(repo)
         put(repo, ".gitignore", ".harness/tmp/\n")  # as init writes it: the session cache is never committed
         commit(repo, "chore: stacks and plugins (fixture)")
         if remote:
             git(repo, "push", "-q", "origin", "develop")
-        options = PlanCreateOptions(title="Statements", requested_by="@dev", branching=branching)
-        plan_create(repo, options, catalogue=CATALOGUE)
+        # in the regulated profile the requester is the person running it (GITHUB_ACTOR), never an option
+        regulated = profile == "regulated"
+        options = PlanCreateOptions(title="Statements", requested_by=None if regulated else "@dev", branching=branching)
+        with mock.patch.dict(os.environ, {"GITHUB_ACTOR": "dev"} if regulated else {}):
+            plan_create(repo, options, catalogue=CATALOGUE)
         if remote:
             git(repo, "push", "-q", "-u", "origin", BRANCH)
         return repo
@@ -335,8 +339,7 @@ def test_a_claim_whose_plan_write_lost_a_race_reuses_the_branches_it_pushed(exte
 
 def merge_the_tests_into_their_phase(repo: Path) -> None:
     """Both tests nodes merged into p4-tests (their PRs, merge_request in PR 8), p4's PR not merged yet; then plan md
-    writes the build nodes' plan files and the fixture commits them, as the orchestrator does (the state library's own
-    commit of them in a three-level change is PR 7c's, with gate record's)."""
+    writes the build nodes' plan files, committed and pushed by the state library (PR 7c)."""
     a, b = writers_of_phase4(repo)
     take(repo, a, run_id="run-a")
     take(repo, b, run_id="run-b")
@@ -347,8 +350,6 @@ def merge_the_tests_into_their_phase(repo: Path) -> None:
             n.pop("claim", None)
     save(repo, p, "chore: tests nodes merged into their phase (fixture)")
     plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
-    commit(repo, "docs(plan): plan md (fixture)")
-    git(repo, "push", "-q", "origin", BRANCH)
 
 
 def merge_phase(repo: Path, index: int, number: int) -> str:
@@ -416,9 +417,7 @@ def p5_cut_before_p4_merged(repo: Path, *, recorded: bool = True) -> tuple[str, 
         *([{"phase": "5", "branch": p5, "status": "open"}] if recorded else []),
     ]
     save(repo, p, "chore(harness): p4 merged, p5 cut before it (fixture)")
-    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
-    commit(repo, "docs(plan): plan md (fixture)")
-    git(repo, "push", "-q", "origin", BRANCH)
+    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")  # committed by the state library (PR 7c)
     return old, p4, p5
 
 
@@ -531,14 +530,13 @@ def test_a_recorded_phase_branch_gone_from_origin_is_refused_never_cut_again(ext
     assert on_origin(origin, f"{BRANCH}--{b}") == ""
 
 
-def test_a_copilot_cloud_claim_cuts_the_phase_branch_only(extended: Callable[..., Path]) -> None:
+# branches.test.ts:1238 dropped (owner, 2026-12-18; D-01): a copilot-cloud claim is cut a node branch like any other
+def test_a_copilot_cloud_claim_gets_its_node_branch_like_any_other(extended: Callable[..., Path]) -> None:
     repo = extended()
-    origin = origin_of(repo)
     (a, _) = writers_of_phase4(repo)
     take(repo, a, run_id="run-a", executor="copilot-cloud")
-    assert on_origin(origin, f"{BRANCH}--p4-tests") != ""
-    assert on_origin(origin, f"{BRANCH}--{a}") == ""
-    assert "branch" not in node(repo, a)
+    assert on_origin(origin_of(repo), f"{BRANCH}--{a}") != ""
+    assert node(repo, a)["branch"] == f"{BRANCH}--{a}"
 
 
 def test_a_node_waits_when_a_human_gate_parents_writer_parents_phase_has_not_merged(
@@ -601,8 +599,8 @@ def requirements_claimed(three: Callable[..., Path], where: Path) -> tuple[Path,
 
 
 def reviewed(repo: Path, commit_: str) -> None:
-    """The critic's passing review of the node branch's head, recorded on the change branch (gate record on node PRs
-    is PR 7c's; its file as gate record writes it)."""
+    """The critic's passing review of the node branch's head, recorded on the change branch (its file as gate record
+    writes it; gate record on node PRs is test_gate_levels.py's)."""
     put_verdict(
         repo,
         "N02-requirements",
@@ -748,8 +746,7 @@ def test_a_live_write_lock_of_another_process_is_waited_for_then_refused_naming_
 
 def test_plan_md_never_rewrites_a_claimed_nodes_plan_file_on_the_change_branch(extended: Callable[..., Path]) -> None:
     repo = extended()
-    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
-    commit(repo, "docs(plan): plan md (fixture)")
+    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")  # committed by the state library (PR 7c)
     assert git(repo, "status", "--porcelain") == ""
     b, c = builds_of(repo)
     p = plan(repo)

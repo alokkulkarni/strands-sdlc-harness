@@ -441,13 +441,6 @@ def test_verify_re_checks_a_written_red_first_verdict_and_security_is_not_re_che
     assert "N08-sec.security: no scan report attached" in verify_gate(repo, "security")
 
 
-# New (PR 4): a three-level plan's verdicts are recorded on node and phase PRs (D-48), which come with PR 7c.
-def test_a_three_level_plan_is_refused_until_its_branching_is_ported(repo: Path) -> None:
-    replan(repo, lambda p: p.update(branching="three-level"))
-    with pytest.raises(RefusedError, match=r"three-level change: .* \(PR 7c\)"):
-        record(repo, "N01-clarify", "clarified", tool("orchestrator"))
-
-
 # New (PR 4; CLAUDE.md rules 19, 21): the verdict is never written through a committed link.
 def test_a_verdict_is_never_written_through_a_link(repo: Path, tmp_path: Path) -> None:
     outside = tmp_path / "outside"

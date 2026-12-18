@@ -28,6 +28,7 @@ from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git, git_ok
 from sdlc_state.plan_dag import active_plan
+from sdlc_state.plan_write import commit_state, on_change_branch
 from sdlc_state.repo_files import MAX_FILE_BYTES, linked_folder, read_regular, read_text
 
 # The attachment kinds of the evidence-pack schema (`attachments[].kind`).
@@ -444,6 +445,7 @@ def evidence_attach(
     if replaces is not None and node is None:
         raise UsageError("--replaces needs --node: a report replaces an earlier one of the same node and kind")
     a = active_plan(root, change)
+    on_change_branch(a)
     root = a.root
     nodes = {n["id"] for n in a.plan["nodes"]}
     if node is not None and node not in nodes:
@@ -523,6 +525,8 @@ def evidence_attach(
         and not os.path.lexists(root / _record_of(a.change_id, e["kind"], PurePosixPath(e["path"]).name))
     ]
     _write_json(root, f"{_dir_of(a.change_id)}/evidence/attachments.json", [*shared, entry])
+    # carried D-48 (SDD 02 §6): a three-level change's evidence is committed and pushed on the change branch
+    commit_state(root, a.change_id, [f"{_dir_of(a.change_id)}/evidence"], f"attach {PurePosixPath(copy).name}")
     return entry
 
 

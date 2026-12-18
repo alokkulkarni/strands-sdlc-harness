@@ -118,6 +118,18 @@ SAFE_GIT = (
     *_HOOKS_OFF,
 )
 
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+# git's default merge, whatever the person's config: the merge the branching check recomputes and merge_request makes
+# (SDD 02 §6). Attributes are read from the empty tree, so no .gitattributes names a merge driver (which would run a
+# program) or changes how a file merges; the merge settings a config could change are given.
+CLEAN_MERGE = (
+    f"--attr-source={EMPTY_TREE}",
+    *("-c", "merge.renames=true"),
+    *("-c", "merge.directoryRenames=conflict"),
+    *("-c", "merge.conflictStyle=merge"),
+    *("-c", "merge.renormalize=false"),
+)
+
 _INHERITED = re.compile(
     r"^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE"
     r"|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|REPLACE_REF_BASE|GRAFT_FILE|SHALLOW_FILE|CONFIG"
@@ -147,9 +159,11 @@ def safe_env() -> dict[str, str]:
 MAX_SAFE_READ = 8 * 1024 * 1024
 
 
-def safe_git_bytes(root: Path | str, args: Sequence[str], *, limit: int = MAX_SAFE_READ) -> bytes:
+def safe_git_bytes(
+    root: Path | str, args: Sequence[str], *, limit: int = MAX_SAFE_READ, ok: Sequence[int] = (0,)
+) -> bytes:
     """git with SAFE_GIT and safe_env(); stdout as bytes, untrimmed (a blob as committed, byte for byte). Raises
-    GitError on a non-zero exit, and when git prints more than `limit` bytes (git is stopped; no more is read)."""
+    GitError on an exit not in `ok`, and when git prints more than `limit` bytes (git is stopped; no more is read)."""
     with (
         tempfile.TemporaryFile() as err,
         subprocess.Popen(  # noqa: S603 - an argument list, never a shell
@@ -161,7 +175,7 @@ def safe_git_bytes(root: Path | str, args: Sequence[str], *, limit: int = MAX_SA
             child.kill()
             child.wait()
             raise GitError(args, f"git printed more than {limit} bytes")
-        if child.wait() != 0:
+        if child.wait() not in ok:
             err.seek(0)
             raise GitError(args, err.read().decode("utf-8", "replace"))
     return out

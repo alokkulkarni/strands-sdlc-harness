@@ -8,6 +8,11 @@ and starts again from the fetch, so concurrent writers resolve through git; in o
 (`branching.with_write_lock`, carried SDD 02 §6). Git runs without the repository's hooks (the hardened `git()`), as
 plan create's does, in both branching models; the person's own config otherwise applies (D-50), so the CLI's commits
 are signed when theirs are (upstream's three-level writes turned signing off).
+
+`commit_state` is the state library's own commit of a three-level change's state (carried D-48, SDD 02 §6 "State lives
+on the change branch"; the command map withdraws `state commit` for it): the paths gate record, plan md and evidence
+attach wrote are committed and pushed with the plan write's loop and lock, the plan unchanged (upstream
+`committedState`, `commitState`). A plan without branching leaves them to its caller, as before.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sdlc_state.branching import with_write_lock
+from sdlc_state.branching import is_three_level, with_write_lock
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import RECEIVE_PACK, GitError, git, git_ok, has_remote
@@ -46,6 +51,8 @@ class Change[T]:
     paths: Sequence[str] = ()
     undo: Callable[[], None] | None = None
     refusal: Exception | None = None
+    # the plan unchanged: only `paths` are committed, and nothing changed is no commit (commit_state)
+    state_only: bool = False
 
 
 def by_id(plan: dict[str, Any], node_id: str) -> dict[str, Any]:
@@ -65,6 +72,45 @@ def _plan_text(plan: dict[str, Any]) -> str:
     return f"{json.dumps(plan, indent=2, ensure_ascii=False)}\n"
 
 
+def _unchanged(at: Path, paths: Sequence[str]) -> bool:
+    """True when `paths` hold exactly what HEAD has (no change, no new file, nothing removed)."""
+    return not git(at, ["status", "--porcelain", "--untracked-files=all", "--", *paths])
+
+
+def _on_branch(at: Path, change_id: str, branch: str) -> None:
+    current = git(at, ["branch", "--show-current"])
+    if current != branch:
+        raise RefusedError(
+            f"plan writes for {change_id} happen only on {branch} (you are on {current or 'a detached HEAD'})"
+        )
+
+
+def on_change_branch(a: ActivePlan) -> None:
+    """A three-level change's state is written only on its change branch, where the library commits it: a writer
+    checks this before it writes anything (upstream's `mainCheckoutOnly`). A plan without branching is its caller's."""
+    if is_three_level(a.plan):
+        _on_branch(a.root, a.change_id, a.plan["branch"])
+
+
+def commit_state(root: Path | str, change: str | None, paths: Sequence[str], what: str) -> None:
+    """Commits and pushes `paths` of the change's state on the change branch as `chore(harness): <what>`, in a
+    three-level change (carried D-48, SDD 02 §6); nothing changed is no commit, and a plan without branching is left
+    to its caller. A path neither in the checkout nor tracked is refused before anything is written (upstream's
+    `commitState`). A push that loses a race is retried from the fetch, as every plan write is."""
+    a = active_plan(root, change)
+    if not paths or not is_three_level(a.plan):
+        return
+    for p in paths:
+        if not (a.root / p).exists() and not git_ok(a.root, ["ls-files", "--error-unmatch", "--", p]):
+            raise RefusedError(f"{p} is not in {a.root}: nothing of it to commit; write it there first")
+    write_plan(
+        root,
+        change,
+        lambda _a: Change(f"chore(harness): {what}", None, paths=list(paths), state_only=True),
+        catalogue=None,
+    )
+
+
 def _restore(plan_file: Path, text: bytes, c: Change[Any]) -> None:
     """Puts the plan back as it was before the write, and undoes the change's own file moves."""
     plan_file.write_bytes(text)
@@ -77,13 +123,14 @@ def write_plan[T](
     change: str | None,
     mutate: Callable[[ActivePlan], Change[T]],
     *,
-    catalogue: Catalogue,
+    catalogue: Catalogue | None,
     abandoning: bool = False,
     publish: bool = True,
 ) -> T:
     """One plan write. `mutate` changes the plan it is given, or raises without writing anything. An abandoned change is
     refused (carried SH-02 §6) unless `abandoning`, plan abandon's own write; without `publish` the write is pushed
-    only to a branch origin already has. One writer at a time per checkout."""
+    only to a branch origin already has. One writer at a time per checkout. `catalogue` checks the plan written; only
+    a `state_only` change, which leaves the plan as it is, goes without one."""
     found = active_plan(root, change)
     return with_write_lock(
         found.root, lambda: _write_locked(found, mutate, catalogue=catalogue, abandoning=abandoning, publish=publish)
@@ -94,18 +141,14 @@ def _write_locked[T](
     found: ActivePlan,
     mutate: Callable[[ActivePlan], Change[T]],
     *,
-    catalogue: Catalogue,
+    catalogue: Catalogue | None,
     abandoning: bool,
     publish: bool,
 ) -> T:
     at = found.root
     first = load_plan(at, found.change_id)
     branch: str = first.plan["branch"]
-    current = git(at, ["branch", "--show-current"])
-    if current != branch:
-        raise RefusedError(
-            f"plan writes for {first.change_id} happen only on {branch} (you are on {current or 'a detached HEAD'})"
-        )
+    _on_branch(at, first.change_id, branch)
     protected = mapping(load_config(at).get("git")).get("protectedBranches") or ["main"]
     if any(_matches(branch, p) for p in protected):
         raise RefusedError(f"{branch} is protected (carried D-26)")
@@ -136,7 +179,9 @@ def _write_locked[T](
             if c.undo:
                 c.undo()  # the change's own file moves go back: nothing was written
             raise
-        issues = check_plan(a.plan, catalogue)  # a hand-edited plan that breaks a rule is refused here
+        if catalogue is None and not c.state_only:  # pragma: no cover - a caller's mistake, never a person's
+            raise AssertionError("a plan write that changes the plan needs the catalogue to check it")
+        issues = [] if c.state_only or catalogue is None else check_plan(a.plan, catalogue)  # a hand-edited plan
         if issues:
             if c.undo:
                 c.undo()  # the change's own file moves go back: nothing was written
@@ -144,15 +189,18 @@ def _write_locked[T](
                 f"refusing to write an invalid plan: {'; '.join(f'{i.path} {i.message}' for i in issues)}"
             )
 
-        plan_file.write_text(_plan_text(a.plan), encoding="utf-8")
-        known = [a.path]
+        if not c.state_only:
+            plan_file.write_text(_plan_text(a.plan), encoding="utf-8")
+        known = [] if c.state_only else [a.path]
         try:
             # only this change's paths: what exists now, plus tracked files the change removed
             known = [
                 p
-                for p in (a.path, *c.paths)
+                for p in ((*c.paths,) if c.state_only else (a.path, *c.paths))
                 if (at / p).exists() or git_ok(at, ["ls-files", "--error-unmatch", "--", p])
             ]
+            if c.state_only and (not known or _unchanged(at, known)):
+                return c.result  # nothing of the state changed: no commit
             git(at, ["add", "-A", "--", *known])
             git(at, ["commit", "-q", "-m", c.message, "--", *known])
         except BaseException:

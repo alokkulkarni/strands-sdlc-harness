@@ -209,11 +209,12 @@ def _ensure_branch(root: Path | str, branch: str, source: str, remote: bool, *, 
     return _cut_once(root, branch, source, remote)
 
 
-def cut_for_claim(root: Path | str, plan: dict[str, Any], node: dict[str, Any], executor: str) -> list[str]:
+def cut_for_claim(root: Path | str, plan: dict[str, Any], node: dict[str, Any]) -> list[str]:
     """The claim of a writer node in a three-level plan (SDD 02 §6 "Claim cuts the branches"), run inside the plan
     write after its fetch: the phase branch from the change branch's head when the phase has none taking node PRs (a
     new `-r<k>` round once every cut merged), the node branch from the phase's tip, both pushed and recorded in the
-    plan. A Copilot cloud agent makes its own node branch. Returns the notes for the node's agent."""
+    plan. Every executor's node branch is cut here: the Copilot cloud agent's own branches are not taken (the Copilot
+    surfaces are withdrawn, D-01; owner, 2026-12-18). Returns the notes for the node's agent."""
     remote = has_remote(root)
     entry = current_phase(plan, node["phase"])
     phase_branch = (
@@ -235,8 +236,6 @@ def cut_for_claim(root: Path | str, plan: dict[str, Any], node: dict[str, Any], 
             *(plan.get("phases") or []),
             {"phase": node["phase"], "branch": phase_branch, "status": "open"},
         ]
-    if executor == "copilot-cloud":
-        return [n.replace("<node branch>", "its copilot/* branch") for n in notes]
     branch = node.get("branch") or node_branch_name(plan, node["id"])
     _ensure_branch(root, branch, tip, remote, recorded="branch" in node)
     node["branch"] = branch
@@ -419,10 +418,7 @@ def node_checkout(root: Path, plan: Mapping[str, Any], node: Mapping[str, Any]) 
         return
     branch = node.get("branch")
     if not branch:
-        raise RefusedError(
-            f"{node['id']} has no node branch recorded: its claim records it, and a copilot-cloud node's is its pull "
-            "request's, which nothing here records (the Copilot surfaces are withdrawn, D-01)"
-        )
+        raise RefusedError(f"{node['id']} has no node branch recorded: its claim records it")
     check_branch(root, branch)
     remote = has_remote(root)
     tip = tip_of(root, branch, remote)

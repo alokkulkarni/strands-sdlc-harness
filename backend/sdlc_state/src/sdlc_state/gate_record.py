@@ -13,9 +13,9 @@ bound to its gate node (`gate_binding.binding_problems`, DEV-099). GitHub is rea
 
 A passing tests-red-first is re-checked before it is written (`attestation.attestation_problems`: its red commit and a
 failing attached report). Refused, not ported, each until its re-check comes: characterisation-green and equivalence
-(M11), delivery-valid (M10). Three-level plans (their node and phase PRs: `writerHead`, `gateCuts`, `gatePr`,
-`approvalChange`) are refused until PR 7c. A Jira approval (`jiraApproval`) is refused until Jira comes (M13). A passing
-clarified is re-checked against the clarifications file.
+(M11), delivery-valid (M10). A three-level plan's node and phase PRs (`writerHead`, `gateCuts`, `gatePr`,
+`approvalChange`) are `pr_levels`' (PR 7c). A Jira approval (`jiraApproval`) is refused until Jira comes (M13). A
+passing clarified is re-checked against the clarifications file.
 """
 
 from __future__ import annotations
@@ -39,6 +39,8 @@ from sdlc_state.git import GitError, git, git_ok
 from sdlc_state.github import GitHub
 from sdlc_state.governance import governance
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan, iso
+from sdlc_state.plan_write import commit_state, on_change_branch
+from sdlc_state.pr_levels import GATE_PHASE, approval_change, gate_cuts, gate_pr, writer_head
 from sdlc_state.repo_files import no_link
 from sdlc_state.review_sessions import AGENT_ID, EARLIER_SHOWN, Session, calling_run, review_sessions
 from sdlc_state.sessions import Call, squad_session, ulid
@@ -176,10 +178,12 @@ def _agent_or_tool(
     rid: str,
     head: str,
     catalogue: Catalogue,
+    *,
+    node_head: str | None = None,
 ) -> tuple[dict[str, Any], Call | None, list[str], str | None, str | None]:
     """An agent's review or a tool's attestation: its run from the hooks' records, a review's authors, the commit it
-    covers. Returns the reviewer, the calling run (its record used once on write), session problems, the reviewed
-    commit and a note."""
+    covers (`head`: a three-level writer node's `node_head`, else HEAD). Returns the reviewer, the calling run (its
+    record used once on write), session problems, the reviewed commit and a note."""
     note: str | None = None
     reviewed: str | None = given.get("reviewedCommit")
     kind = given_reviewer.get("kind")
@@ -269,13 +273,23 @@ def _agent_or_tool(
         },
         **({"modelAlias": model_alias} if model_alias else {}),
     }
+    # carried D-48: a writer node's review is of its node branch's head, taken from origin, never another commit
+    if node_head and kind == "agent" and reviewed is not None and reviewed != node_head:
+        raise RefusedError(
+            f"a review of {node['id']} covers its node branch's head {node_head[:12]}, not {reviewed[:12]}: leave "
+            f"reviewedCommit out (it is taken from {node.get('branch') or 'the node branch'})"
+        )
     # carried DEV-210 (item 7): every verdict names the commit it covers, an attestation too; tests-red-first names its
     # red commit itself (carried SDD 02 §5)
     if kind == "agent" or o.gate != "tests-red-first":
         reviewed = reviewed or head
     # carried M11c round 3: gate verify draws the citation sample from this commit; it is HEAD or behind it, never
     # chosen
-    if o.gate == "citations" and reviewed and not git_ok(a.root, ["merge-base", "--is-ancestor", reviewed, "HEAD"]):
+    if (
+        o.gate == "citations"
+        and reviewed
+        and not git_ok(a.root, ["merge-base", "--is-ancestor", reviewed, node_head or "HEAD"])
+    ):
         raise RefusedError(
             f"the citations verdict's reviewed commit {reviewed[:7]} is not HEAD or behind it: the sample is drawn "
             "from it"
@@ -288,15 +302,17 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     when a rule refuses it. Nothing is written unless every check passes. GitHub (D-50) is read for a person's
     approval: with --pr, and in the regulated profile."""
     a = active_plan(root, change)
+    on_change_branch(a)  # a three-level change's state: written only where the library commits it
     node = next((n for n in a.plan["nodes"] if n["id"] == o.node), None)
     if node is None:
         raise UsageError(f"no node {o.node} in {a.change_id}")
     if o.gate not in (node.get("gates") or []):
         raise RefusedError(f"{node['id']} has no gate {o.gate}")
-    if a.plan.get("branching") == "three-level":
+    # carried D-48 and D-53 (3), SDD 02 §6: a gate given on a phase PR is recorded from that PR only, bound to its head
+    if o.human and o.pr is None and gate_cuts(a.plan, o.gate):
         raise RefusedError(
-            f"{a.change_id} is a three-level change: its verdicts are recorded on node and phase pull requests, which "
-            "come with three-level branching (PR 7c)"
+            f"{o.gate} is given on its phase's PR in {a.change_id}: record it from that PR with --node {node['id']} "
+            f"--gate {o.gate} --human --pr <n> (the PR the plan records for phase {GATE_PHASE[o.gate]})"
         )
     note: str | None = None
     ref = o.ref
@@ -310,8 +326,16 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
             raise UsageError("--pr or --ref, not both")
         if not o.human:
             raise UsageError("--pr reads a person's approval: add --human")
+        # carried D-48: a gate given on a phase PR is read from the PR the plan records for it, of its recorded head
+        cut = gate_pr(a, o.gate, o.pr)
         approval = pr_approval(
-            a.root, github, o.pr, node.get("approvers") or [], branch=a.plan["branch"], base_branch=a.plan["baseBranch"]
+            a.root,
+            github,
+            o.pr,
+            node.get("approvers") or [],
+            branch=cut["branch"] if cut else a.plan["branch"],
+            base_branch=a.plan["branch"] if cut else a.plan["baseBranch"],
+            at=cut["pr"]["head"] if cut else None,
         )
         ref = approval.ref
         given = {
@@ -330,6 +354,8 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
             + ("your @login" if o.human else "the recording agent's id (e.g. orchestrator, critic)")
         )
     head = git(a.root, ["rev-parse", "HEAD"])
+    # carried D-48 (SDD 02 §6): a writer node's review covers its node branch's head, whatever checkout records it
+    node_head = None if o.human else writer_head(a, node)
     reviewed: str | None = given.get("reviewedCommit")
     reviewer: dict[str, Any]
     caller: Call | None = None
@@ -341,11 +367,13 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
         # a person's approval names the commit they reviewed (the PR review's commit_id), never HEAD
         if not reviewed:
             raise UsageError("--human needs reviewedCommit: the commit the approver reviewed (the review's commit_id)")
-        if not git_ok(a.root, ["merge-base", "--is-ancestor", reviewed, "HEAD"]):
+        # a gate given on a phase PR reviews that PR's recorded head, merged into the change branch only afterwards
+        on_phase = any((c.get("pr") or {}).get("head") == reviewed for c in gate_cuts(a.plan, o.gate))
+        if not on_phase and not git_ok(a.root, ["merge-base", "--is-ancestor", reviewed, "HEAD"]):
             raise RefusedError(f"the reviewed commit {reviewed[:7]} is not in this branch")
     else:
         reviewer, caller, session_problems, reviewed, note = _agent_or_tool(
-            a, node, o, given, given_reviewer, rid, head, catalogue
+            a, node, o, given, given_reviewer, rid, node_head or head, catalogue, node_head=node_head
         )
     # carried A1/U5 (SDD 02 §5): a review's diffHash is the harness's, from the node's paths at the reviewed commit
     diff_hash: str | None = None
@@ -377,7 +405,7 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     issues = [*verdict_issues(a, gov, node, verdict, catalogue=catalogue), *session_problems]
     # carried REQ-GOV-002: in the regulated profile the approver and the decision come from GitHub, not the verdict
     if o.human and gov and catalogue.is_regulated(gov.profile) and not issues:
-        issues += approval_problems(a.root, github, verdict, a.plan["branch"], a.plan["baseBranch"])
+        issues += approval_problems(a.root, github, verdict, *approval_change(a.plan, verdict))
     # carried DEV-099: the approval is bound to this gate node (given while it waited; never another node's)
     if not issues:
         issues += binding_problems(a, node, verdict)
@@ -387,7 +415,7 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     if o.gate == "clarified" and verdict["verdict"] == "pass":
         issues += clarified_problems(a.root, a.change_id, node["id"])
     if o.gate == "tests-red-first" and verdict["verdict"] == "pass" and is_attestation_gate(node, o.gate, catalogue):
-        issues += attestation_problems(a, verdict, catalogue=catalogue)
+        issues += attestation_problems(a, verdict, catalogue=catalogue, **({"head": node_head} if node_head else {}))
     deferred = DEFERRED_RECHECK.get(o.gate)
     if (
         deferred
@@ -406,4 +434,6 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     (a.root / path).write_text(f"{json.dumps(verdict, indent=2, ensure_ascii=False)}\n", encoding="utf-8")
     if caller:
         caller.file.unlink(missing_ok=True)  # the hook's record of this call, used once
+    # carried D-48 (SDD 02 §6): a three-level change's verdict is committed and pushed on the change branch
+    commit_state(a.root, a.change_id, [path], f"record {node['id']}.{o.gate}")
     return Recorded(path, verdict, note)

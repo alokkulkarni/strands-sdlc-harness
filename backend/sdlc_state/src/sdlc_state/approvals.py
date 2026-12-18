@@ -47,14 +47,22 @@ class PrApproval:
 
 
 def pr_approval(
-    root: Path, github: GitHub, pr: int, approvers: Sequence[str], *, branch: str, base_branch: str
+    root: Path,
+    github: GitHub,
+    pr: int,
+    approvers: Sequence[str],
+    *,
+    branch: str,
+    base_branch: str,
+    at: str | None = None,
 ) -> PrApproval:
     """The approval on a pull request of this repository's GitHub origin (`--human --pr`), read from its reviews so the
     orchestrator never handles review IDs. Among the listed approvers, each one's latest decisive review counts (an
     APPROVED review, in every profile (ADR-0004); a later "changes requested" or dismissal withdraws it); the most
     recent approval wins, unless a listed approver's latest decisive review requests changes (then nothing counts).
-    The PR must be the change's (head the change's branch in this repository, base the plan's). 100 reviews or more
-    refuse, as upstream's one page did."""
+    The PR must be the change's (head the change's branch in this repository, base the plan's), or for a gate given on
+    a phase PR that phase's (`branch` the cut, `base_branch` the change's), and then only an approval of `at`, the head
+    the plan records for it, counts (carried D-48). 100 reviews or more refuse, as upstream's one page did."""
     origin = origin_repo(root)
     if not origin:
         raise RefusedError("--pr needs this repository's origin on GitHub")
@@ -88,11 +96,16 @@ def pr_approval(
         )
     approvals = sorted((x for x in latest.values() if x[2]), key=lambda x: -x[0])
     best = next(
-        (r for _, r, _ in approvals if APPROVAL_REF.fullmatch(r.url) and _SHA.fullmatch(r.commit)),
+        (
+            r
+            for _, r, _ in approvals
+            if APPROVAL_REF.fullmatch(r.url) and _SHA.fullmatch(r.commit) and (at is None or r.commit == at)
+        ),
         None,
     )
     if best is None:
-        raise RefusedError(f"no approving review by {', '.join(approvers) or 'a listed approver'} on PR #{pr}")
+        of = f" of its recorded head {at[:12]} (ask for a review of it)" if at else ""
+        raise RefusedError(f"no approving review by {', '.join(approvers) or 'a listed approver'} on PR #{pr}{of}")
     return PrApproval(best.url, f"@{best.login}", best.commit)
 
 
