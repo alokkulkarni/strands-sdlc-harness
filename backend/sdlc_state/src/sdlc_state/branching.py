@@ -302,6 +302,91 @@ def _fork_notes(
     ]
 
 
+def run_of(plan: Mapping[str, Any], node: Mapping[str, Any]) -> int:
+    """The node's run number from its branch: 1 for its first (no suffix), `<k>` for `-r<k>`; a re-freeze's `-s<n>` is
+    no run."""
+    base = node_branch_name(plan, node["id"])
+    m = re.fullmatch(rf"{re.escape(base)}-r([1-9][0-9]*)", node.get("branch") or "")
+    return int(m.group(1)) if m else 1
+
+
+def cut_for_reopen(root: Path | str, plan: dict[str, Any], node: dict[str, Any], mode: str, supersede: int = 1) -> None:
+    """`plan reopen` of a writer node in a three-level plan (SDD 02 §6 "Changes requested, conflicts", §7; carried D-51
+    (1), (3)), run inside the plan write: cuts and pushes the branches the node now works on and records them.
+    - `after-merge`: its PR merged and every cut of its phase merged; `<node branch>-r<k>` from a new round `<phase
+      branch>-r<j>` cut from the change branch's head. While a cut of its phase is not merged it is refused, naming
+      `--conflict`;
+    - `conflict`: `<node branch>-r<k>` from its phase's open cut, which holds the node's merged PR (with no PR yet too,
+      D-57);
+    - `refreeze`: the spec node's `<change branch>--p2-spec-s<n>` from the change branch's head and `<change
+      branch>--<spec node>-s<n>` from it; a re-freeze not yet merged is joined (a draft run taken again).
+    Every refusal comes before anything is pushed."""
+    remote = has_remote(root)
+    if mode == "conflict":
+        cut = current_phase(plan, node["phase"])
+        if cut is None:
+            raise RefusedError(
+                f"--conflict reopens a node on its phase branch while that phase's PR is open (or its cut is open with "
+                f"no PR yet); phase {node['phase']} has no cut open: reopen {node['id']} without --conflict (its fix "
+                "goes up through a new round of the phase)"
+            )
+        check_branch(root, cut["branch"])
+        tip = tip_of(root, cut["branch"], remote)
+        if not tip:
+            raise _gone(cut["branch"], remote)
+        merged = (node.get("pr") or {}).get("head")
+        if not merged or not git_ok(root, ["merge-base", "--is-ancestor", merged, tip]):
+            raise RefusedError(
+                f"{node['id']}'s merged PR head is not on {cut['branch']}: --conflict fixes a node on the open phase "
+                "branch its PR merged into; reopen it without --conflict once that phase merges"
+            )
+        branch = node_branch_name(plan, node["id"], f"-r{run_of(plan, node) + 1}")
+        _ensure_branch(root, branch, tip, remote, recorded=False)
+        node["branch"] = branch
+        return
+    if mode == "after-merge":
+        cut = current_phase(plan, node["phase"])
+        if cut is not None:
+            raise RefusedError(
+                f"{node['id']}'s phase has a cut not merged yet ({cut['branch']}): reopen {node['id']} with --conflict "
+                "(its fix goes on a -r<k> branch from that phase branch and reaches the phase's PR)"
+            )
+    refreeze = mode == "refreeze"
+    joined = (
+        next(
+            (p for p in plan.get("phases") or [] if p["branch"] == phase_branch_name(plan, "2", f"-s{supersede}")), None
+        )
+        if refreeze
+        else None
+    )
+    if joined is not None and joined["status"] == "merged":
+        raise RefusedError(
+            f"{joined['branch']} has merged: run freeze with supersede to apply that re-freeze before drafting the next"
+        )
+    phase_branch = (
+        joined["branch"]
+        if joined is not None
+        else phase_branch_name(plan, "2", f"-s{supersede}")
+        if refreeze
+        else phase_branch_name(plan, node["phase"], next_phase_suffix(plan, node["phase"]))
+    )
+    branch = (
+        node_branch_name(plan, node["id"], f"-s{supersede}")
+        if refreeze
+        else node_branch_name(plan, node["id"], f"-r{run_of(plan, node) + 1}")
+    )
+    check_branch(root, phase_branch)
+    check_branch(root, branch)
+    tip = _ensure_branch(root, phase_branch, git(root, ["rev-parse", "HEAD"]), remote, recorded=joined is not None)
+    if joined is None:
+        plan["phases"] = [
+            *(plan.get("phases") or []),
+            {"phase": "2" if refreeze else node["phase"], "branch": phase_branch, "status": "open"},
+        ]
+    _ensure_branch(root, branch, tip, remote, recorded=node.get("branch") == branch)
+    node["branch"] = branch
+
+
 @dataclass(frozen=True)
 class NodeCheckout:
     """A writer node's pushed node branch, checked out detached where `plan complete` reads it: `path`, its `head`,

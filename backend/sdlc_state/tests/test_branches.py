@@ -1119,7 +1119,8 @@ def test_a_node_whose_pr_merged_works_on_r2_node_and_phase_branches_cut_from_the
     archived = f"{CHG}/verdicts/history/{a}.{gate}.superseded-1.json"
     assert not (repo / f"{CHG}/verdicts/{a}.{gate}.json").exists()
     assert (repo / archived).is_file() and r.superseded == [archived]
-    assert {archived, f"{CHG}/verdicts/{a}.{gate}.json", f"{CHG}/runs/run-a2.json"} <= set(shown(repo))
+    moved = git(repo, "show", "--no-renames", "--name-only", "--format=", "HEAD").split("\n")
+    assert {archived, f"{CHG}/verdicts/{a}.{gate}.json", f"{CHG}/runs/run-a2.json"} <= set(moved)
     assert run_record(repo, "run-a2")["status"] == "running"
 
 
@@ -1275,9 +1276,10 @@ def test_refreeze_moves_the_spec_nodes_merged_pr_to_its_history_once(extended: C
     repo = extended()
     p = plan(repo)
     spec = next(x for x in p["nodes"] if x["id"] == "N03-spec")
-    spec["branch"], spec["pr"] = f"{BRANCH}--N03-spec", {"number": 3, "head": head(repo)}
+    merged = head(repo)
+    spec["branch"], spec["pr"] = f"{BRANCH}--N03-spec", {"number": 3, "head": merged}
     save(repo, p, "chore: the spec node's PR merged (fixture)")
-    earlier = [{"branch": f"{BRANCH}--N03-spec", "pr": {"number": 3, "head": head(repo)}}]
+    earlier = [{"branch": f"{BRANCH}--N03-spec", "pr": {"number": 3, "head": merged}}]
     reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
     assert (node(repo, "N03-spec")["history"], "pr" in node(repo, "N03-spec")) == (earlier, False)
     release(repo, "N03-spec", "draft-1", catalogue=CATALOGUE)
@@ -1337,9 +1339,9 @@ def test_a_plan_without_branching_still_needs_a_reason_and_refuses_conflict_and_
     repo = extended(earlier=True)
     with pytest.raises(UsageError, match="--reason says why the node is reopened"):
         reopen(repo, "N03-spec", catalogue=CATALOGUE)
-    for flag in ("conflict", "refreeze"):
+    for conflict in (True, False):
         with pytest.raises(RefusedError, match="not a three-level change"):
-            reopen(repo, "N03-spec", "x", catalogue=CATALOGUE, **{flag: True})
+            reopen(repo, "N03-spec", "x", catalogue=CATALOGUE, conflict=conflict, refreeze=not conflict)
     with pytest.raises(UsageError, match="--conflict or --refreeze"):
         reopen(repo, "N03-spec", "x", catalogue=CATALOGUE, conflict=True, refreeze=True)
 
