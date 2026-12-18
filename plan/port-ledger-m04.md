@@ -1294,16 +1294,21 @@ Departures:
   node's.
 - `--conflict` and `--refreeze` together refuse; upstream's CLI took `--refreeze`.
 - "run freeze with supersede" names the library call where upstream named `harness freeze --supersede`.
-- Abandon refuses while any node holds a live claim, a complete spec node's draft run too (critic F-1): with the lease
-  in the plan's claim (PR 3), upstream's state-branch lease no longer stands in for it.
+- Abandon refuses while any node holds a live claim, a complete spec node's draft run too (critic F-1). Upstream has
+  no abandon code; this follows carried SH-02 §6 ("the entry's `running` or the plan's `claim`") under D-52. Upstream's
+  `takeLease` would have put the draft run in the state branch's lease, which the plan's claim replaces here (PR 3).
 - The verdict archive's folder is checked before the run's record is written or a branch is pushed, and a verdict move
-  that fails puts back the ones before it (critic F-2); upstream raised from `mkdirSync`.
+  that fails puts back the ones before it (critic F-2); upstream raised ENOTDIR from `readdirSync` (in the branch form
+  after its cut was pushed).
 
 After review (round 1): abandon refused during a draft run; a verdict history that is no folder refuses both forms
 before anything is written; a reopen that lost its plan write reuses its cut and archives, appends and records once
 (as 7a's claim, critic F-4); the refusals upstream never tested (an awaiting-merge node with `--conflict`, a spec node
-not complete, a draft whose `-s1` merged, an open cut gone from origin; validator V-4); `--conflict`'s archive and run
-record.
+not complete, a draft whose `-s1` merged, an open cut gone from origin on `--conflict` (upstream tests it through
+claim, 1225); validator V-4); `--conflict`'s archive and run record.
+
+After review (round 2): the lost-race case also checks that the tree is clean and the commit tracks the archived
+verdict and the run's record (critic R2-1); the departures' upstream claims corrected (validator V2-1 to V2-3).
 
 Listed, not changed (critic F-7, as upstream): a draft run cannot renew its lease (renewal takes a running node), and
 `freeze` with `supersede` neither drops the spec node's draft claim nor ends its run: the next `--refreeze` waits

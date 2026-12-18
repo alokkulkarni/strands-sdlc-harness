@@ -1457,6 +1457,12 @@ def test_a_reopen_whose_plan_write_lost_a_race_reuses_its_cut_and_moves_nothing_
     assert sorted(f.name for f in (repo / CHG / "verdicts/history").iterdir()) == [f"{a}.{gate}.superseded-1.json"]
     assert run_record(repo, "run-a2")["status"] == "running"
     assert (repo / "notes.md").is_file()  # on top of the other writer's commit
+    # critic R2-1: the first attempt's moves and run record were put back, so the commit carries them, not the tree
+    assert git(repo, "status", "--porcelain") == ""
+    assert git(repo, "ls-files", f"{CHG}/verdicts", f"{CHG}/runs/run-a2.json").split() == [
+        f"{CHG}/runs/run-a2.json",
+        f"{CHG}/verdicts/history/{a}.{gate}.superseded-1.json",
+    ]
 
 
 def test_three_level_reopen_refuses_conflict_on_an_awaiting_merge_node(
