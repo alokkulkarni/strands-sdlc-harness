@@ -127,6 +127,8 @@ def _parser(out: Callable[[str], None]) -> _Parser:
     gv = with_change(sub(gc, "verify", "check spec integrity, verdicts, sessions and attestations"))
     gv.add_argument("--gate", help="only this gate (or chain: only the upstream check)")
     gv.add_argument("--skip-gate", metavar="GATE", help="leave out evidence-complete (its own required check in CI)")
+    gv.add_argument("--node", help="three-level change: the node PR's verify at its node branch's head")
+    gv.add_argument("--phase", help="three-level change: the phase PR's verify at its phase branch's head")
     gr = with_change(sub(gc, "record", "record a verdict (JSON on stdin, or --file) for a node's gate"))
     gr.add_argument("--node", required=True, help="node ID")
     gr.add_argument("--gate", required=True, help="gate ID")
@@ -410,6 +412,9 @@ class _Command:
             )
         if a.skip_gate is not None and a.gate is not None:
             raise UsageError("--skip-gate and --gate do not go together")
+        level = a.node is not None or a.phase is not None
+        if level and a.gate is not None:
+            raise UsageError("--node and --phase verify one level whole: no --gate")
         root = self.root()
         failures = gate_verify(
             root,
@@ -418,12 +423,16 @@ class _Command:
             github=self.github,
             gate=a.gate,
             skip=[a.skip_gate] if a.skip_gate else [],
+            node=a.node,
+            phase=a.phase,
         )
         if failures:
             return self.failed({"failures": failures}, [f"✗ {f}" for f in failures])
         # carried DEV-283: a gate a node still needs a verdict for is said on the ok line, never a bare ok
         notes = pending_gate_notes(root, a.change, a.gate, catalogue=self.catalogue) if a.gate else []
         shown = f" ({'; '.join(notes) if notes else a.gate})" if a.gate else ""
+        if level:
+            shown = f" (node {a.node})" if a.node is not None else f" (phase {a.phase})"
         return self.out({"failures": [], **({"notes": notes} if notes else {})}, [f"gate verify: ok{shown}"])
 
     def gate_record(self) -> int:
