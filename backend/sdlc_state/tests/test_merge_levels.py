@@ -20,7 +20,10 @@ from scratch import IDENTITY, git, put
 from sdlc_core.schemas import validate_schema
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_verify import gate_verify
+from sdlc_state.governance import Governance, governance
 from sdlc_state.plan_md import build_node_problems
+from sdlc_state.pr_levels import level_approvers
+from sdlc_state.templates import GateOwners
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
     CATALOGUE,
@@ -305,3 +308,44 @@ def test_a_build_nodes_plan_file_and_window_are_read_at_the_head_given_not_the_c
         r"first code commit [0-9a-f]{7} precedes the commit that filled its plan file", "; ".join(problems("a"))
     )
     assert problems("b") == []
+
+
+# --- who approves a level's PR (ADR-0004, carried REQ-GOV-008, SDD §10) ---------------------------------------------
+
+
+# A departure from upstream's levelApprovers (only regulated excluded the requester): in harness-fallback mode the
+# approvals come from listed approvers, never the change's requester (ADR-0004); anything but GitHub's own enforcement
+# of a lite or smart change counts as the fallback (fails closed)
+@pytest.mark.parametrize(
+    ("profile", "enforcement", "excluded"),
+    [
+        ("lite", "harness-fallback", True),
+        ("lite", "github", False),
+        ("regulated", "github", True),
+        ("lite", "Github", True),
+    ],
+)
+def test_the_requester_approves_a_level_pr_only_where_github_enforces_a_lite_or_smart_change(
+    profile: str, enforcement: str, excluded: bool
+) -> None:
+    gov = Governance(
+        squad="default",
+        owners=GateOwners(("@po",), ("@tl",)),
+        base="develop",
+        integration="develop",
+        requester="@tl",
+        profile=profile,
+        roster={},
+        shared_agents=(),
+        enforcement=enforcement,
+    )
+    who = level_approvers(gov, CATALOGUE, "@tl")
+    assert who.approvers == ("@tl", "@po")
+    assert ("@tl" in who.not_by) is excluded
+
+
+def test_governance_reads_the_enforcement_mode_from_the_base_branch(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    assert governance(repo, "CHG-0001", plan(repo), catalogue=CATALOGUE).enforcement == "harness-fallback"
