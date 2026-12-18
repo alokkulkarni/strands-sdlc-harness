@@ -1421,7 +1421,7 @@ Departures:
   no `--plugins`, `--stacks`, `--mode`, `--template`, `--executors`, `--marketplace`, `--channel`, `--models-access`,
   `--create-repo`, `--public`, `--no-workflows` or `--security-block-on`. Edges 89's first run is ported without
   `--plugins`; the plugin list is the fixed greenfield list (sdlc-governance added in regulated).
-- Init writes `.harness/config.yaml`, `platform.yaml`, `squad.yaml` and `.gitignore`, cuts the integration branch and
+- Init writes `.harness/config.yaml`, `platform.yaml`, `squads/default.yaml` and `.gitignore`, cuts the integration branch and
   the state branch; it writes no agent rules, settings, workflows, devcontainer, protection or MCP files and makes no
   onboarding commit, push or PR (open questions in the PR). Its text gains an `enforcement:` line; the next steps are
   the one this command leaves.
@@ -1442,7 +1442,10 @@ anything is written (critic F-1, validator V-1); the default branch is probed on
 check, critic F-4); the public-repository refusal names protection this login cannot read (critic F-5, validator V-2);
 `gh` times out after 120 s and the read fails closed (critic F-7); branches 1045 through the command on a three-level
 change, with a writer node's reopen in an agent's run (critic F-6, validator V-5); `gate record --pr`'s refusal asserted
-exactly (validator V-6). Listed, not changed: `plan status`'s reopened and lease-expired labels have no command test
+exactly (validator V-6).
+
+After review (round 2): the regulated refusal and the harness-fallback reason name protection this login cannot
+read too (critic R2-1, validator V2-2); the squad file's name corrected here (validator V2-1). Listed, not changed: `plan status`'s reopened and lease-expired labels have no command test
 (the library's are tested); some wrong-shape `gh` answers are untested (each raises as the tested ones do).
 
 Progress (PR 8a): the `sdlc` entry point with D-51's commands and `gate record --file`; `sdlc init` with D-49's
