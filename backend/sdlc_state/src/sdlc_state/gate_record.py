@@ -307,7 +307,7 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
         raise UsageError(f"no node {o.node} in {a.change_id}")
     if o.gate not in (node.get("gates") or []):
         raise RefusedError(f"{node['id']} has no gate {o.gate}")
-    # carried D-48 (SDD 02 §6; D-53 (3)): a gate given on a phase PR is recorded from that PR only, bound to its head
+    # carried D-48 and D-53 (3), SDD 02 §6: a gate given on a phase PR is recorded from that PR only, bound to its head
     if o.human and o.pr is None and gate_cuts(a.plan, o.gate):
         raise RefusedError(
             f"{o.gate} is given on its phase's PR in {a.change_id}: record it from that PR with --node {node['id']} "

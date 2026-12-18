@@ -130,7 +130,7 @@ def _waiting_at(a: ActivePlan, node: Mapping[str, Any], commit: str) -> str | No
 def _waiting_on_phase(
     plan: Mapping[str, Any], node: Mapping[str, Any], commit: str, cuts: list[dict[str, Any]]
 ) -> str | None:
-    """Rule A for a human gate given on a phase PR (carried D-48, SDD 02 §6; D-53 (3)): the review is of the head the
+    """Rule A for a human gate given on a phase PR (carried D-48 and D-53 (3), SDD 02 §6): the review is of the head the
     plan records for that phase's PR (a phase branch's own plan.json is a stale copy, never read), and in the change
     branch's plan the gate node exists with every parent complete. The latest cut with a recorded head binds; an older
     or superseded cut's review no longer does."""

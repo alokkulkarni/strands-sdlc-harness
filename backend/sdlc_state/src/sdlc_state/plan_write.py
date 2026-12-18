@@ -80,9 +80,14 @@ def _unchanged(at: Path, paths: Sequence[str]) -> bool:
 def commit_state(root: Path | str, change: str | None, paths: Sequence[str], what: str) -> None:
     """Commits and pushes `paths` of the change's state on the change branch as `chore(harness): <what>`, in a
     three-level change (carried D-48, SDD 02 §6); nothing changed is no commit, and a plan without branching is left
-    to its caller. A push that loses a race is retried from the fetch, as every plan write is."""
-    if not paths or not is_three_level(active_plan(root, change).plan):
+    to its caller. A path neither in the checkout nor tracked is refused before anything is written (upstream's
+    `commitState`). A push that loses a race is retried from the fetch, as every plan write is."""
+    a = active_plan(root, change)
+    if not paths or not is_three_level(a.plan):
         return
+    for p in paths:
+        if not (a.root / p).exists() and not git_ok(a.root, ["ls-files", "--error-unmatch", "--", p]):
+            raise RefusedError(f"{p} is not in {a.root}: nothing of it to commit; write it there first")
     write_plan(
         root,
         change,

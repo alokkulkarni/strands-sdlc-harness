@@ -1,8 +1,10 @@
 """The levels of a three-level change (carried D-48, SH-ADR-0018, SDD 02 §6; REQ-ORC-014, REQ-GOV-002, REQ-GOV-005,
-REQ-GOV-006): which PR the plan records at each level, the head a writer node's review covers, and the PR a human
-gate is given on.
+REQ-GOV-006): which PR the plan records at each level, the head a writer node's review covers, the PR a human gate is
+given on, and gate verify's `branching` check of the branches' history.
 
-Ported from sdlc-harness `21adf8c` `packages/cli/src/pr-levels.ts` (`GATE_PHASE`, `gateCuts`, `draftRun`) and
+Ported from sdlc-harness `21adf8c` `packages/cli/src/pr-levels.ts` (`GATE_PHASE`, `gateCuts`, `draftRun`,
+`levelApprovers` for node and phase PRs, `recordedReviewProblems`, `nodeOwnPaths`, `nodeCommitProblems`, `nodePrs`,
+`phaseHistoryProblems`, `branchingProblems`, `ownCommitProblem`, `refreezeCopyHolds`) and
 `packages/cli/src/gates.ts` (`writerHead`, `gatePr`, `approvalChange`). A plan without branching never reaches the
 level rules: `gate_cuts` is empty and `writer_head` None for it.
 """
@@ -51,7 +53,7 @@ def gate_cuts(plan: Mapping[str, Any], gate: str) -> list[dict[str, Any]]:
 
 
 def draft_run(node: Mapping[str, Any]) -> bool:
-    """A spec node's re-freeze draft run: complete, holding a claim on its `-s<n>` branch (SDD 02 §7; D-51 (1))."""
+    """A spec node's re-freeze draft run: complete, holding a claim on its `-s<n>` branch (carried D-51 (1))."""
     return node.get("status") == "complete" and is_refreeze_branch(node.get("branch") or "")
 
 
@@ -266,7 +268,7 @@ def node_commit_problems(
 
 
 def node_prs(node: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """A node's PR records: every earlier one in its history (D-51 (2)), then its current one."""
+    """A node's PR records: every earlier one in its history (carried D-51 (2)), then its current one."""
     return [*((h.get("pr") or {}) for h in node.get("history") or []), *([node["pr"]] if node.get("pr") else [])]
 
 
