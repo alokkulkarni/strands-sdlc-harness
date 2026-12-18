@@ -385,14 +385,16 @@ def test_an_unprotected_private_repository_is_harness_fallback_in_lite_and_smart
     github_origin(repo, "https://github.com/acme/web.git")
     r = run(repo, FakeRepo(private=True, protection={"develop": False}), profile=profile)
     assert r.enforcement == "harness-fallback"
+    assert r.enforcement_why.endswith("or none this login can read (reading it needs admin rights)")
     assert yaml(read(repo, ".harness/config.yaml"))["github"]["enforcement"] == "harness-fallback"
 
 
 def test_an_unprotected_private_repository_is_refused_in_regulated_and_nothing_is_written(tmp_path: Path) -> None:
     repo, _ = scratch(tmp_path)
     github_origin(repo, "https://github.com/acme/web.git")
-    with pytest.raises(RefusedError, match="the regulated profile refuses harness-fallback"):
+    with pytest.raises(RefusedError, match="the regulated profile refuses harness-fallback") as refused:
         run(repo, FakeRepo(private=True), profile="regulated")
+    assert "or none this login can read (reading it needs admin rights)" in str(refused.value)  # critic R2-1
     nothing_written(repo)
 
 
