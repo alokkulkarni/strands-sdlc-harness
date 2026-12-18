@@ -127,9 +127,13 @@ def _covered_at(
     from sdlc_state.plan_complete import output_pathspecs
 
     commit = v.get("reviewedCommit")
-    if not commit:
-        return []
     label = f"{node['id']}.{v['gate']}"
+    # a departure (8b security review): upstream passes a verdict that names no commit; gate record always names one,
+    # but for tests-red-first's attestation, which names its red commit and is checked as an attestation
+    if not commit:
+        if v["gate"] == "tests-red-first" and v["reviewer"]["kind"] != "agent":
+            return []
+        return [f"{label} names no reviewed commit: record the review again of the node branch's head"]
     if not _ancestor(a.root, commit, head):
         return [
             f"{label}'s commit {_short(commit)} is not on {node.get('branch') or 'the node branch'} at "
