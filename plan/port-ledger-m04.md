@@ -740,7 +740,7 @@ The gate record halves of 161, 179, 190, 204, 217, 233, 273, 281, 325, 378, 388 
 
 - A Jira approval (`jiraApproval`, gate-jira.test.ts): refused with a message naming M13.
 - Gates given on phase PRs and writer heads (`gateCuts`, `gatePr`, `writerHead`, `approvalChange`, `waitingOnPhase`):
-  a three-level plan's gate record is refused naming PR 7c.
+  ported in PR 7c (its section).
 - A passing attestation's re-check: tests-red-first (ported in PR 5b, with its attached report); characterisation-green and equivalence (M11);
   delivery-valid (M10, any pass). Each refused naming where it comes.
 - The clarified re-check at record time is `clarifications.clarified_problems`.
@@ -1167,24 +1167,24 @@ plan's default. Merging node and phase PRs is merge_request's (PR 8): the tests 
 | 295 | done-when: a two-node change's phase and node branches pushed by claims alone | ported, branches only (`test_branches.py`: no `.harness/worktrees/`, M07) |
 | 338 | claims racing from two clones cut the phase once and record both nodes | ported (threads) |
 | 359 | a claim whose plan write lost a race reuses the branches it pushed | ported |
-| 382 | a node waits for a cross-phase writer parent's phase PR, then its phase is cut after the merge | ported (the fixture commits plan md's files: the state library's own commit is 7c's) |
-| 440 | a phase cut before a cross-phase parent merged: claimed from the phase tip, told to merge | ported (`claim(notes=...)`; plan md's files committed by the fixture, as 382) |
+| 382 | a node waits for a cross-phase writer parent's phase PR, then its phase is cut after the merge | ported (plan md's files committed by the state library: 7c) |
+| 440 | a phase cut before a cross-phase parent merged: claimed from the phase tip, told to merge | ported (`claim(notes=...)`; plan md's files committed by the state library, as 382) |
 | 490 | reads only the exact branch on origin | ported |
 | 502 | a plan without branching keeps the earlier model | ported |
 | 512 | without a remote the branches are cut locally | ported |
 | 525–563 | `harness plan worktree` | not carried: withdrawn (command map); the worker prepares worktrees (M07) |
 | 584–626 | `harness state commit`, a state write in a node worktree | not carried: withdrawn (command map); worktrees M07 |
-| 638 | a gate verdict a three-level change records is committed by the CLI | PR 7c, with the state library's own commit of a three-level change's state (SH-02 §6; the command map's `state commit` row): gate record's verdict, plan md's files, evidence attach's copy |
+| 638 | a gate verdict a three-level change records is committed by the CLI | ported in PR 7c (its section below) |
 | 669 | one writer at a time per checkout | ported |
-| 681 | plan md never rewrites a claimed node's plan file | ported (its commit of the files: 7c, as 638) |
+| 681 | plan md never rewrites a claimed node's plan file | ported (its commit of the files: 7c) |
 | 781 | awaiting-merge: gates pass, no lease, dependants wait | ported, with the run record ended as succeeded |
 | 801–1059 | three-level reopen (`-r<k>`, `--conflict`, `--refreeze`, the draft run's turns) | ported in PR 7b (its section below); the draft run's worktree turns M07 |
 | 1073 | a node waits when a human-gate parent's writer parent's phase has not merged (Q5) | ported |
 | 1135 | state-writing commands refuse in a node worktree | M07 (node worktrees are the worker's) |
-| 1158, 1174 | evidence attached and a verdict recorded from a node worktree, committed on the change branch | the commit on the change branch: PR 7c (as 638); from a node worktree: M07 |
+| 1158, 1174 | evidence attached and a verdict recorded from a node worktree, committed on the change branch | the commit on the change branch ported in PR 7c (as 638); from a node worktree: M07 |
 | 1208 | state commit refuses a missing path and a claimed node's plan file | not carried: `state commit` withdrawn (command map) |
 | 1225 | a recorded phase branch gone from origin is refused, never cut again | ported |
-| 1238 | a copilot-cloud claim cuts the phase branch only | ported, for the plan schema's `copilot-cloud` executor value; D-01 withdraws the Copilot surfaces, so nothing records such a node's branch and complete refuses it (for the owner: keep, or drop with plan-md 971) |
+| 1238 | a copilot-cloud claim cuts the phase branch only | dropped in PR 7c (owner, 2026-12-18: the Copilot surfaces are withdrawn, D-01, as plan-md 971); the plan schema's `copilot-cloud` executor value is kept (a public schema), and such a claim gets a node branch like any other |
 | 1248 | plan worktree refuses a lapsed claim | not carried (`plan worktree` withdrawn) |
 | 1266 | the change PR waits for the docs nodes | PR 8 (the post-merge rules, with merge_request) |
 | 1279 | a stale write lock is taken over by one writer | ported, with writers that never overlap, a live lock refused after the wait, the re-entrant lock and a lock with no readable pid (new) |
@@ -1212,8 +1212,8 @@ Other upstream files with three-level cases, by file (each later PR adds its row
 | File | Where |
 |------|-------|
 | `branching-optin.test.ts` | 59 (another model refused) ported (`test_plan_create.py`); 21, 42 (the default for `feature start` and intake): PR 8, M06, M13 |
-| `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 307 (reviews and gates on node and phase PRs) 7c; 116 (`pr open --node` rendering the architecture from a node worktree) M06 (`pr_open`) and M07, with the render's run; 234, 403 (the `branching` check) 7c; 141, 175, 208, 254, 349, 374, 449 (merge_request, `gate verify --phase`) PR 8; 470 (a re-freeze amending the architecture: its critic's review of the draft head) 7c and PR 8, its `--refreeze` step ported (branches 965) |
-| `pr-levels.test.ts` | 394 (the `branching` check) 7c; 418 (`gate verify --node` of a node commit without its trailer) PR 8, as 413's half; 479 (the re-freeze's approval on the p2-spec-s1 PR) 7c and PR 8, its `--refreeze` step ported (branches 965); 345 (a reopen opens a change marked complete) ported in 7b, its merge half PR 8; the rest (merges at each level, waiting PRs, `pr open`) PR 8 and M06 |
+| `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 307 (reviews and gates on node and phase PRs) ported in 7c; 116 (`pr open --node` rendering the architecture from a node worktree) M06 (`pr_open`) and M07, with the render's run; 234, 403 (the `branching` check) ported in 7c; 141, 175, 208, 254, 349, 374, 449 (merge_request, `gate verify --phase`) PR 8; 470 (a re-freeze amending the architecture: its critic's review of the draft head) its head half ported in 7c, its merge refusal PR 8, its `--refreeze` step ported (branches 965) |
+| `pr-levels.test.ts` | 394 (the `branching` check) ported in 7c; 418 (`gate verify --node` of a node commit without its trailer) PR 8, as 413's half; 479 (the re-freeze's approval on the p2-spec-s1 PR) its approval half ported in 7c, its merge PR 8, its `--refreeze` step ported (branches 965); 345 (a reopen opens a change marked complete) ported in 7b, its merge half PR 8; the rest (merges at each level, waiting PRs, `pr open`) PR 8 and M06 |
 | `delivery-three-level.test.ts`, `delivery-levels.test.ts` | 82 (a writer node on worktree in phase 5) and 90 (a claim before plan md refused) ported through delivery-node 361/368 and the claim's plan-file refusal; the delivery node's three-level plan ported (delivery-node 361, 368); its checks, report and delivery-valid M10; delivery-levels 124's and delivery-three-level 169's `--conflict` reopen of a build node on an open p5-build with no PR ported in 7b (`test_conflict_cuts_…[no-pr-yet]`), their delivery node going back to pending M10; `pr open` M06 |
 | `three-level-flows.test.ts`, `three-level-after-merge.test.ts` | PR 8 (end to end with merge_request) |
 | `three-level-jira.test.ts` | M13 (Jira) |
@@ -1314,3 +1314,54 @@ Listed, not changed (critic F-7, as upstream): a draft run cannot renew its leas
 `freeze` with `supersede` neither drops the spec node's draft claim nor ends its run: the next `--refreeze` waits
 until it lapses or is released. What the `-s<n>` phase's merge does with it is merge_request's to port (PR 8).
 
+## PR 7c: gate record on node and phase PRs, the `branching` check, the state library's own commits
+
+Owner, 2026-12-18: one PR. Gate record on a three-level change's node and phase PRs (`pr_levels`: upstream's
+`GATE_PHASE`, `gateCuts`, `draftRun`, `writerHead`, `gatePr`, `approvalChange`), binding rule A on a phase PR's
+recorded head (`gate_binding._waiting_on_phase`), gate verify's `branching` check (`pr_levels.branching_problems`:
+upstream's `branchingProblems`, `phaseHistoryProblems`, `nodeCommitProblems`, `recordedReviewProblems`,
+`ownCommitProblem`, `refreezeCopyHolds`, `levelApprovers` for node and phase PRs) and the state library's own commit
+and push of a three-level change's state (`plan_write.commit_state`: upstream's `committedState`, the command map's
+withdrawn `state commit`): gate record's verdict, plan md's files and evidence attach's copy. The Copilot cloud claim
+path 7a ported is dropped (owner: the Copilot surfaces are withdrawn, D-01).
+
+| Upstream | Case | Here |
+|------|------|------|
+| branches 638 | a verdict a three-level change records is committed and pushed | ported (`test_gate_levels.py`), with plan md's files (a rerun that writes nothing commits nothing) and evidence attach's copy; a plan without branching leaves them for its caller |
+| branches 1158, 1174 | evidence attached and a verdict recorded, committed on the change branch | ported as 638; from a node worktree M07 |
+| pr-levels-edges 97 | a writer node's review covers its node branch's head; another commit refused | ported (the reviewed commit taken from the node branch on origin; its authors read there) |
+| pr-levels-edges 307 | a gate given on a phase PR is refused through `--ref` | ported |
+| pr-levels 479 | the re-freeze's approval on the p2-spec-s1 PR, bound to its recorded head | its approval half ported (the PR the plan records, an approval of another head refused, the verdict committed); the `-s1` phase's merge PR 8 |
+| pr-levels-edges 470 | the architecture a re-freeze amends is reviewed at the draft run's head | its head half ported (`writer_head`); its merge refusal PR 8 (`archReviewProblems` with merge_request) |
+| pr-levels 394 | a phase PR merged outside the harness fails `branching` | ported |
+| pr-levels-edges 234 | GitHub unreadable fails `branching`; a commit outside the state paths fails it | ported |
+| pr-levels-edges 403 | a commit dressed as plan create's that changes the intent fails `branching` | ported: here plan create commits the change's state only (intents are M13's), so no plan create commit is exempt |
+| branches 1238 | a copilot-cloud claim cuts the phase branch only | dropped (owner, D-01) |
+
+New tests (`test_gate_levels.py`): rule A on a phase PR's head (its gate node not yet waiting); a gate given on a phase
+PR refused when none is open with its head recorded, and on the PR the plan does not record; a node branch gone from
+origin refused; the `branching` check's positive control (a change merged through node and phase PRs as
+merge_request will merge them passes); a node's commits without its Harness-Node line, touching the change's state or
+outside its outputs; a recorded review GitHub does not bear out (not a listed approver, not an approval, another
+commit, a merge that is not GitHub's); a commit pushed straight onto a phase branch; freeze's re-freeze commit passing
+only as a byte copy of its draft; an origin not on GitHub failing closed. `test_gate_verify.py`'s D-52 stub case now
+runs the check.
+
+Departures, for the owner to accept:
+
+- The recorded review of a merged PR counts only an APPROVED review (ADR-0004), in every profile: upstream also counted
+  the lite PR author's Comment review whose first line is "Approved" (owner decision 23 there), which `pr_approval`
+  never ported either.
+- No plan create commit is exempt (upstream's `intentHolds`): our plan create commits `.harness/changes/<id>/` only,
+  which is state already.
+- No Copilot cloud node's commits are exempt from the Harness-Node line (owner, D-01).
+- An origin not on GitHub fails the check (upstream's `repoSlug` refusal, in our words). Messages name merge_request
+  (PR 8b) and the state library where upstream named `harness merge`, `harness pr open` and the CLI, and drop hints for
+  commands not here yet.
+- The state library commits the three writers the owner named. Upstream's `committedState` also committed trace
+  build's `traceability.json`, evidence build's pack and the conformance register command's files (and M10's
+  delivery verify and M06's pr open): `trace_build` and `evidence_build` here still leave their files for the caller
+  in a three-level change (for the owner: wire them as these three, or leave them to the worker, M07).
+- Not changed, listed: `plan_dag`'s lease rule and `node_outputs`' untagged-commit rule still exempt a `copilot-cloud`
+  claim (ported before 7c with upstream's cases, `test_plan_claim.py` 308 and `test_node_outputs.py` 514, 522); the
+  owner's decision named 7a's claim path only.
