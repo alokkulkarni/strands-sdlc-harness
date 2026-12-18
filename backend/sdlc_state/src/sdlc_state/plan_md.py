@@ -30,7 +30,7 @@ from sdlc_core.schemas import validate_schema
 from sdlc_state.branching import is_three_level
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.git import SAFE_GIT, GitError, git, ref_exists, safe_env
+from sdlc_state.git import SAFE_GIT, GitError, git, ref_exists, safe_env, safe_git_bytes
 from sdlc_state.node_trailer import nodes_named
 from sdlc_state.plan_create import load_squad
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, is_build_node
@@ -356,12 +356,25 @@ def _blob(root: Path, rev: str, path: str) -> str | None:
         return None
 
 
-def _fork(root: Path, refs: Sequence[str]) -> str:
-    """Where HEAD forked from the first of `refs`; "" without one."""
+def _committed_file(root: Path, commit: str, path: str) -> bytes | None:
+    """The regular file `path` as committed at `commit` (no link, no folder), or None."""
+    try:
+        if _text(root, ["cat-file", "-t", f"{commit}:{path}"]) != "blob":
+            return None
+        mode = _text(root, ["ls-tree", "--format=%(objectmode)", commit, "--", path])
+        if mode not in ("100644", "100755"):
+            return None
+        return safe_git_bytes(root, ["cat-file", "blob", f"{commit}:{path}"], limit=MAX_FILE_BYTES + 1)
+    except GitError:
+        return None
+
+
+def _fork(root: Path, refs: Sequence[str], head: str = "HEAD") -> str:
+    """Where `head` forked from the first of `refs`; "" without one."""
     if not refs:
         return ""
     try:
-        return _text(root, ["merge-base", "HEAD", refs[0]])
+        return _text(root, ["merge-base", head, refs[0]])
     except GitError:
         return ""
 
@@ -373,6 +386,7 @@ def build_node_problems(
     base_branch: str,
     build_node_ids: Sequence[str] | None = None,
     not_: Sequence[str] | None = None,
+    head: str = "HEAD",
 ) -> list[str]:
     """Why a build node may not complete yet (carried SDD 02 §13): its plan file has an empty Files, Order, Risks or
     Proof section; its first commit touching a file outside docs/specs/ precedes the commit that filled the plan file;
@@ -390,17 +404,24 @@ def build_node_problems(
 
     `not_` (carried D-48, SDD 02 §13): a three-level node's window is its node branch's own commits, those none of
     `not_` has (its phase branch, the change branch, the base), read in its node checkout `root`; its fork from the
-    first of them stands for the claim commit, so its plan file was filled at the fork if it was there."""
+    first of them stands for the claim commit, so its plan file was filled at the fork if it was there. `head` other
+    than HEAD (M04 PR 8b, gate verify --node): the node branch's head, its plan file read there, not in a checkout."""
     root = Path(root)
     ids = [node_id] if build_node_ids is None else list(build_node_ids)
     path = node_file(change_id, node_id)
     short = f"plan/{node_id}.md"
-    if not (root / path).is_file():
-        return [f"{short} is missing: run sdlc plan md"]
-    try:
-        data = read_regular(root / path, MAX_FILE_BYTES, root=root)
-    except OSError:
-        data = None
+    if head == "HEAD":
+        if not (root / path).is_file():
+            return [f"{short} is missing: run sdlc plan md"]
+        try:
+            data = read_regular(root / path, MAX_FILE_BYTES, root=root)
+        except OSError:
+            data = None
+    else:
+        blob = _committed_file(root, head, path)
+        if blob is None:
+            return [f"{short} is missing at {head[:12]}, or not a regular file there: run sdlc plan md"]
+        data = blob if len(blob) <= MAX_FILE_BYTES else None
     if data is None:
         return [f"{short} cannot be read: a symbolic link, not a regular file or over {MAX_FILE_BYTES} bytes"]
     sections = _sections(data.decode("utf-8", "replace"))
@@ -423,7 +444,7 @@ def build_node_problems(
     claims = [line for line in subjects if f" chore(harness): claim {node_id} (" in line]
     # the first claim: a re-claim keeps earlier attempts; a node branch's fork from its phase branch stands for it
     if not_ is not None:
-        claim = _fork(root, not_[:1])
+        claim = _fork(root, not_[:1], head)
     else:
         claim = claims[-1].split(" ")[0] if claims else ""
     if not claim:
@@ -436,7 +457,7 @@ def build_node_problems(
         "--reverse",
         "--topo-order",
         "--no-merges",
-        f"{claim}..HEAD",
+        f"{claim}..{head}",
         *(["--not", *base, *(not_ or [])] if base or not_ else []),
     ]
     commits = [c for c in _text(root, listing).split("\n") if c]

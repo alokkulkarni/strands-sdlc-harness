@@ -30,6 +30,7 @@ from sdlc_state.gate_binding import ReferenceIndex, binding_problems, reference_
 from sdlc_state.git import GitError, ref_exists, safe_git
 from sdlc_state.github import GitHub
 from sdlc_state.governance import Governance, governance
+from sdlc_state.level_verify import level_verify
 from sdlc_state.node_outputs import export_problems, touches_diagrams
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, abandoned_problem, active_plan, change_record
@@ -55,11 +56,20 @@ def gate_verify(
     gate: str | None = None,
     skip: Iterable[str] = (),
     pr: int | None = None,
+    node: str | None = None,
+    phase: str | None = None,
 ) -> list[str]:
     """Every failure of the change's gates, one line each; [] when they all hold. `gate` selects one gate's checks,
-    `skip` leaves gates out, `pr` names the change PR (by default, the open pull request from the change's branch)."""
+    `skip` leaves gates out, `pr` names the change PR (by default, the open pull request from the change's branch).
+    `node` or `phase`: that level's verify in a three-level change (`level_verify`, M04 PR 8b) instead."""
     _known_gate(gate)
     a = active_plan(root, change)
+    if node is not None or phase is not None:
+        try:
+            level_gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue)
+        except (RefusedError, GitError, UsageError) as err:
+            return [f"governance: {err}"]
+        return level_verify(a, level_gov, github, catalogue, node=node, phase=phase)
     plan = a.plan
     skipped = set(skip)
 
@@ -88,17 +98,17 @@ def gate_verify(
     # carried DEV-171, DEV-248: a complete node's diagram exports stay current, checked only when the change touched a
     # diagram at all, under the node's gates
     diagrams = touches_diagrams(a.root, a)
-    for node in plan["nodes"]:
-        if node["status"] != "complete":
+    for n in plan["nodes"]:
+        if n["status"] != "complete":
             continue
-        if diagrams and any(map(want, node["gates"])):
-            failures += [f"{node['id']}: {p}" for p in export_problems(a.root, a, node)]
-        for g in filter(want, node["gates"]):
-            v = read_verdict(a.root, f"{vdir}/{node['id']}.{g}.json")
+        if diagrams and any(map(want, n["gates"])):
+            failures += [f"{n['id']}: {p}" for p in export_problems(a.root, a, n)]
+        for g in filter(want, n["gates"]):
+            v = read_verdict(a.root, f"{vdir}/{n['id']}.{g}.json")
             if not v:
-                failures.append(f"{node['id']} is complete but {g} has no verdict")
+                failures.append(f"{n['id']} is complete but {g} has no verdict")
             elif v["verdict"] != "pass":
-                failures.append(f"{node['id']} is complete but {g} is {v['verdict']}")
+                failures.append(f"{n['id']} is complete but {g} is {v['verdict']}")
     if plan.get("intent") and want("intent-accepted") and gov:
         failures.append("intent-accepted: intents come in M13 (D-52)")
     if want("recipe"):

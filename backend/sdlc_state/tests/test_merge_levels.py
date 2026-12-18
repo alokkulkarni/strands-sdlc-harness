@@ -14,8 +14,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from gate_hooks import AUTHOR, record, review
 from github_fake import FakeGitHub
 from scratch import IDENTITY, git, put
+from sdlc_core.schemas import validate_schema
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_verify import gate_verify
 from sdlc_state.plan_md import build_node_problems
@@ -37,16 +39,14 @@ from test_gate_levels import (
     TAGGED,
     node_merged,
     on_github,
-    record,
     requirements_reviewable,
-    review,
 )
 
 ARCH = "docs/architecture/solution.md"
 
 
-def verify(repo: Path, gh: FakeGitHub | None = None, **level: str) -> list[str]:
-    return gate_verify(repo, None, catalogue=CATALOGUE, github=gh or FakeGitHub(), **level)
+def verify(repo: Path, gh: FakeGitHub | None = None, *, node: str | None = None, phase: str | None = None) -> list[str]:
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=gh or FakeGitHub(), node=node, phase=phase)
 
 
 def reviewed(three: Callable[..., Path], where: Path) -> tuple[Path, str]:  # noqa: F811
@@ -58,19 +58,26 @@ def reviewed(three: Callable[..., Path], where: Path) -> tuple[Path, str]:  # no
 
 
 def verdict(node: str, gate: str, commit: str) -> str:
-    return json.dumps(
-        {
-            "schemaVersion": "1.0.0",
-            "changeId": "CHG-0001",
-            "node": node,
-            "gate": gate,
-            "verdict": "pass",
-            "reviewer": {"kind": "agent", "id": "critic"},
-            "createdAt": "2026-12-18T10:00:00.000Z",
-            "reviewedCommit": commit,
-            "findings": [],
-        }
-    )
+    """A critic's passing review of `commit`, as gate record writes it (schema-valid, or read_verdict ignores it)."""
+    v = {
+        "schemaVersion": 1,
+        "changeId": "CHG-0001",
+        "node": node,
+        "gate": gate,
+        "verdict": "pass",
+        "reviewer": {
+            "kind": "agent",
+            "id": "critic",
+            "modelAlias": "harness/critic",
+            "session": {**AUTHOR, "agent": "critic", "agentRunId": "c-2"},
+        },
+        "authors": [AUTHOR],
+        "createdAt": "2026-12-18T10:00:00.000Z",
+        "reviewedCommit": commit,
+        "findings": [],
+    }
+    assert validate_schema("gate-verdict", v).ok
+    return json.dumps(v)
 
 
 def phase1_open(repo: Path, gh: FakeGitHub, run: Path, node_head: str) -> str:
