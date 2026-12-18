@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from gate_hooks import github_origin
 from github_fake import FakeGitHub
 from scratch import IDENTITY, git, put, read
 from sdlc_state.gate_verify import gate_verify
@@ -470,6 +471,8 @@ def test_gate_selects_one_gates_checks_and_skip_leaves_them_out(change: Callable
 def test_a_three_level_plan_is_verified_by_the_branching_check(change: Callable[..., Path]) -> None:
     repo = drafted(change)
     edit(repo, lambda p: p.update(branching="three-level"))
+    assert "branching: this repository's origin is not on GitHub, so its PRs and reviews cannot be read" in verify(repo)
+    github_origin(repo, "https://github.com/acme/shop.git")
     assert any(f.startswith("branching: ") and "the change branch takes only merges" in f for f in verify(repo))
 
 
