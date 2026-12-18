@@ -86,6 +86,8 @@ def _pull(p: dict[str, Any]) -> PullRequest:
         p.get("auto_merge") is not None,
         _str(_get(p, "head", "repo", "full_name")),
         _str(_get(p, "user", "login")),
+        # an open PR's merge_commit_sha is GitHub's test merge, not a merge: only a merged PR's is kept
+        _str(p.get("merge_commit_sha")) if state == "merged" else "",
     )
 
 

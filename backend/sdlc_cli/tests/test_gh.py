@@ -133,6 +133,7 @@ def test_pull_requests_lists_every_state_and_every_page(gh: Gh, repo: Path) -> N
                         "base": {"ref": "develop"},
                         "state": "open",
                         "merged_at": None,
+                        "merge_commit_sha": "d" * 40,  # an open PR's is GitHub's test merge
                         "auto_merge": {"merge_method": "squash"},
                         "user": None,
                     },
