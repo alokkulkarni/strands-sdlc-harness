@@ -464,7 +464,9 @@ def test_a_kept_github_block_whose_mode_the_profile_does_not_allow_is_refused_be
         put(repo, ".harness/config.yaml", "")
         YAML().dump(config, repo / ".harness/config.yaml")
         hub = FakeRepo(protection={"develop": True})
-        with pytest.raises(RefusedError, match="the regulated profile does not allow"):
+        # a block without a mode is no valid config: the schema refuses it before the profile is asked
+        refused = (RefusedError, "the regulated profile does not allow") if enforcement else (UsageError, "is invalid")
+        with pytest.raises(refused[0], match=refused[1]):
             run(repo, hub)
         assert hub.reads == []
         assert not (repo / ".harness/platform.yaml").exists()
