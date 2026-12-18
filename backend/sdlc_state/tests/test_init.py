@@ -20,7 +20,15 @@ from ruamel.yaml import YAML
 from scratch import IDENTITY, configure, git, put, read
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.init import INIT_GITIGNORE, InitOptions, InitResult, init, parse_approvers, slug_name, without_credentials
+from sdlc_state.init import (
+    INIT_GITIGNORE,
+    InitOptions,
+    InitResult,
+    init,
+    parse_approvers,
+    slug_name,
+    without_credentials,
+)
 
 CATALOGUE = load_catalogue(Path(__file__).resolve().parents[3] / "definitions")
 EVERY = ["@po"]
@@ -268,7 +276,7 @@ def test_an_approver_that_is_not_a_login_is_refused_by_the_schema(tmp_path: Path
 # review.test.ts 97 (--integration-branch), plan-create.test.ts 143
 def test_refuses_an_integration_branch_that_is_not_a_branch_name_or_is_main(tmp_path: Path) -> None:
     repo, _ = scratch(tmp_path)
-    with pytest.raises(UsageError, match='--integration-branch "bad..name" is not a valid branch name'):
+    with pytest.raises(UsageError, match=r'--integration-branch "bad\.\.name" is not a valid branch name'):
         run(repo, approver=["@o"], integration_branch="bad..name")
     with pytest.raises(UsageError, match="the integration branch cannot be main"):
         run(repo, approver=["@o"], integration_branch="main")
@@ -295,7 +303,7 @@ def test_an_unknown_profile_is_refused(tmp_path: Path) -> None:
 def test_an_invalid_existing_config_is_refused(tmp_path: Path) -> None:
     repo, _ = scratch(tmp_path)
     put(repo, ".harness/config.yaml", "version: 1\nprofile: chaos\n")
-    with pytest.raises(UsageError, match="config.yaml is invalid"):
+    with pytest.raises(UsageError, match=r"config\.yaml is invalid"):
         run(repo, approver=["@o"])
     assert not (repo / ".harness/platform.yaml").exists()
 
@@ -402,7 +410,7 @@ def test_protection_that_cannot_be_read_counts_as_none(tmp_path: Path) -> None:
 def test_a_repository_github_cannot_read_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
     repo, _ = scratch(tmp_path)
     github_origin(repo, "https://github.com/acme/web.git")
-    with pytest.raises(RefusedError, match="GitHub could not be read for acme/web .*HTTP 502"):
+    with pytest.raises(RefusedError, match=r"GitHub could not be read for acme/web .*HTTP 502"):
         run(repo, FakeRepo(unreadable_repo=True))
     nothing_written(repo)
 
@@ -440,6 +448,7 @@ def test_an_onboarded_config_without_a_github_block_gets_one_with_its_comments_k
     assert yaml(text)["github"] == {"owner": "acme", "ownerType": "organization", "enforcement": "harness-fallback"}
     # an onboarded regulated config is refused the same way, writing nothing
     repo2, _ = scratch(tmp_path / "two")
+    github_origin(repo2, "https://github.com/acme/web.git")
     run(repo2, profile="regulated", github=FakeRepo(protection={"develop": True}))
     config = yaml(read(repo2, ".harness/config.yaml"))
     del config["github"]

@@ -189,7 +189,15 @@ def test_reviews_every_page_in_githubs_order(gh: Gh, repo: Path) -> None:
         ]
     )
     assert GhGitHub().reviews(repo, 7) == [
-        Review(11, "po", "APPROVED", "abc", "2026-12-01T00:00:00Z", "https://github.com/acme/web/pull/7#pullrequestreview-11", "Approved"),
+        Review(
+            11,
+            "po",
+            "APPROVED",
+            "abc",
+            "2026-12-01T00:00:00Z",
+            "https://github.com/acme/web/pull/7#pullrequestreview-11",
+            "Approved",
+        ),
         Review(12, "", "COMMENTED", "", "", "", ""),
     ]
 
@@ -234,7 +242,11 @@ def test_init_reads_the_repository_its_protection_and_prod_reviewers(gh: Gh, rep
         [
             {
                 "args": f"api repos/{SLUG}",
-                "stdout": {"owner": {"login": "acme", "type": "Organization"}, "private": True, "default_branch": "main"},
+                "stdout": {
+                    "owner": {"login": "acme", "type": "Organization"},
+                    "private": True,
+                    "default_branch": "main",
+                },
             },
             {"args": f"api repos/{SLUG}/branches/develop/protection", "stdout": {"url": "x"}},
             {

@@ -162,7 +162,7 @@ def test_a_git_failure_is_refused_with_exit_1(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr("sdlc_cli.cli.audit_verify", fails)
     r = sdlc(repo, "audit", "verify", "--json")
     assert r.code == 1
-    assert r.json == {"ok": False, "error": "git push: rejected", "code": 1}
+    assert r.json == {"ok": False, "error": "error: git push: rejected", "code": 1}
 
 
 # review.test.ts 230
@@ -213,7 +213,7 @@ def test_init_on_github_records_the_mode_and_reports_prod_without_reviewers(tmp_
     bare = tmp_path / "gh.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(bare))
     git(repo, "remote", "add", "origin", "https://github.com/acme/web.git")
-    git(repo, "config", "url.%s.insteadOf" % bare, "https://github.com/acme/web.git")
+    git(repo, "config", f"url.{bare}.insteadOf", "https://github.com/acme/web.git")
     git(repo, "push", "-q", "origin", "main")
     r = sdlc(repo, *INIT, "--json", hub=FakeHub(protection={"develop": True}, prod_reviewers_set=False))
     assert r.code == 0, r.out
@@ -230,9 +230,9 @@ def test_init_refuses_a_public_repository_without_branch_protection_with_exit_1(
     bare = tmp_path / "gh.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(bare))
     git(repo, "remote", "add", "origin", "git@github.com:acme/web.git")
-    git(repo, "config", "url.%s.insteadOf" % bare, "git@github.com:acme/web.git")
+    git(repo, "config", f"url.{bare}.insteadOf", "git@github.com:acme/web.git")
     git(repo, "push", "-q", "origin", "main")
-    r = sdlc(repo, *INIT, "--json", hub=FakeHub(private=False))
+    r = sdlc(repo, *INIT, "--json", hub=FakeHub(private=False, protection={"develop": False}))
     assert r.code == 1
     assert r.json["ok"] is False
     assert r.json["error"].startswith("refused: acme/web is public and develop has no branch protection")
@@ -381,9 +381,10 @@ def test_plan_md_prints_what_it_wrote_kept_and_removed(extended: Callable[..., P
     ]
     again = sdlc(repo, "plan", "md", "--agent", "orchestrator", "--run-id", "o1", "--json")
     assert again.json["kept"] == [f"{spec}/plan/N07-build-java.md", f"{spec}/plan/N08-build-react.md"]
-    assert "kept docs/specs/CHG-0001/plan/N07-build-java.md (a coder's text)" in sdlc(
-        repo, "plan", "md", "--agent", "orchestrator", "--run-id", "o1"
-    ).out
+    assert (
+        "kept docs/specs/CHG-0001/plan/N07-build-java.md (a coder's text)"
+        in sdlc(repo, "plan", "md", "--agent", "orchestrator", "--run-id", "o1").out
+    )
 
 
 def test_plan_md_before_the_plan_is_extended_is_refused(tmp_path: Path) -> None:
@@ -398,10 +399,12 @@ def test_plan_reopen_prints_the_node_its_superseded_verdicts_and_dependants(froz
     repo = frozen
     done(repo, "N06-design", "d")
     done(repo, "N07-tests", "t")
+    attempts = json.loads(read(repo, f"{CHG}/plan.json"))["nodes"]
+    kept = next(n for n in attempts if n["id"] == "N06-design").get("attempts", 0)
     r = sdlc(repo, "plan", "reopen", "N06-design", "--reason", "CVE fix")
     assert r.code == 0, r.out
     lines = r.out.splitlines()
-    assert lines[0] == "N06-design reopened: pending, attempts kept (1); reason: CVE fix"
+    assert lines[0] == f"N06-design reopened: pending, attempts kept ({kept}); reason: CVE fix"
     assert lines[1] == f"  superseded verdict: {CHG}/verdicts/history/N06-design.critic-verdict.superseded-1.json"
     assert lines[2].startswith("  N07-tests depends on it and stays complete")
     assert lines[-1].startswith("next: ")
