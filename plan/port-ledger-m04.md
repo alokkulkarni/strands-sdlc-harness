@@ -7,8 +7,9 @@ upstream files it draws on. Upstream paths are under `packages/cli/test/`; ours 
 
 M04 PRs, in order: 1 git, state branch, change IDs, the `.harness/` write rule; 2 plan checks, create, validate,
 next, status; 3 leases, complete, reopen, extend, plan md, abandon; 4 verdicts, gate record, freeze, re-freeze,
-clarifications; 5a gate verify, 5b evidence (the evidence pack, docs render's record and check), 5c trace build; 6a audit chain and memory audit log, 6b run records; 7 three-level branching;
-8 `sdlc init` and `merge_request`.
+clarifications; 5a gate verify, 5b evidence (the evidence pack, docs render's record and check), 5c trace build; 6a audit chain and memory audit log, 6b run records; 7a three-level plan model, claim, phase waits, awaiting-merge and
+the write lock, 7b three-level reopen, 7c gate record on node and phase PRs and the `branching` check; 8 `sdlc init` and
+`merge_request`.
 
 Departures in PR 1, for the owner to accept (all stricter, renamed or deferred):
 
@@ -1161,30 +1162,32 @@ plan's default. Merging node and phase PRs is merge_request's (PR 8): the tests 
 | 205 | plan validate rejects a three-level writer node without isolation worktree | ported (`test_branches.py`) |
 | 225 | the schema takes phases, pr, a node's branch and pr, and awaiting-merge | ported (`sdlc_core/tests/test_plan.py`) |
 | 251 | plan extend: writer nodes get worktree; phase 8 between build and verify | ported (`test_branches.py`) |
-| 282 | a plan without branching is extended with phase 8 before verify too | ported (`test_plan_extend.py`) |
+| 282 | a plan without branching is extended with phase 8 before verify too | ported (`test_plan_extend.py::test_adds_design_test_first_build_verify_release_and_docs_nodes`) |
 | 295 | done-when: a two-node change's phase and node branches pushed by claims alone | ported, branches only (`test_branches.py`: no `.harness/worktrees/`, M07) |
 | 338 | claims racing from two clones cut the phase once and record both nodes | ported (threads) |
 | 359 | a claim whose plan write lost a race reuses the branches it pushed | ported |
-| 382 | a node waits for a cross-phase writer parent's phase PR, then its phase is cut after the merge | ported |
-| 440 | a phase cut before a cross-phase parent merged: claimed from the phase tip, told to merge | ported (`claim(notes=...)`) |
+| 382 | a node waits for a cross-phase writer parent's phase PR, then its phase is cut after the merge | ported (the fixture commits plan md's files: the state library's own commit is 7c's) |
+| 440 | a phase cut before a cross-phase parent merged: claimed from the phase tip, told to merge | ported (`claim(notes=...)`; plan md's files committed by the fixture, as 382) |
 | 490 | reads only the exact branch on origin | ported |
 | 502 | a plan without branching keeps the earlier model | ported |
 | 512 | without a remote the branches are cut locally | ported |
 | 525–563 | `harness plan worktree` | not carried: withdrawn (command map); the worker prepares worktrees (M07) |
 | 584–626 | `harness state commit`, a state write in a node worktree | not carried: withdrawn (command map); worktrees M07 |
-| 638 | a gate verdict a three-level change records is committed by the CLI | PR 7c (gate record on three-level changes) |
+| 638 | a gate verdict a three-level change records is committed by the CLI | PR 7c, with the state library's own commit of a three-level change's state (SH-02 §6; the command map's `state commit` row): gate record's verdict, plan md's files, evidence attach's copy |
 | 669 | one writer at a time per checkout | ported |
-| 681 | plan md never rewrites a claimed node's plan file | ported |
+| 681 | plan md never rewrites a claimed node's plan file | ported (its commit of the files: 7c, as 638) |
 | 781 | awaiting-merge: gates pass, no lease, dependants wait | ported, with the run record ended as succeeded |
 | 801–1059 | three-level reopen (`-r<k>`, `--conflict`, `--refreeze`, the draft run's turns) | PR 7b; the draft run's worktree turns M07 |
 | 1073 | a node waits when a human-gate parent's writer parent's phase has not merged (Q5) | ported |
-| 1135–1208 | state commands in a node worktree; state commit | not carried here: node worktrees are the worker's (M07) |
+| 1135 | state-writing commands refuse in a node worktree | M07 (node worktrees are the worker's) |
+| 1158, 1174 | evidence attached and a verdict recorded from a node worktree, committed on the change branch | the commit on the change branch: PR 7c (as 638); from a node worktree: M07 |
+| 1208 | state commit refuses a missing path and a claimed node's plan file | not carried: `state commit` withdrawn (command map) |
 | 1225 | a recorded phase branch gone from origin is refused, never cut again | ported |
-| 1238 | a copilot-cloud claim cuts the phase branch only | ported |
+| 1238 | a copilot-cloud claim cuts the phase branch only | ported, for the plan schema's `copilot-cloud` executor value; D-01 withdraws the Copilot surfaces, so nothing records such a node's branch and complete refuses it (for the owner: keep, or drop with plan-md 971) |
 | 1248 | plan worktree refuses a lapsed claim | not carried (`plan worktree` withdrawn) |
 | 1266 | the change PR waits for the docs nodes | PR 8 (the post-merge rules, with merge_request) |
-| 1279 | a stale write lock is taken over by one writer | ported, with a live lock refused after the wait (new) |
-| 1292 | branch and state git calls under a hostile config | claim's git calls go through the hardened `git()` (`test_git.py`); the case's reopen half PR 7b; plan worktree and state commit not carried |
+| 1279 | a stale write lock is taken over by one writer | ported, with writers that never overlap, a live lock refused after the wait, the re-entrant lock and a lock with no readable pid (new) |
+| 1292 | branch and state git calls under a hostile config | claim's half and complete's node checkout ported (`test_branches.py::test_claim_and_completes_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor`); reopen's half PR 7b; plan worktree and state commit not carried |
 | 1336, 1384 | the orchestrator's bashAllow | not carried: the commands are typed tools (D-51), M06 |
 | 1352–1362 | the node-worktree hook's lock | M07 (the worker) |
 | 1398 | plan complete refuses a node branch's commit with no Harness-Node line | ported |
@@ -1197,13 +1200,50 @@ an own-phase parent not merged, or with no merged head recorded, refuses the cla
 on the change branch refuses it; abandon lists the phase and node branches; delivery-node.test.ts 361 and 368 and
 conformance.test.ts 1619's three-level half.
 
+After review (round 1): pr-levels-edges.test.ts 536 (a build node's window is its node branch's own commits) and 413
+(a red commit is read on the node branch; its `gate verify --node` half is PR 8's, with merge_request); a three-level
+build node refused through plan complete for code before its plan; a recorded node branch gone from origin; a push
+origin refuses for another reason, raised with nothing written; check_branch's refusal; complete without a node branch;
+the claim that lost the phase cut told to merge; the lock's edges (1279's row); 1292's claim half.
+
+Other upstream files with three-level cases, by file (each later PR adds its rows):
+
+| File | Where |
+|------|-------|
+| `branching-optin.test.ts` | 59 (another model refused) ported (`test_plan_create.py`); 21, 42 (the default for `feature start` and intake): PR 8, M06, M13 |
+| `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 116, 307 (reviews and gates on node and phase PRs) 7c; 234, 403 (the `branching` check) 7c; 141, 175, 208, 254, 349, 374, 449 (merge_request, `gate verify --phase`) PR 8; 470 (re-freeze) 7b |
+| `pr-levels.test.ts` | 394, 418 (the `branching` check) 7c; 479 (p2-spec-s1) 7b and 7c; the rest (merges at each level, waiting PRs, `pr open`) PR 8 and M06 |
+| `delivery-three-level.test.ts`, `delivery-levels.test.ts` | the delivery node's three-level plan ported (delivery-node 361, 368); its checks, report and delivery-valid M10; reopen `--conflict` 7b; `pr open` M06 |
+| `three-level-flows.test.ts`, `three-level-after-merge.test.ts` | PR 8 (end to end with merge_request) |
+| `three-level-jira.test.ts` | M13 (Jira) |
+| `three-level-stamp.test.ts`, `worktree-sessions.test.ts` | M07 (node worktrees); gate record's session records are `test_gate_sessions.py`'s |
+| `cloud-node.test.ts`, `dispatch-three-level.test.ts` | not carried: the Copilot surfaces are withdrawn (D-01) |
+
+Files that mention branching only through `earlier-model.ts` run on the earlier model and are mapped with their own
+subject.
+
 Departures in PR 7a, for the owner to accept:
 
-- Complete reads a three-level writer node in a detached checkout of its pushed node branch, made in a temporary
-  folder and removed afterwards, as upstream reads a cloud agent's node; its coverage, attestation, plan file, layout
-  lint and untagged-commit checks read that head. The verdicts and the change's state stay in the main checkout.
-- The plan write's lock is a folder in the git common directory holding the writer's pid, taken over when the pid is
-  gone (or after 5 s with none), re-entrant within one writer; waiting past 120 s refuses, naming the lock and its pid.
+- Complete reads a three-level writer node in a detached checkout of its pushed node branch, made with the safe git
+  options in a temporary folder and removed afterwards, as upstream reads a cloud agent's node; its coverage,
+  attestation, plan file, layout lint and untagged-commit checks read that head. The verdicts and the change's state
+  stay in the main checkout. `git worktree prune` runs only when the checkout could not be removed, so another
+  worktree's registration is never dropped.
+- The lock is upstream's (a folder in the git common directory holding the writer's pid, taken over when the pid is
+  gone or after 5 s with none, 120 s of waiting). New: one waiter at a time takes a stale lock over, under an `flock`
+  on `harness-state-write.lock.takeover` (it judges the lock stale again there), so two waiters never both take it
+  over (critic F-2); the stale path keeps the wait's limit; a pid out of range is no pid; an error signalling the
+  holder other than "no such process" counts it as alive.
+- A three-level writer node with no node branch recorded (a copilot-cloud node) is refused by complete; upstream read
+  it through its PR's head (`cloudCheckout`), which a dispatch records (withdrawn, D-01).
+- plan md's claimed-node skip leaves out upstream's `repo === undefined` condition: a node of another repository
+  comes with multi-repo changes (M16).
+- A claim that loses the phase cut to another claim takes its fork notes from the cut it branches from (critic F-5);
+  upstream's were read on the claim's own head. The notes reach `notes` only once the claim is written.
+- A pushed branch whose remote-tracking ref cannot be set is not an error (a later fetch sets it); `tip_of` returns
+  the tip it fetched.
+- Not changed, listed (critic F-7, inherited): a same-run renewal or a takeover of a running node whose phase has
+  merged meanwhile cuts a new `-r<k>` round of the phase; reopen's rounds (7b) are where the owner may want a rule.
 - Git keeps the person's own config for the branch pushes (D-50), so commits are signed when theirs are; upstream's
   three-level writes turned signing off.
 - A claim's fork notes go to a `notes` list the caller passes (the worker in M07 hands them to the node's agent).

@@ -4,7 +4,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-md.ts` (`planMd`, `bui
 readers of the plan file), `plan-dag.ts` (`isPlanBuildNode`, `planFileProblem`, DEV-142) and `chain.ts` (`chainAuthors`,
 `hashes`, `assertChainMetadata`). In a three-level plan (carried D-48) a claimed node's plan file is its node branch's,
 and `build_node_problems` reads a node branch's own commits (its window); the head `gate verify --node` reads comes with
-it (PR 7c). `plan claim` refuses a build node with `plan_file_problem`; `plan complete` refuses one with
+merge_request (PR 8). `plan claim` refuses a build node with `plan_file_problem`; `plan complete` refuses one with
 `build_node_problems`.
 """
 
