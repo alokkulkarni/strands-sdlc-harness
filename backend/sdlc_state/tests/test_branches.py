@@ -8,8 +8,8 @@ round-1 and three-level reopen cases) and `plan complete and a node branch's com
 2026-12-18: a claim or reopen cuts, pushes and records the branches only; the worker prepares a node's worktree in its
 run's own git directory (M07), so `plan worktree`, its turn file and lock, `state commit` and the cases run from a node
 worktree are not ported here. Three-level is plan create's `branching` option until PR 8 makes it the greenfield
-default. Gate record on node and phase PRs and gate verify's branching check are PR 7c's; node and phase merges are
-merge_request's (PR 8), so these tests record a merged phase by hand, as upstream's fixtures do.
+default. Gate record on node and phase PRs and gate verify's branching check are test_gate_levels.py's; node and
+phase merges are merge_request's (PR 8), so these tests record a merged phase by hand, as upstream's fixtures do.
 `plan/port-ledger-m04.md` maps every case.
 """
 
@@ -526,16 +526,6 @@ def test_a_recorded_phase_branch_gone_from_origin_is_refused_never_cut_again(ext
     assert on_origin(origin, f"{BRANCH}--{b}") == ""
 
 
-def test_a_copilot_cloud_claim_cuts_the_phase_branch_only(extended: Callable[..., Path]) -> None:
-    repo = extended()
-    origin = origin_of(repo)
-    (a, _) = writers_of_phase4(repo)
-    take(repo, a, run_id="run-a", executor="copilot-cloud")
-    assert on_origin(origin, f"{BRANCH}--p4-tests") != ""
-    assert on_origin(origin, f"{BRANCH}--{a}") == ""
-    assert "branch" not in node(repo, a)
-
-
 def test_a_node_waits_when_a_human_gate_parents_writer_parents_phase_has_not_merged(
     extended: Callable[..., Path],
 ) -> None:
@@ -596,8 +586,8 @@ def requirements_claimed(three: Callable[..., Path], where: Path) -> tuple[Path,
 
 
 def reviewed(repo: Path, commit_: str) -> None:
-    """The critic's passing review of the node branch's head, recorded on the change branch (gate record on node PRs
-    is PR 7c's; its file as gate record writes it)."""
+    """The critic's passing review of the node branch's head, recorded on the change branch (its file as gate record
+    writes it; gate record on node PRs is test_gate_levels.py's)."""
     put_verdict(
         repo,
         "N02-requirements",

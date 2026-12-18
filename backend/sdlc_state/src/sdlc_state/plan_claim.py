@@ -190,7 +190,7 @@ def claim(
         # carried D-48: a writer node's branches are cut and pushed before its claim is written; a claim that loses its
         # plan write reuses them on its retry
         if branched_node(a.plan, node):
-            told[:] = cut_for_claim(a.root, a.plan, node, runs_on)
+            told[:] = cut_for_claim(a.root, a.plan, node)
         old = node.get("claim") or {}
         ended = []
         # a stale lease, taken over (refused if live); a running node can hold no claim after a failed review
