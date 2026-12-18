@@ -592,3 +592,131 @@ def test_the_state_library_refuses_to_commit_a_path_it_never_wrote(
     with pytest.raises(RefusedError, match=rf"{CHG}/nowhere.json is not in .*: nothing of it to commit"):
         commit_state(repo, None, [f"{CHG}/nowhere.json"], "nothing")
     assert head(repo) == before
+
+
+# --- review round 1 (critic F-1, F-3; SH-02 §6 "The base moves") ---------------------------------------------------
+
+
+def base_moved(repo: Path, path: str = "docs/notes.md") -> str:
+    """A commit on the base, on origin; returns it. The change branch is left checked out."""
+    git(repo, "switch", "-q", "develop")
+    put(repo, path, "the base moved\n")
+    commit(repo, "docs: the base moves (fixture)")
+    git(repo, "push", "-q", "origin", "develop")
+    moved = head(repo)
+    git(repo, "switch", "-q", BRANCH)
+    return moved
+
+
+def forged_merge(repo: Path, second: str, path: str) -> str:
+    """A merge of HEAD and `second` whose tree also holds `path`, made with commit-tree (an "evil merge")."""
+    merging = not git_ok(repo, ["merge-base", "--is-ancestor", second, "HEAD"])
+    if merging:
+        git(repo, *IDENTITY, "merge", "-q", "--no-ff", "--no-commit", second)
+    put(repo, path, "not what either parent brought\n")
+    git(repo, "add", "-A")
+    tree = git(repo, "write-tree")
+    c = git(repo, *IDENTITY, "commit-tree", tree, "-p", "HEAD", "-p", second, "-m", "Merge the base")
+    if merging:
+        git(repo, "merge", "--abort")
+    git(repo, "reset", "-q", "--hard", c)
+    return c
+
+
+# New (critic F-3): merge_request --base's clean merge of the base passes
+def test_a_clean_merge_of_the_base_passes_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    moved = base_moved(repo)
+    git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", "Merge the base", moved)
+    assert branching(repo, gh) == []
+
+
+# New (critic F-1, security review): a merge of the base that adds content of its own fails (SH-02 §6: the base
+# reaches the change branch only through the CLI's clean merge; a conflict is resolved on a node branch)
+def test_a_merge_of_the_base_with_content_of_its_own_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    moved = base_moved(repo)
+    forged_merge(repo, moved, "src/Backdoor.java")
+    found = branching(repo, gh)
+    assert any(re.search(r"merges the base with changes of its own \(src/Backdoor\.java\)", f) for f in found), found
+
+
+# New (critic F-3): an octopus merge on the change branch fails
+def test_an_octopus_merge_on_the_change_branch_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    one = base_moved(repo, "docs/one.md")
+    git(repo, "switch", "-q", "-c", "side", f"{one}~1")  # beside the base's new commit, so neither head is the other's
+    put(repo, "docs/two.md", "two\n")
+    commit(repo, "docs: two (fixture)")
+    two = head(repo)
+    git(repo, "switch", "-q", BRANCH)
+    git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", "Octopus", one, two)
+    assert any("is an octopus merge: merge_request makes none" in f for f in branching(repo, gh))
+
+
+# New (critic F-1, its node-branch half): a merge on a node branch may resolve what it merges, but the paths it changes
+# beyond the automatic merge are the node's own, held to its outputs
+def test_a_merge_on_a_node_branch_with_content_outside_its_outputs_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = phase0_done(three)
+    run = tmp_path / "n02"
+    node_pushed(repo, "N02-requirements", run, [(f"{SPEC}/requirements.md", TAGGED)])
+    fork = git(run, "merge-base", "HEAD", "origin/develop")
+    forged_merge(run, fork, "src/Backdoor.java")
+    git(run, "push", "-q", "origin", f"{BRANCH}--N02-requirements")
+    node_merged(repo, gh, "N02-requirements", 1, run, head(run))
+    merged_phase(repo, gh, "1", 2)
+    found = "\n".join(branching(repo, gh))
+    assert re.search(
+        r"N02-requirements: merge \w+ changes paths of its own outside its outputs .*src/Backdoor\.java", found
+    )
+
+
+# New (critic F-3): a re-freeze copy whose spec file is the draft's but not the hash its freeze record names fails
+def test_a_refreeze_commit_whose_record_names_another_hash_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    text = REQS + "## REQ-X-004 W\n"
+    subject = refrozen(repo, text, text)
+    record = json.loads(read(repo, f"{CHG}/spec-freeze.json"))
+    record["files"][f"{SPEC}/requirements.md"] = "0" * 64
+    put(repo, f"{CHG}/spec-freeze.json", json.dumps(record))
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "--amend", "--no-edit")
+    assert any(subject in f for f in branching(repo, gh))
+    record["files"] = ["not", "a", "mapping"]
+    put(repo, f"{CHG}/spec-freeze.json", json.dumps(record))
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "--amend", "--no-edit")
+    assert any(subject in f for f in branching(repo, gh))  # a malformed record fails the check, never raises
+
+
+# New (critic F-2; upstream's mainCheckoutOnly): off the change branch, a three-level state write refuses before it
+# writes anything
+def test_a_three_level_state_write_off_the_change_branch_writes_nothing(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    clarifications_committed(repo)
+    git(repo, "switch", "-q", "--detach")
+    verdict = f"{CHG}/verdicts/N01-clarify.clarified.json"
+    o = RecordOptions("N01-clarify", "clarified", tool("orchestrator"))
+    with pytest.raises(RefusedError, match=r"plan writes for CHG-0001 happen only on .*a detached HEAD"):
+        gate_record(repo, "CHG-0001", o, catalogue=CATALOGUE, github=FakeGitHub())
+    assert not (repo / verdict).exists()
+    with pytest.raises(RefusedError, match=r"happen only on"):
+        plan_md(repo, catalogue=CATALOGUE, change="CHG-0001", agent="orchestrator", run_id="o-1")
+    assert git(repo, "status", "--porcelain") == ""
