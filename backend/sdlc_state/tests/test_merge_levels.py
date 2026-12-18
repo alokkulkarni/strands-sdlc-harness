@@ -18,6 +18,7 @@ from github_fake import FakeGitHub
 from scratch import IDENTITY, git, put
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_verify import gate_verify
+from sdlc_state.plan_md import build_node_problems
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
     CATALOGUE,
@@ -232,3 +233,39 @@ def test_a_level_verify_names_one_level_of_a_three_level_change(
     earlier = extended(earlier=True)
     with pytest.raises(RefusedError, match="gate verify --node is for a three-level change"):
         verify(earlier, node="N02-requirements")
+
+
+# pr-levels-edges.test.ts:536's verify --node half: a build node's plan file and window read at the node branch's head,
+# whatever is checked out (node checkouts are the worker's, M07)
+def test_a_build_nodes_plan_file_and_window_are_read_at_the_head_given_not_the_checkout(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three(remote=False)
+    file = f"{SPEC}/plan/N09-build.md"
+    filled = (
+        "# N09-build\n\n## Files\n- `src/a.ts`\n\n## Order\nx\n\n## Risks\nx\n\n## Proof\nx\n\n## Departures\nnone\n"
+    )
+    git(repo, "switch", "-q", "-c", "phase")
+    fork = head(repo)
+    tips = {}
+    for name, first, second in (
+        ("a", ("src/a.ts", "export {};\n", "feat: code first"), (file, filled, "docs: the plan")),
+        ("b", (file, filled, "docs: the plan"), ("src/a.ts", "export {};\n", "feat: code first")),
+    ):
+        git(repo, "switch", "-q", "-c", name, fork)
+        for path, text, subject in (first, second):
+            put(repo, path, text)
+            git(repo, "add", "-A")
+            git(repo, *IDENTITY, "commit", "-q", "-m", f"{subject}\n\nHarness-Node: N09-build")
+        tips[name] = head(repo)
+    git(repo, "switch", "-q", "phase")  # neither node branch checked out: no plan file on disk
+
+    def problems(name: str) -> list[str]:
+        return build_node_problems(
+            repo, "CHG-0001", "N09-build", "develop", ["N09-build"], not_=[fork], head=tips[name]
+        )
+
+    assert re.search(
+        r"first code commit [0-9a-f]{7} precedes the commit that filled its plan file", "; ".join(problems("a"))
+    )
+    assert problems("b") == []
