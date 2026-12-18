@@ -73,7 +73,7 @@ checks the feature record against `sdlc_core`'s feature model before it allocate
 
 | Line | Case | Status |
 |------|------|--------|
-| 32 | allocates CHG-0001, cuts the feature branch from develop, writes a valid greenfield plan | ported: `sdlc_state/tests/test_plan_create.py` (two-level until PR 7) |
+| 32 | allocates CHG-0001, cuts the feature branch from develop, writes a valid greenfield plan | ported: `sdlc_state/tests/test_plan_create.py` (two-level unless asked, PR 7a; the greenfield default PR 8) |
 | 98 | feature start --title is the same as plan create --title | later milestone: M06, the `feature_start` typed tool (D-51, command map) |
 | 108 | two clones allocating at the same time get different IDs | ported: `test_state_branch.py` (threads in place of `Promise.all`) |
 | 123 | refuses to start from main, by --base or by an integration branch set to main | ported: `sdlc_state/tests/test_plan_create.py` |
@@ -88,9 +88,9 @@ checks the feature record against `sdlc_core`'s feature model before it allocate
 | 371 | stores the request's path as the clarify node's input | ported: `sdlc_state/tests/test_plan_create.py`; the `feature start` half in M06 |
 | 383 | refuses a request path that leaves the repository through a linked parent | ported: `sdlc_state/tests/test_plan_create.py` |
 | 397 | refuses a request that is not a committed file on the base | ported: `sdlc_state/tests/test_plan_create.py` |
-| 463 | brownfield plans: no branching by default (`it.each`) | later in M04 (PR 7) |
-| 481 | brownfield plans with branching (`it.each`) | later in M04 (PR 7) |
-| 506 | a greenfield plan is three-level | later in M04 (PR 7) |
+| 463 | brownfield plans: no branching by default (`it.each`) | ported (`test_plan_create.py`, PR 7a) |
+| 481 | brownfield plans with branching (`it.each`) | ported as a refusal (`test_plan_create.py`, PR 7a) |
+| 506 | a greenfield plan is three-level | ported with `branching` (`test_plan_create.py`, PR 7a); the default PR 8 |
 
 ## platform.test.ts
 
@@ -258,7 +258,7 @@ PR 2c's cases are in `test_plan_dag.py`. Node states upstream sets with `plan cl
 | 311 | a verdict for another change, node or gate does not count | ported (`test_plan_complete.py`) |
 | 335 | in a worktree-agent-* branch, HARNESS_CHANGE_ID names the change | later milestone: runs (M06) (owner, 2026-12-15) |
 | 360 | plan extend refuses before the freeze | ported (`test_plan_extend.py`) |
-| 367 | extend adds design, test-first, build, verify, release and docs nodes behind the freeze | ported (`test_plan_extend.py`); its `afterMerge` assertions with three-level branching (PR 7) |
+| 367 | extend adds design, test-first, build, verify, release and docs nodes behind the freeze | ported (`test_plan_extend.py`); its `afterMerge` assertions with the post-merge rules (PR 8) |
 | 434 | extend puts each stack's test and build outputs under the root harness detect finds | ported (`test_plan_extend.py`) |
 | 453 | extend ends a change's plan at merge, non-prod deploy and docs: no production node | ported (`test_plan_extend.py`) |
 | 471 | regulated extend adds the pr-approval human gate before release | ported (`test_plan_extend.py`) |
@@ -315,7 +315,7 @@ skipped; outside a repository there is no active change.
 | feature-jira 799 | plan validate fails a regulated plan whose requester is a Jira account while its approvers are GitHub logins | ported at the library level (`test_governance_anchors.py`: the requester edited on the state branch; `feature start` is M13's) |
 | lease-expired 40 | plan next names it with the run whose lease expired; claim takes it over | ported (`test_plan_claim.py`) |
 | lease-expired 130 | nextNodes takes the clock: ready from the moment the lease ends, not before | ported (`test_plan_claim.py`) |
-| branches 205 | plan validate rejects a three-level writer node without isolation worktree | later in M04 (PR 7) |
+| branches 205 | plan validate rejects a three-level writer node without isolation worktree | ported (`test_branches.py`, PR 7a) |
 
 ## core plan.test.ts (`packages/core/test/`)
 
@@ -372,7 +372,7 @@ Departures in PR 2b, for the owner to accept (renamed, stricter or deferred):
   schema, and each squad file's own checks. Platform mode and the checks across squads (path ownership, repositories,
   Jira projects) are M13's (owner, 2026-12-15).
 - Not carried here: `--from-intent`, `consume` and `--squad` (intents and squads, M13); `feature start` (M06);
-  `--branching` and the three-level greenfield plan (PR 7), so a greenfield plan is two-level until then.
+  the three-level greenfield plan by default (PR 8); `branching` takes it from PR 7a.
 - The gateway-bypass refusal of the regulated profile is the harness-config schema's (it already refuses BYPASS
   access there), not a separate check in `plan create`.
 - The cases onboard by writing the files sdlc-harness's `harness init` wrote at `21adf8c` (a probe of its built CLI),
@@ -392,10 +392,10 @@ Departures in PR 2c, for the owner to accept (renamed, stricter or deferred):
   and `sdlc plan status` print them in PR 8 (D-51). `plan next` is a library function only, as D-51 lists no
   `sdlc plan next`.
 - The active change is the plan whose branch is the current branch, or `--change`. Not carried yet: a node worktree's
-  `<branch>--<suffix>`, a linked worktree's main checkout and the views of a merged change on its base (carried D-56), all
-  PR 7; a run's HARNESS_CHANGE_ID (M06) (owner, 2026-12-15).
+  `<branch>--<suffix>` and a linked worktree's main checkout (the worker's worktrees, M07), and the views of a merged
+  change on its base (carried D-56, PR 8 with merge_request); a run's HARNESS_CHANGE_ID (M06) (owner, 2026-12-15).
 - `next` and `status` read plan.json as it is. A lease that expired makes a node ready in PR 3; a node a verdict or a
-  re-freeze reopened reads as pending in PR 4; phase waits are PR 7's (owner, 2026-12-15).
+  re-freeze reopened reads as pending in PR 4; phase waits came in PR 7a (owner, 2026-12-15).
 - `governance()` carries what plan validate reads. Not carried yet: the PR base `merge --pr` passes (PR 8), release
   verify's exception for GITHUB_BASE_REF (with release verify), cross-squad approvers (M13), `reverseEngineering`
   (M11) and the squad's monthly budget (M13).
@@ -557,7 +557,7 @@ Departures in PR 3, for the owner to accept (renamed, stricter or deferred):
 - Complete carries the verdict rules, coverage, the conformance register (REQ-GOV-009), the drawio lint and the
   outputs check (D-44). Not carried yet: Jira approval references (M13; `approval_ref` takes GitHub's only, and its
   how-to drops the Jira clause), the brownfield and migration locks (M11), the attestation binding (PR 4),
-  tests-red-first's red commit (PR 5b, with its attached report: `plan_complete.attestation_holds`), awaiting-merge (PR 7), recipe nodes (M11).
+  tests-red-first's red commit (PR 5b, with its attached report: `plan_complete.attestation_holds`), awaiting-merge (PR 7a), recipe nodes (M11).
 - Stricter (fails closed): an unreadable freeze record makes a phase 3+ verdict stale; a review whose commit is not in
   the branch fails; an agent's passing review with no `reviewedCommit` refuses (upstream skipped the check); a plan that
   is invalid after a write's change is restored and the write refused.
@@ -568,8 +568,8 @@ Departures in PR 3, for the owner to accept (renamed, stricter or deferred):
   that cannot be read refuses it.
 - plan md writes its YAML frontmatter with ruamel-yaml, sdlc-core's pin, now a dependency of sdlc-state.
 - plan abandon without an origin remote checks this checkout only. Not carried yet: the person-only check (the command,
-  PR 8), intents and overlap holds (M13), a multi-repository change's other repositories (M16), phase and node
-  branches (PR 7). gate verify fails an abandoned change (PR 5a, `test_plan_abandon.py`).
+  PR 8), intents and overlap holds (M13), a multi-repository change's other repositories (M16); a three-level change's
+  phase and node branches are listed with the rest (PR 7a). gate verify fails an abandoned change (PR 5a, `test_plan_abandon.py`).
 - Messages: `harness X` reads `sdlc X` for D-51's commands; other commands' hints are dropped and the text kept;
   upstream decisions read "carried DEV-nnn".
 - The conformance register: `calling_run` reads the hooks' record of the validator's run as upstream does; nothing
@@ -599,12 +599,12 @@ every case left out and why).
 
 | File | Ported | Not here |
 | --- | --- | --- |
-| greenfield-roots, greenfield-stacks, root-files, root-files-defs, delivery-extend, delivery-line, delivery-node | every extend case (`test_plan_extend.py`), `--replan` and carried DEV-155 included; root-files 668 `outputPathspecs` (`test_plan_extend.py`) | `harness init --stacks` (PR 8); the build-stamp doctor cases (no built CLI); the gitignore cases (PR 8); delivery-extend 363, delivery-node 173's `isBuild` half and 594 (delivery verify, M10); delivery-node 361, 368 (PR 7) |
+| greenfield-roots, greenfield-stacks, root-files, root-files-defs, delivery-extend, delivery-line, delivery-node | every extend case (`test_plan_extend.py`), `--replan` and carried DEV-155 included; root-files 668 `outputPathspecs` (`test_plan_extend.py`) | `harness init --stacks` (PR 8); the build-stamp doctor cases (no built CLI); the gitignore cases (PR 8); delivery-extend 363, delivery-node 173's `isBuild` half and 594 (delivery verify, M10); delivery-node 361, 368 (ported, PR 7a) |
 | delivery-defs | 173, 194, 211 (`test_plan_extend.py`) | the definitions content delivery verify checks |
 | plan-extend-repos | 238 `covers` (`test_plan_extend.py`); 451 `literalDir`, 464 `outputPathspecs` (`test_plan_claim.py`) | the rest: platform mode, M13 (owner, 2026-12-16) |
 | equivalence, upgrade, init-plugins | equivalence 217, 244, upgrade 189, 200, init-plugins 469 as `later_nodes` cases (`test_plan_extend.py`) | equivalence 256 on, upgrade 235 on: plan next's lock, characterise and the recipe (M11) |
 | detect | 44, 91, 104, 126, and 32's and 85's module halves (`test_detect.py`) | the printed tables (no `sdlc detect` command) |
-| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (ported, PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 ported through trace build (PR 5c, `test_conformance.py`; their `outcomeAcross` halves in `test_trace.py`); 1619 (PR 7); 1672's `--help` |
+| conformance | 260, 284, 323 (build), 334 (verify), 569 (rows, freeze), 691, 708, 731, 980, 1019, 1064, 1098 (build, verify), 1170, 1250, 1268, 1291, 1327, 1429, 1485, 1530, 1590, 1602, 1672, 1696, 1714, 1804, 1835, 1869 (`test_conformance.py`) | acceptance: 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the conformance-accepted halves of 323, 569, 1098, 1804 ported (PR 5a, `test_conformance_accepted.py`; 464 not carried, ADR-0004; 569's merge half PR 8); the evidence pack, 809–949 (ported, PR 5b); 334's chain check ported (`test_conformance.py`, PR 5a); 1410, 1421 ported through trace build (PR 5c, `test_conformance.py`; their `outcomeAcross` halves in `test_trace.py`); 1619 (ported, PR 7a: `test_branches.py`); 1672's `--help` |
 | conformance-cases | 17, 28 (`test_conformance.py`) | — |
 | trace, trace-rereview, evidence-review, evidence, evidence-replaces | the read halves: trace 87, trace-rereview 66, 75, 232, 244, 331, evidence-review 250, evidence 265, evidence-replaces 247, 350 (`test_trace.py`, `test_evidence.py`) | evidence build and evidence attach: PR 5b (below); trace build: PR 5c (below) |
 | solution-arch | 490, 513's plan complete and gate verify halves (`test_solution_arch.py`); 313, 323, 346's freeze halves (`test_freeze.py`, PR 4); 192, 346's gate verify half, 377, 395, 820 (`test_gate_verify_solution_arch.py`, PR 5a) | the render's record and check, 609, 639, 730, 793, 832: PR 5b (below); the render's run waits with the draw.io export; 233 (the footprint, M13) |
@@ -657,7 +657,7 @@ repository writes them until the runtime's hooks (M06).
 |------|------|--------|
 | 85, 93, 101, 168, 191, 199, 208, 248, 259, 268, 277, 336, 349, 358 | the calling run: fresh, bound to its agent, used once; the owner rule for attestations; hostile ids quoted | ported: `test_gate_sessions.py` |
 | 116, 135 | a `worktree-agent-*` branch's change from HARNESS_CHANGE_ID; the shipped hook's own record | M06 (the runtime's hooks) |
-| 216 | finds the change and the record from a node worktree | the record read from the main checkout ported (`test_gate_sessions.py`); the change from a node branch with three-level branching (PR 7) |
+| 216 | finds the change and the record from a node worktree | the record read from the main checkout ported (`test_gate_sessions.py`); the change from a node worktree (M07, the worker's worktrees) |
 
 ## run-integrity.test.ts
 
@@ -738,7 +738,7 @@ The gate record halves of 161, 179, 190, 204, 217, 233, 273, 281, 325, 378, 388 
 
 - A Jira approval (`jiraApproval`, gate-jira.test.ts): refused with a message naming M13.
 - Gates given on phase PRs and writer heads (`gateCuts`, `gatePr`, `writerHead`, `approvalChange`, `waitingOnPhase`):
-  a three-level plan's gate record is refused naming PR 7.
+  a three-level plan's gate record is refused naming PR 7c.
 - A passing attestation's re-check: tests-red-first (ported in PR 5b, with its attached report); characterisation-green and equivalence (M11);
   delivery-valid (M10, any pass). Each refused naming where it comes.
 - The clarified re-check at record time is `clarifications.clarified_problems`.
@@ -882,7 +882,7 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 - The binding rule (carried DEV-099) is `gate_binding.binding_problems`, shared by gate record, freeze and plan
   complete. Jira transitions as approvals are M13's.
 - Not carried yet: a `dependsOn` on another repository's file (M16) is refused; the views of a merged change (carried D-56)
-  with PR 7 and 8. DEV-208 (a node whose outputs changed after its review reads as open again) and `chain_stamp` (a
+  with PR 8 (merge_request). DEV-208 (a node whose outputs changed after its review reads as open again) and `chain_stamp` (a
   library function; the orchestrator's typed tool in M06) came with gate verify in PR 5a.
 - A failing pre-commit hook stands in upstream's tests for a failed commit; the plan write runs no hooks, so a held
   index lock fails it here (as in PR 3).
@@ -892,7 +892,7 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 | Case | What | Here |
 | --- | --- | --- |
 | gate-verify-pending 69, 87, 107, 119, 141 | the note on a gate that a node still needs a verdict for: who records it, five named, awaiting-merge not named, none once recorded | ported (`test_gate_verify_pending.py`); the `gate verify: ok (…)` line and `--json` `notes` are the command's (PR 8) |
-| gate-verify-pending 126 | a two-level node worktree reads its own checkout's verdicts | PR 7 (node worktrees) |
+| gate-verify-pending 126 | a two-level node worktree reads its own checkout's verdicts | M07 (node worktrees, the worker's) |
 | gate-verify-pending 158, 219 | clarified's note counts and names the open questions | ported (`test_gate_verify_pending.py`) |
 
 ## PR 5a: gate verify's other cases
@@ -978,7 +978,7 @@ Departures in PR 5a, for the owner to accept (renamed, stricter or deferred):
 | regulated 581, 1104 | security at the regulated floor; broken scan reports | ported (`test_gate_verify_evidence.py`) |
 | gates 835, 899; gates-edges 171; gate-integrity 211 | tests-red-first and security read their attached evidence | ported (`test_gate_record.py`, `test_gate_verify.py`) |
 | conformance 809, 843, 869, 888, 901, 918, 949 | the pack's conformance section and who accepted it | ported (`test_evidence_build.py`) |
-| post-merge 437 | evidence build on a post-merge branch | its refusal ported (`test_evidence_build.py`); the post-merge plan is PR 7's |
+| post-merge 437 | evidence build on a post-merge branch | its refusal ported (`test_evidence_build.py`); the post-merge plan is PR 8's (merge_request) |
 | solution-arch 609, 639 (record and check), 730 (embeds), 793 (record), 832 | the render hash, the recorded pair, gate verify's render check, attach refusing the render's kind | ported (`test_solution_render.py`, `test_gate_verify_solution_arch.py`, `test_evidence_attach.py`) |
 | solution-arch 639 (run), 698, 730 (pandoc's arguments), 793 (temporary files) | the render's run: pandoc, the Playwright CLI, tool lookup | waits with the draw.io export (owner, 2026-12-17; the milestone is an owner question) |
 
@@ -1142,3 +1142,69 @@ Departures in PR 6b, for the owner to accept (stricter, or new):
 - `complete` and `release` take `now`, as `claim` and `heartbeat` do.
 - `test_plan_claim.py`'s and `test_plan_complete.py`'s path lists gain the run record their commits now carry; each
   still asserts that staged work and outputs outside the repository are never committed.
+
+## PR 7a: three-level branching, the plan model, claim and awaiting-merge (branches.test.ts)
+
+Owner, 2026-12-18: PR 7 is three PRs. 7a: the plan model, the claim's phase and node branches, phase waits,
+awaiting-merge, the per-checkout write lock, plan md and abandon. 7b: reopen's three-level forms. 7c: gate record on
+node and phase PRs and gate verify's `branching` check. Claim cuts, pushes and records branches only: a node's
+worktree is the worker's, in its run's own git directory (M07, SDD §6.1 step 3; the command map withdraws `plan
+worktree` and `state commit`). Three-level is opt in through plan create's `branching` until PR 8 makes it a greenfield
+plan's default. Merging node and phase PRs is merge_request's (PR 8): the tests write a merged phase by hand.
+`sdlc_state.branching` ports `branching.ts` (names, `phaseWaits`, `tipOf`, `cutOnce`, `ensureBranch`, `cutForClaim`,
+`forkNotes`, `withWriteLock`) and `plan-dag.ts`'s `nodeCheckout` and `notRefs`.
+
+| Line | Case | Status |
+|------|------|--------|
+| 140 | plan create writes branching three-level, every writer node on isolation worktree | ported (`test_branches.py`) |
+| 156 | three-level by default; `--branching three-level` accepted; another model refused | the option and the refusal ported (`test_branches.py`, `test_plan_create.py`); the default is PR 8's; `feature start` M06 |
+| 205 | plan validate rejects a three-level writer node without isolation worktree | ported (`test_branches.py`) |
+| 225 | the schema takes phases, pr, a node's branch and pr, and awaiting-merge | ported (`sdlc_core/tests/test_plan.py`) |
+| 251 | plan extend: writer nodes get worktree; phase 8 between build and verify | ported (`test_branches.py`) |
+| 282 | a plan without branching is extended with phase 8 before verify too | ported (`test_plan_extend.py`) |
+| 295 | done-when: a two-node change's phase and node branches pushed by claims alone | ported, branches only (`test_branches.py`: no `.harness/worktrees/`, M07) |
+| 338 | claims racing from two clones cut the phase once and record both nodes | ported (threads) |
+| 359 | a claim whose plan write lost a race reuses the branches it pushed | ported |
+| 382 | a node waits for a cross-phase writer parent's phase PR, then its phase is cut after the merge | ported |
+| 440 | a phase cut before a cross-phase parent merged: claimed from the phase tip, told to merge | ported (`claim(notes=...)`) |
+| 490 | reads only the exact branch on origin | ported |
+| 502 | a plan without branching keeps the earlier model | ported |
+| 512 | without a remote the branches are cut locally | ported |
+| 525–563 | `harness plan worktree` | not carried: withdrawn (command map); the worker prepares worktrees (M07) |
+| 584–626 | `harness state commit`, a state write in a node worktree | not carried: withdrawn (command map); worktrees M07 |
+| 638 | a gate verdict a three-level change records is committed by the CLI | PR 7c (gate record on three-level changes) |
+| 669 | one writer at a time per checkout | ported |
+| 681 | plan md never rewrites a claimed node's plan file | ported |
+| 781 | awaiting-merge: gates pass, no lease, dependants wait | ported, with the run record ended as succeeded |
+| 801–1059 | three-level reopen (`-r<k>`, `--conflict`, `--refreeze`, the draft run's turns) | PR 7b; the draft run's worktree turns M07 |
+| 1073 | a node waits when a human-gate parent's writer parent's phase has not merged (Q5) | ported |
+| 1135–1208 | state commands in a node worktree; state commit | not carried here: node worktrees are the worker's (M07) |
+| 1225 | a recorded phase branch gone from origin is refused, never cut again | ported |
+| 1238 | a copilot-cloud claim cuts the phase branch only | ported |
+| 1248 | plan worktree refuses a lapsed claim | not carried (`plan worktree` withdrawn) |
+| 1266 | the change PR waits for the docs nodes | PR 8 (the post-merge rules, with merge_request) |
+| 1279 | a stale write lock is taken over by one writer | ported, with a live lock refused after the wait (new) |
+| 1292 | branch and state git calls under a hostile config | claim's git calls go through the hardened `git()` (`test_git.py`); the case's reopen half PR 7b; plan worktree and state commit not carried |
+| 1336, 1384 | the orchestrator's bashAllow | not carried: the commands are typed tools (D-51), M06 |
+| 1352–1362 | the node-worktree hook's lock | M07 (the worker) |
+| 1398 | plan complete refuses a node branch's commit with no Harness-Node line | ported |
+
+New tests (`test_branches.py`, `test_plan_create.py`, `test_plan_extend.py`): a brownfield plan has no branching by
+default and refuses three-level, writing nothing (plan-create.test.ts 463, 481: upstream's refusal; three-level
+brownfield came later upstream); a phase without a phase branch is refused, naming the fix; complete reads the node
+branch, so a review of an earlier head does not cover later outputs; a node branch missing on origin refuses complete;
+an own-phase parent not merged, or with no merged head recorded, refuses the claim; a cross-phase head recorded but not
+on the change branch refuses it; abandon lists the phase and node branches; delivery-node.test.ts 361 and 368 and
+conformance.test.ts 1619's three-level half.
+
+Departures in PR 7a, for the owner to accept:
+
+- Complete reads a three-level writer node in a detached checkout of its pushed node branch, made in a temporary
+  folder and removed afterwards, as upstream reads a cloud agent's node; its coverage, attestation, plan file, layout
+  lint and untagged-commit checks read that head. The verdicts and the change's state stay in the main checkout.
+- The plan write's lock is a folder in the git common directory holding the writer's pid, taken over when the pid is
+  gone (or after 5 s with none), re-entrant within one writer; waiting past 120 s refuses, naming the lock and its pid.
+- Git keeps the person's own config for the branch pushes (D-50), so commits are signed when theirs are; upstream's
+  three-level writes turned signing off.
+- A claim's fork notes go to a `notes` list the caller passes (the worker in M07 hands them to the node's agent).
+- plan-create.test.ts 463, 481, 506 are ported here: the brownfield refusal and its default, the greenfield option.

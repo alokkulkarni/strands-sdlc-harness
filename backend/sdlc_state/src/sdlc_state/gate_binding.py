@@ -4,7 +4,7 @@ REQ-GOV-006).
 Ported from sdlc-harness `21adf8c` `packages/cli/src/gate-binding.ts` (`bindingProblems`, `waitingAt`, `approvalKey`,
 `referenceIndex`). `gate record` applies it before writing a person's approval; `gate verify` and `plan complete`
 apply it to committed ones. Not ported: rule A for a gate given on a phase PR (`waitingOnPhase`, three-level
-branching, PR 7) and `checkCommit: false` (`gate verify --release` and `smeReview`, which come with them).
+branching, PR 7c) and `checkCommit: false` (`gate verify --release` and `smeReview`, which come with them).
 """
 
 from __future__ import annotations

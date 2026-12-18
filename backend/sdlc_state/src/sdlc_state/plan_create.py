@@ -3,8 +3,8 @@
 Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-create.ts`: allocate the change ID on the state branch, cut
 the feature branch from the up-to-date base branch, write and commit the plan. Refuses to start from main. Everything
 that can be checked is checked before the ID is allocated; a failure after it rolls back (record abandoned, branch
-and files removed). Not carried yet: `--from-intent` (intents, M13), `--squad` (squads, M13), `--branching` (three-level
-plans, PR 7 of M04; until then every plan has one change branch), and `feature start` (M06).
+and files removed). Not carried yet: `--from-intent` (intents, M13), `--squad` (squads, M13), and `feature start` (M06).
+`branching` (three-level, carried D-48) is an option until PR 8 makes it a greenfield plan's default.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from sdlc_core.load import DataError, parse_yaml, read_data
 from sdlc_core.plan import validate_plan
 from sdlc_core.schemas import validate_schema
 
+from sdlc_state.branching import THREE_LEVEL, as_three_level
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git, has_remote, ref_exists
@@ -54,6 +55,9 @@ class PlanCreateOptions:
     requested_by: str | None = None
     # a committed feature-request file the run reads as data: stored as the clarify node's input
     request: str | None = None
+    # `three-level` (carried D-48): node, phase and change branches; until PR 8 makes it a greenfield plan's default,
+    # a plan without it keeps one change branch and PR. Refused for a brownfield change.
+    branching: str | None = None
 
 
 @dataclass(frozen=True)
@@ -211,6 +215,18 @@ def plan_create(root: Path | str, o: PlanCreateOptions, *, catalogue: Catalogue)
             f"for {integration}"
         )
     recorded_mode = plan_mode(o.mode, o.template)
+    if o.branching is not None and o.branching != THREE_LEVEL:
+        raise UsageError(
+            f"branching takes three-level only, not {o.branching!r}: leave it out for one change branch and PR"
+        )
+    # a brownfield change has no three-level path yet: refused before anything is written (never a change that
+    # dead-ends)
+    if o.mode == "brownfield" and o.branching == THREE_LEVEL:
+        raise UsageError(
+            "branching three-level is not available for a brownfield change (mode brownfield, and the docs-only, "
+            "migration and upgrade templates) yet: its rule and migration-plan reviews and the upgrade recipe run "
+            "only with one change branch and PR; leave branching out and the change plans that way"
+        )
     squad = load_squad(root, catalogue)
     remote = has_remote(root)
     if remote and on_origin(root, base):
@@ -270,7 +286,7 @@ def plan_create(root: Path | str, o: PlanCreateOptions, *, catalogue: Catalogue)
     def plan_for(change_id: str, branch: str) -> dict[str, Any]:
         budget = (config.get("budgets") or {}).get("perPlanUsd")
         nodes = front_nodes(change_id, o.mode, o.template, owners, catalogue, solution_arch=arch_add)
-        return {
+        made = {
             "schemaVersion": 1,
             "changeId": change_id,
             "title": title,
@@ -286,6 +302,7 @@ def plan_create(root: Path | str, o: PlanCreateOptions, *, catalogue: Catalogue)
             **({"budgetUsd": budget} if budget is not None else {}),
             "nodes": _with_request(nodes, o.request),
         }
+        return as_three_level(made) if o.branching == THREE_LEVEL else made
 
     # Preflight with a placeholder ID: template, approvers, plan and record shape.
     draft = validate_plan(plan_for("CHG-0000", "feature/CHG-0000-draft"), agents=list(catalogue.agents))

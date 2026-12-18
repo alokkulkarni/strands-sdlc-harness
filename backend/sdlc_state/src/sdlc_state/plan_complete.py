@@ -5,8 +5,10 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`complete`, `
 `coverageProblems`). A missing or invalid verdict refuses without spending an attempt (no review happened). Each failing
 verdict counts one attempt and is archived to `verdicts/history/`, so the reviewer records a fresh one; after
 `maxAttempts` (default 3) the node is blocked. A complete node's verdicts and changed outputs are committed with the
-plan: the PR's checks re-read them. Completing ends the claim's run as succeeded, and blocking ends it as failed, in its
-run record (`run_records`, D-52). Checks that come with later work are listed in `plan/port-ledger-m04.md`.
+plan: the PR's checks re-read them. In a three-level plan (carried D-48) a writer node is read on its pushed node
+branch and, its gates passed, awaits its PR's merge (`awaiting-merge`) instead. Completing, or awaiting the merge, ends
+the claim's run as succeeded, and blocking ends it as failed, in its run record (`run_records`, D-52). Checks that come
+with later work are listed in `plan/port-ledger-m04.md`.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from typing import Any
 from sdlc_core.load import DataError, parse_json
 from sdlc_core.schemas import validate_schema
 
+from sdlc_state.branching import NodeCheckout, node_checkout
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.conformance import register_problems
 from sdlc_state.errors import RefusedError
@@ -122,10 +125,11 @@ def gate_problems(
     return problems
 
 
-def coverage_problems(a: ActivePlan, node: Mapping[str, Any]) -> list[GateProblem]:
+def coverage_problems(a: ActivePlan, node: Mapping[str, Any], head: str = "HEAD") -> list[GateProblem]:
     """A passing verdict's reviewed commit is in this branch, and a review covers the node's outputs as they are: none
     changed after it (attestations name their own commits; the plan's files, verdicts, evidence and the register are
-    not the node's reviewed content)."""
+    not the node's reviewed content). `head`: a three-level writer node's node branch head (carried D-48); the verdicts
+    are read from this checkout."""
     own = f"{CHANGES}/{a.change_id}/"
     register = register_paths(a.change_id)
     outputs = [
@@ -145,7 +149,7 @@ def coverage_problems(a: ActivePlan, node: Mapping[str, Any]) -> list[GateProble
             if v["reviewer"]["kind"] == "agent":
                 out.append(GateProblem(gate, "invalid", "a review names the commit it reviewed (reviewedCommit)", file))
             continue
-        if not git_ok(a.root, ["merge-base", "--is-ancestor", commit, "HEAD"]):
+        if not git_ok(a.root, ["merge-base", "--is-ancestor", commit, head]):
             detail = (
                 f"the verdict's commit {commit[:7]} is not in this branch: merge the node's branch with git merge "
                 "--no-ff (a cherry-pick copies the commits, so the verdict no longer names one of them)"
@@ -154,7 +158,7 @@ def coverage_problems(a: ActivePlan, node: Mapping[str, Any]) -> list[GateProble
             continue
         if v["reviewer"]["kind"] != "agent" or not outputs:
             continue
-        diff = ["diff", "--name-only", "--no-renames", f"{commit}..HEAD", "--", *output_pathspecs(outputs)]
+        diff = ["diff", "--name-only", "--no-renames", f"{commit}..{head}", "--", *output_pathspecs(outputs)]
         changed = [f for f in git(a.root, [*diff, MANIFEST_EXCLUDE], env=PATHSPEC_ENV).split("\n") if f]
         if changed:
             detail = f"the node's outputs changed after the review ({', '.join(changed)}): record a new review"
@@ -176,7 +180,9 @@ def binding_holds(a: ActivePlan, node: Mapping[str, Any]) -> list[GateProblem]:
     return out
 
 
-def attestation_holds(a: ActivePlan, node: Mapping[str, Any], catalogue: Catalogue) -> list[GateProblem]:
+def attestation_holds(
+    a: ActivePlan, node: Mapping[str, Any], catalogue: Catalogue, head: str = "HEAD"
+) -> list[GateProblem]:
     """The node's own tests-red-first still passes its re-check (gate verify's), so it never completes on one that does
     not hold (carried M09c run 5); clarified is re-checked at record, the rest (security's thresholds) by gate
     verify."""
@@ -192,7 +198,7 @@ def attestation_holds(a: ActivePlan, node: Mapping[str, Any], catalogue: Catalog
             label = f"{node['id']}.{gate}: "
             out += [
                 GateProblem(gate, "invalid", detail.removeprefix(label), file)
-                for detail in attestation_problems(a, v, catalogue=catalogue)
+                for detail in attestation_problems(a, v, catalogue=catalogue, head=head)
             ]
     return out
 
@@ -277,6 +283,80 @@ def _not_passed(
     )
 
 
+def _checked(
+    a: ActivePlan,
+    node: dict[str, Any],
+    held: dict[str, Any] | None,
+    human: bool,
+    on: NodeCheckout | None,
+    catalogue: Catalogue,
+    clock: Callable[[], datetime],
+) -> Change[dict[str, Any]]:
+    """`complete`'s checks and its record, once the node may complete: `on` is a three-level writer node's node
+    checkout, read in place of this one for its own work."""
+    node_id = node["id"]
+    at = on.path if on else a.root
+    head = on.head if on else "HEAD"
+    not_ = list(on.not_) if on else None
+    # a build node shows its plan first and records its departures (carried SDD 02 §13); a phase-5 human gate is
+    # no build node: it is never claimed and writes no plan file
+    if node["phase"] == "5" and not human:
+        build = [str(n["id"]) for n in a.plan["nodes"] if n["phase"] == "5"]
+        why = build_node_problems(at, a.change_id, node_id, a.plan["baseBranch"], build, not_)
+        if why:
+            raise RefusedError("; ".join(f"{node_id}: {p}" for p in why))
+    # D-44 (7), (12), carried SDD 07 §6: a drawio-architect node's changed .drawio files pass the layout lint. Read
+    # here, refused only after the gates (carried DEV-189): a failed review is counted and archived first; an error
+    # reading the diagrams is a lint problem too, so it never loses a failed review either
+    try:
+        drawio = drawio_node_problems(at, a, node)
+    except Exception as err:
+        drawio = [f"the diagrams could not be linted: {err}"]
+    gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue) if human else None
+    problems = (
+        gate_problems(a, gov, node, catalogue)
+        or coverage_problems(a, node, head)
+        or binding_holds(a, node)
+        or attestation_holds(a, node, catalogue, head)
+    )
+    if problems:
+        if not any(p.kind == "failed" for p in problems):
+            raise RefusedError(_summary(node_id, drawio, problems))
+        return _not_passed(a, node, problems, drawio, clock())
+    # the layout lint refuses a node whose gates pass, never spending an attempt (no review failed)
+    if drawio:
+        raise RefusedError(_summary(node_id, drawio, []))
+    # carried DEV-211: the phase 6 validator node completes only with a current conformance register, so the gate
+    # is caught at the node, not at merge; refused without spending an attempt (no review failed)
+    register = register_problems(a.root, a, node)
+    if register:
+        raise RefusedError(f"{node_id} cannot complete: {'; '.join(register)}")
+    # carried DEV-170, DEV-171: the node's Harness-Node commits stay in its outputs and its diagrams' exports are
+    # current; refused without spending an attempt
+    stray = output_problems(at, a, node, catalogue=catalogue, not_=not_)
+    if stray:
+        raise RefusedError("; ".join(f"{node_id}: {p}" for p in stray))
+    passing = [verdict_path(a.change_id, node_id, g) for g in node["gates"]]
+    # a three-level writer node's outputs are on its node branch, never committed here
+    outputs = [] if on else _changed_outputs(a, node)  # before the record: a failure here writes nothing
+    ended = end_run(a, node, held, "succeeded", at=clock(), who="plan complete") if held else None
+    # the claim lives only while running: the executor the node ran on stays for the evidence
+    if held:
+        node["executor"] = held["executor"]
+    node.pop("claim", None)
+    node.pop("blockedReason", None)
+    paths = [*passing, *outputs, *(ended.paths if ended else [])]
+    undo = ended.undo if ended else None
+    if on:
+        # carried D-48 (SDD 02 §3, §6): its gates passed; it is complete once merge_request merges its PR into its
+        # phase branch (PR 8), and its run ended here: no lease is held while the PR waits
+        node["status"] = "awaiting-merge"
+        return Change(f"chore(harness): {node_id} gates passed, awaiting its PR's merge", node, paths=paths, undo=undo)
+    # the outputs go with their verdicts: the PR's checks re-read them
+    node["status"] = "complete"
+    return Change(f"chore(harness): complete {node_id}", node, paths=paths, undo=undo)
+
+
 def complete(
     root: Path | str,
     node_id: str,
@@ -324,59 +404,9 @@ def complete(
             )
         if node["status"] not in ("running", "awaiting-gates") and not ready:
             raise RefusedError(f"{node_id} is {node['status']}; only a running node can complete")
-        # a build node shows its plan first and records its departures (carried SDD 02 §13); a phase-5 human gate is
-        # no build node: it is never claimed and writes no plan file
-        if node["phase"] == "5" and not human:
-            build = [str(n["id"]) for n in a.plan["nodes"] if n["phase"] == "5"]
-            why = build_node_problems(a.root, a.change_id, node_id, a.plan["baseBranch"], build)
-            if why:
-                raise RefusedError("; ".join(f"{node_id}: {p}" for p in why))
-        # D-44 (7), (12), carried SDD 07 §6: a drawio-architect node's changed .drawio files pass the layout lint. Read
-        # here, refused only after the gates (carried DEV-189): a failed review is counted and archived first; an error
-        # reading the diagrams is a lint problem too, so it never loses a failed review either
-        try:
-            drawio = drawio_node_problems(a.root, a, node)
-        except Exception as err:
-            drawio = [f"the diagrams could not be linted: {err}"]
-        gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue) if human else None
-        problems = (
-            gate_problems(a, gov, node, catalogue)
-            or coverage_problems(a, node)
-            or binding_holds(a, node)
-            or attestation_holds(a, node, catalogue)
-        )
-        if problems:
-            if not any(p.kind == "failed" for p in problems):
-                raise RefusedError(_summary(node_id, drawio, problems))
-            return _not_passed(a, node, problems, drawio, clock())
-        # the layout lint refuses a node whose gates pass, never spending an attempt (no review failed)
-        if drawio:
-            raise RefusedError(_summary(node_id, drawio, []))
-        # carried DEV-211: the phase 6 validator node completes only with a current conformance register, so the gate
-        # is caught at the node, not at merge; refused without spending an attempt (no review failed)
-        register = register_problems(a.root, a, node)
-        if register:
-            raise RefusedError(f"{node_id} cannot complete: {'; '.join(register)}")
-        # carried DEV-170, DEV-171: the node's Harness-Node commits stay in its outputs and its diagrams' exports are
-        # current; refused without spending an attempt
-        stray = output_problems(a.root, a, node, catalogue=catalogue)
-        if stray:
-            raise RefusedError("; ".join(f"{node_id}: {p}" for p in stray))
-        passing = [verdict_path(a.change_id, node_id, g) for g in node["gates"]]
-        outputs = _changed_outputs(a, node)  # before the record: a failure here writes nothing
-        ended = end_run(a, node, held, "succeeded", at=clock(), who="plan complete") if held else None
-        # the claim lives only while running: the executor the node ran on stays for the evidence
-        if held:
-            node["executor"] = held["executor"]
-        node.pop("claim", None)
-        node.pop("blockedReason", None)
-        # the outputs go with their verdicts: the PR's checks re-read them
-        node["status"] = "complete"
-        return Change(
-            f"chore(harness): complete {node_id}",
-            node,
-            paths=[*passing, *outputs, *(ended.paths if ended else [])],
-            undo=ended.undo if ended else None,
-        )
+        # carried D-48 (SDD 02 §6 step (4)): a three-level writer node is checked on its node branch's head, in a
+        # checkout of its own; its verdicts and the change's state stay in this checkout
+        with node_checkout(a.root, a.plan, node) as on:
+            return _checked(a, node, held, human, on, catalogue, clock)
 
     return write_plan(root, change, mutate, catalogue=catalogue)

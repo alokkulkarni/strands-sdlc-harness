@@ -6,7 +6,8 @@ index entry gets `status: abandoned` and `abandonment: {by, reason, at}`, then t
 `status: abandoned`; nothing is deleted. GitHub is reached only through `GitHub` (D-50): the person's own `gh` login in
 the CLI, a fake in the tests. Later milestones add the rest of §6: the person-only check is the `sdlc plan abandon`
 command's (PR 8); intents and overlap holds come with squads (M13); other repositories' pull requests and branches with
-multi-repo changes (M16); phase and node branches and worktrees with three-level branching (PR 7).
+multi-repo changes (M16). A three-level change's phase and node branches are listed with the others (all start with
+the change branch); a node's worktree is its run's, in its own git directory (M07).
 """
 
 from __future__ import annotations

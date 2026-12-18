@@ -9,12 +9,12 @@ Ported from sdlc-harness `21adf8c` as a library function (its command comes late
 they sit here together until a later PR needs them elsewhere.
 
 Not carried: platform mode (a platform's per-(repository, stack) nodes, `repos`, `ownedRepos`; M13): this package is
-single-team only, so that path is left out. Three-level plans (a writer node's `worktree` isolation, `isThreeLevel`;
-PR 7). `gitignoreProblems` and `INIT_GITIGNORE` are plan complete's. Departures: a hint that ran a command other than
-D-51's (`harness plan extend`, `harness plan release`, `harness detect`, `harness delivery verify`, `harness upgrade
-recipe`, `harness characterise diff`) keeps its text without the command: "extend with <options>" names the options a
-person passes; `harness init` is `sdlc init`. Compose files are read with ruamel's safe loader (merge keys, duplicate
-keys refused), not the yaml library.
+single-team only, so that path is left out. In a three-level plan the writer nodes made get `worktree` isolation
+(carried D-48). `gitignoreProblems` and `INIT_GITIGNORE` are plan complete's. Departures: a hint that ran a command
+other than D-51's (`harness plan extend`, `harness plan release`, `harness detect`, `harness delivery verify`,
+`harness upgrade recipe`, `harness characterise diff`) keeps its text without the command: "extend with <options>"
+names the options a person passes; `harness init` is `sdlc init`. Compose files are read with ruamel's safe loader
+(merge keys, duplicate keys refused), not the yaml library.
 """
 
 from __future__ import annotations
@@ -33,8 +33,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ruamel.yaml import YAML
-from sdlc_core.plan import AgentGates, node_required_gates
+from sdlc_core.plan import AgentGates, is_writer_node, node_required_gates
 
+from sdlc_state.branching import is_three_level
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.detect import CODERS, detect
 from sdlc_state.errors import RefusedError, UsageError
@@ -1412,6 +1413,11 @@ def later_nodes(
             raise RefusedError(f"{'; '.join(clash)}; {ROOT_FORM}")
     if rootless:
         raise RootsMissingError(change_id, list(rootless))
+    if is_three_level(plan):
+        # carried D-48: a writer node of a three-level plan works on its node branch (upstream plan-dag.ts:2280)
+        for x in out:
+            if is_writer_node(plan, x):
+                x["isolation"] = "worktree"
     return out
 
 

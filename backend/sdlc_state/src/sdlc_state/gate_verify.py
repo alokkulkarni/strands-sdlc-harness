@@ -66,7 +66,7 @@ def gate_verify(
         return (not gate or gate == g) and g not in skipped
 
     if plan.get("branching") != "three-level" and plan["branch"].startswith(POST_MERGE_PREFIX):
-        return ["post-merge: a merged change's post-merge plan is verified from M04 PR 7 (D-52)"]
+        return ["post-merge: a merged change's post-merge plan is verified from M04 PR 8, with merge_request (D-52)"]
     # carried SH-02 §6: an abandoned change fails, so its change PR's required check fails (a record it cannot read is
     # governance's failure below)
     entry = change_record(a.root, a.change_id)[1] or {}
@@ -119,7 +119,7 @@ def gate_verify(
     if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete"):
         failures += [f"evidence-complete: {p}" for p in evidence_complete(a.root, a, pr)]
     if plan.get("branching") == "three-level" and want("branching") and gov:
-        failures.append("branching: three-level changes come with three-level branching (M04 PR 7, D-52)")
+        failures.append("branching: three-level changes are verified from M04 PR 7c (D-52)")
     if gov:
         failures += _enforcement(a.root, catalogue)
     return failures

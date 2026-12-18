@@ -4,8 +4,10 @@ extend change plan.json.
 Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`writePlan`, `writeLocked`). A write happens only on
 the change's own branch, never a protected one: fetch and fast-forward to origin, reload the plan, change it, check it,
 commit only the plan and the paths the change names, push. A rejected push drops the local commit, restores the files
-and starts again from the fetch, so concurrent writers resolve through git. Git runs without the repository's hooks
-(the hardened `git()`), as plan create's does. Three-level writes (their lock and SAFE_GIT) come with branching (PR 7).
+and starts again from the fetch, so concurrent writers resolve through git; in one checkout, one writer at a time
+(`branching.with_write_lock`, carried SDD 02 §6). Git runs without the repository's hooks (the hardened `git()`), as
+plan create's does, in both branching models; the person's own config otherwise applies (D-50), so the CLI's commits
+are signed when theirs are (upstream's three-level writes turned signing off).
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sdlc_state.branching import with_write_lock
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import RECEIVE_PACK, GitError, git, git_ok, has_remote
@@ -80,8 +83,21 @@ def write_plan[T](
 ) -> T:
     """One plan write. `mutate` changes the plan it is given, or raises without writing anything. An abandoned change is
     refused (carried SH-02 §6) unless `abandoning`, plan abandon's own write; without `publish` the write is pushed
-    only to a branch origin already has."""
+    only to a branch origin already has. One writer at a time per checkout."""
     found = active_plan(root, change)
+    return with_write_lock(
+        found.root, lambda: _write_locked(found, mutate, catalogue=catalogue, abandoning=abandoning, publish=publish)
+    )
+
+
+def _write_locked[T](
+    found: ActivePlan,
+    mutate: Callable[[ActivePlan], Change[T]],
+    *,
+    catalogue: Catalogue,
+    abandoning: bool,
+    publish: bool,
+) -> T:
     at = found.root
     first = load_plan(at, found.change_id)
     branch: str = first.plan["branch"]

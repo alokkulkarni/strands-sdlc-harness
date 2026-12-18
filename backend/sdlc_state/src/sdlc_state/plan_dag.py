@@ -2,8 +2,9 @@
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts`: what the plan alone decides, and the lease clock: a
 running node whose claim's lease has ended is ready again; a node a verdict or a re-freeze reopened reads as pending
-(`readiness`). Each later M04 PR brings what its upstream cases add (`plan/port-ledger-m04.md`): a node worktree's
-change, phase waits and the views of a merged change (PR 7). A run's HARNESS_CHANGE_ID comes with runs (M06).
+(`readiness`); in a three-level plan a node waits for its writer parents' phases (carried D-48). Not carried yet
+(`plan/port-ledger-m04.md`): the views of a merged change (PR 8, with merge_request); the change of a node worktree
+and a run's HARNESS_CHANGE_ID (the worker and runs, M06 and M07).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from sdlc_core.load import DataError, parse_json
 from sdlc_core.plan import validate_plan
 from sdlc_core.schemas import validate_schema
 
+from sdlc_state.branching import phase_waits
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git
@@ -301,7 +303,8 @@ def lease_expired(node: Mapping[str, Any], now: datetime) -> bool:
 def next_nodes(plan: Mapping[str, Any], now: datetime | None = None) -> list[Mapping[str, Any]]:
     """Nodes whose parents are all complete (REQ-ORC-004); phase 3 to 8 only once the spec is frozen. A running node
     whose lease has expired at `now` is ready too: claim takes it over. Callers pass `readiness(a)`, so a node a
-    re-freeze reopened is neither done nor skipped (carried DEV-180)."""
+    re-freeze reopened is neither done nor skipped (carried DEV-180). In a three-level plan a node also waits for its
+    writer parents' phases of other phases to merge (`phase_waits`)."""
     at = now or datetime.now(UTC)
     done = {n["id"] for n in plan["nodes"] if n["status"] == "complete"}
     return [
@@ -311,6 +314,8 @@ def next_nodes(plan: Mapping[str, Any], now: datetime | None = None) -> list[Map
         and all(d in done for d in n.get("dependsOn") or [])
         and not (re.fullmatch(r"[3-8]", n["phase"]) and plan["specFreeze"] is None)
         and not phase4_waits(plan, n)
+        # carried D-48: a writer parent of another phase is merged through its phase's PR first
+        and not phase_waits(plan, n)
     ]
 
 
