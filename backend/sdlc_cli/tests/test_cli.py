@@ -25,6 +25,7 @@ from repo_fake import FakeHub
 from scratch import IDENTITY, configure, git, put, read
 from sdlc_cli.cli import run
 from test_audit import RUN, chain, recorded
+from test_branches import awaiting_requirements, three  # noqa: F401 - the three-level change reopen's case uses
 from test_plan_md import extended, planned  # noqa: F401 - the fixtures plan md's cases use
 from test_plan_reopen import done, frozen  # noqa: F401 - the fixture and helper reopen's cases use
 
@@ -437,6 +438,33 @@ def test_a_persons_reopen_is_refused_in_an_agents_run_ci_or_a_claude_code_sessio
     assert sdlc(repo, "plan", "reopen", "N06-design", "--reason", "CVE fix").code == 0
 
 
+def test_a_three_level_writer_node_goes_back_to_its_branches_in_an_agents_run_and_no_other_node_does(
+    three: Callable[..., Path],  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # branches.test.ts:1045 through the command: a node that is no writer keeps the person's form, refused in an
+    # agent's run, and --conflict does not get past it; a writer node of a three-level change is the orchestrator's
+    repo, _ = awaiting_requirements(three, tmp_path / "run")
+    monkeypatch.setenv("HARNESS_RUN_AGENT", "1")
+    refused = sdlc(repo, "plan", "reopen", "N01-clarify", "--reason", "a follow-up question")
+    assert refused.code == 1
+    assert refused.out == (
+        "refused: reopening a node is a person's, in their own terminal: "
+        "not in an agent's run (HARNESS_RUN_AGENT is set)"
+    )
+    no_writer = sdlc(repo, "plan", "reopen", "N01-clarify", "--reason", "x", "--conflict")
+    assert no_writer.code == 1
+    assert "N01-clarify is not a writer node" in no_writer.out
+    r = sdlc(repo, "plan", "reopen", "N02-requirements", "--run-id", "r-2")
+    assert r.code == 0, r.out
+    lines = r.out.splitlines()
+    assert lines[0].startswith("N02-requirements reopened on feature/")
+    assert "(r-2); running, attempts kept" in lines[0]
+    assert lines[-1] == "next: its run takes N02-requirements on its branch; its gates are reviewed again"
+    assert sdlc(repo, "plan", "status", "--json").code == 0
+
+
 def test_reopen_forms_of_a_three_level_change_are_refused_on_a_two_level_one(frozen: Path) -> None:  # noqa: F811
     repo = frozen
     done(repo, "N06-design", "d")
@@ -446,6 +474,7 @@ def test_reopen_forms_of_a_three_level_change_are_refused_on_a_two_level_one(fro
     assert r.code == 1
     assert "is not a three-level change" in r.out
     assert sdlc(repo, "plan", "reopen", "N06-design", "--lease", "x").code == 2
+    assert "--lease takes whole minutes, not 0" in sdlc(repo, "plan", "reopen", "N06-design", "--lease", "0").out
 
 
 def test_plan_abandon_prints_who_why_and_what_is_left(change: Callable[..., Path]) -> None:
@@ -599,7 +628,8 @@ def test_gate_record_reads_a_persons_approval_from_a_pull_request_without_stdin(
         github=FakeHub(),
         stdin=no_stdin,
     )
-    assert code in (1, 2)  # refused by the library (no such gate or PR), never by reading stdin
+    assert code == 1  # refused by the library, never by reading stdin
+    assert lines == ["refused: N02-requirements has no gate x"]
 
 
 # --- sdlc audit verify -----------------------------------------------------------------------------------------------

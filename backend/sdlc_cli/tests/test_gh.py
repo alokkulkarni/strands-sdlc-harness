@@ -6,6 +6,7 @@ init's repository reads (D-49), on `gh api`. A fake `gh` on PATH answers with ca
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -94,6 +95,20 @@ def test_without_gh_installed_the_command_says_how_to_get_it(monkeypatch: pytest
     monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(UsageError, match="gh not found; install the GitHub CLI and run gh auth login"):
         GhGitHub().login()
+
+
+def test_a_gh_that_does_not_answer_in_time_fails(gh: Gh, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # CLAUDE.md rule 21: a GitHub read that hangs fails, and init and gate verify refuse on it (critic F-7)
+    seen: dict[str, Any] = {}
+
+    def hangs(args: list[str], **options: Any) -> None:
+        seen.update(options)
+        raise subprocess.TimeoutExpired(args, options.get("timeout") or 0)
+
+    monkeypatch.setattr("sdlc_cli.gh.subprocess.run", hangs)
+    with pytest.raises(RuntimeError, match="gh api user: no answer within"):
+        GhGitHub().login()
+    assert seen["timeout"] > 0
 
 
 def test_pull_requests_lists_every_state_and_every_page(gh: Gh, repo: Path) -> None:

@@ -352,6 +352,15 @@ def test_protection_is_read_on_the_default_branch_while_github_has_no_integratio
     assert [b for what, b in hub.reads if what == "protected"] == ["develop"]
 
 
+def test_a_default_branch_that_is_no_branch_name_is_not_asked_about(tmp_path: Path) -> None:
+    # upstream github.ts:104: the default branch goes into the request's path only when it is a branch name (critic F-4)
+    repo, _ = scratch(tmp_path)
+    github_origin(repo, "https://github.com/acme/web.git")
+    hub = FakeRepo(default_branch="trunk%2F..#x", protection={"trunk%2F..#x": True})
+    assert run(repo, hub).enforcement == "harness-fallback"
+    assert [b for what, b in hub.reads if what == "protected"] == ["develop"]
+
+
 def test_a_github_repository_without_prod_reviewers_is_told_how_its_production_approval_is_read(
     tmp_path: Path,
 ) -> None:
@@ -391,8 +400,10 @@ def test_an_unprotected_private_repository_is_refused_in_regulated_and_nothing_i
 def test_an_unprotected_public_repository_is_refused_in_every_profile(tmp_path: Path, profile: str) -> None:
     repo, _ = scratch(tmp_path)
     github_origin(repo, "https://github.com/acme/web.git")
-    with pytest.raises(RefusedError, match="acme/web is public and develop has no branch protection"):
+    with pytest.raises(RefusedError, match="acme/web is public and develop has no branch protection") as refused:
         run(repo, FakeRepo(private=False, protection={"develop": False}), profile=profile)
+    # GitHub answers 403 to a login without admin rights, read as none: the refusal says so (critic F-5, validator V-2)
+    assert "or none this login can read (reading it needs admin rights)" in str(refused.value)
     nothing_written(repo)
 
 
@@ -434,6 +445,30 @@ def test_a_config_with_a_github_block_keeps_it_and_github_is_not_asked(tmp_path:
     assert hub.reads == []
     assert r.enforcement == "github"
     assert ".harness/config.yaml" in r.unchanged
+
+
+def test_a_kept_github_block_whose_mode_the_profile_does_not_allow_is_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    # D-49, SDD 10: the regulated profile refuses harness-fallback, whoever recorded it (critic and validator F-1)
+    repo, _ = scratch(tmp_path)
+    github_origin(repo, "https://github.com/acme/web.git")
+    run(repo, profile="regulated", github=FakeRepo(protection={"develop": True}))
+    for path in (".harness/platform.yaml", ".harness/squads/default.yaml"):
+        (repo / path).unlink()
+    for enforcement in ("harness-fallback", None):
+        config = yaml(read(repo, ".harness/config.yaml"))
+        config["github"]["enforcement"] = enforcement
+        if enforcement is None:
+            del config["github"]["enforcement"]
+        put(repo, ".harness/config.yaml", "")
+        YAML().dump(config, repo / ".harness/config.yaml")
+        hub = FakeRepo(protection={"develop": True})
+        with pytest.raises(RefusedError, match="the regulated profile does not allow"):
+            run(repo, hub)
+        assert hub.reads == []
+        assert not (repo / ".harness/platform.yaml").exists()
+        assert not (repo / ".harness/squads/default.yaml").exists()
 
 
 def test_an_onboarded_config_without_a_github_block_gets_one_with_its_comments_kept(tmp_path: Path) -> None:
