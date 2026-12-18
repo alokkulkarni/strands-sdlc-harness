@@ -33,6 +33,7 @@ from sdlc_state.governance import Governance, governance
 from sdlc_state.node_outputs import export_problems, touches_diagrams
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, abandoned_problem, active_plan, change_record
+from sdlc_state.pr_levels import approval_change
 from sdlc_state.readiness import output_stale_issue
 from sdlc_state.refreeze_draft import draft_root, file_sha256, next_supersede
 from sdlc_state.repo_files import NotRegularError, read_regular
@@ -209,7 +210,7 @@ def _verdicts(
         issues = verdict_issues(a, gov, node, v, catalogue=catalogue, file=f"{vdir}/{f}")
         # carried REQ-GOV-002: a regulated approval is read again from GitHub on every verify
         if not issues and human_gate and gov and catalogue.is_regulated(gov.profile):
-            issues += approval_problems(a.root, github, v, a.plan["branch"], a.plan["baseBranch"])
+            issues += approval_problems(a.root, github, v, *approval_change(a.plan, v))
         if not issues:
             issues += binding_problems(a, node, v, refs)
         out += [f"{label}: {i}" for i in issues]

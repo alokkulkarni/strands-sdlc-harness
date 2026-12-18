@@ -36,6 +36,7 @@ from sdlc_state.governance import governance
 from sdlc_state.plan_claim import in_repo
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
 from sdlc_state.plan_write import Change, by_id, write_plan
+from sdlc_state.pr_levels import approval_change
 from sdlc_state.refreeze_draft import (
     apply_draft,
     draft_to_apply,
@@ -230,7 +231,7 @@ def freeze(
         gov = governance(root, a.change_id, a.plan, catalogue=catalogue)
         issues = verdict_issues(a, gov, node, approval, catalogue=catalogue, file=approval_path)
         if not issues and catalogue.is_regulated(gov.profile):
-            issues += approval_problems(root, github, approval, a.plan["branch"], a.plan["baseBranch"])
+            issues += approval_problems(root, github, approval, *approval_change(a.plan, approval))
         if not issues:  # carried DEV-099: given while the freeze gate waited, and no other node's
             issues += binding_problems(a, node, approval)
         if issues:
