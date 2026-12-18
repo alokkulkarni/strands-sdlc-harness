@@ -719,4 +719,30 @@ def test_a_three_level_state_write_off_the_change_branch_writes_nothing(
     assert not (repo / verdict).exists()
     with pytest.raises(RefusedError, match=r"happen only on"):
         plan_md(repo, catalogue=CATALOGUE, change="CHG-0001", agent="orchestrator", run_id="o-1")
+    put(repo, "reports/junit.xml", '<testsuite tests="1" failures="0"><testcase name="t"/></testsuite>\n')
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "test: a report (fixture)")
+    with pytest.raises(RefusedError, match=r"happen only on"):
+        evidence_attach(repo, "CHG-0001", kind="test-report", path="reports/junit.xml")
     assert git(repo, "status", "--porcelain") == ""
+
+
+# New (validator m-9): a node branch's merge may not bring the change's state, nor be an octopus merge
+def test_a_node_branch_merge_bringing_state_or_an_octopus_merge_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = phase0_done(three)
+    run = tmp_path / "n02"
+    node_pushed(repo, "N02-requirements", run, [(f"{SPEC}/requirements.md", TAGGED)])
+    fork = git(run, "merge-base", "HEAD", "origin/develop")
+    forged_merge(run, fork, f"{CHG}/sneaked.json")
+    tree = git(run, "rev-parse", "HEAD^{tree}")
+    octopus = git(run, *IDENTITY, "commit-tree", tree, "-p", "HEAD", "-p", fork, "-p", f"{fork}~1", "-m", "Octopus")
+    git(run, "reset", "-q", "--hard", octopus)
+    git(run, "push", "-q", "origin", f"{BRANCH}--N02-requirements")
+    node_merged(repo, gh, "N02-requirements", 1, run, head(run))
+    merged_phase(repo, gh, "1", 2)
+    found = "\n".join(branching(repo, gh))
+    assert re.search(rf"N02-requirements: merge \w+ changes the change's state \(.*{CHG}/sneaked\.json\)", found), found
+    assert re.search(r"N02-requirements: \w+ is an octopus merge on its node branch", found), found

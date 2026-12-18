@@ -1354,7 +1354,9 @@ commit_state refuses a path it never wrote (upstream's `commitState`); a clean m
 content of its own fails (critic F-1, the security review); a merge on a node branch adding a path outside its outputs
 fails; an octopus merge fails; a re-freeze whose record names another hash, or whose record is malformed, fails
 (F-3, F-5); gate record and plan md off the change branch write nothing (F-2, upstream's `mainCheckoutOnly`, here
-`plan_write.on_change_branch`, evidence attach too). Not tested here, with merge_request (PR 8b): a node or phase PR
+`plan_write.on_change_branch`, evidence attach too). After review (round 2): a node branch's merge bringing the
+change's state, and an octopus merge on a node branch, fail; evidence attach off the change branch refuses (validator
+m-9, n-3). Not tested here, with merge_request (PR 8b): a node or phase PR
 merged twice, a phase branch merging an unrecorded head, the 100-review cap, and a re-freeze's `-s<n>` cut walked as a
 merged phase.
 
@@ -1377,7 +1379,11 @@ Departures, for the owner to accept:
   clean automatic merge of its parents, with nothing of its own (SH-02 §6: the base arrives only through the CLI's
   merge, a conflict is resolved on a node branch); upstream accepted it on its second parent alone. A merge on a node
   branch is held to the node's outputs and kept out of the change's state for what it changes beyond the automatic
-  merge, and an octopus merge there fails; upstream read node branches with `--no-merges`.
+  merge, and an octopus merge there fails; upstream read node branches with `--no-merges`. Two consequences for PR 8b
+  and the owner (validator m-7, m-8): merge_request's merge of the base must be git's default merge with the safe
+  options, as the check recomputes it (no merge drivers or rename settings from the person's config); and a coder node
+  planned to merge the base and resolve a conflict needs the conflicted files among its outputs, or `branching` fails
+  its merge.
 - The state library's own commit (`state_only`) skips `check_plan` (critic F-4): upstream's `writeLocked` checked the
   plan on every write, `commitState`'s too, so it refused to commit a verdict while the plan broke a rule. These
   commits never change the plan; plan validate and gate verify still report its problems.
