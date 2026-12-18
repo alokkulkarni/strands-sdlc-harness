@@ -418,9 +418,7 @@ def node_checkout(root: Path, plan: Mapping[str, Any], node: Mapping[str, Any]) 
         return
     branch = node.get("branch")
     if not branch:
-        raise RefusedError(
-            f"{node['id']} has no node branch recorded: its claim records it"
-        )
+        raise RefusedError(f"{node['id']} has no node branch recorded: its claim records it")
     check_branch(root, branch)
     remote = has_remote(root)
     tip = tip_of(root, branch, remote)
