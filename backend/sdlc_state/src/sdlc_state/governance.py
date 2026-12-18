@@ -46,6 +46,8 @@ class Governance:
     # the squad's roster (role → agents) and the platform's shared-team agents on the base branch (REQ-SQD-005)
     roster: Mapping[str, tuple[str, ...]]
     shared_agents: tuple[str, ...]
+    # the base branch's github.enforcement (D-49): "github" where GitHub enforces reviews, else the harness's fallback
+    enforcement: str = "harness-fallback"
 
 
 @dataclass(frozen=True)
@@ -200,7 +202,18 @@ def governance(root: Path | str, change_id: str, plan: Mapping[str, Any] | None,
     owners_at = base_at if integration == base else base_ref(root, integration)
     # the change's squad as its record on the state branch names it (written when the change was planned)
     s = squad_at(root, owners_at, integration, record.squad, profile, catalogue=catalogue)
-    return Governance(s.squad, s.owners, base, integration, record.requested_by, profile, s.roster, s.shared_agents)
+    enforcement = _enforcement(base_config)
+    return Governance(
+        s.squad,
+        s.owners,
+        base,
+        integration,
+        record.requested_by,
+        profile,
+        s.roster,
+        s.shared_agents,
+        enforcement if isinstance(enforcement, str) else "(unreadable)",
+    )
 
 
 # the gates whose approver must not be the requester in the regulated profile and that a plan names (carried SDD 10 §5)

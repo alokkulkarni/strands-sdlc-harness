@@ -125,7 +125,8 @@ _REFREEZE = re.compile(r"chore\(harness\): re-freeze \S+ from (docs/proposals/[^
 @dataclass(frozen=True)
 class Approvers:
     """Who approves a node or phase PR (SDD 02 §6; upstream's `levelApprovers` for those levels): the squad's tech
-    leads and product owners; in a regulated profile never the requester."""
+    leads and product owners, never the requester unless GitHub enforces the reviews of a lite or smart change
+    (ADR-0004: in harness-fallback mode, approvers other than the requester; regulated, never the requester)."""
 
     approvers: tuple[str, ...]
     not_by: tuple[str, ...]
@@ -134,8 +135,9 @@ class Approvers:
 def level_approvers(gov: Governance, catalogue: Catalogue, requested_by: str | None) -> Approvers:
     owners = gov.owners
     approvers = tuple(dict.fromkeys([*owners.tech_leads, *owners.product_owners]))
-    regulated = catalogue.is_regulated(gov.profile)
-    return Approvers(approvers, tuple(p for p in (gov.requester, requested_by or "") if p) if regulated else ())
+    # fails closed: any mode but exactly "github" is the fallback
+    by_github = gov.enforcement == "github" and not catalogue.is_regulated(gov.profile)
+    return Approvers(approvers, () if by_github else tuple(p for p in (gov.requester, requested_by or "") if p))
 
 
 def _short(s: str | None) -> str:
