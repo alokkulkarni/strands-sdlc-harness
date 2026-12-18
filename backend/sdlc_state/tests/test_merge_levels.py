@@ -1,0 +1,234 @@
+"""merge_request at each level of a three-level change and the level verifies (M04 PR 8b; carried D-48, SH-ADR-0018,
+SH-02 §6 "Merging at each level"; REQ-ORC-014, REQ-GOV-005, REQ-GOV-006, REQ-APR-005).
+
+Ported from sdlc-harness `21adf8c` `packages/cli/test/pr-levels.test.ts`, `pr-levels-edges.test.ts` and
+`three-level-flows.test.ts`. Upstream opened each level's PR with `harness pr open` (here M06's `pr_open`): the tests
+record the PR as it records it, a node's `pr.number` and a phase cut's `pr.number` and `pr.head`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from github_fake import FakeGitHub
+from scratch import IDENTITY, git, put
+from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.gate_verify import gate_verify
+from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
+    BRANCH,
+    CATALOGUE,
+    CHG,
+    SPEC,
+    clone_of,
+    commit,
+    extended,
+    head,
+    plan,
+    requirements_claimed,
+    save,
+    three,
+)
+from test_gate_levels import (
+    TAGGED,
+    node_merged,
+    on_github,
+    record,
+    requirements_reviewable,
+    review,
+)
+
+ARCH = "docs/architecture/solution.md"
+
+
+def verify(repo: Path, gh: FakeGitHub | None = None, **level: str) -> list[str]:
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=gh or FakeGitHub(), **level)
+
+
+def reviewed(three: Callable[..., Path], where: Path) -> tuple[Path, str]:  # noqa: F811
+    """N02's run pushed its output on its node branch and its critic passed it at that head, the change on GitHub."""
+    repo, node_head = requirements_reviewable(three, where)
+    on_github(repo)
+    record(repo, "N02-requirements", "critic-verdict", review())
+    return repo, node_head
+
+
+def verdict(node: str, gate: str, commit: str) -> str:
+    return json.dumps(
+        {
+            "schemaVersion": "1.0.0",
+            "changeId": "CHG-0001",
+            "node": node,
+            "gate": gate,
+            "verdict": "pass",
+            "reviewer": {"kind": "agent", "id": "critic"},
+            "createdAt": "2026-12-18T10:00:00.000Z",
+            "reviewedCommit": commit,
+            "findings": [],
+        }
+    )
+
+
+def phase1_open(repo: Path, gh: FakeGitHub, run: Path, node_head: str) -> str:
+    """N02's PR merged into p1-requirements by hand as merge_request merges it, and the phase's PR opened at that head
+    (pr open --phase records its number and head). Returns the phase branch's head."""
+    node_merged(repo, gh, "N02-requirements", 1, run, node_head)
+    p = plan(repo)
+    cut = next(c for c in p["phases"] if c["phase"] == "1")
+    phase_head = git(run, "rev-parse", "HEAD")
+    cut.update(status="pr-open", pr={"number": 2, "head": phase_head})
+    save(repo, p, "chore(harness): phase 1's PR opened (fixture)")
+    return phase_head
+
+
+# --- gate verify --node and --phase (SDD 02 §6 "Merging at each level") ---------------------------------------------
+
+
+# New (the positive control of pr-levels.test.ts:418): a node whose own commits and passing review cover its head
+def test_verify_node_passes_on_a_reviewed_node_branch(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, _ = reviewed(three, tmp_path / "run")
+    assert verify(repo, node="N02-requirements") == []
+
+
+# New: a node with no verdict for its gate fails, naming who records it
+def test_verify_node_fails_without_the_nodes_verdict(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, _ = requirements_reviewable(three, tmp_path / "run")
+    on_github(repo)
+    assert verify(repo, node="N02-requirements") == [
+        "N02-requirements has no critic-verdict verdict: its reviewer records it (gate record)"
+    ]
+
+
+# pr-levels.test.ts:418
+def test_a_node_commit_without_its_trailer_or_touching_the_changes_state_fails_verify_node(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, run = requirements_claimed(three, tmp_path / "run")
+    on_github(repo)
+    put(run, f"{CHG}/evidence/forged.json", "{}\n")
+    put(run, "README.md", "not the node's output\n")
+    git(run, "add", "-A")
+    git(run, *IDENTITY, "commit", "-q", "-m", "docs: requirements (no trailer)")
+    git(run, "push", "-q", "origin", f"{BRANCH}--N02-requirements")
+    found = "\n".join(verify(repo, node="N02-requirements"))
+    assert "carry no Harness-Node: N02-requirements trailer" in found
+    assert ".harness/changes/CHG-0001" in found
+    assert "change paths outside its outputs and plan file" in found
+
+
+# New (upstream's coveredAt): a review whose node's outputs changed after it is stale
+def test_verify_node_fails_on_a_review_the_nodes_later_outputs_outdate(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    run = tmp_path / "run"
+    repo, _ = reviewed(three, run)
+    put(run, f"{SPEC}/requirements.md", "# Requirements, changed after the review\n")
+    git(run, "add", "-A")
+    git(run, *IDENTITY, "commit", "-q", "-m", TAGGED)
+    git(run, "push", "-q", "origin", f"{BRANCH}--N02-requirements")
+    assert verify(repo, node="N02-requirements") == [
+        "N02-requirements.critic-verdict is stale: the node's outputs changed after the review "
+        f"({SPEC}/requirements.md): record the review again"
+    ]
+
+
+# pr-levels-edges.test.ts:470, its verify half (its merge refusal: below): a draft run amending the architecture needs
+# the architecture's critic to review the draft run's head
+def test_verify_node_of_a_refreeze_amending_the_architecture_needs_its_critics_review_of_the_draft_head(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    on_github(repo)
+    s1 = f"{BRANCH}--N03-spec-s1"
+    put(repo, ARCH, "# Accounts\n\nThe system, amended.\n")
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "docs: the draft's architecture\n\nHarness-Node: N03-spec")
+    git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{s1}")
+    draft_head = head(repo)
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    p = plan(repo)
+    claim = {"runId": "sa-2", "executor": "claude-code", "leaseUntil": "2099-01-01T00:00:00.000Z"}
+    for n in p["nodes"]:
+        n["status"] = "complete"
+        if n["id"] == "N03-spec":
+            n.update(branch=s1, claim=claim)
+    save(repo, p, "chore(harness): the re-freeze's draft run (fixture)")
+    put(repo, f"{CHG}/verdicts/N03-spec.critic-verdict.json", verdict("N03-spec", "critic-verdict", draft_head))
+    commit(repo, "chore(harness): record N03-spec.critic-verdict (fixture)")
+    want = (
+        f"the re-freeze amends {ARCH}: N05-solution-arch's critic-verdict must review the re-freeze's head "
+        "(its critic records it again before the spec node's PR merges)"
+    )
+    assert want in verify(repo, node="N03-spec")
+    arch = f"{CHG}/verdicts/N05-solution-arch.critic-verdict.json"
+    put(repo, arch, verdict("N05-solution-arch", "critic-verdict", draft_head))
+    commit(repo, "chore(harness): record N05-solution-arch.critic-verdict (fixture)")
+    assert want not in verify(repo, node="N03-spec")
+
+
+# pr-levels-edges.test.ts:208, its verify half on a node merge made by hand as merge_request makes it (merge_request's
+# own merge: below)
+def test_verify_phase_passes_on_an_approved_node_merge_and_fails_on_a_commit_pushed_onto_the_phase_branch(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    run = tmp_path / "run"
+    repo, node_head = reviewed(three, run)
+    gh = FakeGitHub()
+    phase1_open(repo, gh, run, node_head)
+    assert verify(repo, gh, phase="1") == []
+    assert verify(repo, gh, node="N02-requirements") == []  # a merged node PR is read through the branching check
+    side = clone_of(repo, tmp_path / "side")
+    git(side, "switch", "-q", f"{BRANCH}--p1-requirements")
+    put(side, "README.md", "changed\n")
+    git(side, "add", "-A")
+    git(side, *IDENTITY, "commit", "-q", "-m", "docs: straight onto the phase branch")
+    git(side, "push", "-q", "origin", f"{BRANCH}--p1-requirements")
+    found = verify(repo, gh, phase="1")
+    assert any(re.search(r"moved since its PR's head was recorded", f) for f in found), found
+    p = plan(repo)
+    next(c for c in p["phases"] if c["phase"] == "1")["pr"]["head"] = head(side)
+    save(repo, p, "chore(harness): phase 1's PR at its new head (fixture)")
+    assert any("is no merge of a node PR" in f for f in verify(repo, gh, phase="1"))
+
+
+# New (upstream's phaseVerifyProblems): a phase cut whose node has not merged its PR does not verify
+def test_verify_phase_fails_while_a_writer_node_of_the_cut_has_not_merged(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, _ = reviewed(three, tmp_path / "run")
+    p = plan(repo)
+    cut = next(c for c in p["phases"] if c["phase"] == "1")
+    cut.update(status="pr-open", pr={"number": 2, "head": git(repo, "rev-parse", f"origin/{cut['branch']}")})
+    save(repo, p, "chore(harness): phase 1's PR opened (fixture)")
+    found = verify(repo, phase="1")
+    assert any(f.startswith("N02-requirements is running: every writer node of") for f in found), found
+
+
+# pr-levels-edges.test.ts:208's usage half, pr-levels.test.ts:543's verify half: one level, of a three-level change
+def test_a_level_verify_names_one_level_of_a_three_level_change(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    extended: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    with pytest.raises(UsageError, match="a node or a phase, not both"):
+        verify(repo, node="N02-requirements", phase="1")
+    with pytest.raises(RefusedError, match="N02-requirements has no node branch: only a claimed writer node"):
+        verify(repo, node="N02-requirements")
+    with pytest.raises(RefusedError, match="phase 9 has no phase branch in CHG-0001"):
+        verify(repo, phase="9")
+    earlier = extended(earlier=True)
+    with pytest.raises(RefusedError, match="gate verify --node is for a three-level change"):
+        verify(earlier, node="N02-requirements")
