@@ -12,6 +12,7 @@ The fixture stands in for commands not ported yet: the freeze record and the val
 and 1421 run trace build itself) and a test report is attached by writing its copy and index entry as `evidence
 attach` leaves them.
 `register_problems` is what plan complete asks; 1170's, 1590's and 1602's `plan complete` halves are here too.
+1619 is `test_branches.py`'s extend case (the validator's register outputs and its three-level half).
 
 Not ported, with the reason:
 - 383, 392, 417, 517, 535, 557, 633, 646, 659, 744, 770, 1641 and the `conformance-accepted` halves of 323, 569,
@@ -19,7 +20,6 @@ Not ported, with the reason:
   `sdlc` command's (PR 8).
 - 809, 843, 869, 888, 901, 918, 949: the evidence pack's conformance section and acceptance, `test_evidence_build.py`;
   934 (`register_hash`) is `test_conformance_accepted.py`'s.
-- 1619: plan extend and three-level branching (not ported; PR 7 for three-level).
 - 1672's `--help` half: the command's help text (no command here).
 """
 

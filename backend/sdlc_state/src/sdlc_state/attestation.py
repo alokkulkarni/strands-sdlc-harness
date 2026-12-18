@@ -40,16 +40,17 @@ _FAILING = re.compile(rb'failures="[1-9]|errors="[1-9]|<failure[\s/>]|outcome="F
 
 
 def attestation_problems(
-    a: ActivePlan, v: Mapping[str, Any], *, catalogue: Catalogue, profile: str | None = None
+    a: ActivePlan, v: Mapping[str, Any], *, catalogue: Catalogue, profile: str | None = None, head: str = "HEAD"
 ) -> list[str]:
     """Why attestation `v` does not hold, if it does not. `profile` decides the security gate's thresholds; none given
-    is the regulated profile's (fails closed)."""
+    is the regulated profile's (fails closed). `head`: the commit the red commit must be on, a three-level writer node's
+    node branch head (carried D-48)."""
     label = f"{v['node']}.{v['gate']}"
     match v["gate"]:
         case "clarified":
             return clarified_problems(a.root, a.change_id, v["node"])
         case "tests-red-first":
-            return _red_first(a, v, label)
+            return _red_first(a, v, label, head)
         case "validator":
             attached = os.path.isfile(trace := a.root / CHANGES / a.change_id / "traceability.json")
             return [] if attached and not os.path.islink(trace) else [f"{label}: traceability.json is not attached"]
@@ -71,14 +72,15 @@ def _current(a: ActivePlan, kind: str, label: str) -> list[str] | str:
     return [p for p in walk(a.root, f"{CHANGES}/{a.change_id}/evidence/{kind}") if p not in replaced]
 
 
-def _red_first(a: ActivePlan, v: Mapping[str, Any], label: str) -> list[str]:
+def _red_first(a: ActivePlan, v: Mapping[str, Any], label: str, head: str = "HEAD") -> list[str]:
     """tests-red-first names its red commit: a commit of this branch, not of the base it came from; and the node's
     attached test report shows a failing test."""
     red = v.get("reviewedCommit")
     if not red:
         return [f"{label}: no red commit (reviewedCommit)"]
-    if not (git_ok(a.root, ["cat-file", "-e", f"{red}^{{commit}}"]) and _ancestor(a, red, "HEAD")):
-        return [f"{label}: red commit {red[:7]} is not in this branch"]
+    if not (git_ok(a.root, ["cat-file", "-e", f"{red}^{{commit}}"]) and _ancestor(a, red, head)):
+        where = "this branch" if head == "HEAD" else "the node branch"
+        return [f"{label}: red commit {red[:7]} is not in {where}"]
     branch = a.plan["baseBranch"]
     remote = f"refs/remotes/origin/{branch}"
     base = remote if ref_exists(a.root, remote) else f"refs/heads/{branch}"

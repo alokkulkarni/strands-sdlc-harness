@@ -468,7 +468,7 @@ def test_gate_selects_one_gates_checks_and_skip_leaves_them_out(change: Callable
 def test_a_three_level_plan_fails_until_three_level_branching_comes(change: Callable[..., Path]) -> None:
     repo = drafted(change)
     edit(repo, lambda p: p.update(branching="three-level"))
-    assert "branching: three-level changes come with three-level branching (M04 PR 7, D-52)" in verify(repo)
+    assert "branching: three-level changes are verified from M04 PR 7c (D-52)" in verify(repo)
 
 
 def test_a_post_merge_plan_fails_until_the_post_merge_views_come(change: Callable[..., Path]) -> None:
@@ -476,7 +476,7 @@ def test_a_post_merge_plan_fails_until_the_post_merge_views_come(change: Callabl
     edit(repo, lambda p: p.update(branch="docs/CHG-0001-statements"))
     git(repo, "switch", "-q", "-c", "docs/CHG-0001-statements")
     assert verify(repo) == [
-        "post-merge: a merged change's post-merge plan is verified from M04 PR 7 (D-52)",
+        "post-merge: a merged change's post-merge plan is verified from M04 PR 8, with merge_request (D-52)",
     ]
 
 

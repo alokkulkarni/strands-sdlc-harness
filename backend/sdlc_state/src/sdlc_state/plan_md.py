@@ -2,9 +2,10 @@
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-md.ts` (`planMd`, `buildNodes`, `buildNodeProblems` and their
 readers of the plan file), `plan-dag.ts` (`isPlanBuildNode`, `planFileProblem`, DEV-142) and `chain.ts` (`chainAuthors`,
-`hashes`, `assertChainMetadata`). The three-level (D-48) branches are not carried: a claimed same-repo node's plan file
-on its node branch, and a node branch's window and head in `buildNodeProblems` (they come with three-level plans).
-`plan claim` refuses a build node with `plan_file_problem`; `plan complete` refuses one with `build_node_problems`.
+`hashes`, `assertChainMetadata`). In a three-level plan (carried D-48) a claimed node's plan file is its node branch's,
+and `build_node_problems` reads a node branch's own commits (its window); the head `gate verify --node` reads comes with
+merge_request (PR 8). `plan claim` refuses a build node with `plan_file_problem`; `plan complete` refuses one with
+`build_node_problems`.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from ruamel.yaml import YAML
 from sdlc_core.load import DataError, parse_yaml
 from sdlc_core.schemas import validate_schema
 
+from sdlc_state.branching import is_three_level
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import SAFE_GIT, GitError, git, ref_exists, safe_env
@@ -234,6 +236,9 @@ def plan_md(
         if (at / path).exists():
             kept.append(path)
             continue
+        # carried D-48 (SDD 02 §6): a claimed node's plan file belongs to its node branch, where its coder fills it
+        if is_three_level(a.plan) and ("branch" in n or "claim" in n):
+            continue
         (at / path).parent.mkdir(parents=True, exist_ok=True)
         values = {"nodeId": n["id"], "agent": n.get("agent") or "", "description": n.get("description") or ""}
         (at / path).write_text(_with_front(node_front, _fill(node_template, values)), encoding="utf-8")
@@ -347,12 +352,23 @@ def _blob(root: Path, rev: str, path: str) -> str | None:
         return None
 
 
+def _fork(root: Path, refs: Sequence[str]) -> str:
+    """Where HEAD forked from the first of `refs`; "" without one."""
+    if not refs:
+        return ""
+    try:
+        return _text(root, ["merge-base", "HEAD", refs[0]])
+    except GitError:
+        return ""
+
+
 def build_node_problems(
     root: Path | str,
     change_id: str,
     node_id: str,
     base_branch: str,
     build_node_ids: Sequence[str] | None = None,
+    not_: Sequence[str] | None = None,
 ) -> list[str]:
     """Why a build node may not complete yet (carried SDD 02 §13): its plan file has an empty Files, Order, Risks or
     Proof section; its first commit touching a file outside docs/specs/ precedes the commit that filled the plan file;
@@ -366,7 +382,11 @@ def build_node_problems(
     again after it completed (a re-freeze reopened it) leaves out the commits from its `complete` commit to that claim
     (DEV-181). A commit whose `Harness-Node:` line names another build node of `build_node_ids` (default: this node) is
     theirs, so build nodes can share a branch; an untagged commit, or one naming no build node of the plan, counts for
-    every build node, and one naming this node and another counts for both (carried owner decision 13a)."""
+    every build node, and one naming this node and another counts for both (carried owner decision 13a).
+
+    `not_` (carried D-48, SDD 02 §13): a three-level node's window is its node branch's own commits, those none of
+    `not_` has (its phase branch, the change branch, the base), read in its node checkout `root`; its fork from the
+    first of them stands for the claim commit, so its plan file was filled at the fork if it was there."""
     root = Path(root)
     ids = [node_id] if build_node_ids is None else list(build_node_ids)
     path = node_file(change_id, node_id)
@@ -395,10 +415,13 @@ def build_node_problems(
     if problems:
         return problems
 
-    subjects = _text(root, ["log", "--first-parent", "--format=%H %s", "HEAD"]).split("\n")
+    subjects = [] if not_ is not None else _text(root, ["log", "--first-parent", "--format=%H %s", "HEAD"]).split("\n")
     claims = [line for line in subjects if f" chore(harness): claim {node_id} (" in line]
-    # the first claim: a re-claim keeps earlier attempts
-    claim = claims[-1].split(" ")[0] if claims else ""
+    # the first claim: a re-claim keeps earlier attempts; a node branch's fork from its phase branch stands for it
+    if not_ is not None:
+        claim = _fork(root, not_[:1])
+    else:
+        claim = claims[-1].split(" ")[0] if claims else ""
     if not claim:
         return [f"no claim commit for {node_id} on this branch"]
     # every commit after the claim that the base branch does not have, merges aside, parents first: worktree commits
@@ -410,7 +433,7 @@ def build_node_problems(
         "--topo-order",
         "--no-merges",
         f"{claim}..HEAD",
-        *(["--not", *base] if base else []),
+        *(["--not", *base, *(not_ or [])] if base or not_ else []),
     ]
     commits = [c for c in _text(root, listing).split("\n") if c]
     # DEV-181: a node a re-freeze reopened is claimed again; the commits made while it was complete, from its

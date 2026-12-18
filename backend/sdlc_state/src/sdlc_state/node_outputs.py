@@ -2,9 +2,9 @@
 DEV-170, DEV-171, owner decision 142; REQ-ORC-003, REQ-GOV-006, REQ-DOC-004).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/node-outputs.ts` (`outputProblems`, `untaggedProblems`,
-`scopeProblems`, `exportProblems` and their helpers). `plan complete` prefixes each problem with `<node id>: `. Not
-ported: `outputProblems`'s `not` argument and the node-branch window of `untaggedProblems` (three-level branching,
-D-48, a later M04 PR); `gitignoreProblems` (carried owner decision 122: `root-files.ts`'s `INIT_GITIGNORE` and
+`scopeProblems`, `exportProblems` and their helpers). `plan complete` prefixes each problem with `<node id>: `; a
+three-level writer node is read in its node checkout, its own commits those its `not` refs lack (carried D-48). Not
+ported: `gitignoreProblems` (carried owner decision 122: `root-files.ts`'s `INIT_GITIGNORE` and
 `committedText` are not ported yet, they come with `sdlc init`, PR 8); `touches_diagrams` is gate verify's (carried
 DEV-248).
 `plan_complete` calls this module, so its helpers are imported where they are used, never at the top (a cycle).
@@ -251,32 +251,47 @@ def _declares(output: str, p: str) -> bool:
     return row[len(have)]
 
 
+PUSHED = (
+    "it stays on the pushed node branch, and merge_request refuses the node's PR for it too (every commit of a node "
+    "branch carries the line): report it to a person; an agent never rewrites a pushed branch"
+)
+
+
 def _plan_file(a: ActivePlan, p: str) -> bool:
     """The change's plan files `sdlc plan md` writes: never a node's work."""
     return p == f"docs/specs/{a.change_id}/plan.md" or p.startswith(f"docs/specs/{a.change_id}/plan/")
 
 
-def _untagged_problems(root: Path, a: ActivePlan, node: Node) -> list[str]:
+def _untagged_problems(root: Path, a: ActivePlan, node: Node, not_: Sequence[str] | None = None) -> list[str]:
     """Carried owner decision 142: a commit since the node's (first) claim commit, the base branch's commits left out,
     with no `Harness-Node:` line, that changes a path other than the change's state and plan files, refuses, naming the
     commit. A path counts while its content still differs from before the commit, no later commit with the node's line
     changed it (a restore or a redo clears it), no other node declares it (one branch carries every node's commits) and
     it is not one of the change's re-freeze drafts. Merges, the cloud agent's nodes, nodes of another repository and
-    build nodes (carried D-32 counts an untagged commit for every build node) are left out."""
+    build nodes (carried D-32 counts an untagged commit for every build node) are left out.
+
+    In a three-level change (`not_`, carried D-48: the refs a node branch's own commits are not on, read in its node
+    checkout `root`) every such commit of the node branch counts, build nodes' too, as merge_request counts it."""
     from sdlc_state.plan_complete import PATHSPEC_ENV, node_outputs
 
-    if not _here(node) or node["phase"] == "5":
+    three = not_ is not None
+    if not _here(node) or (node["phase"] == "5" and not three):
         return []
     if node.get("executor") == "copilot-cloud" or (node.get("claim") or {}).get("executor") == "copilot-cloud":
         return []
-    refs, _ = _base_of(root, a)
-    no_base = ["--not", *refs] if refs else []
-    subjects = _git(root, ["log", "--first-parent", "--format=%H %s", "HEAD", *no_base]).split("\n")
-    claims = [line for line in subjects if f" chore(harness): claim {node['id']} (" in line]
-    if not claims:
-        return []
-    claim = claims[-1].split(" ")[0]
-    log = _git(root, ["log", "-z", "--no-merges", "--format=%H%n%B", f"{claim}..HEAD", *no_base])
+    if not_ is not None:
+        if not not_:
+            return []
+        span = ["HEAD", "--not", *not_]
+    else:
+        refs, _ = _base_of(root, a)
+        no_base = ["--not", *refs] if refs else []
+        subjects = _git(root, ["log", "--first-parent", "--format=%H %s", "HEAD", *no_base]).split("\n")
+        claims = [line for line in subjects if f" chore(harness): claim {node['id']} (" in line]
+        if not claims:
+            return []
+        span = [f"{claims[-1].split(' ')[0]}..HEAD", *no_base]
+    log = _git(root, ["log", "-z", "--no-merges", "--format=%H%n%B", *span])
     oldest_first = list(reversed(messages_of(log).items()))
     touched: dict[str, list[str]] = {}
 
@@ -295,6 +310,13 @@ def _untagged_problems(root: Path, a: ActivePlan, node: Node) -> list[str]:
             continue
         changed = [p for p in paths_of(sha) if not _state_path(a, p) and not _plan_file(a, p)]
         if not changed:
+            continue
+        if three:
+            # a node branch carries only its node's commits: each untagged one stays on the pushed branch
+            subject = _head(message.split("\n")[0], 72)
+            problems.append(
+                f'commit {sha[:7]} ("{subject}") has no Harness-Node line and changes {", ".join(changed)}: {PUSHED}'
+            )
             continue
         redone = {p for c, m in oldest_first[i + 1 :] if node["id"] in nodes_named(m) for p in paths_of(c)}
         diff = [
@@ -327,12 +349,15 @@ def _untagged_problems(root: Path, a: ActivePlan, node: Node) -> list[str]:
     return problems
 
 
-def output_problems(root: Path | str, a: ActivePlan, node: Node, *, catalogue: Catalogue) -> list[str]:
+def output_problems(
+    root: Path | str, a: ActivePlan, node: Node, *, catalogue: Catalogue, not_: Sequence[str] | None = None
+) -> list[str]:
     """What `plan complete` refuses about a node's outputs once its gates pass (carried DEV-170, DEV-171, owner decision
-    142): untagged commits since its claim, its own commits outside its outputs, and stale exports of its diagrams."""
+    142): untagged commits since its claim, its own commits outside its outputs, and stale exports of its diagrams.
+    `not_`: a three-level writer node's refs its own commits are not on (its node checkout is `root`)."""
     root = Path(root)
     return [
-        *_untagged_problems(root, a, node),
+        *_untagged_problems(root, a, node, not_),
         *_scope_problems(root, a, node, catalogue),
         *export_problems(root, a, node),
     ]

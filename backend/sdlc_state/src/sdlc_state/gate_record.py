@@ -14,7 +14,7 @@ bound to its gate node (`gate_binding.binding_problems`, DEV-099). GitHub is rea
 A passing tests-red-first is re-checked before it is written (`attestation.attestation_problems`: its red commit and a
 failing attached report). Refused, not ported, each until its re-check comes: characterisation-green and equivalence
 (M11), delivery-valid (M10). Three-level plans (their node and phase PRs: `writerHead`, `gateCuts`, `gatePr`,
-`approvalChange`) are refused until PR 7. A Jira approval (`jiraApproval`) is refused until Jira comes (M13). A passing
+`approvalChange`) are refused until PR 7c. A Jira approval (`jiraApproval`) is refused until Jira comes (M13). A passing
 clarified is re-checked against the clarifications file.
 """
 
@@ -296,7 +296,7 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     if a.plan.get("branching") == "three-level":
         raise RefusedError(
             f"{a.change_id} is a three-level change: its verdicts are recorded on node and phase pull requests, which "
-            "come with three-level branching (PR 7)"
+            "come with three-level branching (PR 7c)"
         )
     note: str | None = None
     ref = o.ref

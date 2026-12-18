@@ -7,7 +7,7 @@ command, which prints `gate verify: ok (<note>)` and the `--json` `notes`, is PR
 gate record --node <n> --gate <g>" names an agent operation, a typed tool from M06 (D-51), and is dropped; a person's
 approval names the change PR in place of "recorded with harness gate record … --human --pr <n> (the PR harness plan
 status lists)".
-126 (the verdicts a two-level node worktree reads) comes with three-level branching (PR 7). 238's reader is
+126 (the verdicts a two-level node worktree reads) comes with node worktrees, the worker's (M07). 238's reader is
 `test_clarifications.py`'s.
 """
 

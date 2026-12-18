@@ -5,7 +5,7 @@ to `verdicts/history/<node>.<gate>.superseded-<n>.json` (archived, never deleted
 its attempts kept, and the plan's commit records the reason on one line, so no trailer is ever written. Refused: a node
 that is not complete, a human gate (approved again, never reopened) and a phase 0-2 node once the spec is frozen. The
 nodes depending on it that are complete stay complete: they are returned, so the person reopens them too when they
-reviewed its earlier work. `sdlc plan reopen` checks that a person runs it (PR 8). The three-level reopen is PR 7's;
+reviewed its earlier work. `sdlc plan reopen` checks that a person runs it (PR 8). The three-level reopen is PR 7b's;
 pausing a build node's delivery node comes with delivery nodes (M10).
 """
 

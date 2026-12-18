@@ -4,8 +4,10 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`claim`, `cla
 `release`, `leaseOption`, `outputDirs`) and `slots.ts` (`LEASE_MINUTES`, the renewal rules). The lease is the plan's
 claim (SDD §6.1). Not carried here (owner, 2026-12-15): the lease on harness-state and the squad's role slots (squads,
 M13), overlap footprints and the budget refusal (M13), Host mode for the delivery node (M10), a node of another
-repository (M16), and the cut of a writer node's branches and worktree (PR 7). The worker calls these from M07. A claim
-starts its run's record, and ends an expired claim's; release ends it (`run_records`, D-52).
+repository (M16). In a three-level plan a writer node's claim cuts, pushes and records its phase and node branches
+(`branching.cut_for_claim`, carried D-48); its worktree is the worker's, in its run's own git directory (M07, owner
+2026-12-18). The worker calls these from M07. A claim starts its run's record, and ends an expired claim's; release
+ends it (`run_records`, D-52).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from sdlc_state.branching import branched_node, cut_for_claim, phase_waits
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_create import load_config
@@ -99,6 +102,13 @@ def claim_refusal(
             f"{node_id} is already complete: there is nothing to claim (plan next lists the nodes ready to claim)"
         )
     if not live and not stale and not waits_only and node_id not in {n["id"] for n in next_nodes(view, now)}:
+        phases = phase_waits(view, node)
+        if phases and parents_done:
+            names = ", ".join(dict.fromkeys(f"phase {phase}" for _, phase in phases))
+            return RefusedError(
+                f"{node_id} is not ready: it waits for {names} to merge into {a.plan['branch']} "
+                f"({', '.join(parent for parent, _ in phases)}): its phase PR first"
+            )
         return RefusedError(f"{node_id} is not ready (status {seen['status']}; its parents must be complete)")
     if waits:
         held = ", ".join(f"{n['id']} is {n['status']}" for n in waits)
@@ -146,10 +156,12 @@ def claim(
     executor: str | None = None,
     lease_minutes: int | None = None,
     now: Callable[[], datetime] | None = None,
+    notes: list[str] | None = None,
 ) -> dict[str, Any]:
     """Claims `node_id` for a run: running, under a lease of `lease_minutes` (default LEASE_MINUTES) in the plan's
     claim, committed and pushed. A stale lease is taken over; the same run renews its own. A refused claim writes
-    nothing."""
+    nothing. In a three-level plan a writer node's phase and node branches are cut and pushed first; `notes` receives
+    what its agent must do first (merge the change branch into its node branch, carried D-51 (4))."""
     clock = now or (lambda: datetime.now(UTC))
     at = clock()
     first = active_plan(root, change)
@@ -165,6 +177,8 @@ def claim(
     if unplanned:
         raise RefusedError(unplanned)
 
+    told: list[str] = []  # the claim's notes, handed out once it is written
+
     def mutate(a: ActivePlan) -> Change[dict[str, Any]]:
         t = clock()
         again = claim_refusal(a, node_id, run_id=run, executor=executor, now=t)  # on the plan as written
@@ -172,6 +186,11 @@ def claim(
             raise again
         node = by_id(a.plan, node_id)
         pinned = node.get("executor") if node.get("executor") not in (None, "any") else None
+        runs_on = pinned or executor or "claude-code"
+        # carried D-48: a writer node's branches are cut and pushed before its claim is written; a claim that loses its
+        # plan write reuses them on its retry
+        if branched_node(a.plan, node):
+            told[:] = cut_for_claim(a.root, a.plan, node, runs_on)
         old = node.get("claim") or {}
         ended = []
         # a stale lease, taken over (refused if live); a running node can hold no claim after a failed review
@@ -183,7 +202,7 @@ def claim(
         node.pop("blockedReason", None)
         node["claim"] = {
             "runId": run,
-            "executor": pinned or executor or "claude-code",
+            "executor": runs_on,
             "leaseUntil": iso(t + timedelta(minutes=minutes)),
             "claimedAt": iso(t),
         }
@@ -196,7 +215,11 @@ def claim(
         return Change(f"chore(harness): claim {node_id} ({run})", node, paths=runs.paths, undo=runs.undo)
 
     claimed = write_plan(first.root, change, mutate, catalogue=catalogue)
-    _output_dirs(first.root, claimed.get("outputs") or [])
+    if notes is not None:
+        notes[:] = told  # only once the claim is written
+    # a writer node of a three-level plan works on its node branch, never in this checkout
+    if not branched_node(first.plan, claimed):
+        _output_dirs(first.root, claimed.get("outputs") or [])
     return claimed
 
 

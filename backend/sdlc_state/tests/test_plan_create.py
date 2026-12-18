@@ -622,3 +622,50 @@ def test_rolls_back_after_the_switch_when_writing_the_plan_fails(
     assert git(repo, "status", "--porcelain") == ""
     assert origin is not None
     assert json.loads(git(origin, "show", f"{STATE}:features/CHG-0001.json"))["status"] == "abandoned"
+
+
+# --- plan-create.test.ts 455-512: the branching model a plan gets (PR 7a; the greenfield default is PR 8's) ----
+
+BROWNFIELD = [("brownfield", None), ("docs-only", "docs-only"), ("migration", "migration"), ("upgrade", "upgrade")]
+
+
+@pytest.mark.parametrize(("kind", "template"), BROWNFIELD)
+def test_a_brownfield_plan_has_no_branching_by_default(
+    onboard: Callable[..., tuple[Path, Path]], kind: str, template: str | None
+) -> None:
+    repo, _ = onboard()
+    create(repo, "T", mode="brownfield", template=template)
+    p = plan(repo, "CHG-0001")
+    assert "branching" not in p, kind
+    # as the earlier model's template made it: the B1 node not moved to a worktree (three-level would)
+    assert next(n for n in p["nodes"] if n["phase"] == "B1")["isolation"] == "none"
+
+
+@pytest.mark.parametrize(("kind", "template"), BROWNFIELD)
+def test_a_brownfield_plan_refuses_three_level_branching_with_the_how_to_writing_nothing(
+    onboard: Callable[..., tuple[Path, Path]], kind: str, template: str | None
+) -> None:
+    repo, _ = onboard()
+    before = git(repo, "rev-parse", "HEAD")
+    with pytest.raises(UsageError) as err:
+        create(repo, "T", mode="brownfield", template=template, branching="three-level")
+    assert str(err.value) == (
+        "branching three-level is not available for a brownfield change (mode brownfield, and the docs-only, "
+        "migration and upgrade templates) yet: its rule and migration-plan reviews and the upgrade recipe run only "
+        "with one change branch and PR; leave branching out and the change plans that way"
+    ), kind
+    assert git(repo, "branch", "--list", "feature/*") == ""
+    assert git(repo, "rev-parse", "HEAD") == before
+    assert git(repo, "branch", "--show-current") == "develop"
+
+
+def test_a_greenfield_plan_is_three_level_when_asked_and_another_model_is_refused(
+    onboard: Callable[..., tuple[Path, Path]],
+) -> None:
+    repo, _ = onboard()
+    create(repo, "T", branching="three-level")
+    assert plan(repo, "CHG-0001")["branching"] == "three-level"
+    git(repo, "switch", "-q", "develop")
+    with pytest.raises(UsageError, match=r"^branching takes three-level only, not 'two-level'"):
+        create(repo, "U", branching="two-level")
+    assert git(repo, "branch", "--list", "feature/CHG-0002-*") == ""
