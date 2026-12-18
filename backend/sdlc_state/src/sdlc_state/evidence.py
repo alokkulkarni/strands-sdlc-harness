@@ -28,7 +28,7 @@ from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git, git_ok
 from sdlc_state.plan_dag import active_plan
-from sdlc_state.plan_write import commit_state
+from sdlc_state.plan_write import commit_state, on_change_branch
 from sdlc_state.repo_files import MAX_FILE_BYTES, linked_folder, read_regular, read_text
 
 # The attachment kinds of the evidence-pack schema (`attachments[].kind`).
@@ -445,6 +445,7 @@ def evidence_attach(
     if replaces is not None and node is None:
         raise UsageError("--replaces needs --node: a report replaces an earlier one of the same node and kind")
     a = active_plan(root, change)
+    on_change_branch(a)
     root = a.root
     nodes = {n["id"] for n in a.plan["nodes"]}
     if node is not None and node not in nodes:

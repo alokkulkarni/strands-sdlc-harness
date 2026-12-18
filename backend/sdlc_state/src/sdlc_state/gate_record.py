@@ -39,7 +39,7 @@ from sdlc_state.git import GitError, git, git_ok
 from sdlc_state.github import GitHub
 from sdlc_state.governance import governance
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan, iso
-from sdlc_state.plan_write import commit_state
+from sdlc_state.plan_write import commit_state, on_change_branch
 from sdlc_state.pr_levels import GATE_PHASE, approval_change, gate_cuts, gate_pr, writer_head
 from sdlc_state.repo_files import no_link
 from sdlc_state.review_sessions import AGENT_ID, EARLIER_SHOWN, Session, calling_run, review_sessions
@@ -302,6 +302,7 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     when a rule refuses it. Nothing is written unless every check passes. GitHub (D-50) is read for a person's
     approval: with --pr, and in the regulated profile."""
     a = active_plan(root, change)
+    on_change_branch(a)  # a three-level change's state: written only where the library commits it
     node = next((n for n in a.plan["nodes"] if n["id"] == o.node), None)
     if node is None:
         raise UsageError(f"no node {o.node} in {a.change_id}")

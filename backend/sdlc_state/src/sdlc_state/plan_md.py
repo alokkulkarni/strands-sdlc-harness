@@ -34,7 +34,7 @@ from sdlc_state.git import SAFE_GIT, GitError, git, ref_exists, safe_env
 from sdlc_state.node_trailer import nodes_named
 from sdlc_state.plan_create import load_squad
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, is_build_node
-from sdlc_state.plan_write import commit_state
+from sdlc_state.plan_write import commit_state, on_change_branch
 from sdlc_state.repo_files import MAX_FILE_BYTES, NOT_REGULAR, NotRegularError, no_link, read_regular
 from sdlc_state.sessions import squad_session
 
@@ -187,6 +187,7 @@ def plan_md(
     (upstream: requirements.md, sdd.md). Re-running rewrites the index, adds files for new build nodes, removes those
     of dropped nodes, and never touches a node file that exists."""
     a = active_plan(root, change)
+    on_change_branch(a)
     at = a.root
     abandoned = abandoned_problem(at, a.change_id, a.plan)
     if abandoned:

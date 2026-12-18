@@ -224,18 +224,37 @@ def _touching(root: Path, span: Sequence[str], specs: Sequence[str]) -> list[str
     return [c for c in out.split("\n") if c]
 
 
+def _merged_by_hand(root: Path, c: str, p1: str, p2: str, specs: Sequence[str] = ()) -> tuple[list[str], bool]:
+    """What merge `c` of `p1` and `p2` changed beyond git's automatic merge of them (`merge-tree`, its conflicts'
+    markers in place), among `specs` when given, and whether that automatic merge was clean: a merge's own content,
+    which neither parent brought (SH-02 §6)."""
+    tree, *conflicted = [
+        x
+        for x in safe_git_bytes(
+            root, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", p1, p2], ok=(0, 1)
+        )
+        .decode("utf-8", "replace")
+        .split("\0")
+        if x
+    ]
+    changed = _read(root, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", tree, c, "--", *specs])
+    return [p for p in changed.split("\0") if p], not conflicted
+
+
 def node_commit_problems(
     a: ActivePlan, node: Mapping[str, Any], head: str, not_: Sequence[str], branch: str | None = None
 ) -> list[str]:
     """A node branch's own commits, those of `head` none of `not_` has (SDD 02 §6 "Enforcement"; D-01): every one
     carries the node's `Harness-Node` line, none changes the change's state under `.harness/changes/<id>/`, and none
-    changes a path outside the node's outputs and plan file."""
+    changes a path outside the node's outputs and plan file. A merge on the node branch (of its phase, the base or the
+    change branch, SH-02 §6) is held to the same paths for what it changes beyond git's automatic merge."""
     from sdlc_state.plan_complete import output_pathspecs
 
     refs = [r for r in not_ if r]
     span = [head, *(["--not", *refs] if refs else [])]
     msgs = messages_of(_read(a.root, ["log", "-z", "--no-merges", "--format=%H%n%B", *span]))
-    if not msgs:
+    merges = [x for x in _read(a.root, ["rev-list", "--merges", "--parents", *span]).split("\n") if x]
+    if not msgs and not merges:
         return []
 
     def listed(shas: Sequence[str]) -> str:
@@ -258,12 +277,26 @@ def node_commit_problems(
     excludes = [
         re.sub(r"^:\(([a-z]+)\)", r":(exclude,\1)", x) for x in output_pathspecs(own) if not x.startswith(":(exclude")
     ]
-    outside = _touching(a.root, span, [":(literal).", *excludes, f":(exclude,literal){state}"])
+    outside_specs = [":(literal).", *excludes, f":(exclude,literal){state}"]
+    outside = _touching(a.root, span, outside_specs)
     if outside:
         out.append(
             f"{nid}: {listed(outside)} change paths outside its outputs and plan file: a node's commits change only "
             "what it owns; move other work to the node that owns it"
         )
+    for line in merges:
+        c, p1, p2, more = _parents(line)
+        if more or p2 is None:
+            out.append(f"{nid}: {_short(c)} is an octopus merge on its node branch: merge one branch at a time")
+            continue
+        for specs, what in (
+            ([f":(literal){state}"], f"the change's state ({state})"),
+            (outside_specs, "paths of its own outside its outputs and plan file"),
+        ):
+            own_paths, _ = _merged_by_hand(a.root, c, p1, p2, specs)
+            if own_paths:
+                more_ = f" and {len(own_paths) - 5} more" if len(own_paths) > 5 else ""
+                out.append(f"{nid}: merge {_short(c)} changes {what} ({', '.join(own_paths[:5])}{more_})")
     return out
 
 
@@ -373,7 +406,16 @@ def branching_problems(a: ActivePlan, gov: Governance, github: GitHub, catalogue
                 out.append(f"branching: {why}")
             continue
         if _ancestor(root, p2, base_ref):
-            continue  # a merge of the base
+            # a merge of the base: merge_request's own clean merge, nothing of its own (SH-02 §6)
+            own_paths, clean = _merged_by_hand(root, c, p1, p2)
+            if own_paths or not clean:
+                shown = ", ".join(own_paths[:5]) + (f" and {len(own_paths) - 5} more" if len(own_paths) > 5 else "")
+                out.append(
+                    f"branching: {_short(c)} merges the base with changes of its own ({shown or 'a conflict'}): the "
+                    "base reaches the change branch only through merge_request's clean merge, and a conflict is "
+                    "resolved on a node branch"
+                )
+            continue
         cut = next((p for p in a.plan.get("phases") or [] if (p.get("pr") or {}).get("head") == p2), None)
         number = (cut or {}).get("pr", {}).get("number")
         if cut and number in seen:
@@ -439,8 +481,10 @@ def _refreeze_copy_holds(a: ActivePlan, c: str, parent: str, draft: str, paths: 
     spec = f"docs/specs/{a.change_id}/"
     try:
         plan = json.loads(_blob(a.root, f"{c}:{CHANGES}/{a.change_id}/plan.json") or b"")
-        files = json.loads(_blob(a.root, f"{c}:{plan.get('specFreeze') or ''}") or b"").get("files") or {}
+        files = json.loads(_blob(a.root, f"{c}:{plan.get('specFreeze') or ''}") or b"").get("files")
     except (ValueError, AttributeError):
+        return False
+    if not isinstance(files, dict):
         return False
     for p in (x for x in paths if x.startswith(spec)):
         now, was = _blob(a.root, f"{c}:{p}"), _blob(a.root, f"{parent}:{draft}/{p[len(spec) :]}")

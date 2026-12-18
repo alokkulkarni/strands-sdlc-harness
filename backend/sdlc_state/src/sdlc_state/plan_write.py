@@ -77,6 +77,21 @@ def _unchanged(at: Path, paths: Sequence[str]) -> bool:
     return not git(at, ["status", "--porcelain", "--untracked-files=all", "--", *paths])
 
 
+def _on_branch(at: Path, change_id: str, branch: str) -> None:
+    current = git(at, ["branch", "--show-current"])
+    if current != branch:
+        raise RefusedError(
+            f"plan writes for {change_id} happen only on {branch} (you are on {current or 'a detached HEAD'})"
+        )
+
+
+def on_change_branch(a: ActivePlan) -> None:
+    """A three-level change's state is written only on its change branch, where the library commits it: a writer
+    checks this before it writes anything (upstream's `mainCheckoutOnly`). A plan without branching is its caller's."""
+    if is_three_level(a.plan):
+        _on_branch(a.root, a.change_id, a.plan["branch"])
+
+
 def commit_state(root: Path | str, change: str | None, paths: Sequence[str], what: str) -> None:
     """Commits and pushes `paths` of the change's state on the change branch as `chore(harness): <what>`, in a
     three-level change (carried D-48, SDD 02 §6); nothing changed is no commit, and a plan without branching is left
@@ -133,11 +148,7 @@ def _write_locked[T](
     at = found.root
     first = load_plan(at, found.change_id)
     branch: str = first.plan["branch"]
-    current = git(at, ["branch", "--show-current"])
-    if current != branch:
-        raise RefusedError(
-            f"plan writes for {first.change_id} happen only on {branch} (you are on {current or 'a detached HEAD'})"
-        )
+    _on_branch(at, first.change_id, branch)
     protected = mapping(load_config(at).get("git")).get("protectedBranches") or ["main"]
     if any(_matches(branch, p) for p in protected):
         raise RefusedError(f"{branch} is protected (carried D-26)")
