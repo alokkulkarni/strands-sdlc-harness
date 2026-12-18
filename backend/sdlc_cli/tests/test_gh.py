@@ -123,6 +123,7 @@ def test_pull_requests_lists_every_state_and_every_page(gh: Gh, repo: Path) -> N
                         "base": {"ref": "develop"},
                         "state": "closed",
                         "merged_at": "2026-12-01T00:00:00Z",
+                        "merge_commit_sha": "c" * 40,
                         "auto_merge": None,
                         "user": {"login": "dev"},
                     },
@@ -142,7 +143,8 @@ def test_pull_requests_lists_every_state_and_every_page(gh: Gh, repo: Path) -> N
     )
     prs = GhGitHub().pull_requests(repo)
     assert prs == [
-        PullRequest(3, "feature/CHG-0001-x", "develop", "merged", False, SLUG, "dev"),
+        # GitHub's merge commit, which the branching check compares with the merge on the change branch (7c)
+        PullRequest(3, "feature/CHG-0001-x", "develop", "merged", False, SLUG, "dev", "c" * 40),
         PullRequest(4, "fork-branch", "develop", "open", True, "", ""),
         PullRequest(5, "y", "develop", "closed", False, "", ""),
     ]
