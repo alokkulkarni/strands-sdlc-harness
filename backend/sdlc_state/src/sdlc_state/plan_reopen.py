@@ -1,4 +1,5 @@
-"""`plan reopen` (carried SDD 02 §3, §6, §7, DEV-209, D-48, D-51; REQ-ORC-004, REQ-ORC-014): a complete node reopened
+"""`plan reopen` (carried SDD 02 §3, §6, §7, DEV-209, D-48, D-51; REQ-ORC-004, REQ-ORC-014, REQ-OBS-002 for its run
+records): a complete node reopened
 for a follow-up fix, or, in a three-level change, a writer node sent back onto its branches.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-dag.ts` (`reopen`, `dependantsOf`, `reopenBranches`,
@@ -92,6 +93,8 @@ def _superseded_moves(a: ActivePlan, node: Mapping[str, Any]) -> list[tuple[str,
     anything moves, when a destination is a link."""
     verdicts = f"{CHANGES}/{a.change_id}/verdicts"
     history = a.root / verdicts / "history"
+    if not history.is_symlink() and history.exists() and not history.is_dir():  # a link is no_link's to refuse
+        raise RefusedError(f"{verdicts}/history is not a folder: plan reopen archives the node's verdicts there")
     moves = []
     for gate in node["gates"]:
         src = f"{verdicts}/{node['id']}.{gate}.json"
@@ -104,16 +107,22 @@ def _superseded_moves(a: ActivePlan, node: Mapping[str, Any]) -> list[tuple[str,
 
 
 def _move(a: ActivePlan, moves: list[tuple[str, str]]) -> Callable[[], None]:
-    """Moves the verdicts; returns their undo."""
-    if moves:
-        (a.root / moves[0][1]).parent.mkdir(parents=True, exist_ok=True)
-    for src, dst in moves:
-        (a.root / src).replace(a.root / dst)
+    """Moves the verdicts; returns their undo. A move that fails puts back the ones before it."""
+    done: list[tuple[str, str]] = []
 
     def undo() -> None:
-        for src, dst in moves:
+        for src, dst in reversed(done):
             (a.root / dst).replace(a.root / src)
 
+    try:
+        if moves:
+            (a.root / moves[0][1]).parent.mkdir(parents=True, exist_ok=True)
+        for src, dst in moves:
+            (a.root / src).replace(a.root / dst)
+            done.append((src, dst))
+    except BaseException:
+        undo()
+        raise
     return undo
 
 
@@ -310,6 +319,7 @@ def _on_branches(
                 cut_for_reopen(a.root, a.plan, node, "refreeze", next_supersede(a.root, a.change_id))
             elif cut:
                 cut_for_reopen(a.root, a.plan, node, "conflict" if mode == "conflict" else "after-merge")
+            moved = _move(a, moves)
         except BaseException:
             together(writes).undo()
             raise
@@ -318,7 +328,6 @@ def _on_branches(
         if earlier[0] and earlier[1] and node["branch"] != earlier[0]:
             node["history"] = [*(node.get("history") or []), {"branch": earlier[0], "pr": earlier[1]}]
             node.pop("pr")
-        moved = _move(a, moves)
         if mode != "refreeze":
             node["status"] = "running"
         # carried D-48: a change marked complete for its change PR is open again until that runs again on the fixed head
