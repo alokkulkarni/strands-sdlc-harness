@@ -26,6 +26,7 @@ from scratch import IDENTITY, configure, git, put, read
 from sdlc_cli.cli import run
 from test_audit import RUN, chain, recorded
 from test_branches import awaiting_requirements, three  # noqa: F401 - the three-level change reopen's case uses
+from test_merge_levels import reviewed
 from test_plan_md import extended, planned  # noqa: F401 - the fixtures plan md's cases use
 from test_plan_reopen import done, frozen  # noqa: F401 - the fixture and helper reopen's cases use
 
@@ -545,6 +546,30 @@ def test_gate_verify_with_a_gate_says_what_is_still_pending_and_refuses_a_name_t
     assert both.code == 2
     assert "--skip-gate and --gate do not go together" in both.out
     assert sdlc(repo, "gate", "verify", "--skip-gate", "evidence-complete").code == 0
+
+
+# gates.ts levelVerify through the command (cli.ts gate verify --node/--phase): one level whole, its own ok line
+def test_gate_verify_node_or_phase_verifies_one_level_of_a_three_level_change(
+    three: Callable[..., Path],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    repo, _ = reviewed(three, tmp_path / "run")
+    ok = sdlc(repo, "gate", "verify", "--node", "N02-requirements")
+    assert (ok.code, ok.out) == (0, "gate verify: ok (node N02-requirements)"), ok.out
+    phase = sdlc(repo, "gate", "verify", "--phase", "1")
+    assert phase.code == 1
+    assert "✗ N02-requirements is running: every writer node of" in phase.out
+    with_gate = sdlc(repo, "gate", "verify", "--node", "N02-requirements", "--gate", "critic-verdict")
+    assert (with_gate.code, with_gate.out) == (2, "error: --node and --phase verify one level whole: no --gate")
+    both = sdlc(repo, "gate", "verify", "--node", "N02-requirements", "--phase", "1")
+    assert both.code == 2
+    assert "a node or a phase, not both" in both.out
+
+
+def test_gate_verify_node_is_refused_on_a_two_level_change(tmp_path: Path) -> None:
+    r = sdlc(drafted(tmp_path), "gate", "verify", "--node", "N01-clarify")
+    assert r.code == 1
+    assert r.out.startswith("refused: gate verify --node is for a three-level change")
 
 
 def test_gate_record_from_stdin_prints_the_verdict_and_its_path(tmp_path: Path) -> None:
