@@ -1,0 +1,319 @@
+"""merge_request on a node's and a phase's PR in a three-level change (D-48, D-51, SDD 02 §6 "Merging at each level";
+REQ-ORC-008, REQ-GOV-005, REQ-GOV-006, REQ-GOV-008): the PR's level from the plan's record of its head branch, refused
+unless open, ready, mergeable and at origin's head, the level's verify passing on that head and a listed approver's
+approval of it; GitHub merges it bound to that head, and the plan records it. A merge interrupted before its record is
+finished by a re-run only when the merge it names still holds.
+
+Ported from sdlc-harness `21adf8c` `packages/cli/test/pr-levels.test.ts` (45, 202, 251, 313; 236 as its inverse, the
+lite author's "Approved" comment being withdrawn by REQ-GOV-005) and `pr-levels-edges.test.ts` (141, 175, 349, 374).
+GitHub is `FakeGitHub`, its merges made on the fixture's bare origin.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from github_fake import FakeGitHub
+from scratch import git, put
+from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.github import PullRequest, Review
+from sdlc_state.merge_request import merge_request
+from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
+    BRANCH,
+    CATALOGUE,
+    awaiting_requirements,
+    head,
+    origin_of,
+    plan,
+    requirements_claimed,
+    save,
+    three,
+)
+from test_gate_levels import SLUG, on_github
+from test_merge_levels import verify
+
+NODE = "N02-requirements"
+NODE_BRANCH = f"{BRANCH}--{NODE}"
+P1 = f"{BRANCH}--p1-requirements"
+TMP = ".harness/tmp"
+
+
+def merge(repo: Path, gh: FakeGitHub, number: int) -> object:
+    return merge_request(repo, number, catalogue=CATALOGUE, github=gh)
+
+
+def url(number: int, review_id: int) -> str:
+    return f"https://github.com/{SLUG}/pull/{number}#pullrequestreview-{review_id}"
+
+
+def review(gh: FakeGitHub, number: int, login: str, state: str, commit_: str, *, body: str = "") -> None:
+    """`login`'s review of PR `number` at `commit_`, after the PR's earlier ones."""
+    reviews = gh.reviews_of.setdefault(number, [])
+    rid = number * 100 + len(reviews) + 1
+    at = f"2026-12-18T10:{len(reviews):02d}:00Z"
+    reviews.append(Review(rid, login, state, commit_, at, url(number, rid), body))
+
+
+def opened(repo: Path, gh: FakeGitHub, number: int, branch: str, base: str, **pull: object) -> str:
+    """PR `number` from `branch` into `base` on GitHub, open, ready and mergeable at origin's tip (pr_open, M06, records
+    its number: the tests write it). Returns that tip."""
+    tip = git(origin_of(repo), "rev-parse", f"refs/heads/{branch}")
+    fields: dict[str, object] = {"head_repo": SLUG, "author": "dev", "head_sha": tip, "mergeable": True, **pull}
+    gh.prs.append(PullRequest(number, branch, base, "open", False, **fields))  # type: ignore[arg-type]
+    gh.origin = origin_of(repo)
+    return tip
+
+
+def node_pr(repo: Path, gh: FakeGitHub, number: int = 1, **pull: object) -> str:
+    """N02's PR open into its phase branch, the plan recording its number. Returns its head."""
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == NODE)["pr"] = {"number": number}
+    save(repo, p, f"chore(harness): {NODE}'s PR #{number} (fixture)")
+    return opened(repo, gh, number, NODE_BRANCH, P1, **pull)
+
+
+def phase_pr(repo: Path, gh: FakeGitHub, number: int = 2) -> str:
+    """Phase 1's PR open into the change branch at its branch's tip, the plan recording its number and head."""
+    tip = git(origin_of(repo), "rev-parse", f"refs/heads/{P1}")
+    p = plan(repo)
+    cut = next(c for c in p["phases"] if c["branch"] == P1)
+    cut.update(status="pr-open", pr={"number": number, "head": tip})
+    save(repo, p, f"chore(harness): phase 1's PR #{number} (fixture)")
+    return opened(repo, gh, number, P1, BRANCH)
+
+
+def awaiting(three: Callable[..., Path], where: Path, **options: object) -> tuple[Path, FakeGitHub, str]:  # noqa: F811
+    """N02 reviewed and complete, awaiting its PR's merge, its PR open on GitHub. Returns its head too."""
+    repo, _ = awaiting_requirements(lambda **o: three(**{**o, **options}), where)
+    on_github(repo)
+    gh = FakeGitHub()
+    return repo, gh, node_pr(repo, gh)
+
+
+def node_of(repo: Path) -> dict[str, object]:
+    return next(n for n in plan(repo)["nodes"] if n["id"] == NODE)
+
+
+def gone(repo: Path, ref: str) -> bool:
+    return git(repo, "for-each-ref", "--format=%(refname)", ref) == ""
+
+
+# pr-levels.test.ts:45 (the node half) and :202
+def test_a_node_pr_merges_into_its_phase_branch_only_with_a_listed_approvers_approval_of_its_head(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    with pytest.raises(RefusedError, match=rf"PR #1 needs an approving review of {node_head[:12]} by @tl, @po"):
+        merge(repo, gh, 1)
+    review(gh, 1, "tl", "APPROVED", head(origin_of(repo), f"{NODE_BRANCH}~1"))
+    with pytest.raises(RefusedError, match=rf"approving review of {node_head[:12]}"):
+        merge(repo, gh, 1)
+    assert gh.merges == []
+    review(gh, 1, "tl", "APPROVED", node_head)
+    r = merge(repo, gh, 1)
+    assert (r.level, r.base, r.already) == ("node", P1, False)  # type: ignore[attr-defined]
+    assert gh.merges == [1]
+    tip = git(origin_of(repo), "rev-parse", f"refs/heads/{P1}")
+    assert r.merge_commit == tip  # type: ignore[attr-defined]
+    assert git(origin_of(repo), "rev-parse", f"{tip}^2") == node_head
+    n = node_of(repo)
+    assert (n["status"], "claim" in n) == ("complete", False)
+    assert n["pr"] == {"number": 1, "head": node_head, "review": url(1, 102)}
+    assert not (repo / TMP / "merging-1.json").exists()
+    assert gone(repo, f"refs/heads/{NODE_BRANCH}")
+    assert git(repo, "status", "--porcelain") == ""
+    # the merge is one the branching check accepts, and a re-run says it is done
+    assert verify(repo, gh, node=NODE) == []
+    again = merge(repo, gh, 1)
+    assert (again.already, gh.merges) == (True, [1])  # type: ignore[attr-defined]
+
+
+# pr-levels.test.ts:45 (the phase half)
+def test_a_phase_pr_merges_into_the_change_branch_once_its_nodes_merged_and_its_head_is_approved(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    merge(repo, gh, 1)
+    phase_head = phase_pr(repo, gh)
+    review(gh, 2, "po", "APPROVED", phase_head)
+    r = merge(repo, gh, 2)
+    assert (r.level, r.base) == ("phase", BRANCH)  # type: ignore[attr-defined]
+    change_tip = git(origin_of(repo), "rev-parse", f"refs/heads/{BRANCH}")
+    assert git(origin_of(repo), "rev-parse", f"{r.merge_commit}^2") == phase_head  # type: ignore[attr-defined]
+    cut = next(c for c in plan(repo)["phases"] if c["branch"] == P1)
+    assert (cut["status"], cut["pr"]) == ("merged", {"number": 2, "head": phase_head, "review": url(2, 201)})
+    # the record lands on the change branch after GitHub's merge, so the checkout is origin's
+    assert head(repo) == change_tip
+    assert verify(repo, gh, phase="1") == []
+    assert verify(repo, gh, node=NODE) == []
+
+
+# pr-levels-edges.test.ts:141
+def test_a_draft_conflicting_not_yet_computed_closed_or_unready_node_pr_is_refused_naming_the_next_step(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, _ = requirements_claimed(three, tmp_path / "run")
+    on_github(repo)
+    gh = FakeGitHub()
+    node_head = node_pr(repo, gh, draft=True)
+    review(gh, 1, "tl", "APPROVED", node_head)
+    for change, message in (
+        ({}, r"PR #1 is a draft: its gates come first"),
+        ({"draft": False, "mergeable": False}, rf"PR #1 conflicts with {P1}: plan reopen {NODE}"),
+        ({"mergeable": None}, r"GitHub has not yet worked out whether PR #1 merges cleanly"),
+        ({"mergeable": True}, rf"{NODE} is running: a node PR merges once its gates pass"),
+        ({"state": "closed"}, r"PR #1 is closed: reopen it on GitHub"),
+    ):
+        gh.prs[0] = PullRequest(**{**gh.prs[0].__dict__, **change})  # type: ignore[arg-type]
+        with pytest.raises(RefusedError, match=message):
+            merge(repo, gh, 1)
+    assert gh.merges == []
+    with pytest.raises(UsageError, match="a PR number"):
+        merge_request(repo, 0, catalogue=CATALOGUE, github=gh)
+
+
+# New (upstream's own refusals, untested there): a PR from a fork, one the plan records no level for, a head GitHub has
+# not caught up with, a checkout off the change branch or with uncommitted work
+def test_a_node_pr_is_refused_from_a_fork_unrecorded_behind_origin_or_from_an_unready_checkout(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    pr = gh.prs[0]
+    gh.prs[0] = PullRequest(**{**pr.__dict__, "head_repo": "mallory/shop"})
+    with pytest.raises(RefusedError, match=r"PR #1 is from mallory/shop, not acme/shop"):
+        merge(repo, gh, 1)
+    gh.prs[0] = PullRequest(**{**pr.__dict__, "head_sha": "0" * 40})
+    with pytest.raises(RefusedError, match=rf"PR #1's head 000000000000 is not origin's {NODE_BRANCH}"):
+        merge(repo, gh, 1)
+    gh.prs[0] = pr
+    gh.prs.append(PullRequest(9, "feature/elsewhere", P1, "open", False, head_repo=SLUG, mergeable=True))
+    with pytest.raises(RefusedError, match=r"PR #9 \(feature/elsewhere into .*\) is no node, phase or change PR"):
+        merge(repo, gh, 9)
+    gh.prs[0] = PullRequest(**{**pr.__dict__, "base": BRANCH})
+    with pytest.raises(RefusedError, match=rf"PR #1 goes from {NODE_BRANCH} into {BRANCH}, not {P1}"):
+        merge(repo, gh, 1)
+    gh.prs[0] = pr
+    put(repo, "notes.txt", "work in progress\n")
+    with pytest.raises(RefusedError, match="the checkout has uncommitted changes"):
+        merge(repo, gh, 1)
+    (repo / "notes.txt").unlink()
+    git(repo, "switch", "-q", "develop")
+    with pytest.raises(RefusedError, match=rf"run merge_request in the checkout on {BRANCH}"):
+        merge(repo, gh, 1)
+    git(repo, "switch", "-q", BRANCH)
+    assert gh.merges == []
+    assert merge(repo, gh, 1).level == "node"  # type: ignore[attr-defined]
+
+
+# pr-levels.test.ts:313
+def test_another_listed_approvers_outstanding_changes_requested_holds_the_pr(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "po", "CHANGES_REQUESTED", node_head)
+    review(gh, 1, "tl", "APPROVED", node_head)
+    with pytest.raises(RefusedError, match=r"@po's requested changes resolved and then an approving review"):
+        merge(repo, gh, 1)
+    review(gh, 1, "po", "APPROVED", node_head)
+    assert merge(repo, gh, 1).level == "node"  # type: ignore[attr-defined]
+
+
+# pr-levels.test.ts:251 in harness-fallback mode (ADR-0004: never the requester), and :236 inverted (REQ-GOV-005
+# withdrew the lite author's "Approved" comment: only an APPROVED review counts)
+def test_the_requesters_approval_and_an_authors_approved_comment_do_not_count(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run", requester="@tl")
+    review(gh, 1, "po", "COMMENTED", node_head, body="Approved")
+    with pytest.raises(RefusedError, match=r"needs an approving review"):
+        merge(repo, gh, 1)
+    review(gh, 1, "tl", "APPROVED", node_head)
+    with pytest.raises(RefusedError, match=r"not the requester @tl"):
+        merge(repo, gh, 1)
+    review(gh, 1, "po", "APPROVED", node_head)
+    assert merge(repo, gh, 1).level == "node"  # type: ignore[attr-defined]
+
+
+def marker(repo: Path, number: int, head_: str, level: str) -> None:
+    """merge_request's record of a merge it started (DEV-234), as it writes it before GitHub's merge."""
+    put(repo, f"{TMP}/merging-{number}.json", json.dumps({"pr": number, "head": head_, "review": "x", "level": level}))
+
+
+# pr-levels-edges.test.ts:175
+def test_after_a_crash_between_githubs_merge_and_the_record_a_rerun_finishes_only_its_own_merge(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    marker(repo, 1, node_head, "node")
+    gh.merge(repo, 1, head=node_head, branch=NODE_BRANCH, squash=False)
+    r = merge(repo, gh, 1)
+    assert (r.level, r.already) == ("node", False)  # type: ignore[attr-defined]
+    assert node_of(repo)["pr"] == {"number": 1, "head": node_head, "review": url(1, 101)}
+    assert node_of(repo)["status"] == "complete"
+    assert not (repo / TMP / "merging-1.json").exists()
+    assert verify(repo, gh, node=NODE) == []
+
+
+# pr-levels-edges.test.ts:349
+def test_a_phase_prs_merge_interrupted_before_its_record_is_finished_by_a_rerun(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    merge(repo, gh, 1)
+    phase_head = phase_pr(repo, gh)
+    review(gh, 2, "tl", "APPROVED", phase_head)
+    marker(repo, 2, phase_head, "phase")
+    gh.merge(repo, 2, head=phase_head, branch=P1, squash=False)
+    merge(repo, gh, 2)
+    cut = next(c for c in plan(repo)["phases"] if c["branch"] == P1)
+    assert (cut["status"], cut["pr"]["head"]) == ("merged", phase_head)
+    assert verify(repo, gh, phase="1") == []
+
+
+# pr-levels-edges.test.ts:374, and a merge with no record of merge_request's at all
+def test_a_merge_outside_merge_request_is_never_recorded_even_with_a_forged_record(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, _ = requirements_claimed(three, tmp_path / "run")
+    on_github(repo)
+    gh = FakeGitHub()
+    node_head = node_pr(repo, gh)
+    review(gh, 1, "tl", "APPROVED", node_head)
+    gh.merge(repo, 1, head=node_head, branch=NODE_BRANCH, squash=False)
+    with pytest.raises(RefusedError, match=r"PR #1 was merged outside merge_request: it is not recorded"):
+        merge(repo, gh, 1)
+    # the node never passed its gates: a record naming the merge is not trusted alone
+    marker(repo, 1, node_head, "node")
+    with pytest.raises(RefusedError, match=r"merged outside merge_request.*its verify does not hold"):
+        merge(repo, gh, 1)
+    assert node_of(repo)["status"] == "running"
+
+
+# New: a merge GitHub refuses leaves no record behind, and nothing in the plan
+def test_a_merge_github_refuses_leaves_no_record(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    gh.refuse_merge = "Base branch was modified. Review and try the merge again. (HTTP 405)"
+    with pytest.raises(RefusedError, match=r"GitHub did not merge PR #1: Base branch was modified"):
+        merge(repo, gh, 1)
+    assert not (repo / TMP / "merging-1.json").exists()
+    assert node_of(repo)["status"] == "awaiting-merge"

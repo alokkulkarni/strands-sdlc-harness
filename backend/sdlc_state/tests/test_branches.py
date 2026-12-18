@@ -128,7 +128,9 @@ def three(tmp_path: Path) -> Callable[..., Path]:
     None), its change branch on origin."""
     n = count()
 
-    def make(*, remote: bool = True, branching: str | None = "three-level", profile: str = "lite") -> Path:
+    def make(
+        *, remote: bool = True, branching: str | None = "three-level", profile: str = "lite", requester: str = "@dev"
+    ) -> Path:
         repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote, profile=profile)
         set_config(repo, stacks=["java", "react"], plugins=PLUGINS)
         add_developers(repo)
@@ -138,7 +140,9 @@ def three(tmp_path: Path) -> Callable[..., Path]:
             git(repo, "push", "-q", "origin", "develop")
         # in the regulated profile the requester is the person running it (GITHUB_ACTOR), never an option
         regulated = profile == "regulated"
-        options = PlanCreateOptions(title="Statements", requested_by=None if regulated else "@dev", branching=branching)
+        options = PlanCreateOptions(
+            title="Statements", requested_by=None if regulated else requester, branching=branching
+        )
         with mock.patch.dict(os.environ, {"GITHUB_ACTOR": "dev"} if regulated else {}):
             plan_create(repo, options, catalogue=CATALOGUE)
         if remote:
