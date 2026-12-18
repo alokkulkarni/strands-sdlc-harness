@@ -1356,7 +1356,8 @@ fails; an octopus merge fails; a re-freeze whose record names another hash, or w
 (F-3, F-5); gate record and plan md off the change branch write nothing (F-2, upstream's `mainCheckoutOnly`, here
 `plan_write.on_change_branch`, evidence attach too). After review (round 2): a node branch's merge bringing the
 change's state, and an octopus merge on a node branch, fail; evidence attach off the change branch refuses (validator
-m-9, n-3). Not tested here, with merge_request (PR 8b): a node or phase PR
+m-9, n-3); the merge recompute runs no merge driver a `.gitattributes` names and follows none of the verifier's
+merge settings (critic F-7). Not tested here, with merge_request (PR 8b): a node or phase PR
 merged twice, a phase branch merging an unrecorded head, the 100-review cap, and a re-freeze's `-s<n>` cut walked as a
 merged phase.
 
@@ -1380,8 +1381,9 @@ Departures, for the owner to accept:
   merge, a conflict is resolved on a node branch); upstream accepted it on its second parent alone. A merge on a node
   branch is held to the node's outputs and kept out of the change's state for what it changes beyond the automatic
   merge, and an octopus merge there fails; upstream read node branches with `--no-merges`. Two consequences for PR 8b
-  and the owner (validator m-7, m-8): merge_request's merge of the base must be git's default merge with the safe
-  options, as the check recomputes it (no merge drivers or rename settings from the person's config); and a coder node
+  and the owner (validator m-7, m-8): merge_request's merges must be made with `git.CLEAN_MERGE`, the options the check
+  recomputes them with (attributes from the empty tree, so no merge driver runs; the merge settings given, not the
+  person's config); and a coder node
   planned to merge the base and resolve a conflict needs the conflicted files among its outputs, or `branching` fails
   its merge.
 - The state library's own commit (`state_only`) skips `check_plan` (critic F-4): upstream's `writeLocked` checked the

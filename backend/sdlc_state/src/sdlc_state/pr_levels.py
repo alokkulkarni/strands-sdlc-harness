@@ -24,7 +24,7 @@ from sdlc_core.plan import is_writer_node
 from sdlc_state.branching import branched_node, is_refreeze_branch, is_three_level, remote_ref, tip_of
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
-from sdlc_state.git import GitError, has_remote, safe_git_bytes
+from sdlc_state.git import CLEAN_MERGE, GitError, has_remote, safe_git_bytes
 from sdlc_state.github import GitHub, origin_repo
 from sdlc_state.governance import Governance
 from sdlc_state.node_trailer import messages_of, nodes_named
@@ -231,7 +231,7 @@ def _merged_by_hand(root: Path, c: str, p1: str, p2: str, specs: Sequence[str] =
     tree, *conflicted = [
         x
         for x in safe_git_bytes(
-            root, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", p1, p2], ok=(0, 1)
+            root, [*CLEAN_MERGE, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", p1, p2], ok=(0, 1)
         )
         .decode("utf-8", "replace")
         .split("\0")

@@ -118,6 +118,18 @@ SAFE_GIT = (
     *_HOOKS_OFF,
 )
 
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+# git's default merge, whatever the person's config: the merge the branching check recomputes and merge_request makes
+# (SDD 02 §6). Attributes are read from the empty tree, so no .gitattributes names a merge driver (which would run a
+# program) or changes how a file merges; the merge settings a config could change are given.
+CLEAN_MERGE = (
+    f"--attr-source={EMPTY_TREE}",
+    *("-c", "merge.renames=true"),
+    *("-c", "merge.directoryRenames=conflict"),
+    *("-c", "merge.conflictStyle=merge"),
+    *("-c", "merge.renormalize=false"),
+)
+
 _INHERITED = re.compile(
     r"^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE"
     r"|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|REPLACE_REF_BASE|GRAFT_FILE|SHALLOW_FILE|CONFIG"
