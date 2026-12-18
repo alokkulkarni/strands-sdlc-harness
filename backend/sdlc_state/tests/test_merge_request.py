@@ -19,14 +19,16 @@ from typing import Any
 
 import pytest
 from github_fake import FakeGitHub
-from scratch import git, put
+from scratch import IDENTITY, git, put
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.github import PullRequest, Review
 from sdlc_state.merge_request import LevelMerge, merge_request
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
     CATALOGUE,
+    SPEC,
     awaiting_requirements,
+    clone_of,
     head,
     origin_of,
     plan,
@@ -321,4 +323,24 @@ def test_a_merge_github_refuses_leaves_no_record(
     with pytest.raises(RefusedError, match=r"GitHub did not merge PR #1: Base branch was modified"):
         merge(repo, gh, 1)
     assert not (repo / TMP / "merging-1.json").exists()
+    assert node_of(repo)["status"] == "awaiting-merge"
+
+
+# New (recover's second-parent check, untested upstream): a record naming the approved head does not cover a merge of a
+# later push, whose head nobody verified or approved
+def test_a_record_of_one_head_does_not_cover_githubs_merge_of_another(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    marker(repo, 1, node_head, "node")
+    side = clone_of(repo, tmp_path / "side")
+    git(side, "switch", "-q", NODE_BRANCH)
+    put(side, f"{SPEC}/requirements.md", "# Requirements\n\nUnreviewed.\n")
+    git(side, *IDENTITY, "commit", "-q", "-am", f"docs: later\n\nHarness-Node: {NODE}")
+    git(side, "push", "-q", "origin", NODE_BRANCH)
+    gh.merge(repo, 1, head=head(side), branch=NODE_BRANCH, squash=False)
+    with pytest.raises(RefusedError, match=r"PR #1 was merged outside merge_request"):
+        merge(repo, gh, 1)
     assert node_of(repo)["status"] == "awaiting-merge"
