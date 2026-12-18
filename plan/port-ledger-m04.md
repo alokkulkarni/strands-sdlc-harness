@@ -37,17 +37,17 @@ checks the feature record against `sdlc_core`'s feature model before it allocate
 | Line | Case | Status |
 |------|------|--------|
 | 12 | leaves no temporary index files behind, whatever the process cwd | ported: `sdlc_state/tests/test_state_branch.py` (init step by `ensure_state_branch`) |
-| 24 | a second clone tracks develop and harness-state from origin and writes nothing | state part ported: `test_state_branch.py`; `develop` and `written` later in M04 (PR 8) |
+| 24 | a second clone tracks develop and harness-state from origin and writes nothing | state part ported: `test_state_branch.py`; `develop` and `written` ported (PR 8a: `sdlc_state/tests/test_init.py`, `sdlc_cli/tests/test_cli.py`) |
 | 40 | pushes an existing local harness-state once a remote is added | ported: `test_state_branch.py` |
 | 50 | allocates without a remote by compare-and-swap of the local ref | ported: `test_state_branch.py` |
 | 64 | refuses to allocate without a state branch or with a broken counter | ported: `test_state_branch.py` |
-| 89 | init rejects an invalid existing config and a first run without approvers | later in M04 (PR 8) |
-| 98 | init accepts several people per gate and refuses a malformed --approvers | later in M04 (PR 8) |
+| 89 | init rejects an invalid existing config and a first run without approvers | ported (PR 8a: `sdlc_state/tests/test_init.py`, `sdlc_cli/tests/test_cli.py`; the first run without `--plugins`, see PR 8a) |
+| 98 | init accepts several people per gate and refuses a malformed --approvers | ported (PR 8a: `sdlc_state/tests/test_init.py`, `sdlc_cli/tests/test_cli.py`) |
 | 114 | plan create refuses without init, and without the platform file | ported: `sdlc_state/tests/test_plan_create.py` |
 | 126 | plan create reports a git failure (unreachable origin) as refused | ported: `sdlc_state/tests/test_plan_create.py` |
 | 136 | plan create refuses an unknown base branch and a template without approvers | ported: `sdlc_state/tests/test_plan_create.py` |
 | 155 | slugs titles to at most 40 characters and never empty | ported: `sdlc_state/tests/test_templates.py` |
-| 163 | prints help with exit 0 and rejects unknown commands and options with exit 2 | later in M04 (PR 8, the `sdlc` command) |
+| 163 | prints help with exit 0 and rejects unknown commands and options with exit 2 | ported (PR 8a: `sdlc_cli/tests/test_cli.py`) |
 | 170 | detect copes with broken package.json files and broken links | ported as the module finder library (`test_detect.py`; no `sdlc detect` command, owner 2026-12-16) |
 
 ## review.test.ts
@@ -58,18 +58,18 @@ checks the feature record against `sdlc_core`'s feature model before it allocate
 | 54 | refuses an invalid squad file before allocating | ported: `sdlc_state/tests/test_plan_create.py` |
 | 64 | rolls back when the branch cannot be cut: record abandoned, branch removed | ported: `sdlc_state/tests/test_plan_create.py` (`abandon_change`, D-52) |
 | 83 | refuses hostile refs from config (three cases) | ported: `sdlc_state/tests/test_plan_create.py` |
-| 97 | refuses a --base or --integration-branch that is not a branch name | --base half ported: `sdlc_state/tests/test_plan_create.py`; --integration-branch (init's option) later in M04 (PR 8) |
+| 97 | refuses a --base or --integration-branch that is not a branch name | --base half ported: `sdlc_state/tests/test_plan_create.py`; --integration-branch (init's option) ported (PR 8a: `sdlc_state/tests/test_init.py`, `sdlc_cli/tests/test_cli.py`) |
 | 118 | brownfield DAG: every input is an output of a node it depends on | ported: `sdlc_state/tests/test_templates.py` |
 | 125 | brownfield DAG: B6 depends on every B5 node | ported: `sdlc_state/tests/test_templates.py` |
-| 133 | strips credentials from the origin URL before writing platform.yaml | later in M04 (PR 8) |
+| 133 | strips credentials from the origin URL before writing platform.yaml | ported (PR 8a: `sdlc_state/tests/test_init.py`, with D-49's GitHub reads faked) |
 | 149 | cuts from the up-to-date base even when another clone advanced it | ported: `sdlc_state/tests/test_plan_create.py` |
-| 159 | init works in a single-branch clone (fetches harness-state by refspec) | state part ported: `test_state_branch.py`; init output later in M04 (PR 8) |
-| 171 | --json errors are JSON with ok false and the exit code | later in M04 (PR 8, the `sdlc` command) |
-| 179 | init rejects unknown approver keys and warns on conflicting options | later in M04 (PR 8) |
+| 159 | init works in a single-branch clone (fetches harness-state by refspec) | state part ported: `test_state_branch.py`; init output ported (PR 8a: `sdlc_state/tests/test_init.py`, `sdlc_cli/tests/test_cli.py`) |
+| 171 | --json errors are JSON with ok false and the exit code | ported (PR 8a: `sdlc_cli/tests/test_cli.py`, on `plan validate`: `plan create` is no command, D-51) |
+| 179 | init rejects unknown approver keys and warns on conflicting options | ported (PR 8a: `sdlc_state/tests/test_init.py`, `sdlc_cli/tests/test_cli.py`) |
 | 190 | a successful push is never retried, so no change ID is burnt | ported: `test_state_branch.py` |
 | 200 | detect does not count native android/ios folders of React Native or Flutter | ported as the module finder library (`test_detect.py`) |
 | 212 | the retry after a rejected push is deterministic | ported: `test_state_branch.py` |
-| 230 | dist/index.js runs the CLI when it is the entry module | later in M04 (PR 8, as the `sdlc` entry point) |
+| 230 | dist/index.js runs the CLI when it is the entry module | ported as the `sdlc` console script and `python -m sdlc_cli` (PR 8a: `sdlc_cli/tests/test_cli.py`) |
 
 ## plan-create.test.ts
 
@@ -79,7 +79,7 @@ checks the feature record against `sdlc_core`'s feature model before it allocate
 | 98 | feature start --title is the same as plan create --title | later milestone: M06, the `feature_start` typed tool (D-51, command map) |
 | 108 | two clones allocating at the same time get different IDs | ported: `test_state_branch.py` (threads in place of `Promise.all`) |
 | 123 | refuses to start from main, by --base or by an integration branch set to main | ported: `sdlc_state/tests/test_plan_create.py` |
-| 143 | init refuses main as the integration branch | later in M04 (PR 8) |
+| 143 | init refuses main as the integration branch | ported (PR 8a: `sdlc_state/tests/test_init.py`, `sdlc_cli/tests/test_cli.py`) |
 | 150 | cuts a fix from a release branch when asked | ported: `sdlc_state/tests/test_plan_create.py` |
 | 169 | refuses with uncommitted changes to tracked files | ported: `sdlc_state/tests/test_plan_create.py` |
 | 177 | brownfield: phase 0, B1–B7 in order with the SME review before migration nodes | ported: `sdlc_state/tests/test_plan_create.py` |
@@ -247,7 +247,7 @@ PR 2c's cases are in `test_plan_dag.py`. Node states upstream sets with `plan cl
 
 | Line | Case | Status |
 |------|------|--------|
-| 91 | passes on a created plan and reports rule violations with exit 1 | ported (the exit code with `sdlc`, PR 8) |
+| 91 | passes on a created plan and reports rule violations with exit 1 | ported (the exit code with `sdlc`: PR 8a, `sdlc_cli/tests/test_cli.py`) |
 | 105 | finds the active change from the branch, or from --change | ported on `plan_status`; its `harness run --change` half later milestone (runs, M06) |
 | 159 | next returns only nodes whose parents are complete | ported |
 | 164 | claim writes a lease and commits; a live lease cannot be taken, a stale one can | ported (`test_plan_claim.py`; the lease on harness-state later milestone: M13, owner 2026-12-15) |
@@ -266,7 +266,7 @@ PR 2c's cases are in `test_plan_dag.py`. Node states upstream sets with `plan cl
 | 471 | regulated extend adds the pr-approval human gate before release | ported (`test_plan_extend.py`) |
 | 481 | smoke extends with phases 6 and 7 only | ported (`test_plan_extend.py`) |
 | 492 | next never offers a phase 3+ node while specFreeze is null | ported (`test_plan_extend.py`, with plan extend) |
-| 506 | plan status summarises nodes by status | counts ported (claim, PR 3); the text line with `sdlc` (PR 8) |
+| 506 | plan status summarises nodes by status | counts ported (claim, PR 3); the text line with `sdlc` (PR 8a, `sdlc_cli/tests/test_cli.py`) |
 | 517 | a detached HEAD, a write from another branch, an invalid plan and an approval by PR without --human | detached HEAD and invalid plan ported; the write from another branch ported (`test_plan_claim.py`, `test_plan_extend.py`); `--pr` without `--human` ported (PR 4, `test_gate_approvals.py`) |
 
 Beyond upstream's cases: a build node waits for every phase-4 node (upstream's `phase4Waits`, its DEV-118, had no case
@@ -289,7 +289,7 @@ skipped; outside a repository there is no active change.
 | 195 | reports unreadable, schema-invalid and misdirected verdicts | ported (`test_plan_complete.py`) |
 | 229 | the same run may renew its own lease | ported (`test_plan_claim.py`) |
 | 237 | a claim without --run-id gets a generated one | ported (`test_plan_claim.py`) |
-| 243 | next says so when nothing is ready | ported (no nodes; "nothing ready" with `sdlc`, PR 8) |
+| 243 | next says so when nothing is ready | ported (no nodes); "nothing ready" not carried: D-51 has no `sdlc plan next` (PR 8a) |
 
 ## plan-dag-review.test.ts
 
@@ -540,7 +540,7 @@ Departures in PR 2c, for the owner to accept (renamed, stricter or deferred):
 | gates-review 131, 164, 181, 212, 229, 242, 324 | the verdict rules | rule halves ported (`test_verdicts.py`; 181's complete half in `test_plan_complete.py`); gate record's halves of 131 and 242 ported (PR 4, `test_gate_record.py`); the gate verify halves of 164, 181, 212, 229 (`test_gate_verify.py`) and 324 (`test_refreeze_draft.py`) ported (PR 5a) |
 | gates-review 503 | the squad session cache is one squad's; a malformed HARNESS_SQUAD_SESSION_ID is refused | squad-session half ported (`test_sessions.py`) |
 | gates-edges 69 | ULIDs in Crockford base32, time first | ported (`test_sessions.py`) |
-| gate-integrity 394, 438 | plan reopen archives verdicts as superseded, keeps attempts; refuses a node that is not complete, a human gate, a frozen phase 0–2 node; needs a reason | ported (`test_plan_reopen.py`); 438's person-only half is `sdlc plan reopen`'s (PR 8) |
+| gate-integrity 394, 438 | plan reopen archives verdicts as superseded, keeps attempts; refuses a node that is not complete, a human gate, a frozen phase 0–2 node; needs a reason | ported (`test_plan_reopen.py`); 438's person-only half ported (PR 8a: `sdlc_cli/tests/test_cli.py`) |
 | run-integrity 498 | complete refuses the run whose expired lease another run reclaimed | plan half ported (`test_plan_complete.py`); the harness-state lease is M13's |
 | regulated 335 | the requester rule holds for any profile not known to allow it | ported (`test_verdicts.py`) |
 | run 764 | release clears a crashed run's claim only for that run; another run claims after | plan half ported (`test_plan_claim.py`); the harness-state lease is M13's |
@@ -687,8 +687,8 @@ repository writes them until the runtime's hooks (M06).
 |------|------|--------|
 | gate-integrity 211 | a tool verdict records HEAD; tests-red-first needs its red commit; an unknown key is refused by name | ported (`test_gate_record.py`; the "no red commit" re-check in PR 5b); the hint naming `harness evidence attach` is dropped (D-51) |
 | gate-integrity 249 | every problem at once | ported: `test_gate_record.py` |
-| gate-integrity 506 | no JSON object; a reviewer kind other than agent or tool; a --file that is a directory or over 1 MiB | the first two ported (`test_gate_record.py`); `--file` with the command (PR 8) |
-| gate-integrity 275 | `--file` | the command (PR 8) |
+| gate-integrity 506 | no JSON object; a reviewer kind other than agent or tool; a --file that is a directory or over 1 MiB | the first two ported (`test_gate_record.py`); `--file` ported (PR 8a: `sdlc_cli/tests/test_cli.py`) |
+| gate-integrity 275 | `--file` | ported (PR 8a: `sdlc_cli/tests/test_cli.py`) |
 | gates-edges 75, 105 | a person's verdict must use --human; an unknown node is invalid usage | ported: `test_gate_record.py` |
 | gates-edges 268 | clarified re-check (first half) | ported (`test_gate_verify.py`, PR 5a); the record-time check is gates 223's |
 | gates-diffhash 103, 111, 225 | a review's sha256 is the harness's; an attestation carries none; a review it cannot hash is refused | ported: `test_gate_record.py`; 103's gate verify half in `test_gate_verify_diffhash.py` (PR 5a) |
@@ -826,7 +826,7 @@ files: gate record is ported beside this part. Each test module's docstring list
 | --- | --- | --- |
 | gates-edges 112 | refuses an uncommitted spec, a missing sdd.md and a plan without a freeze node | ported (`test_freeze.py`) |
 | gates-edges 268 | clarifications without questions, and a regulated requester's own approval | clarifications half ported (`test_clarifications.py`); the approval's gate verify half (`test_gate_verify.py`, PR 5a) |
-| gate-verify-pending 158, 219 | the open questions, named and counted | the reader's halves ported (`test_clarifications.py`); the note (`pending_gate_notes`, `test_gate_verify_pending.py`, PR 5a; the `sdlc gate verify` line that prints it, PR 8) |
+| gate-verify-pending 158, 219 | the open questions, named and counted | the reader's halves ported (`test_clarifications.py`); the note (`pending_gate_notes`, `test_gate_verify_pending.py`, PR 5a; the `sdlc gate verify` line that prints it, PR 8a: `sdlc_cli/tests/test_cli.py`) |
 | gate-verify-pending 238 | the reader: fences closed or not, linear in the file's size (growth test) | ported (`test_clarifications.py`) |
 
 ## solution-arch.test.ts, chain.test.ts, regulated.test.ts (the freeze's cases)
@@ -893,7 +893,7 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 
 | Case | What | Here |
 | --- | --- | --- |
-| gate-verify-pending 69, 87, 107, 119, 141 | the note on a gate that a node still needs a verdict for: who records it, five named, awaiting-merge not named, none once recorded | ported (`test_gate_verify_pending.py`); the `gate verify: ok (…)` line and `--json` `notes` are the command's (PR 8) |
+| gate-verify-pending 69, 87, 107, 119, 141 | the note on a gate that a node still needs a verdict for: who records it, five named, awaiting-merge not named, none once recorded | ported (`test_gate_verify_pending.py`); the `gate verify: ok (…)` line and `--json` `notes` ported (PR 8a: `sdlc_cli/tests/test_cli.py`) |
 | gate-verify-pending 126 | a two-level node worktree reads its own checkout's verdicts | M07 (node worktrees, the worker's) |
 | gate-verify-pending 158, 219 | clarified's note counts and names the open questions | ported (`test_gate_verify_pending.py`) |
 
@@ -902,14 +902,14 @@ Departures in PR 4, for the owner to accept (renamed, stricter or deferred):
 | Case | What | Here |
 | --- | --- | --- |
 | gates 478, 498 | an edit to a frozen file fails spec-integrity for that change only; a merged change's freeze binds nothing | ported (`test_gate_verify.py`) |
-| gates 1258 | a complete node needs its passing verdicts; verify reports ok when everything holds | ported (`test_gate_verify.py`; the ok line is the command's, PR 8) |
+| gates 1258 | a complete node needs its passing verdicts; verify reports ok when everything holds | ported (`test_gate_verify.py`; the ok line ported, PR 8a: `sdlc_cli/tests/test_cli.py`) |
 | gates 1308 | a committed human verdict whose approver exists only on the change branch | ported (`test_gate_verify.py`) |
 | gates 835, 899 | a tests-red-first attestation without its red commit | the red-commit halves ported (`test_gate_verify.py`); the attached report's, PR 5b (`test_gate_record.py`, `test_gate_verify.py`) |
 | gates-review 379 | a cleared specFreeze, a missing or malformed record, without crashing | ported (`test_gate_verify.py`) |
 | gates-edges 149, 216, 290 | unreadable verdicts, unknown node gates, other changes; a red-first without a red commit, a review without session; a frozen file that disappears | ported (`test_gate_verify.py`) |
 | gates-edges 171 | security and validator attestations need their attached reports | ported (`test_gate_verify.py`; security's scan reports in PR 5b) |
-| gate-integrity 186 | names the node and gate, with and without a gate, while the node is still running | the failures ported (`test_gate_verify.py`); the ✗ line is the command's (PR 8) |
-| gate-integrity 473 | a gate name that is no gate and no check of its own is refused, listing them | the function half ported (`gate_verify` and `pending_gate_notes` raise UsageError, `test_gate_verify.py`); exit code 2 and `--skip-gate`'s own refusals are the command's (PR 8) |
+| gate-integrity 186 | names the node and gate, with and without a gate, while the node is still running | the failures ported (`test_gate_verify.py`); the ✗ line ported (PR 8a: `sdlc_cli/tests/test_cli.py`) |
+| gate-integrity 473 | a gate name that is no gate and no check of its own is refused, listing them | the function half ported (`gate_verify` and `pending_gate_notes` raise UsageError, `test_gate_verify.py`); exit code 2, upstream's `--gate` wording and `--skip-gate`'s own refusals ported (PR 8a: `sdlc_cli/tests/test_cli.py`) |
 | gate-integrity 571, 620 | a complete node's stale or malformed diagram exports, under its gate, with the way back | ported (`test_gate_verify.py`) |
 | gate-integrity 338, 488, 708 | a review stale once its outputs change (carried DEV-208); an unreadable reviewed commit is stale; a manifest-only change keeps the node complete | ported (`test_readiness.py`, through `stale_in`) |
 | regulated 563 | fails until the base branch records enforcement github | ported (`test_gate_verify.py`) |
@@ -1046,7 +1046,7 @@ Departures in PR 5c, for the owner to accept (renamed, stricter or deferred):
 Owner, 2026-12-17: PR 6 splits into 6a (audit chain, `audit verify`, memory audit log) and 6b (run records, after a
 small version-2 run-record schema proposed there); the per-run writer and evidence's MCP list come with M06's policy
 plugin; shipping, watermarks and `--shipped` with M13. `audit verify` is a library function here (`audit_verify`);
-the `sdlc audit verify` command is PR 8's (D-51). Upstream's records come from its audit-log hook: the fixtures in
+the `sdlc audit verify` command is PR 8a's (D-51, `sdlc_cli/tests/test_cli.py`). Upstream's records come from its audit-log hook: the fixtures in
 `tests/fixtures/audit/` are chains that hook (`plugins/sdlc-core/hooks/bin/audit-log.js` at `21adf8c`) wrote.
 
 | Case | What | Here |
@@ -1054,7 +1054,7 @@ the `sdlc audit verify` command is PR 8's (D-51). Upstream's records come from i
 | audit 34, 41, 56 | an intact hook chain passes; a modified, removed or reordered record is named; nothing recorded passes | ported (`test_audit.py`) |
 | audit 65, 87, 97 | a line that is no JSON object; a work tree reads the main checkout's log; checking goes on after a broken line | ported (`test_audit.py`) |
 | audit 73 | the hook and the CLI agree on a checkout's squad session | ported (`test_audit.py`, with the cache the hook wrote) |
-| audit 79 | init git-ignores `.harness/audit/` | PR 8 (`sdlc init`) |
+| audit 79 | init git-ignores `.harness/audit/` | ported (PR 8a: `sdlc_state/tests/test_init.py`, `sdlc_cli/tests/test_cli.py`) |
 | m13-edges 222, 308, 361 | a CLI decision is never appended to a broken chain; verify and append stay linear | ported (`test_audit.py`) |
 | m13-edges 379 (verify half) | a record nested 200,000 deep is unreadable, never a crash | ported (`test_audit.py`); its ship, refs and store halves are M13's |
 | m13-edges 138 | a watermark that is not one; a chain changed after shipping | M13; until then any watermark fails verify naming M13 (`test_audit.py`) |
@@ -1268,7 +1268,7 @@ branches, any other node keeps the person's form with a reason.
 | 965 | `--refreeze` cuts the spec node's `-s1` phase and node branches; the spec node stays complete | ported; its worktree half M07 |
 | 996 | a draft run's worktree turns; a live one refuses another; a released or lapsed one is taken again on the same `-s1` | ported but the worktree turns (M07) |
 | 1038 | `--refreeze` before the freeze refused | ported |
-| 1045 | a node that is no writer keeps the person's form, with a reason | ported; refused in an agent's run: PR 8 |
+| 1045 | a node that is no writer keeps the person's form, with a reason | ported; refused in an agent's run, CI or a Claude Code session: PR 8a (`sdlc_cli/tests/test_cli.py`) |
 | 1059 | a plan without branching: a reason required, `--conflict` and `--refreeze` refused | ported |
 | 1292 | git calls under a hostile config: reopen's half | ported, with `--refreeze` as upstream and the after-merge cut too, the commit hooks, and a positive control |
 
@@ -1395,3 +1395,59 @@ Departures, for the owner to accept:
 - Not changed, listed: `plan_dag`'s lease rule and `node_outputs`' untagged-commit rule still exempt a `copilot-cloud`
   claim (ported before 7c with upstream's cases, `test_plan_claim.py` 308 and `test_node_outputs.py` 514, 522); the
   owner's decision named 7a's claim path only.
+
+## PR 8a: the `sdlc` command and `sdlc init` (D-49, D-50, D-51)
+
+Ported (`sdlc_cli/tests/test_cli.py`, `sdlc_cli/tests/test_gh.py`, `sdlc_state/tests/test_init.py`): the commands of
+D-51 (`init`, `plan status`, `plan validate`, `plan md`, `plan reopen`, `plan abandon`, `gate verify`, `audit verify`)
+and `gate record --file`, each a thin wrapper over its `sdlc_state` function with upstream's exit codes (0 ok,
+1 refused, 2 invalid) and `--json` output (`ok`, `error`, `code`); help with exit 0 and unknown commands and options
+with exit 2 (cli 163); `--json` errors (cli 171); the entry point (cli 230, as the `sdlc` console script and
+`python -m sdlc_cli`); init's files, gitignore, approvers, integration branch, credentials stripped from the origin
+and the re-run that keeps what differs (edges 24, 89, 98; review 97, 133, 159, 179; plan-create 143; audit 79); the
+person-only refusals of `plan reopen` (gate-integrity 438, branches 1045); `gate verify`'s ok and ✗ lines, exit 2 and
+`--skip-gate` (gate-verify-pending, gates 1258, gate-integrity 186, 473); `audit verify`'s lines.
+
+D-49 (new, no upstream case): the mode comes from the integration branch's protection (the default branch's when
+GitHub has no such branch); protected → `github`, with a warning when the prod environment has no required reviewers;
+unprotected and public → refused; unprotected and private → `harness-fallback` where the profile allows it, refused in
+regulated; a repository GitHub cannot read → refused (fails closed); a `github` block already in the config is checked
+against the profile; D-49's refusals before anything is written.
+D-50: GitHub is reached through `sdlc_state`'s `GitHub` interface and init's `RepoReads`; `sdlc_cli.gh.GhGitHub` is the
+`gh`-backed adapter. Whatever init writes under `.harness/` is written by `sdlc_state.init`.
+
+Departures:
+- `harness …` reads `sdlc …`; init takes `--profile`, `--approver`, `--approvers` and `--integration-branch` only:
+  no `--plugins`, `--stacks`, `--mode`, `--template`, `--executors`, `--marketplace`, `--channel`, `--models-access`,
+  `--create-repo`, `--public`, `--no-workflows` or `--security-block-on`. Edges 89's first run is ported without
+  `--plugins`; the plugin list is the fixed greenfield list (sdlc-governance added in regulated).
+- Init writes `.harness/config.yaml`, `platform.yaml`, `squads/default.yaml` and `.gitignore`, cuts the integration branch and
+  the state branch; it writes no agent rules, settings, workflows, devcontainer, protection or MCP files and makes no
+  onboarding commit, push or PR (open questions in the PR). Its text gains an `enforcement:` line; the next steps are
+  the one this command leaves.
+- D-49's refusals come before any write; upstream wrote its files first. Approvers are checked as `@login`,
+  `@org/team` or `jira:` references. A non-GitHub or absent origin writes no `github` block (harness-fallback; refused
+  in regulated); an existing `github` block is kept and GitHub is not asked again.
+- `plan md` commits only in a three-level change (7c's `commit_state`, as upstream); D-51 says "writes and commits".
+- `plan reopen`'s next lines name the library's forms where upstream named withdrawn commands.
+- `gate verify` has no `--release`, `--pr`, `--node` or `--phase` and no D-54 drift check; `audit verify` has no
+  `--shipped`; `plan status` has no merged, post-merge or waiting lines (merge_request, PR 8b).
+- Not carried: "nothing ready" (plan-dag-edges 243): D-51 has no `sdlc plan next`.
+- origin is read with `git config --get remote.origin.url`, before insteadOf rewrites it (upstream: `git remote get-url`).
+- `gate record` is not in D-51's list; it is here because this ledger put `gate record --file` in PR 8
+  (gate-integrity 275). Open question for the owner in the PR.
+
+After review (round 1): a `github` block already in the config whose mode the profile does not allow is refused before
+anything is written (critic F-1, validator V-1); the default branch is probed only when it is a branch name (upstream's
+check, critic F-4); the public-repository refusal names protection this login cannot read (critic F-5, validator V-2);
+`gh` times out after 120 s and the read fails closed (critic F-7); branches 1045 through the command on a three-level
+change, with a writer node's reopen in an agent's run (critic F-6, validator V-5); `gate record --pr`'s refusal asserted
+exactly (validator V-6).
+
+After review (round 2): the regulated refusal and the harness-fallback reason name protection this login cannot
+read too (critic R2-1, validator V2-2); the squad file's name corrected here (validator V2-1). Listed, not changed: `plan status`'s reopened and lease-expired labels have no command test
+(the library's are tested); some wrong-shape `gh` answers are untested (each raises as the tested ones do).
+
+Progress (PR 8a): the `sdlc` entry point with D-51's commands and `gate record --file`; `sdlc init` with D-49's
+mode detection; the `gh` adapter. Left for PR 8b and later: merge_request, `gate verify --node/--phase`, the post-merge
+rules, the greenfield default flip and the exit fixture.
