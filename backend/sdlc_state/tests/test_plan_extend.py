@@ -2600,7 +2600,7 @@ def whole(nodes: list[dict[str, Any]], *, branching: bool = False) -> dict[str, 
 
 GREENFIELD = with_delivery(given("api/, web/, compose.yaml, .github/workflows/ci.yml"))
 DELIVERY = by_key(GREENFIELD, "delivery")
-THREE = with_delivery(given("api/, web/, compose.yaml, .github/workflows/ci.yml"), branching=True)
+THREE = with_delivery(given("api/, web/"), branching=True)  # delivery-node.test.ts's input("api/, web/")
 
 
 def test_a_three_level_delivery_node_works_on_a_node_branch_cut_from_p5_build() -> None:
@@ -2616,7 +2616,8 @@ def test_a_three_level_verify_reads_the_delivery_nodes_outputs_and_the_plan_vali
     security = by_key(THREE, "security")
     assert d["id"] in security["dependsOn"]
     assert {"compose.yaml", ".github/workflows/ci.yml"} <= set(security["inputs"])
-    assert validate_plan(whole(THREE, branching=True), agents=list(CATALOGUE.agents)).issues == []
+    checked = validate_plan(whole(THREE, branching=True), agents=list(CATALOGUE.agents), agent_gates=CATALOGUE.agents)
+    assert checked.issues == []
 
 
 def test_the_delivery_node_is_the_release_managers_phase_5_node() -> None:

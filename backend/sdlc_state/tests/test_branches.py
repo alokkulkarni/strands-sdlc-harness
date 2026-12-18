@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from itertools import count
 from pathlib import Path
@@ -28,16 +30,19 @@ import pytest
 from github_fake import FakeGitHub
 from scratch import IDENTITY, configure, git, onboarded, put, read
 from sdlc_core.plan import is_writer_node
-from sdlc_state.branching import as_three_level, phase_branch_name, with_write_lock
+from sdlc_state import branching
+from sdlc_state.attestation import attestation_problems
+from sdlc_state.branching import as_three_level, check_branch, node_checkout, phase_branch_name, with_write_lock
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError
+from sdlc_state.git import GitError
 from sdlc_state.plan_abandon import abandon
 from sdlc_state.plan_claim import claim
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
-from sdlc_state.plan_dag import check_plan, plan_next, plan_status
+from sdlc_state.plan_dag import active_plan, check_plan, plan_next, plan_status
 from sdlc_state.plan_extend import extend
-from sdlc_state.plan_md import plan_md
+from sdlc_state.plan_md import build_node_problems, plan_md
 from test_plan_complete import AUTHOR, put_verdict, refusal, shown
 from test_plan_extend import PLUGINS, ROOTS, SDD, add_developers, set_config
 
@@ -234,7 +239,7 @@ def test_plan_extend_gives_a_three_level_plans_writer_nodes_isolation_worktree_a
         writer = n["kind"] == "agent" and any(not o.startswith(f"{CHG}/") and o != register for o in n["outputs"])
         assert n.get("isolation", "none") == ("worktree" if writer else "none"), n["id"]
     validator = next(n for n in p["nodes"] if n.get("agent") == "validator")
-    assert register in validator["outputs"]
+    assert validator["outputs"] == [f"{CHG}/traceability.json", f"{CHG}/conformance.json", register]
     assert validator.get("isolation", "none") == "none"
     # conformance.test.ts 1619: a three-level validator stays a node with no branch; any other output outside the
     # change's state still makes a writer node
@@ -328,7 +333,8 @@ def test_a_claim_whose_plan_write_lost_a_race_reuses_the_branches_it_pushed(exte
 
 def merge_the_tests_into_their_phase(repo: Path) -> None:
     """Both tests nodes merged into p4-tests (their PRs, merge_request in PR 8), p4's PR not merged yet; then plan md
-    writes the build nodes' plan files (it commits and pushes its own state)."""
+    writes the build nodes' plan files and the fixture commits them, as the orchestrator does (the state library's own
+    commit of them in a three-level change is PR 7c's, with gate record's)."""
     a, b = writers_of_phase4(repo)
     take(repo, a, run_id="run-a")
     take(repo, b, run_id="run-b")
@@ -387,16 +393,11 @@ def test_a_node_waits_for_a_cross_phase_writer_parents_phase_pr_then_its_phase_i
     ]
 
 
-def test_a_node_whose_phase_was_cut_before_a_parents_phase_merged_is_claimed_from_the_phase_tip_and_told_to_merge(
-    extended: Callable[..., Path],
-) -> None:
-    """Carried D-51 (4): its node branch from the phase's tip; its agent first merges the change branch into it, so its
-    own PR brings that merge."""
-    repo = extended()
-    origin = origin_of(repo)
+def p5_cut_before_p4_merged(repo: Path, *, recorded: bool = True) -> tuple[str, str, str]:
+    """p5-build cut from the change branch before p4-tests merged (recorded in the plan, or only on origin as a claim
+    that lost its plan write left it); p4 merged later. Returns the cut's commit and the two branches."""
     old = head(repo)
     p4, p5 = f"{BRANCH}--p4-tests", f"{BRANCH}--p5-build"
-    # p5-build cut from the change branch before p4-tests merged; p4 merged later
     git(repo, "push", "-q", "origin", f"{old}:refs/heads/{p5}", f"{old}:refs/heads/{p4}")
     put(repo, "api/src/test/X.java", "class X {}\n")
     commit(repo, "test: on the phase (fixture)")
@@ -410,12 +411,23 @@ def test_a_node_whose_phase_was_cut_before_a_parents_phase_merged_is_claimed_fro
             n["status"] = "complete"
     p["phases"] = [
         {"phase": "4", "branch": p4, "status": "merged", "pr": {"number": 7, "head": p4head}},
-        {"phase": "5", "branch": p5, "status": "open"},
+        *([{"phase": "5", "branch": p5, "status": "open"}] if recorded else []),
     ]
     save(repo, p, "chore(harness): p4 merged, p5 cut before it (fixture)")
     plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
     commit(repo, "docs(plan): plan md (fixture)")
     git(repo, "push", "-q", "origin", BRANCH)
+    return old, p4, p5
+
+
+def test_a_node_whose_phase_was_cut_before_a_parents_phase_merged_is_claimed_from_the_phase_tip_and_told_to_merge(
+    extended: Callable[..., Path],
+) -> None:
+    """Carried D-51 (4): its node branch from the phase's tip; its agent first merges the change branch into it, so its
+    own PR brings that merge."""
+    repo = extended()
+    origin = origin_of(repo)
+    old, p4, p5 = p5_cut_before_p4_merged(repo)
     build = builds_of(repo)[0]
     notes: list[str] = []
     take(repo, build, run_id="run-c", notes=notes)
@@ -769,3 +781,222 @@ def test_abandon_lists_the_phase_and_node_branches_left_for_a_person(extended: C
     done = abandon(repo, "the wrong vehicle", github=FakeGitHub(), catalogue=CATALOGUE)
     for b in (f"{BRANCH}--p4-tests", f"{BRANCH}--{a}"):
         assert f"the branch {b} on origin: git push origin --delete {b}" in done.left
+
+
+# --- review round 1 (critic F-1 to F-7) ------------------------------------------------------------------------------
+
+
+def test_a_build_nodes_window_is_its_node_branchs_own_commits_its_plan_file_read_there(
+    three: Callable[..., Path],
+) -> None:
+    # pr-levels-edges.test.ts:536 (read in a checkout at the node branch's head)
+    repo = three(remote=False)
+    file = f"{SPEC}/plan/N09-build.md"
+    filled = (
+        "# N09-build\n\n## Files\n- `src/a.ts`\n\n## Order\nx\n\n## Risks\nx\n\n## Proof\nx\n\n## Departures\nnone\n"
+    )
+    git(repo, "switch", "-q", "-c", "phase")
+    fork = head(repo)
+
+    def node_branch(name: str, *commits: tuple[str, str, str]) -> list[str]:
+        git(repo, "switch", "-q", "-c", name, fork)
+        for path, text, subject in commits:
+            put(repo, path, text)
+            git(repo, "add", "-A")
+            git(repo, *IDENTITY, "commit", "-q", "-m", f"{subject}\n\nHarness-Node: N09-build")
+        return build_node_problems(repo, "CHG-0001", "N09-build", "develop", ["N09-build"], not_=[fork])
+
+    code, doc = ("src/a.ts", "export {};\n", "feat: code first"), (file, filled, "docs: the plan")
+    assert re.search(
+        r"first code commit [0-9a-f]{7} precedes the commit that filled its plan file",
+        "; ".join(node_branch("a", code, doc)),
+    )
+    assert node_branch("b", doc, code) == []
+
+
+def test_a_red_commit_is_read_on_the_node_branch(three: Callable[..., Path], tmp_path: Path) -> None:
+    # pr-levels-edges.test.ts:413 (its gate verify --node half is PR 7c's)
+    repo, run = requirements_claimed(three, tmp_path / "run")
+    node_head = head(run)
+    git(repo, "fetch", "-q", "origin", f"{BRANCH}--N02-requirements")
+    a = active_plan(repo)
+
+    def red(commit_: str) -> list[str]:
+        v = {"node": "N02-requirements", "gate": "tests-red-first", "reviewedCommit": commit_}
+        return attestation_problems(a, v, catalogue=CATALOGUE, head=node_head)
+
+    assert f"N02-requirements.tests-red-first: red commit {head(repo)[:7]} is not in the node branch" in red(head(repo))
+    assert not any("is not in" in p for p in red(node_head))
+
+
+def test_writers_taking_over_a_stale_lock_never_overlap(three: Callable[..., Path]) -> None:
+    repo = three(remote=False)
+    put(repo, ".git/harness-state-write.lock/owner", f"{dead_pid()}\n")
+    guard = threading.Lock()
+    active, most = [0], [0]
+
+    def work() -> None:
+        with guard:
+            active[0] += 1
+            most[0] = max(most[0], active[0])
+        time.sleep(0.05)
+        with guard:
+            active[0] -= 1
+
+    threads = [threading.Thread(target=with_write_lock, args=(repo, work)) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert most == [1]
+
+
+def test_the_write_lock_is_re_entrant_within_one_writer(three: Callable[..., Path]) -> None:
+    repo = three(remote=False)
+    assert with_write_lock(repo, lambda: with_write_lock(repo, lambda: 7, wait_seconds=0.1)) == 7
+    assert not (repo / ".git/harness-state-write.lock").exists()
+
+
+@pytest.mark.parametrize("owner", ["", "99999999999999999999999\n"])
+def test_a_lock_with_no_readable_pid_is_waited_for_then_taken_over_once_it_is_old(
+    three: Callable[..., Path], owner: str
+) -> None:
+    repo = three(remote=False)
+    lock = repo / ".git/harness-state-write.lock"
+    put(repo, ".git/harness-state-write.lock/owner", owner)
+    with pytest.raises(RefusedError, match=r"pid unknown\): wait for it"):
+        with_write_lock(repo, lambda: None, wait_seconds=0.2)
+    old = time.time() - 10
+    os.utime(lock, (old, old))
+    assert with_write_lock(repo, lambda: 1, wait_seconds=0.2) == 1
+    assert not lock.exists()
+
+
+def test_a_lock_held_by_another_users_live_process_is_not_stale(three: Callable[..., Path]) -> None:
+    repo = three(remote=False)
+    put(repo, ".git/harness-state-write.lock/owner", "1\n")  # init: signalling it is refused, but it lives
+    with pytest.raises(RefusedError, match=r"pid 1\): wait for it"):
+        with_write_lock(repo, lambda: None, wait_seconds=0.2)
+
+
+def test_a_recorded_node_branch_gone_from_origin_is_refused_never_cut_again(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    a, _ = writers_of_phase4(repo)
+    take(repo, a, run_id="run-a")
+    git(origin_of(repo), "update-ref", "-d", f"refs/heads/{BRANCH}--{a}")
+    err = refusal(lambda: take(repo, a, run_id="run-a"))
+    assert str(err).startswith(f"{BRANCH}--{a} is recorded in the plan but not on origin: push it back")
+    assert on_origin(origin_of(repo), f"{BRANCH}--{a}") == ""
+
+
+def test_a_push_origin_refuses_for_another_reason_is_raised_and_the_claim_writes_nothing(
+    extended: Callable[..., Path],
+) -> None:
+    repo = extended()
+    origin = origin_of(repo)
+    # a ref under the phase branch's name as a folder: origin refuses the branch itself (no lost race)
+    git(origin, "update-ref", f"refs/heads/{BRANCH}--p4-tests/x", head(repo))
+    a, _ = writers_of_phase4(repo)
+    before = plan(repo)
+    with pytest.raises(GitError):
+        take(repo, a, run_id="run-a")
+    assert plan(repo) == before
+    assert on_origin(origin, f"{BRANCH}--{a}") == ""
+
+
+def test_a_name_git_would_not_take_as_a_branch_is_refused() -> None:
+    with pytest.raises(RefusedError, match="is not a valid branch name"):
+        check_branch(Path.cwd(), f"{BRANCH}..x")
+    with pytest.raises(RefusedError, match="is not a valid branch name"):
+        check_branch(Path.cwd(), "-x")
+
+
+def test_complete_refuses_a_three_level_writer_node_with_no_node_branch_recorded(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    p = plan(repo)
+    writer = next(n for n in p["nodes"] if n["id"] == writers_of_phase4(repo)[0])
+    with pytest.raises(RefusedError, match="has no node branch recorded"), node_checkout(repo, p, writer):
+        pass
+
+
+def test_a_claim_that_lost_the_phase_cut_is_told_to_merge_when_the_winners_cut_is_behind(
+    extended: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Critic F-5: the cut another claim pushed first, from a head before p4 merged, is the node's fork."""
+    repo = extended()
+    old, p4, p5 = p5_cut_before_p4_merged(repo, recorded=False)
+    real = branching.tip_of
+    hidden = [p5]  # this claim's first look sees no p5-build: the other claim pushes it just after
+
+    def tip_of(root: Path | str, branch: str, remote: bool) -> str:
+        if branch in hidden:
+            hidden.remove(branch)
+            return ""
+        return real(root, branch, remote)
+
+    monkeypatch.setattr(branching, "tip_of", tip_of)
+    build = builds_of(repo)[0]
+    notes: list[str] = []
+    take(repo, build, run_id="run-c", notes=notes)
+    assert on_origin(origin_of(repo), f"{BRANCH}--{build}") == old
+    assert notes == [
+        f"{p5} was cut before {p4} merged: {build}'s agent first merges {BRANCH} into {BRANCH}--{build}, so its PR "
+        "brings that merge"
+    ]
+
+
+def test_complete_reads_a_build_nodes_window_on_its_node_branch_code_before_its_plan_is_refused(
+    extended: Callable[..., Path], tmp_path: Path
+) -> None:
+    """Critic F-1, validator M3: a three-level build node's window is its node branch's own commits, read through plan
+    complete; its fork from p5-build stands for the claim commit."""
+    repo = extended()
+    merge_the_tests_into_their_phase(repo)
+    merge_phase(repo, 1, 7)
+    build = builds_of(repo)[0]
+    take(repo, build, run_id="run-c")
+    run = clone_of(repo, tmp_path / "run")
+    git(run, "switch", "-q", f"{BRANCH}--{build}")
+    path = f"{SPEC}/plan/{build}.md"
+    text = read(run, path)
+    front = text[: text.index("\n---\n") + 5]
+    body = (
+        f"{front}\n# {build}\n\n## Files\n- `api/src/main/java/A.java`\n\n## Order\nx\n\n## Risks\nx\n\n## Proof\nx\n"
+    )
+    for file, content, subject in (
+        ("api/src/main/java/A.java", "class A {}\n", "feat: code first"),
+        (path, f"{body}\n## Departures\nnone\n", "docs: the plan after"),
+    ):
+        put(run, file, content)
+        git(run, "add", "-A")
+        git(run, "commit", "-q", "-m", f"{subject}\n\nHarness-Node: {build}")
+    git(run, "push", "-q", "origin", f"{BRANCH}--{build}")
+    err = refusal(lambda: complete(repo, build, catalogue=CATALOGUE))
+    assert re.search(
+        rf"{build}: first code commit [0-9a-f]{{7}} precedes the commit that filled its plan file", str(err)
+    )
+    assert node(repo, build)["status"] == "running"
+
+
+def test_claim_and_completes_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    # branches.test.ts:1292's claim half (validator M1); its reopen half is PR 7b's
+    repo = three()
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == "N01-clarify")["status"] = "complete"
+    save(repo, p, "chore: phase 0 done (fixture)")
+    hooks, marker = tmp_path / "hooks", tmp_path / "ran"
+    hooks.mkdir()
+    for name in ("reference-transaction", "pre-push", "post-checkout", "fsmonitor"):
+        (hooks / name).write_text(f'#!/bin/sh\necho {name} >> "{marker}"\n')
+        (hooks / name).chmod(0o755)
+    git(repo, "config", "core.hooksPath", str(hooks))
+    git(repo, "config", "core.fsmonitor", str(hooks / "fsmonitor"))
+    take(repo, "N02-requirements", run_id="r-1")
+    with node_checkout(repo, plan(repo), node(repo, "N02-requirements")) as on:
+        assert on is not None and (on.path / PLAN).is_file()
+    assert not marker.exists()
+    assert node(repo, "N02-requirements")["branch"] == f"{BRANCH}--N02-requirements"
+    git(repo, "update-ref", "refs/heads/control", "HEAD")  # positive control: plain git runs the planted hook
+    assert marker.exists()
