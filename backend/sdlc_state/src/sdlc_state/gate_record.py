@@ -39,6 +39,7 @@ from sdlc_state.git import GitError, git, git_ok
 from sdlc_state.github import GitHub
 from sdlc_state.governance import governance
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan, iso
+from sdlc_state.plan_write import commit_state
 from sdlc_state.repo_files import no_link
 from sdlc_state.review_sessions import AGENT_ID, EARLIER_SHOWN, Session, calling_run, review_sessions
 from sdlc_state.sessions import Call, squad_session, ulid
@@ -293,11 +294,6 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
         raise UsageError(f"no node {o.node} in {a.change_id}")
     if o.gate not in (node.get("gates") or []):
         raise RefusedError(f"{node['id']} has no gate {o.gate}")
-    if a.plan.get("branching") == "three-level":
-        raise RefusedError(
-            f"{a.change_id} is a three-level change: its verdicts are recorded on node and phase pull requests, which "
-            "come with three-level branching (PR 7c)"
-        )
     note: str | None = None
     ref = o.ref
     given: dict[str, Any]
@@ -406,4 +402,6 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
     (a.root / path).write_text(f"{json.dumps(verdict, indent=2, ensure_ascii=False)}\n", encoding="utf-8")
     if caller:
         caller.file.unlink(missing_ok=True)  # the hook's record of this call, used once
+    # carried D-48 (SDD 02 §6): a three-level change's verdict is committed and pushed on the change branch
+    commit_state(a.root, a.change_id, [path], f"record {node['id']}.{o.gate}")
     return Recorded(path, verdict, note)

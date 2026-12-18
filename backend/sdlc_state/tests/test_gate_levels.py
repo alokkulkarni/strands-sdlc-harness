@@ -80,7 +80,7 @@ def test_plan_md_commits_and_pushes_its_files_in_a_three_level_change_and_a_reru
     assert git(repo, "log", "-1", "--format=%s") == "chore(harness): plan files"
     assert on_origin(origin_of(repo), BRANCH) == head(repo)
     before = head(repo)
-    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-2")
+    plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")  # the same run: the same files
     assert (head(repo), git(repo, "status", "--porcelain")) == (before, "")
 
 

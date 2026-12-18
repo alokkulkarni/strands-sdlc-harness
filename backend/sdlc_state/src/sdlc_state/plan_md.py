@@ -34,6 +34,7 @@ from sdlc_state.git import SAFE_GIT, GitError, git, ref_exists, safe_env
 from sdlc_state.node_trailer import nodes_named
 from sdlc_state.plan_create import load_squad
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, is_build_node
+from sdlc_state.plan_write import commit_state
 from sdlc_state.repo_files import MAX_FILE_BYTES, NOT_REGULAR, NotRegularError, no_link, read_regular
 from sdlc_state.sessions import squad_session
 
@@ -257,6 +258,8 @@ def plan_md(
             ):
                 f.unlink()
                 removed.append(f"{_spec(a.change_id)}/plan/{f.name}")
+    # carried D-48 (SDD 02 §6): a three-level change's plan files are committed and pushed on the change branch
+    commit_state(at, a.change_id, [index, *written, *removed], "plan files")
     return PlanMd(index, written, kept, removed)
 
 
