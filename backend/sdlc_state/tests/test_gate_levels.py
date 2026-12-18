@@ -31,7 +31,7 @@ from sdlc_state.github import PullRequest, Review
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_md import plan_md
 from sdlc_state.plan_write import commit_state
-from sdlc_state.pr_levels import writer_head
+from sdlc_state.pr_levels import _merged_by_hand, writer_head
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
     CATALOGUE,
@@ -746,3 +746,47 @@ def test_a_node_branch_merge_bringing_state_or_an_octopus_merge_fails_the_branch
     found = "\n".join(branching(repo, gh))
     assert re.search(rf"N02-requirements: merge \w+ changes the change's state \(.*{CHG}/sneaked\.json\)", found), found
     assert re.search(r"N02-requirements: \w+ is an octopus merge on its node branch", found), found
+
+
+def honest_merge(repo: Path, ours: Callable[[Path], None], theirs: Callable[[Path], None]) -> tuple[str, str, str]:
+    """A repository where `ours` and `theirs` change a five-line file apart, merged with git's own default merge;
+    returns (merge, first parent, second parent)."""
+    git(repo, "init", "-q", "-b", "main")
+    put(repo, "a.txt", "1\n2\n3\n4\n5\n")
+    commit(repo, "a (fixture)")
+    git(repo, "switch", "-q", "-c", "side")
+    theirs(repo)
+    commit(repo, "theirs (fixture)")
+    git(repo, "switch", "-q", "main")
+    ours(repo)
+    commit(repo, "ours (fixture)")
+    p1, p2 = head(repo), head(repo, "side")
+    git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", "Merge", "side")
+    return head(repo), p1, p2
+
+
+# New (critic F-7): the merge recompute runs no merge driver a .gitattributes names (repository content is data,
+# CLAUDE.md 19) and follows none of the verifier's merge settings, so the same history gives the same answer anywhere
+def test_the_merge_recompute_runs_no_merge_driver_and_ignores_the_verifiers_merge_config(tmp_path: Path) -> None:
+    repo = tmp_path / "driver"
+    repo.mkdir()
+    c, p1, p2 = honest_merge(
+        repo, lambda r: put(r, "a.txt", "1\n2\n3\n4\nfive\n"), lambda r: put(r, "a.txt", "one\n2\n3\n4\n5\n")
+    )
+    marker = tmp_path / "DRIVER_RAN"
+    git(repo, "config", "merge.probe.driver", f"touch {marker}; cp %B %A")
+    put(repo, ".gitattributes", "* merge=probe\n")
+    git(repo, "config", "merge.conflictStyle", "diff3")
+    assert _merged_by_hand(repo, c, p1, p2) == ([], True)
+    assert not marker.exists()
+
+    renamed = tmp_path / "renamed"
+    renamed.mkdir()
+
+    def rename(r: Path) -> None:
+        git(r, "mv", "a.txt", "b.txt")
+
+    c, p1, p2 = honest_merge(renamed, rename, lambda r: put(r, "a.txt", "one\n2\n3\n4\n5\n"))
+    git(renamed, "config", "merge.renames", "false")
+    git(renamed, "config", "merge.directoryRenames", "false")
+    assert _merged_by_hand(renamed, c, p1, p2) == ([], True)
