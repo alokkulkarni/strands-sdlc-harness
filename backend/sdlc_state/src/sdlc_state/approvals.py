@@ -46,6 +46,28 @@ class PrApproval:
     commit: str
 
 
+def decisive_reviews(reviews: Sequence[Review], approvers: Sequence[str]) -> tuple[list[Review], list[Review]]:
+    """Each listed approver's latest decisive review (an APPROVED review, in every profile (ADR-0004); a later "changes
+    requested" or dismissal withdraws it), in GitHub's order: those requesting changes, and the approvals, newest
+    first, each with a review URL and the commit it approves."""
+    listed = {_norm(a) for a in approvers}
+    ordered = [r for _, r in sorted(enumerate(reviews), key=lambda x: (x[1].submitted_at, x[0]))]
+    latest: dict[str, tuple[int, Review, bool]] = {}
+    for i, r in enumerate(ordered):
+        if not r.login or _norm(r.login) not in listed:
+            continue
+        approves = r.state == "APPROVED"
+        if approves or r.state in ("CHANGES_REQUESTED", "DISMISSED"):
+            latest[_norm(r.login)] = (i, r, approves)
+    objecting = [r for _, r, _ in latest.values() if r.state == "CHANGES_REQUESTED"]
+    approvals = [
+        r
+        for _, r, approves in sorted(latest.values(), key=lambda x: -x[0])
+        if approves and APPROVAL_REF.fullmatch(r.url) and _SHA.fullmatch(r.commit)
+    ]
+    return objecting, approvals
+
+
 def pr_approval(
     root: Path,
     github: GitHub,
@@ -79,30 +101,13 @@ def pr_approval(
             f"PR #{pr} has 100 reviews or more, beyond the one page read: record the approval with --ref and the "
             "review's URL"
         )
-    listed = {_norm(a) for a in approvers}
-    ordered = [r for _, r in sorted(enumerate(reviews), key=lambda x: (x[1].submitted_at, x[0]))]
-    latest: dict[str, tuple[int, Review, bool]] = {}
-    for i, r in enumerate(ordered):
-        if not r.login or _norm(r.login) not in listed:
-            continue
-        approves = r.state == "APPROVED"
-        if approves or r.state in ("CHANGES_REQUESTED", "DISMISSED"):
-            latest[_norm(r.login)] = (i, r, approves)
-    objecting = [r for _, r, _ in latest.values() if r.state == "CHANGES_REQUESTED"]
+    objecting, approvals = decisive_reviews(reviews, approvers)
     if objecting:
         who = ", ".join(f"@{r.login}" for r in objecting)
         raise RefusedError(
             f"PR #{pr}: {who} requested changes and has not approved since; record nothing until they do"
         )
-    approvals = sorted((x for x in latest.values() if x[2]), key=lambda x: -x[0])
-    best = next(
-        (
-            r
-            for _, r, _ in approvals
-            if APPROVAL_REF.fullmatch(r.url) and _SHA.fullmatch(r.commit) and (at is None or r.commit == at)
-        ),
-        None,
-    )
+    best = next((r for r in approvals if at is None or r.commit == at), None)
     if best is None:
         of = f" of its recorded head {at[:12]} (ask for a review of it)" if at else ""
         raise RefusedError(f"no approving review by {', '.join(approvers) or 'a listed approver'} on PR #{pr}{of}")
