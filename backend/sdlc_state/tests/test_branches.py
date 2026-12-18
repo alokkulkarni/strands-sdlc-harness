@@ -985,7 +985,7 @@ def test_complete_reads_a_build_nodes_window_on_its_node_branch_code_before_its_
 def test_claim_and_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor(
     three: Callable[..., Path], tmp_path: Path
 ) -> None:
-    # branches.test.ts:1292's claim half (validator M1); its reopen half is PR 7b's
+    # branches.test.ts:1292's claim half (validator M1); its reopen half is test_reopen_runs_none_of_the_checkouts_hooks
     repo = three()
     p = plan(repo)
     next(n for n in p["nodes"] if n["id"] == "N01-clarify")["status"] = "complete"
