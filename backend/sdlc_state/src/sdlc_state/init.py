@@ -311,6 +311,9 @@ class _Mode:
     warnings: list[str]
 
 
+_UNREAD = "or none this login can read (reading it needs admin rights)"  # GitHub answers 403 to a non-admin
+
+
 def _protected(reads: RepoReads, root: Path, branch: str) -> bool | None:
     try:
         return reads.protected(root, branch)
@@ -359,17 +362,16 @@ def enforcement_mode(root: Path, profile: str, integration: str, reads: RepoRead
             )
     elif not repo.private:
         raise RefusedError(
-            f"{slug} is public and {on} has no branch protection, or none this login can read (reading it needs admin "
-            f"rights): a public repository is onboarded only with branch protection (D-49); protect {integration}, "
-            "then run sdlc init again as a repository admin"
+            f"{slug} is public and {on} has no branch protection, {_UNREAD}: a public repository is onboarded only "
+            f"with branch protection (D-49); protect {integration}, then run sdlc init again as a repository admin"
         )
     elif not allows_fallback:
         raise RefusedError(
-            f"{slug} has no branch protection on {on}, and the {profile} profile refuses harness-fallback (D-49): "
-            f"protect {integration}, then run sdlc init again"
+            f"{slug} has no branch protection on {on}, {_UNREAD}, and the {profile} profile refuses "
+            f"harness-fallback (D-49): protect {integration}, then run sdlc init again as a repository admin"
         )
     else:
-        enforcement, why = "harness-fallback", f"{slug} is private and {on} has no branch protection"
+        enforcement, why = "harness-fallback", f"{slug} is private and {on} has no branch protection, {_UNREAD}"
     block = {"owner": repo.owner, "ownerType": repo.owner_type, "enforcement": enforcement}
     return _Mode(enforcement, why, block, warnings)
 
