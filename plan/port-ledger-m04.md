@@ -8,7 +8,8 @@ upstream files it draws on. Upstream paths are under `packages/cli/test/`; ours 
 M04 PRs, in order: 1 git, state branch, change IDs, the `.harness/` write rule; 2 plan checks, create, validate,
 next, status; 3 leases, complete, reopen, extend, plan md, abandon; 4 verdicts, gate record, freeze, re-freeze,
 clarifications; 5a gate verify, 5b evidence (the evidence pack, docs render's record and check), 5c trace build; 6a audit chain and memory audit log, 6b run records; 7a three-level plan model, claim, phase waits, awaiting-merge and
-the write lock, 7b three-level reopen, 7c gate record on node and phase PRs and the `branching` check; 8 `sdlc init` and
+the write lock, 7b three-level reopen, 7c gate record on node and phase PRs, the `branching` check and the state library's own commit of a three-level
+change's state (plan md's files, evidence attach's copy, gate record's verdict); 8 `sdlc init` and
 `merge_request`.
 
 Departures in PR 1, for the owner to accept (all stricter, renamed or deferred):
@@ -1162,7 +1163,7 @@ plan's default. Merging node and phase PRs is merge_request's (PR 8): the tests 
 | 205 | plan validate rejects a three-level writer node without isolation worktree | ported (`test_branches.py`) |
 | 225 | the schema takes phases, pr, a node's branch and pr, and awaiting-merge | ported (`sdlc_core/tests/test_plan.py`) |
 | 251 | plan extend: writer nodes get worktree; phase 8 between build and verify | ported (`test_branches.py`) |
-| 282 | a plan without branching is extended with phase 8 before verify too | ported (`test_plan_extend.py::test_adds_design_test_first_build_verify_release_and_docs_nodes`) |
+| 282 | a plan without branching is extended with phase 8 before verify too | ported (`test_plan_extend.py::test_adds_design_test_first_build_verify_release_and_docs_nodes`: no `branching`, and every phase 6 node after the last docs node) |
 | 295 | done-when: a two-node change's phase and node branches pushed by claims alone | ported, branches only (`test_branches.py`: no `.harness/worktrees/`, M07) |
 | 338 | claims racing from two clones cut the phase once and record both nodes | ported (threads) |
 | 359 | a claim whose plan write lost a race reuses the branches it pushed | ported |
@@ -1211,9 +1212,9 @@ Other upstream files with three-level cases, by file (each later PR adds its row
 | File | Where |
 |------|-------|
 | `branching-optin.test.ts` | 59 (another model refused) ported (`test_plan_create.py`); 21, 42 (the default for `feature start` and intake): PR 8, M06, M13 |
-| `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 116, 307 (reviews and gates on node and phase PRs) 7c; 234, 403 (the `branching` check) 7c; 141, 175, 208, 254, 349, 374, 449 (merge_request, `gate verify --phase`) PR 8; 470 (re-freeze) 7b |
+| `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 307 (reviews and gates on node and phase PRs) 7c; 116 (`pr open --node` rendering the architecture from a node worktree) M06 (`pr_open`) and M07, with the render's run; 234, 403 (the `branching` check) 7c; 141, 175, 208, 254, 349, 374, 449 (merge_request, `gate verify --phase`) PR 8; 470 (re-freeze) 7b |
 | `pr-levels.test.ts` | 394 (the `branching` check) 7c; 418 (`gate verify --node` of a node commit without its trailer) PR 8, as 413's half; 479 (p2-spec-s1) 7b and 7c; the rest (merges at each level, waiting PRs, `pr open`) PR 8 and M06 |
-| `delivery-three-level.test.ts`, `delivery-levels.test.ts` | the delivery node's three-level plan ported (delivery-node 361, 368); its checks, report and delivery-valid M10; reopen `--conflict` 7b; `pr open` M06 |
+| `delivery-three-level.test.ts`, `delivery-levels.test.ts` | 82 (a writer node on worktree in phase 5) and 90 (a claim before plan md refused) ported through delivery-node 361/368 and the claim's plan-file refusal; the delivery node's three-level plan ported (delivery-node 361, 368); its checks, report and delivery-valid M10; reopen `--conflict` 7b; `pr open` M06 |
 | `three-level-flows.test.ts`, `three-level-after-merge.test.ts` | PR 8 (end to end with merge_request) |
 | `three-level-jira.test.ts` | M13 (Jira) |
 | `three-level-stamp.test.ts`, `worktree-sessions.test.ts` | M07 (node worktrees); gate record's session records are `test_gate_sessions.py`'s |

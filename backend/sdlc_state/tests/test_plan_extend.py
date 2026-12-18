@@ -2159,7 +2159,10 @@ def test_adds_design_test_first_build_verify_release_and_docs_nodes(frozen: Call
     for b in (n for n in p["nodes"] if n["phase"] == "5"):
         assert sorted(b["dependsOn"]) == phase4, b["id"]
     assert "tests-red-first" in by_id["N07-tests-backend"]["gates"]
-    assert by_id["N13-security"]["dependsOn"] == ["N12-docs"]
+    # branches.test.ts:282: without branching, every phase 6 node waits for the last docs node
+    assert "branching" not in p
+    for v in ("N13-security", "N14-validate", "N15-pr-review"):
+        assert by_id[v]["dependsOn"] == ["N12-docs"], v
     assert by_id["N16-release"]["dependsOn"] == ["N13-security", "N14-validate", "N15-pr-review"]
     assert len(r.added) == 11
     assert git(repo, "log", "-1", "--format=%s") == "chore(harness): extend CHG-0001 with phases 3–8"  # noqa: RUF001 - upstream text
