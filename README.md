@@ -43,8 +43,10 @@ created by hand from [its checklist](docs/setup/config-app.md).
 ## The `sdlc` command
 
 Until M07 the command runs in your own checkout and reaches GitHub with your own `gh` login (D-50). The commands are
-D-51's: `init`, `plan status`, `plan validate`, `plan md`, `plan reopen`, `plan abandon`, `gate verify`,
-`gate record` and `audit verify`. It reads `definitions/` from this checkout, so run it with `uv run`:
+D-51's (`init`, `plan status`, `plan validate`, `plan md`, `plan reopen`, `plan abandon`, `gate verify`,
+`audit verify`) and `gate record`, which the port ledger puts in PR 8. It reads `definitions/` from this checkout,
+so run it with `uv run`. Run `init` as a repository admin: GitHub shows branch protection only to admins, and
+protection your login cannot read counts as none (D-49).
 
 ```bash
 uv run sdlc --cwd ../product init --approver @you   # mode from branch protection (D-49); commit the files through a PR

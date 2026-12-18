@@ -1411,7 +1411,8 @@ person-only refusals of `plan reopen` (gate-integrity 438, branches 1045); `gate
 D-49 (new, no upstream case): the mode comes from the integration branch's protection (the default branch's when
 GitHub has no such branch); protected → `github`, with a warning when the prod environment has no required reviewers;
 unprotected and public → refused; unprotected and private → `harness-fallback` where the profile allows it, refused in
-regulated; a repository GitHub cannot read → refused (fails closed); every refusal before anything is written.
+regulated; a repository GitHub cannot read → refused (fails closed); a `github` block already in the config is checked
+against the profile; D-49's refusals before anything is written.
 D-50: GitHub is reached through `sdlc_state`'s `GitHub` interface and init's `RepoReads`; `sdlc_cli.gh.GhGitHub` is the
 `gh`-backed adapter. Whatever init writes under `.harness/` is written by `sdlc_state.init`.
 
@@ -1432,6 +1433,17 @@ Departures:
 - `gate verify` has no `--release`, `--pr`, `--node` or `--phase` and no D-54 drift check; `audit verify` has no
   `--shipped`; `plan status` has no merged, post-merge or waiting lines (merge_request, PR 8b).
 - Not carried: "nothing ready" (plan-dag-edges 243): D-51 has no `sdlc plan next`.
+- origin is read with `git config --get remote.origin.url`, before insteadOf rewrites it (upstream: `git remote get-url`).
+- `gate record` is not in D-51's list; it is here because this ledger put `gate record --file` in PR 8
+  (gate-integrity 275). Open question for the owner in the PR.
+
+After review (round 1): a `github` block already in the config whose mode the profile does not allow is refused before
+anything is written (critic F-1, validator V-1); the default branch is probed only when it is a branch name (upstream's
+check, critic F-4); the public-repository refusal names protection this login cannot read (critic F-5, validator V-2);
+`gh` times out after 120 s and the read fails closed (critic F-7); branches 1045 through the command on a three-level
+change, with a writer node's reopen in an agent's run (critic F-6, validator V-5); `gate record --pr`'s refusal asserted
+exactly (validator V-6). Listed, not changed: `plan status`'s reopened and lease-expired labels have no command test
+(the library's are tested); some wrong-shape `gh` answers are untested (each raises as the tested ones do).
 
 Progress (PR 8a): the `sdlc` entry point with D-51's commands and `gate record --file`; `sdlc init` with D-49's
 mode detection; the `gh` adapter. Left for PR 8b and later: merge_request, `gate verify --node/--phase`, the post-merge
