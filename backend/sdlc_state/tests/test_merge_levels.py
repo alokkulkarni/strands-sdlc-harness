@@ -116,6 +116,23 @@ def test_verify_node_fails_without_the_nodes_verdict(
     ]
 
 
+# New (security review of 8b; upstream's coveredAt passes a verdict that names no commit): a writer node's review that
+# names no reviewed commit covers no head, so it fails closed (gate record always names one)
+def test_verify_node_fails_on_a_review_that_names_no_reviewed_commit(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, node_head = requirements_reviewable(three, tmp_path / "run")
+    on_github(repo)
+    v = json.loads(verdict("N02-requirements", "critic-verdict", node_head))
+    del v["reviewedCommit"]
+    put(repo, f"{CHG}/verdicts/N02-requirements.critic-verdict.json", json.dumps(v))
+    commit(repo, "chore(harness): a review naming no commit (fixture)")
+    assert verify(repo, node="N02-requirements") == [
+        "N02-requirements.critic-verdict names no reviewed commit: record the review again of the node branch's head"
+    ]
+
+
 # pr-levels.test.ts:418
 def test_a_node_commit_without_its_trailer_or_touching_the_changes_state_fails_verify_node(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
