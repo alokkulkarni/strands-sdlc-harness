@@ -31,7 +31,7 @@ import pytest
 from github_fake import FakeGitHub
 from scratch import IDENTITY, configure, git, onboarded, put, read
 from sdlc_core.plan import is_writer_node
-from sdlc_state import branching
+from sdlc_state import branching, plan_reopen
 from sdlc_state.attestation import attestation_problems
 from sdlc_state.branching import as_three_level, check_branch, node_checkout, phase_branch_name, with_write_lock
 from sdlc_state.catalogue import load_catalogue
@@ -1133,7 +1133,7 @@ def test_conflict_cuts_the_r2_node_branch_from_the_nodes_original_phase_branch_w
     # branches.test.ts:913; delivery-levels.test.ts:124's reopen half (D-57: a cut not merged with no PR yet; its
     # delivery node's half is M10's)
     repo = extended()
-    a, p4, p4head, _ = a_tests_node_merged(repo, tmp_path, merged=False)
+    a, p4, p4head, gate = a_tests_node_merged(repo, tmp_path, merged=False)
     if "pr" not in cut:
         p = plan(repo)
         entry = next(x for x in p["phases"] if x["phase"] == "4")
@@ -1151,6 +1151,8 @@ def test_conflict_cuts_the_r2_node_branch_from_the_nodes_original_phase_branch_w
     assert git(repo, "log", "-1", "--format=%s") == (
         f"chore(harness): reopen {a} on {BRANCH}--{a}-r2: api image does not build"
     )
+    assert (repo / f"{CHG}/verdicts/history/{a}.{gate}.superseded-1.json").is_file()
+    assert run_record(repo, "run-a2")["status"] == "running"
 
 
 def test_a_plain_reopen_is_refused_while_the_nodes_phase_pr_is_open_naming_conflict(
@@ -1201,7 +1203,7 @@ def test_conflict_is_refused_once_the_phase_has_merged_and_a_pending_node_is_ref
 def test_a_complete_writer_node_whose_prs_merge_is_not_recorded_is_refused(
     three: Callable[..., Path], tmp_path: Path
 ) -> None:
-    # new (upstream's reopenRefusal has no case for it): no merged PR's head, nothing to reopen on new branches
+    # upstream's reopenRefusal, with no upstream test: no merged PR's head, nothing to reopen on new branches
     repo, _ = awaiting_requirements(three, tmp_path / "run")
     p = plan(repo)
     next(x for x in p["nodes"] if x["id"] == "N02-requirements")["status"] = "complete"
@@ -1374,16 +1376,121 @@ def test_a_node_reopened_after_its_phase_merged_completes_again_from_its_r2_bran
 
 
 def test_reopen_runs_none_of_the_checkouts_hooks(extended: Callable[..., Path], tmp_path: Path) -> None:
-    # branches.test.ts:1292's reopen half
+    # branches.test.ts:1292's reopen half (its --refreeze, and the after-merge cut too), with the 7a half's control
     repo = extended()
     a, *_ = a_tests_node_merged(repo, tmp_path, merged=True)
     hooks, marker = tmp_path / "hooks", tmp_path / "ran"
     hooks.mkdir()
-    for name in ("reference-transaction", "pre-push", "post-checkout", "fsmonitor"):
+    for name in ("pre-commit", "post-commit", "reference-transaction", "pre-push", "post-checkout", "fsmonitor"):
         (hooks / name).write_text(f'#!/bin/sh\necho {name} >> "{marker}"\n')
         (hooks / name).chmod(0o755)
     git(repo, "config", "core.hooksPath", str(hooks))
     git(repo, "config", "core.fsmonitor", str(hooks / "fsmonitor"))
     reopen(repo, a, catalogue=CATALOGUE, run_id="run-a2")
-    assert node(repo, a)["branch"] == f"{BRANCH}--{a}-r2"
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    assert (node(repo, a)["branch"], node(repo, "N03-spec")["branch"]) == (
+        f"{BRANCH}--{a}-r2",
+        f"{BRANCH}--N03-spec-s1",
+    )
     assert not marker.exists()
+    git(repo, "update-ref", "refs/heads/control", "HEAD")  # positive control: plain git runs the planted hook
+    assert marker.exists()
+
+
+# --- PR 7b review round 1 --------------------------------------------------------------------------------------------
+
+
+def test_abandon_is_refused_while_a_draft_run_holds_the_spec_node(extended: Callable[..., Path]) -> None:
+    # critic F-1: a re-freeze's draft run is a live claim on a complete node, and abandon fails closed on it
+    repo = extended()
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    with pytest.raises(RefusedError, match="N03-spec is running under draft-1"):
+        abandon(repo, "the wrong vehicle", github=FakeGitHub(), catalogue=CATALOGUE)
+
+
+def test_a_verdict_history_that_is_no_folder_refuses_the_reopen_before_anything_is_written(
+    extended: Callable[..., Path], tmp_path: Path
+) -> None:
+    # critic F-2: the archive's folder is checked before the run's record is written or a branch is pushed
+    repo = extended()
+    a, _, _, gate = a_tests_node_merged(repo, tmp_path, merged=True)
+    put(repo, f"{CHG}/verdicts/history", "not a folder\n")
+    commit(repo, "chore: a file where the verdict history goes (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    before, runs = head(repo), runs_of(repo)
+    with pytest.raises(RefusedError, match="verdicts/history is not a folder"):
+        reopen(repo, a, catalogue=CATALOGUE, run_id="run-a2")
+    assert (head(repo), runs_of(repo), git(repo, "status", "--porcelain")) == (before, runs, "")
+    assert (repo / f"{CHG}/verdicts/{a}.{gate}.json").is_file()
+    assert on_origin(origin_of(repo), f"{BRANCH}--{a}-r2") == ""
+    earlier = extended(earlier=True)  # the person's form too
+    design = ids(earlier, lambda x: x["phase"] == "3")[0]
+    put(earlier, f"{CHG}/verdicts/history", "not a folder\n")
+    commit(earlier, "chore: a file where the verdict history goes (fixture)")
+    with pytest.raises(RefusedError, match="verdicts/history is not a folder"):
+        reopen(earlier, design, "fix", catalogue=CATALOGUE)
+
+
+def test_a_reopen_whose_plan_write_lost_a_race_reuses_its_cut_and_moves_nothing_twice(
+    extended: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # critic F-4 (as 7a's claim that lost its plan write): another writer's commit lands during the first attempt
+    repo = extended()
+    a, p4, _, gate = a_tests_node_merged(repo, tmp_path, merged=True)
+    other = clone_of(repo, tmp_path / "other")
+    git(other, "switch", "-q", BRANCH)
+    real, cuts = plan_reopen.cut_for_reopen, count(1)
+
+    def racing(*args: Any, **kwargs: Any) -> None:
+        real(*args, **kwargs)
+        if next(cuts) == 1:
+            put(other, "notes.md", "another writer\n")
+            commit(other, "docs: another writer (fixture)")
+            git(other, "push", "-q", "origin", BRANCH)
+
+    monkeypatch.setattr(plan_reopen, "cut_for_reopen", racing)
+    reopen(repo, a, catalogue=CATALOGUE, run_id="run-a2")
+    assert next(cuts) == 3  # cut twice: the plan write ran again
+    n = node(repo, a)
+    assert (n["branch"], len(n["history"])) == (f"{BRANCH}--{a}-r2", 1)
+    assert [x["branch"] for x in plan(repo)["phases"] if x["phase"] == "4"] == [p4, f"{p4}-r2"]
+    assert sorted(f.name for f in (repo / CHG / "verdicts/history").iterdir()) == [f"{a}.{gate}.superseded-1.json"]
+    assert run_record(repo, "run-a2")["status"] == "running"
+    assert (repo / "notes.md").is_file()  # on top of the other writer's commit
+
+
+def test_three_level_reopen_refuses_conflict_on_an_awaiting_merge_node(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    # validator V-4: upstream's reopenRefusal, untested upstream
+    repo, _ = awaiting_requirements(three, tmp_path / "run")
+    with pytest.raises(RefusedError, match="is awaiting-merge: reopen it without --conflict"):
+        reopen(repo, "N02-requirements", catalogue=CATALOGUE, conflict=True)
+
+
+def test_refreeze_refuses_a_spec_node_that_is_not_complete_and_a_draft_whose_s1_merged(
+    extended: Callable[..., Path],
+) -> None:
+    # validator V-4: upstream's reopenRefusal and cutForReopen, untested upstream
+    repo = extended()
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    release(repo, "N03-spec", "draft-1", catalogue=CATALOGUE)
+    p = plan(repo)
+    p["phases"][-1]["status"] = "merged"
+    save(repo, p, "chore: p2-spec-s1 merged (fixture)")
+    with pytest.raises(RefusedError, match=r"p2-spec-s1 has merged: run freeze with supersede"):
+        reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-2")
+    p = plan(repo)
+    next(x for x in p["nodes"] if x["id"] == "N03-spec")["status"] = "pending"
+    save(repo, p, "chore: the spec node pending (fixture)")
+    with pytest.raises(RefusedError, match="N03-spec is pending: a re-freeze drafts a complete spec node's spec"):
+        reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True)
+
+
+def test_conflict_refuses_an_open_cut_gone_from_origin(extended: Callable[..., Path], tmp_path: Path) -> None:
+    # validator V-4: the open phase branch is never cut again
+    repo = extended()
+    a, p4, _, _ = a_tests_node_merged(repo, tmp_path, merged=False)
+    git(repo, "push", "-q", "origin", "--delete", p4)
+    with pytest.raises(RefusedError, match=rf"{re.escape(p4)} is recorded in the plan but not on origin"):
+        reopen(repo, a, catalogue=CATALOGUE, conflict=True)
