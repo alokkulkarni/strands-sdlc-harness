@@ -259,6 +259,18 @@ def test_a_level_verify_names_one_level_of_a_three_level_change(
         verify(earlier, node="N02-requirements")
 
 
+# New (upstream reads an open cut gone from origin at an empty head): there is no head to verify, so it refuses
+def test_verify_phase_of_an_open_cut_gone_from_origin_is_refused(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, _ = requirements_reviewable(three, tmp_path / "run")
+    on_github(repo)
+    git(repo, "push", "-q", "origin", "--delete", f"{BRANCH}--p1-requirements")
+    with pytest.raises(RefusedError, match=rf"{BRANCH}--p1-requirements has no head to verify: it is not on origin"):
+        verify(repo, phase="1")
+
+
 # pr-levels-edges.test.ts:536's verify --node half: a build node's plan file and window read at the node branch's head,
 # whatever is checked out (node checkouts are the worker's, M07)
 def test_a_build_nodes_plan_file_and_window_are_read_at_the_head_given_not_the_checkout(
