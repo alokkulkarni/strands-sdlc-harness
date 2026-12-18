@@ -2,8 +2,8 @@
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/gate-integrity.test.ts` 394 and 438 (the library half: that
 reopening is a person's, refused in an agent's run, a Claude Code session or CI, is `sdlc plan reopen`'s check, with
-the command in PR 8). The three-level reopen (`--conflict`, `--refreeze`) is PR 7b's; a build node's delivery node
-pausing comes with delivery nodes in M10. `plan/port-ledger-m04.md` maps every case.
+the command in PR 8). The three-level reopen (`--conflict`, `--refreeze`) is in `test_branches.py` (PR 7b); a
+build node's delivery node pausing comes with delivery nodes in M10. `plan/port-ledger-m04.md` maps every case.
 """
 
 from __future__ import annotations

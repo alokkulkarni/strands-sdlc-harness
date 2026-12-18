@@ -8,7 +8,7 @@ upstream files it draws on. Upstream paths are under `packages/cli/test/`; ours 
 M04 PRs, in order: 1 git, state branch, change IDs, the `.harness/` write rule; 2 plan checks, create, validate,
 next, status; 3 leases, complete, reopen, extend, plan md, abandon; 4 verdicts, gate record, freeze, re-freeze,
 clarifications; 5a gate verify, 5b evidence (the evidence pack, docs render's record and check), 5c trace build; 6a audit chain and memory audit log, 6b run records; 7a three-level plan model, claim, phase waits, awaiting-merge and
-the write lock, 7b three-level reopen, 7c gate record on node and phase PRs, the `branching` check and the state library's own commit of a three-level
+the write lock, 7b three-level reopen (`-r<k>`, `--conflict`, `--refreeze`), node history and the draft run's release, 7c gate record on node and phase PRs, the `branching` check and the state library's own commit of a three-level
 change's state (plan md's files, evidence attach's copy, gate record's verdict); 8 `sdlc init` and
 `merge_request`.
 
@@ -1178,7 +1178,7 @@ plan's default. Merging node and phase PRs is merge_request's (PR 8): the tests 
 | 669 | one writer at a time per checkout | ported |
 | 681 | plan md never rewrites a claimed node's plan file | ported (its commit of the files: 7c, as 638) |
 | 781 | awaiting-merge: gates pass, no lease, dependants wait | ported, with the run record ended as succeeded |
-| 801–1059 | three-level reopen (`-r<k>`, `--conflict`, `--refreeze`, the draft run's turns) | PR 7b; the draft run's worktree turns M07 |
+| 801–1059 | three-level reopen (`-r<k>`, `--conflict`, `--refreeze`, the draft run's turns) | ported in PR 7b (its section below); the draft run's worktree turns M07 |
 | 1073 | a node waits when a human-gate parent's writer parent's phase has not merged (Q5) | ported |
 | 1135 | state-writing commands refuse in a node worktree | M07 (node worktrees are the worker's) |
 | 1158, 1174 | evidence attached and a verdict recorded from a node worktree, committed on the change branch | the commit on the change branch: PR 7c (as 638); from a node worktree: M07 |
@@ -1188,7 +1188,7 @@ plan's default. Merging node and phase PRs is merge_request's (PR 8): the tests 
 | 1248 | plan worktree refuses a lapsed claim | not carried (`plan worktree` withdrawn) |
 | 1266 | the change PR waits for the docs nodes | PR 8 (the post-merge rules, with merge_request) |
 | 1279 | a stale write lock is taken over by one writer | ported, with writers that never overlap, a live lock refused after the wait, the re-entrant lock and a lock with no readable pid (new) |
-| 1292 | branch and state git calls under a hostile config | claim's half and the node checkout complete reads ported (`test_branches.py::test_claim_and_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor`; it plants hooks and fsmonitor only, which plain `git()` also turns off: the node checkout's other safe options (attributes file, system config, replace objects) are untested, critic R2-2); reopen's half PR 7b; plan worktree and state commit not carried |
+| 1292 | branch and state git calls under a hostile config | claim's half and the node checkout complete reads ported (`test_branches.py::test_claim_and_node_checkout_run_none_of_the_checkouts_hooks_or_its_fsmonitor`; it plants hooks and fsmonitor only, which plain `git()` also turns off: the node checkout's other safe options (attributes file, system config, replace objects) are untested, critic R2-2); reopen's half ported in PR 7b (`test_reopen_runs_none_of_the_checkouts_hooks`); plan worktree and state commit not carried |
 | 1336, 1384 | the orchestrator's bashAllow | not carried: the commands are typed tools (D-51), M06 |
 | 1352–1362 | the node-worktree hook's lock | M07 (the worker) |
 | 1398 | plan complete refuses a node branch's commit with no Harness-Node line | ported |
@@ -1212,9 +1212,9 @@ Other upstream files with three-level cases, by file (each later PR adds its row
 | File | Where |
 |------|-------|
 | `branching-optin.test.ts` | 59 (another model refused) ported (`test_plan_create.py`); 21, 42 (the default for `feature start` and intake): PR 8, M06, M13 |
-| `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 307 (reviews and gates on node and phase PRs) 7c; 116 (`pr open --node` rendering the architecture from a node worktree) M06 (`pr_open`) and M07, with the render's run; 234, 403 (the `branching` check) 7c; 141, 175, 208, 254, 349, 374, 449 (merge_request, `gate verify --phase`) PR 8; 470 (re-freeze) 7b |
-| `pr-levels.test.ts` | 394 (the `branching` check) 7c; 418 (`gate verify --node` of a node commit without its trailer) PR 8, as 413's half; 479 (p2-spec-s1) 7b and 7c; the rest (merges at each level, waiting PRs, `pr open`) PR 8 and M06 |
-| `delivery-three-level.test.ts`, `delivery-levels.test.ts` | 82 (a writer node on worktree in phase 5) and 90 (a claim before plan md refused) ported through delivery-node 361/368 and the claim's plan-file refusal; the delivery node's three-level plan ported (delivery-node 361, 368); its checks, report and delivery-valid M10; reopen `--conflict` 7b; `pr open` M06 |
+| `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 307 (reviews and gates on node and phase PRs) 7c; 116 (`pr open --node` rendering the architecture from a node worktree) M06 (`pr_open`) and M07, with the render's run; 234, 403 (the `branching` check) 7c; 141, 175, 208, 254, 349, 374, 449 (merge_request, `gate verify --phase`) PR 8; 470 (a re-freeze amending the architecture: its critic's review of the draft head) 7c and PR 8, its `--refreeze` step ported (branches 965) |
+| `pr-levels.test.ts` | 394 (the `branching` check) 7c; 418 (`gate verify --node` of a node commit without its trailer) PR 8, as 413's half; 479 (the re-freeze's approval on the p2-spec-s1 PR) 7c and PR 8, its `--refreeze` step ported (branches 965); 345 (a reopen opens a change marked complete) ported in 7b, its merge half PR 8; the rest (merges at each level, waiting PRs, `pr open`) PR 8 and M06 |
+| `delivery-three-level.test.ts`, `delivery-levels.test.ts` | 82 (a writer node on worktree in phase 5) and 90 (a claim before plan md refused) ported through delivery-node 361/368 and the claim's plan-file refusal; the delivery node's three-level plan ported (delivery-node 361, 368); its checks, report and delivery-valid M10; delivery-levels 124's and delivery-three-level 169's `--conflict` reopen of a build node on an open p5-build with no PR ported in 7b (`test_conflict_cuts_…[no-pr-yet]`), their delivery node going back to pending M10; `pr open` M06 |
 | `three-level-flows.test.ts`, `three-level-after-merge.test.ts` | PR 8 (end to end with merge_request) |
 | `three-level-jira.test.ts` | M13 (Jira) |
 | `three-level-stamp.test.ts`, `worktree-sessions.test.ts` | M07 (node worktrees); gate record's session records are `test_gate_sessions.py`'s |
@@ -1244,8 +1244,73 @@ Departures in PR 7a, for the owner to accept:
 - A pushed branch whose remote-tracking ref cannot be set is not an error (a later fetch sets it); `tip_of` returns
   the tip it fetched.
 - Not changed, listed (critic F-7, inherited): a same-run renewal or a takeover of a running node whose phase has
-  merged meanwhile cuts a new `-r<k>` round of the phase; reopen's rounds (7b) are where the owner may want a rule.
+  merged meanwhile cuts a new `-r<k>` round of the phase. 7b's reopen cuts rounds only by its own rules (upstream's), so
+  this stays for the owner.
 - Git keeps the person's own config for the branch pushes (D-50), so commits are signed when theirs are; upstream's
   three-level writes turned signing off.
 - A claim's fork notes go to a `notes` list the caller passes (the worker in M07 hands them to the node's agent).
 - plan-create.test.ts 463, 481, 506 are ported here: the brownfield refusal and its default, the greenfield option.
+
+## PR 7b: plan reopen in a three-level change (branches.test.ts 800–1059)
+
+Owner, 2026-12-18 (PR 7 split): reopen's three-level forms, node history and their run records. The one typed tool
+`plan_reopen` (command map) routes as upstream's CLI did: a writer node of a three-level plan is reopened onto its
+branches, any other node keeps the person's form with a reason.
+
+| Upstream | Case | Here |
+|------|------|------|
+| 801 | an awaiting-merge node goes back to running on its own branch, attempts kept | ported (`test_branches.py`); that the orchestrator runs it is the CLI's (PR 8) |
+| 875 | a node whose PR merged works on `-r2` node and phase branches from the change branch's head | ported; its worktree half M07 |
+| 913 | `--conflict` cuts the `-r2` node branch from the original phase branch, its PR open | ported, with delivery-levels 124's open cut with no PR yet (parametrized) |
+| 931 | a plain reopen refused while the phase PR is open, naming `--conflict` | ported, with nothing pushed, archived or recorded |
+| 940 | `--conflict` needs the node's merged work on the open phase branch | ported |
+| 952 | `--conflict` refused once the phase merged; a pending node refused | ported |
+| 965 | `--refreeze` cuts the spec node's `-s1` phase and node branches; the spec node stays complete | ported; its worktree half M07 |
+| 996 | a draft run's worktree turns; a live one refuses another; a released or lapsed one is taken again on the same `-s1` | ported but the worktree turns (M07) |
+| 1038 | `--refreeze` before the freeze refused | ported |
+| 1045 | a node that is no writer keeps the person's form, with a reason | ported; refused in an agent's run: PR 8 |
+| 1059 | a plan without branching: a reason required, `--conflict` and `--refreeze` refused | ported |
+| 1292 | git calls under a hostile config: reopen's half | ported, with `--refreeze` as upstream and the after-merge cut too, the commit hooks, and a positive control |
+
+New tests: a complete writer node whose PR's merge is not recorded is refused; a lapsed draft claim taken over by
+`--refreeze` ends its run as expired; the spec node's merged PR moves to its history once (a joined draft adds nothing);
+an open `-s<n>` cut makes the spec's dependants of another phase wait (upstream's `phaseWaits` reads every cut, a
+re-freeze's too); a node reopened after its phase merged completes again from its `-r2` branch (complete's window
+starts at the `-r2` phase cut); `--conflict` with `--refreeze` refused; release of a draft run (996's release half,
+with its run record ended as released).
+
+Departures:
+- The person's form and the branch form are one library function, `reopen`, as the command map's one typed tool:
+  upstream's CLI chose between `reopenNode` and `reopenBranches`. A three-level writer node never takes the person's
+  form, so its recorded `branch` and `pr` are never left on a pending node.
+- Upstream's lease on the state branch (`takeLease`/`releaseLease`) is the plan's claim here (PR 3's lease); the
+  worktree (`addWorktree`) is the worker's (M07); pausing the delivery node (`pauseDelivery`) comes with delivery
+  nodes (M10).
+- The run's record is written before the branches are cut, so a run ID that has ended refuses before anything is
+  pushed; upstream cut first. A lapsed draft claim the next `--refreeze` takes over ends its run as expired (M04 PR 6's
+  rule); upstream overwrote the claim.
+- A reopen's run takes the attempt rule of 2026-12-17 (the node's attempts when it claims, plus one): an awaiting-merge
+  node reopened spends no attempt, so its run repeats the earlier run's attempt number; a draft run takes the spec
+  node's.
+- `--conflict` and `--refreeze` together refuse; upstream's CLI took `--refreeze`.
+- "run freeze with supersede" names the library call where upstream named `harness freeze --supersede`.
+- Abandon refuses while any node holds a live claim, a complete spec node's draft run too (critic F-1). Upstream has
+  no abandon code; this follows carried SH-02 §6 ("the entry's `running` or the plan's `claim`") under D-52. Upstream's
+  `takeLease` would have put the draft run in the state branch's lease, which the plan's claim replaces here (PR 3).
+- The verdict archive's folder is checked before the run's record is written or a branch is pushed, and a verdict move
+  that fails puts back the ones before it (critic F-2); upstream raised ENOTDIR from `readdirSync` (in the branch form
+  after its cut was pushed).
+
+After review (round 1): abandon refused during a draft run; a verdict history that is no folder refuses both forms
+before anything is written; a reopen that lost its plan write reuses its cut and archives, appends and records once
+(as 7a's claim, critic F-4); the refusals upstream never tested (an awaiting-merge node with `--conflict`, a spec node
+not complete, a draft whose `-s1` merged, an open cut gone from origin on `--conflict` (upstream tests it through
+claim, 1225); validator V-4); `--conflict`'s archive and run record.
+
+After review (round 2): the lost-race case also checks that the tree is clean and the commit tracks the archived
+verdict and the run's record (critic R2-1); the departures' upstream claims corrected (validator V2-1 to V2-3).
+
+Listed, not changed (critic F-7, as upstream): a draft run cannot renew its lease (renewal takes a running node), and
+`freeze` with `supersede` neither drops the spec node's draft claim nor ends its run: the next `--refreeze` waits
+until it lapses or is released. What the `-s<n>` phase's merge does with it is merge_request's to port (PR 8).
+

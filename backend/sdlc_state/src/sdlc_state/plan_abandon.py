@@ -112,14 +112,15 @@ def _merged_work(
 
 
 def _live_lease(entry: Mapping[str, Any], plan: Mapping[str, Any] | None, now: datetime) -> str | None:
-    """A node running under a live lease, in the entry's `running` or the plan's claims."""
+    """A node running under a live lease, in the entry's `running` or the plan's claims: any live claim, a complete
+    spec node's re-freeze draft run too (carried D-48, D-51)."""
     wait = "until its run gives it back or the lease ends"
     for r in entry.get("running") or []:
         until = instant(r.get("leaseUntil")) if isinstance(r, Mapping) else None
         if until is not None and until > now:
             return f"{r.get('node')} is running under {r.get('runId')} until {r.get('leaseUntil')}: wait {wait}"
     for n in (plan or {}).get("nodes") or []:
-        if n.get("status") == "running" and live_until(n, now):
+        if n.get("claim") and live_until(n, now):
             c = n["claim"]
             return f"{n['id']} is running under {c.get('runId')} until {c.get('leaseUntil')}: wait {wait}"
     return None

@@ -277,12 +277,13 @@ def release(
     now: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:
     """A run that stopped gives its node back: pending again, its claim dropped, only when the plan runs the node
-    under that run. The run's record ends as released."""
+    under that run. A complete node's claim is a re-freeze's draft run (carried D-48, D-51 Q1): released, the node
+    stays complete. The run's record ends as released."""
     clock = now or (lambda: datetime.now(UTC))
     a = active_plan(root, change)
 
     def runs(n: dict[str, Any]) -> bool:
-        return bool(n["status"] == "running" and (n.get("claim") or {}).get("runId") == run_id)
+        return bool(n["status"] in ("running", "complete") and (n.get("claim") or {}).get("runId") == run_id)
 
     if not runs(by_id(a.plan, node_id)):
         raise RefusedError(f"{node_id} is not running under {run_id}: nothing to release")
@@ -292,7 +293,8 @@ def release(
         if not runs(n):
             raise RefusedError(f"{node_id} is not running under {run_id}: nothing to release")
         ended = end_run(p, n, n["claim"], "released", at=clock(), who="plan release")
-        n["status"] = "pending"
+        if n["status"] == "running":
+            n["status"] = "pending"
         n.pop("claim", None)
         return Change(f"chore(harness): release {node_id} ({run_id})", n, paths=ended.paths, undo=ended.undo)
 

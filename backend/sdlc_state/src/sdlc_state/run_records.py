@@ -2,8 +2,9 @@
 run-record version 2, written by the plan write that starts or ends the run and committed with it.
 
 Built from the carried design, as sdlc-harness `21adf8c` has no run-record writer: a claim starts the run (SDD §8's
-start fields); complete, release and the next claim after an expired lease end it (carried SH-10 §9.2, SH-02 §2), as
-does a failed review that blocks the node (owner, 2026-12-17). A record on disk is repository content: one that is
+start fields), and so does a three-level reopen (PR 7b); complete, release and the next claim after an expired lease end
+it (carried SH-10 §9.2, SH-02 §2), as do a failed review that blocks the node (owner, 2026-12-17) and the reopen that
+takes over a lapsed re-freeze draft run. A record on disk is repository content: one that is
 valid and names this change, node and running run is carried on; a valid one that does not is never overwritten; one
 that is not valid is written again from the claim. M06 adds the agent runs, models, tokens and cost (REQ-OBS-002; the
 run-record change of spec PR #22).
