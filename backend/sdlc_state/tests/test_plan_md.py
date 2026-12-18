@@ -4,10 +4,10 @@ Ported from sdlc-harness `21adf8c` `packages/cli/test/plan-md.test.ts` 113-663, 
 and next, D-32 complete), 917, 937 and 955 (claim's halves), and `node-trailer.test.ts`. `plan complete` asks
 `build_node_problems` (prefixed `${id}: `, as upstream) and `plan claim` asks `plan_file_problem`; most cases ask the
 library directly. Not here: 971 (dispatch to copilot-cloud: Copilot surfaces are withdrawn, D-01 and carried
-REQ-PLT-002) and the three-level (D-48) branches (PR 7). Upstream extends the plan with `harness plan extend`; the
-fixture adds a phase 4 node and two build nodes by hand, as `plan extend` lays them out (java at the root, the React
-app in web/). The DEV-181 cases (`plan-reopen.test.ts` 351, 391) are ported at the library level here: their code is
-`build_node_problems`'s.
+REQ-PLT-002) and the three-level (D-48) branches (`test_branches.py`). Upstream extends the plan with `harness plan
+extend`; the fixture adds a phase 4 node and two build nodes by hand, as `plan extend` lays them out (java at the root,
+the React app in web/). The DEV-181 cases (`plan-reopen.test.ts` 351, 391) are ported at the library level here:
+their code is `build_node_problems`'s.
 """
 
 from __future__ import annotations

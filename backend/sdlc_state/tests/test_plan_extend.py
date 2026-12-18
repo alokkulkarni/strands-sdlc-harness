@@ -19,10 +19,10 @@ Not ported, with the reason:
   "plan claim of a complete node": plan claim's.
 - root-files.test.ts's gitignore cases and its plan complete cases (outputProblems, the commits that pass, the
   outputPathspecs environment): plan complete's and init's.
-- plan-dag.test.ts 367's `afterMerge` assertions: the post-merge rules come with PR 7 (three-level plans), as do the
-  three-level extend cases.
-- delivery-node.test.ts 361 and 368 (the delivery node in a three-level plan) with PR 7; 173's `isBuild` half (the
-  build-time overlaps, plan_dag's) and 594 (gate verify of a delivery-valid attestation): delivery verify, M10.
+- plan-dag.test.ts 367's `afterMerge` assertions: the post-merge rules come with merge_request (PR 8). The three-level
+  extend cases are `test_branches.py`'s.
+- delivery-node.test.ts 173's `isBuild` half (the build-time overlaps, plan_dag's) and 594 (gate verify of a
+  delivery-valid attestation): delivery verify, M10.
 - delivery-extend.test.ts 363 (the delivery-report evidence kind): evidence attach's, with delivery verify (M10).
 - delivery-defs.test.ts's other cases (the release manager's, the stack skills' and the critic's delivery rubric, and
   upgrade-engineer's base image): definitions content checked with delivery verify (M10), not extend.
@@ -45,7 +45,8 @@ from typing import Any
 
 import pytest
 from scratch import IDENTITY, git, onboarded, put, read
-from sdlc_core.plan import AgentGates
+from sdlc_core.plan import AgentGates, validate_plan
+from sdlc_state.branching import THREE_LEVEL, as_three_level, phase_branch_name
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import git as run_git
@@ -2125,7 +2126,7 @@ def test_refuses_before_the_freeze(tmp_path: Path) -> None:
 
 
 def test_adds_design_test_first_build_verify_release_and_docs_nodes(frozen: Callable[..., Path]) -> None:
-    # plan-dag.test.ts:367 (its afterMerge assertion is the post-merge rules', PR 7)
+    # plan-dag.test.ts:367 (its afterMerge assertion is the post-merge rules', PR 8)
     repo = dag(frozen)
     r = run(repo, *ROOTS)
     p = plan(repo)
@@ -2565,6 +2566,7 @@ def given(
 def with_delivery(
     d: DeliveryInput | None,
     *,
+    branching: bool = False,
     plugins: list[str] | None = None,
     stacks: list[str] | None = None,
     roots: dict[str, list[str]] | None = None,
@@ -2578,8 +2580,9 @@ def with_delivery(
         "plugins": plugins or NODE_PLUGINS,
         "stacks": stacks or ["java", "react"],
     }
+    p = node_plan(mode, template)
     return later_nodes(
-        node_plan(mode, template), config, EDGE_OWNERS, catalogue=CATALOGUE,
+        {**p, "branching": THREE_LEVEL} if branching else p, config, EDGE_OWNERS, catalogue=CATALOGUE,
         roots=roots or {"java": ["api"], "react": ["web"]}, built=lambda _s, _r: True, root_files=root_names or [],
         delivery=d,
     )  # fmt: skip
@@ -2589,13 +2592,31 @@ def by_key(nodes: list[dict[str, Any]], k: str) -> dict[str, Any]:
     return next(n for n in nodes if key_of(n["id"]) == k)
 
 
-def whole(nodes: list[dict[str, Any]]) -> dict[str, Any]:
+def whole(nodes: list[dict[str, Any]], *, branching: bool = False) -> dict[str, Any]:
     p = node_plan()
-    return {**p, "nodes": [*p["nodes"], *nodes]}
+    made = {**p, "nodes": [*p["nodes"], *nodes]}
+    return as_three_level(made) if branching else made
 
 
 GREENFIELD = with_delivery(given("api/, web/, compose.yaml, .github/workflows/ci.yml"))
 DELIVERY = by_key(GREENFIELD, "delivery")
+THREE = with_delivery(given("api/, web/, compose.yaml, .github/workflows/ci.yml"), branching=True)
+
+
+def test_a_three_level_delivery_node_works_on_a_node_branch_cut_from_p5_build() -> None:
+    # delivery-node.test.ts:361
+    d = by_key(THREE, "delivery")
+    assert d["isolation"] == "worktree"
+    assert phase_branch_name({**node_plan(), "branching": THREE_LEVEL}, d["phase"]) == "feature/CHG-0001-x--p5-build"
+
+
+def test_a_three_level_verify_reads_the_delivery_nodes_outputs_and_the_plan_validates() -> None:
+    # delivery-node.test.ts:368
+    d = by_key(THREE, "delivery")
+    security = by_key(THREE, "security")
+    assert d["id"] in security["dependsOn"]
+    assert {"compose.yaml", ".github/workflows/ci.yml"} <= set(security["inputs"])
+    assert validate_plan(whole(THREE, branching=True), agents=list(CATALOGUE.agents)).issues == []
 
 
 def test_the_delivery_node_is_the_release_managers_phase_5_node() -> None:

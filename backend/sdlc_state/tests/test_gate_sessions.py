@@ -9,8 +9,8 @@ checkout and its HEAD moves recorded as the hook records them. Not here, each wi
 
 - gates-run.test.ts:116 and 135 (a `worktree-agent-*` branch's change from HARNESS_CHANGE_ID, the shipped hook's own
   record): the runtime's hooks and the change a worktree's run binds (M06);
-- gates-run.test.ts:216's finding of the change from a node branch (`<branch>--n2`): three-level branching (PR 7);
-  the record read from the main checkout is ported, with the change named;
+- gates-run.test.ts:216's finding of the change from a node branch (`<branch>--n2`): a node's worktree, the worker's
+  (M07); the record read from the main checkout is ported, with the change named;
 - worktree-sessions.test.ts's DEV-202 runs (change `none` in a linked worktree): not carried (an upstream legacy).
 """
 

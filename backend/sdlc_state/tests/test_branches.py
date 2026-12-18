@@ -27,7 +27,8 @@ from typing import Any
 import pytest
 from github_fake import FakeGitHub
 from scratch import IDENTITY, configure, git, onboarded, put, read
-from sdlc_state.branching import phase_branch_name, with_write_lock
+from sdlc_core.plan import is_writer_node
+from sdlc_state.branching import as_three_level, phase_branch_name, with_write_lock
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError
 from sdlc_state.plan_abandon import abandon
@@ -62,7 +63,7 @@ def ids(repo: Path, keep: Callable[[Any], bool]) -> list[str]:
     return [n["id"] for n in plan(repo)["nodes"] if keep(n)]
 
 
-def tests_of(repo: Path) -> list[str]:
+def writers_of_phase4(repo: Path) -> list[str]:
     return ids(repo, lambda n: n["phase"] == "4")
 
 
@@ -123,6 +124,7 @@ def three(tmp_path: Path) -> Callable[..., Path]:
         repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote)
         set_config(repo, stacks=["java", "react"], plugins=PLUGINS)
         add_developers(repo)
+        put(repo, ".gitignore", ".harness/tmp/\n")  # as init writes it: the session cache is never committed
         commit(repo, "chore: stacks and plugins (fixture)")
         if remote:
             git(repo, "push", "-q", "origin", "develop")
@@ -234,6 +236,11 @@ def test_plan_extend_gives_a_three_level_plans_writer_nodes_isolation_worktree_a
     validator = next(n for n in p["nodes"] if n.get("agent") == "validator")
     assert register in validator["outputs"]
     assert validator.get("isolation", "none") == "none"
+    # conformance.test.ts 1619: a three-level validator stays a node with no branch; any other output outside the
+    # change's state still makes a writer node
+    assert not is_writer_node(p, validator)
+    assert next(n for n in as_three_level(p)["nodes"] if n["id"] == validator["id"]).get("isolation") != "worktree"
+    assert is_writer_node(p, {"kind": "agent", "outputs": [f"{SPEC}/conformance-notes.md"]})
 
 
 # --- plan claim cuts and pushes the phase and node branches ----------------------------------------------------------
@@ -244,7 +251,7 @@ def test_claims_alone_cut_and_push_a_two_node_changes_phase_and_node_branches(
 ) -> None:
     repo = extended()
     origin = origin_of(repo)
-    a, b = tests_of(repo)
+    a, b = writers_of_phase4(repo)
     fork = head(repo)
     take(repo, a, run_id="run-a")
     phase = f"{BRANCH}--p4-tests"
@@ -276,7 +283,7 @@ def test_claims_racing_from_two_clones_cut_the_phase_once_and_record_both_nodes(
 ) -> None:
     repo = extended()
     origin = origin_of(repo)
-    a, b = tests_of(repo)
+    a, b = writers_of_phase4(repo)
     other = clone_of(repo, tmp_path / "other")
     git(other, "switch", "-q", BRANCH)
     errors: list[BaseException] = []
@@ -305,7 +312,7 @@ def test_claims_racing_from_two_clones_cut_the_phase_once_and_record_both_nodes(
 def test_a_claim_whose_plan_write_lost_a_race_reuses_the_branches_it_pushed(extended: Callable[..., Path]) -> None:
     repo = extended()
     origin = origin_of(repo)
-    (a, _) = tests_of(repo)
+    (a, _) = writers_of_phase4(repo)
     phase = f"{BRANCH}--p4-tests"
     # a first attempt pushed the branches, then its plan write failed: the branches are on origin, the plan has none
     was = head(repo)
@@ -319,10 +326,10 @@ def test_a_claim_whose_plan_write_lost_a_race_reuses_the_branches_it_pushed(exte
     assert plan(repo)["phases"][1:] == [{"phase": "4", "branch": phase, "status": "open"}]
 
 
-def tests_merged_into_their_phase(repo: Path) -> None:
+def merge_the_tests_into_their_phase(repo: Path) -> None:
     """Both tests nodes merged into p4-tests (their PRs, merge_request in PR 8), p4's PR not merged yet; then plan md
     writes the build nodes' plan files (it commits and pushes its own state)."""
-    a, b = tests_of(repo)
+    a, b = writers_of_phase4(repo)
     take(repo, a, run_id="run-a")
     take(repo, b, run_id="run-b")
     p = plan(repo)
@@ -332,6 +339,7 @@ def tests_merged_into_their_phase(repo: Path) -> None:
             n.pop("claim", None)
     save(repo, p, "chore: tests nodes merged into their phase (fixture)")
     plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
+    commit(repo, "docs(plan): plan md (fixture)")
     git(repo, "push", "-q", "origin", BRANCH)
 
 
@@ -358,7 +366,7 @@ def test_a_node_waits_for_a_cross_phase_writer_parents_phase_pr_then_its_phase_i
 ) -> None:
     repo = extended()
     origin = origin_of(repo)
-    tests_merged_into_their_phase(repo)
+    merge_the_tests_into_their_phase(repo)
     assert git(repo, "status", "--porcelain") == ""
     assert plan_next(repo).nodes == []
     build = builds_of(repo)[0]
@@ -406,6 +414,7 @@ def test_a_node_whose_phase_was_cut_before_a_parents_phase_merged_is_claimed_fro
     ]
     save(repo, p, "chore(harness): p4 merged, p5 cut before it (fixture)")
     plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
+    commit(repo, "docs(plan): plan md (fixture)")
     git(repo, "push", "-q", "origin", BRANCH)
     build = builds_of(repo)[0]
     notes: list[str] = []
@@ -421,7 +430,7 @@ def test_a_parent_of_the_nodes_own_phase_must_be_merged_into_the_phase_branch_wi
     extended: Callable[..., Path],
 ) -> None:
     repo = extended()
-    tests_merged_into_their_phase(repo)
+    merge_the_tests_into_their_phase(repo)
     merge_phase(repo, 1, 7)
     first, second = builds_of(repo)
     p = plan(repo)
@@ -451,7 +460,7 @@ def test_a_parent_of_the_nodes_own_phase_must_be_merged_into_the_phase_branch_wi
 
 def test_a_cross_phase_merge_recorded_but_not_on_the_change_branch_is_refused(extended: Callable[..., Path]) -> None:
     repo = extended()
-    tests_merged_into_their_phase(repo)
+    merge_the_tests_into_their_phase(repo)
     build = builds_of(repo)[0]
     parent = next(d for d in node(repo, build)["dependsOn"] if node(repo, d)["phase"] == "4")
     # p4 recorded as merged at a commit that no branch has
@@ -471,7 +480,7 @@ def test_reads_only_the_exact_branch_on_origin_a_ref_ending_in_the_same_path_is_
 ) -> None:
     repo = extended()
     origin = origin_of(repo)
-    (a, _) = tests_of(repo)
+    (a, _) = writers_of_phase4(repo)
     phase = f"{BRANCH}--p4-tests"
     git(repo, "push", "-q", "origin", f"{head(repo, 'HEAD~1')}:refs/heads/x/refs/heads/{phase}")
     now = head(repo)
@@ -482,7 +491,7 @@ def test_reads_only_the_exact_branch_on_origin_a_ref_ending_in_the_same_path_is_
 
 def test_a_plan_without_branching_keeps_the_earlier_model_no_branches(extended: Callable[..., Path]) -> None:
     repo = extended(earlier=True)
-    (a, _) = tests_of(repo)
+    (a, _) = writers_of_phase4(repo)
     take(repo, a, run_id="run-a")
     assert branches(origin_of(repo)) == sorted(["develop", "harness-state", "main", BRANCH])
     assert "branch" not in node(repo, a)
@@ -491,7 +500,7 @@ def test_a_plan_without_branching_keeps_the_earlier_model_no_branches(extended: 
 
 def test_without_a_remote_the_branches_are_cut_locally(extended: Callable[..., Path]) -> None:
     repo = extended(remote=False)
-    (a, _) = tests_of(repo)
+    (a, _) = writers_of_phase4(repo)
     take(repo, a, run_id="run-a")
     assert head(repo, f"refs/heads/{BRANCH}--p4-tests") == head(repo, f"refs/heads/{BRANCH}--{a}")
     assert node(repo, a)["branch"] == f"{BRANCH}--{a}"
@@ -500,7 +509,7 @@ def test_without_a_remote_the_branches_are_cut_locally(extended: Callable[..., P
 def test_a_recorded_phase_branch_gone_from_origin_is_refused_never_cut_again(extended: Callable[..., Path]) -> None:
     repo = extended()
     origin = origin_of(repo)
-    a, b = tests_of(repo)
+    a, b = writers_of_phase4(repo)
     take(repo, a, run_id="run-a")
     git(origin, "update-ref", "-d", f"refs/heads/{BRANCH}--p4-tests")
     err = refusal(lambda: take(repo, b, run_id="run-b"))
@@ -511,7 +520,7 @@ def test_a_recorded_phase_branch_gone_from_origin_is_refused_never_cut_again(ext
 def test_a_copilot_cloud_claim_cuts_the_phase_branch_only(extended: Callable[..., Path]) -> None:
     repo = extended()
     origin = origin_of(repo)
-    (a, _) = tests_of(repo)
+    (a, _) = writers_of_phase4(repo)
     take(repo, a, run_id="run-a", executor="copilot-cloud")
     assert on_origin(origin, f"{BRANCH}--p4-tests") != ""
     assert on_origin(origin, f"{BRANCH}--{a}") == ""
@@ -668,7 +677,7 @@ def test_complete_refuses_a_writer_node_whose_node_branch_is_not_on_origin(
 
 def test_plan_writes_racing_in_one_checkout_all_land(extended: Callable[..., Path]) -> None:
     repo = extended()
-    a, b = tests_of(repo)
+    a, b = writers_of_phase4(repo)
     errors: list[BaseException] = []
 
     def run(node_id: str, run_id: str) -> None:
@@ -726,6 +735,7 @@ def test_a_live_write_lock_of_another_process_is_waited_for_then_refused_naming_
 def test_plan_md_never_rewrites_a_claimed_nodes_plan_file_on_the_change_branch(extended: Callable[..., Path]) -> None:
     repo = extended()
     plan_md(repo, catalogue=CATALOGUE, agent="orchestrator", run_id="o-1")
+    commit(repo, "docs(plan): plan md (fixture)")
     assert git(repo, "status", "--porcelain") == ""
     b, c = builds_of(repo)
     p = plan(repo)
@@ -750,7 +760,7 @@ def test_plan_md_never_rewrites_a_claimed_nodes_plan_file_on_the_change_branch(e
 
 def test_abandon_lists_the_phase_and_node_branches_left_for_a_person(extended: Callable[..., Path]) -> None:
     repo = extended()
-    a, _ = tests_of(repo)
+    a, _ = writers_of_phase4(repo)
     take(repo, a, run_id="run-a")
     p = plan(repo)
     p["nodes"] = [{**n, "status": "pending"} if n["id"] == a else n for n in p["nodes"]]

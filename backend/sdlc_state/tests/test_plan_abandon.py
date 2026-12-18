@@ -3,8 +3,9 @@
 sdlc-harness `21adf8c` has no code for it, so these are new cases written from the carried design (D-52). GitHub is
 reached through the `GitHub` interface (D-50), here a fake. Not here, each with its milestone: the person-only check
 (refused in an agent's run, in CI and in a Claude Code session) is the `sdlc plan abandon` command's (PR 8); intents and
-overlap holds are M13; the other repositories of a multi-repo change are M16; phase and node branches and worktrees are
-three-level branching (PR 7). `gate verify` fails an abandoned change (M04 PR 5a).
+overlap holds are M13; the other repositories of a multi-repo change are M16; a three-level change's phase and node
+branches are `test_branches.py`'s (a node's worktree is the worker's, M07). `gate verify` fails an abandoned change
+(M04 PR 5a).
 """
 
 from __future__ import annotations
