@@ -465,10 +465,12 @@ def test_gate_selects_one_gates_checks_and_skip_leaves_them_out(change: Callable
 # --- D-52: a later PR's or milestone's check fails where upstream's would run (owner, 2026-12-16) ----------------
 
 
-def test_a_three_level_plan_fails_until_three_level_branching_comes(change: Callable[..., Path]) -> None:
+# PR 7c replaced this case's D-52 stub with the check itself (test_gate_levels.py): a spec committed straight onto a
+# three-level change's branch fails it
+def test_a_three_level_plan_is_verified_by_the_branching_check(change: Callable[..., Path]) -> None:
     repo = drafted(change)
     edit(repo, lambda p: p.update(branching="three-level"))
-    assert "branching: three-level changes are verified from M04 PR 7c (D-52)" in verify(repo)
+    assert any(f.startswith("branching: ") and "the change branch takes only merges" in f for f in verify(repo))
 
 
 def test_a_post_merge_plan_fails_until_the_post_merge_views_come(change: Callable[..., Path]) -> None:

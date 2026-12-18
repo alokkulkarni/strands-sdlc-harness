@@ -33,6 +33,8 @@ class PullRequest:
     head_repo: str = ""
     # the login of the person who opened it
     author: str = ""
+    # GitHub's merge_commit_sha: for a merged PR, the commit its merge made on the base ("" before)
+    merge_commit: str = ""
 
 
 @dataclass(frozen=True)

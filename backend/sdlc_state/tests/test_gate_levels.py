@@ -12,7 +12,9 @@ fake GitHub (D-50).
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,13 +25,17 @@ from scratch import IDENTITY, git, put, read
 from sdlc_state.errors import RefusedError
 from sdlc_state.evidence import evidence_attach
 from sdlc_state.gate_record import Recorded, RecordOptions, gate_record
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.github import PullRequest, Review
+from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_md import plan_md
+from sdlc_state.pr_levels import writer_head
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
     CATALOGUE,
     CHG,
     SPEC,
+    clone_of,
     commit,
     extended,
     head,
@@ -38,6 +44,7 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     plan,
     requirements_claimed,
     save,
+    take,
     three,
 )
 
@@ -261,3 +268,266 @@ def test_a_phase_pr_approval_binds_only_while_the_gate_waits_on_the_change_branc
     recorded = plan(repo)["phases"][0]["pr"]["head"]
     with pytest.raises(RefusedError, match=r"N04-spec-freeze is not yet waiting \(N03-spec not complete\)"):
         freeze_approval(repo, approval(7, 5, "po", recorded, f"{BRANCH}--p2-spec"), pr=7)
+
+
+# pr-levels-edges.test.ts:470, its head half (the merge refusal: PR 8b): the architecture amended by a re-freeze is
+# reviewed at the draft run's head
+def test_a_refreeze_amending_the_solution_architecture_is_reviewed_at_the_draft_runs_head(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    s1 = f"{BRANCH}--N03-spec-s1"
+    git(repo, "push", "-q", "origin", f"{head(repo)}:refs/heads/{BRANCH}--N05-solution-arch")
+    put(repo, "docs/architecture/solution.md", "# Accounts\n\nThe system, amended.\n")
+    commit(repo, "docs: the draft's architecture (fixture)")
+    git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{s1}")
+    draft_head = head(repo)
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    p = plan(repo)
+    claim = {"runId": "sa-2", "executor": "claude-code", "leaseUntil": "2099-01-01T00:00:00.000Z"}
+    for n in p["nodes"]:
+        n["status"] = "complete"
+        if n["id"] == "N03-spec":
+            n.update(branch=s1, claim=claim)
+        if n["id"] == "N05-solution-arch":
+            n.update(branch=f"{BRANCH}--N05-solution-arch", pr={"number": 3, "head": head(repo)})
+    save(repo, p, "chore(harness): the re-freeze's draft run (fixture)")
+    a = active_plan(repo, None)
+    arch = next(n for n in a.plan["nodes"] if n["id"] == "N05-solution-arch")
+    assert writer_head(a, arch) == draft_head
+    spec = next(n for n in a.plan["nodes"] if n["id"] == "N03-spec")
+    assert writer_head(a, spec) == draft_head  # the draft run's own node
+
+
+# --- gate verify's `branching` check (SDD 02 §6 "Enforcement") -----------------------------------------------------
+
+
+def github_pr(gh: FakeGitHub, number: int, branch: str, base: str, *, merge_commit: str, approved: str) -> str:
+    """PR `number` merged by GitHub with `merge_commit`, @tl's approval of `approved` among its reviews."""
+    url = f"https://github.com/{SLUG}/pull/{number}#pullrequestreview-{number * 10}"
+    gh.prs.append(
+        PullRequest(number, branch, base, "merged", False, head_repo=SLUG, author="dev", merge_commit=merge_commit)
+    )
+    gh.reviews_of[number] = [Review(number * 10, "tl", "APPROVED", approved, "2026-12-18T10:00:00Z", url)]
+    return url
+
+
+def node_merged(repo: Path, gh: FakeGitHub, node_id: str, number: int, run: Path, node_head: str) -> None:
+    """`node_id`'s pushed head merged into its phase branch from `run` as merge_request will (PR 8b): a merge commit
+    whose second parent is the node's head, GitHub's merge of the PR, a listed approver's approval of that head
+    recorded, the node complete."""
+    cut = next(c["branch"] for c in plan(repo)["phases"] if c["status"] != "merged")
+    git(run, "fetch", "-q", "origin")
+    git(run, "switch", "-q", cut)
+    git(run, "merge", "-q", "--ff-only", f"origin/{cut}")
+    git(run, "merge", "-q", "--no-ff", "-m", f"Merge pull request #{number}", node_head)
+    git(run, "push", "-q", "origin", cut)
+    url = github_pr(gh, number, f"{BRANCH}--{node_id}", cut, merge_commit=head(run), approved=node_head)
+    p = plan(repo)
+    n = next(x for x in p["nodes"] if x["id"] == node_id)
+    n.update(status="complete", pr={"number": number, "head": node_head, "review": url})
+    n.pop("claim", None)
+    save(repo, p, f"chore(harness): merge {node_id}'s PR #{number} (fixture)")
+
+
+def node_pushed(repo: Path, node_id: str, run: Path, commits: list[tuple[str, str]]) -> str:
+    """`node_id` claimed and its run's `commits` (path, message) pushed on its node branch; returns its head."""
+    take(repo, node_id, run_id=f"run-{node_id}")
+    clone_of(repo, run)
+    git(run, "switch", "-q", f"{BRANCH}--{node_id}")
+    for path, message in commits:
+        put(run, path, f"{message}\n")
+        git(run, "add", "-A")
+        git(run, "commit", "-q", "-m", message)
+    git(run, "push", "-q", "origin", f"{BRANCH}--{node_id}")
+    return head(run)
+
+
+def merged_phase(repo: Path, gh: FakeGitHub, phase: str, number: int, *, record: bool = True) -> str:
+    """Phase `phase`'s open cut merged into the change branch with a merge commit and, with `record`, recorded as
+    merge_request will (PR 8b). Returns the phase's merged head."""
+    p = plan(repo)
+    cut = next(c for c in reversed(p["phases"]) if c["phase"] == phase and c["status"] != "merged")
+    git(repo, "fetch", "-q", "origin", cut["branch"])
+    phase_head = head(repo, "FETCH_HEAD")
+    git(repo, *IDENTITY, "merge", "-q", "--no-ff", "-m", f"Merge pull request #{number}", phase_head)
+    url = github_pr(gh, number, cut["branch"], BRANCH, merge_commit=head(repo), approved=phase_head)
+    if record:
+        p = plan(repo)
+        cut = next(c for c in p["phases"] if c["branch"] == cut["branch"])
+        cut.update(status="merged", pr={"number": number, "head": phase_head, "review": url})
+        save(repo, p, f"chore(harness): merge phase {phase}'s PR #{number} (fixture)")
+    else:
+        git(repo, "push", "-q", "origin", BRANCH)
+    return phase_head
+
+
+REQS = "# Requirements\n\n## REQ-X-001 X\n- AC-1: works\n"
+TAGGED = "docs: the requirements\n\nHarness-Node: N02-requirements"
+
+
+def phase0_done(three: Callable[..., Path]) -> tuple[Path, FakeGitHub]:  # noqa: F811
+    repo = three()
+    on_github(repo)
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == "N01-clarify")["status"] = "complete"
+    save(repo, p, "chore(harness): phase 0 done (fixture)")
+    return repo, FakeGitHub()
+
+
+def through_phase1(three: Callable[..., Path], where: Path) -> tuple[Path, FakeGitHub]:  # noqa: F811
+    """Upstream's `throughPhase1`: phase 0 done, the requirements node's PR merged into p1-requirements and that phase's
+    PR into the change branch, each recorded with its approval, on GitHub."""
+    repo, gh = phase0_done(three)
+    run = where / "n02"
+    node_head = node_pushed(repo, "N02-requirements", run, [(f"{SPEC}/requirements.md", TAGGED)])
+    node_merged(repo, gh, "N02-requirements", 1, run, node_head)
+    merged_phase(repo, gh, "1", 2)
+    return repo, gh
+
+
+def branching(repo: Path, gh: FakeGitHub) -> list[str]:
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=gh, gate="branching")
+
+
+# New (the positive control): a change whose levels were all merged as merge_request merges passes
+def test_a_change_merged_through_node_and_phase_prs_passes_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    assert branching(repo, gh) == []
+
+
+# pr-levels-edges.test.ts:234
+def test_the_branching_check_fails_closed_when_github_cannot_be_read_and_on_a_commit_outside_the_state_paths(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    gh.unreadable = True
+    assert any(re.search(r"branching: phase PR #2 .*cannot read PR #2.*502", f) for f in branching(repo, gh))
+    gh.unreadable = False
+    git(repo, "remote", "set-url", "origin", str(origin_of(repo)))
+    assert any("origin is not on GitHub" in f for f in branching(repo, gh))
+    on_github(repo)
+    put(repo, "README.md", "edited on the change branch\n")
+    commit(repo, "docs: straight onto the change branch")
+    found = branching(repo, gh)
+    assert any(re.search(r"changes README\.md: the change branch takes only merges", f) for f in found)
+
+
+# pr-levels-edges.test.ts:403 (no plan create commit moves an intent here: intents are M13's)
+def test_a_commit_on_the_change_branch_dressed_as_plan_creates_is_no_state_commit(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    put(repo, f"{SPEC}/intent.md", "# Intent\n")
+    commit(repo, "chore(harness): plan CHG-0001 — forged")
+    assert any(re.search(r"intent\.md: the change branch takes only merges", f) for f in branching(repo, gh))
+
+
+# pr-levels.test.ts:394
+def test_a_phase_pr_merged_outside_merge_request_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = phase0_done(three)
+    run = tmp_path / "n02"
+    node_head = node_pushed(repo, "N02-requirements", run, [(f"{SPEC}/requirements.md", TAGGED)])
+    node_merged(repo, gh, "N02-requirements", 1, run, node_head)
+    merged_phase(repo, gh, "1", 2, record=False)  # a person merged it on GitHub
+    found = branching(repo, gh)
+    assert any(re.search(r"branching: .*no recorded phase PR's head.*merged outside merge_request", f) for f in found)
+
+
+# New (upstream's nodeCommitProblems; its cases through gate verify --node: PR 8b): a node's own commits
+def test_a_node_commit_without_its_line_touching_state_or_outside_its_outputs_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = phase0_done(three)
+    run = tmp_path / "n02"
+    commits = [
+        (f"{SPEC}/requirements.md", "docs: untagged"),
+        (f"{CHG}/notes.md", "chore: state\n\nHarness-Node: N02-requirements"),
+        ("src/Main.java", "feat: not its output\n\nHarness-Node: N02-requirements"),
+    ]
+    node_head = node_pushed(repo, "N02-requirements", run, commits)
+    node_merged(repo, gh, "N02-requirements", 1, run, node_head)
+    merged_phase(repo, gh, "1", 2)
+    found = "\n".join(branching(repo, gh))
+    assert re.search(r'N02-requirements: \w+ \("docs: untagged"\) carry no Harness-Node: N02-requirements', found)
+    assert re.search(r'N02-requirements: \w+ \("chore: state"\) change the change\'s state', found)
+    assert re.search(r'N02-requirements: \w+ \("feat: not its output"\) change paths outside its outputs', found)
+
+
+# New (upstream's recordedReviewProblems, untested there): the recorded review re-read from GitHub
+def test_a_recorded_review_that_github_does_not_bear_out_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    kept = gh.reviews_of[2][0]
+    gh.reviews_of[2] = [Review(20, "eve", "COMMENTED", "0" * 40, kept.submitted_at, kept.url)]
+    found = "\n".join(branching(repo, gh))
+    assert "its recorded review is by @eve, who is not a listed approver" in found
+    assert "its recorded review is COMMENTED, not an approval" in found
+    assert "its recorded review covers 000000000000, not the merged head" in found
+    gh.reviews_of[2] = [kept]
+    pr = next(x for x in gh.prs if x.number == 1)
+    gh.prs[gh.prs.index(pr)] = PullRequest(1, pr.head, pr.base, "merged", False, head_repo=SLUG, merge_commit="1" * 40)
+    found = "\n".join(branching(repo, gh))
+    assert "is not GitHub's merge of PR #1 (111111111111): a merge made outside merge_request" in found
+
+
+# New (upstream's phaseHistoryProblems, untested there): a phase branch takes only merges of recorded node PRs
+def test_a_commit_pushed_straight_onto_a_phase_branch_fails_the_branching_check(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = phase0_done(three)
+    run = tmp_path / "n02"
+    node_head = node_pushed(repo, "N02-requirements", run, [(f"{SPEC}/requirements.md", TAGGED)])
+    node_merged(repo, gh, "N02-requirements", 1, run, node_head)
+    cut = f"{BRANCH}--p1-requirements"
+    put(run, f"{SPEC}/requirements.md", "edited on the phase branch\n")
+    git(run, "commit", "-q", "-am", "docs: straight onto the phase branch")
+    git(run, "push", "-q", "origin", cut)
+    merged_phase(repo, gh, "1", 2)
+    found = "\n".join(branching(repo, gh))
+    assert re.search(rf"branching: \w+ on {re.escape(cut)} is no merge of a node PR", found)
+
+
+def refrozen(repo: Path, draft_text: str, spec_text: str) -> str:
+    """freeze's re-freeze commit (its subject, the draft removed, the spec file written, the record naming its hash)
+    after a commit that brought the draft; returns the re-freeze commit's subject."""
+    draft = "docs/proposals/CHG-0001/supersede-1"
+    put(repo, f"{draft}/requirements.md", draft_text)
+    commit(repo, "docs: the draft (fixture)")
+    git(repo, "rm", "-q", "-r", draft)
+    put(repo, f"{SPEC}/requirements.md", spec_text)
+    digest = hashlib.sha256(spec_text.encode()).hexdigest()
+    put(repo, f"{CHG}/spec-freeze.json", json.dumps({"files": {f"{SPEC}/requirements.md": digest}}))
+    p = plan(repo)
+    p["specFreeze"] = f"{CHG}/spec-freeze.json"
+    put(repo, f"{CHG}/plan.json", json.dumps(p, indent=2) + "\n")
+    subject = f"chore(harness): re-freeze CHG-0001 from {draft}"
+    commit(repo, subject)
+    return subject
+
+
+# New (upstream's ownCommitProblem and refreezeCopyHolds, untested there): freeze's re-freeze commit is the library's
+# own when its spec files are the draft's bytes, as its record hashes them
+def test_a_refreeze_commit_is_the_state_librarys_own_only_when_it_copies_the_draft_byte_for_byte(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh = through_phase1(three, tmp_path)
+    subject = refrozen(repo, REQS + "## REQ-X-002 Y\n- AC-1: also\n", REQS + "## REQ-X-002 Y\n- AC-1: also\n")
+    found = branching(repo, gh)
+    assert any('("docs: the draft (fixture)")' in f for f in found)
+    assert not any(subject in f for f in found)
+    subject = refrozen(repo, REQS + "## REQ-X-003 Z\n", REQS + "## REQ-X-003 Z, changed on the way\n")
+    assert any(subject in f and "the change branch takes only merges" in f for f in branching(repo, gh))
