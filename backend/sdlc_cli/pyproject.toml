@@ -5,6 +5,10 @@ description = "The sdlc command."
 requires-python = "==3.12.*"
 dependencies = []
 
+# the `sdlc` command (D-51), on the state library of the same workspace
+[project.scripts]
+sdlc = "sdlc_cli.cli:main"
+
 [build-system]
 requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"

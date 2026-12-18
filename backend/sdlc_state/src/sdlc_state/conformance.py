@@ -526,7 +526,7 @@ def calling_run(root: Path, change_id: str) -> Caller | None:
     return calls[0] if calls else None
 
 
-def _person_only(what: str) -> None:
+def person_only(what: str) -> None:
     """Refuses what is a person's own in an agent's run, CI or a Claude Code session (upstream's `personOnly`; its
     "run it in your own terminal: harness …" hint is dropped)."""
     env = os.environ
@@ -627,7 +627,7 @@ def conformance_build(
     caller = calling_run(root, a.change_id)
     # a person's register is a person's own, in their own terminal, with or without a hook record
     if not caller and author:
-        _person_only("building the register as a person")
+        person_only("building the register as a person")
     if caller and author:
         raise RefusedError(
             f"{caller.agent} run {caller.run} called it: --author is a person's, in their own terminal; an agent's "
