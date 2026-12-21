@@ -455,6 +455,7 @@ def test_the_live_plan_differs_from_the_plan_merged_fails(change: Callable[..., 
         (lambda p: p["nodes"].append(extra), "N09-extra is not in the plan PR #7 merged"),
         (lambda p: p["nodes"][0].update(description="other"), "N01-"),
         (lambda p: p.update(title="other"), "plan title"),
+        (lambda p: p["nodes"].pop(), "N06-release is gone"),
     ]
     moved_to = head(repo)
     for edit_, why in edits:
@@ -524,3 +525,35 @@ def refused_merge_docs(repo: Path, gh: FakeGitHub) -> str:
     with pytest.raises(RefusedError) as err:
         merge_docs(repo, gh)
     return str(err.value)
+
+
+# a post-merge PR merged at a head whose plan was marked complete by hand with a post-merge node pending, with
+# merge_request's own record of that merge, is never recorded: its recovered verify counts every node, the release
+# node too (the change PR's exemption is the change PR's)
+def test_a_recovered_post_merge_pr_with_a_node_pending_is_never_recorded(change: Callable[..., Path]) -> None:
+    repo, gh, _ = on_docs(change)
+    commit_plan(repo, lambda p: p.update(status="complete"))
+    docs_pr(repo, gh)
+    tip = head(repo)
+    approve_docs(gh, tip)
+    gh.merge(repo, DOCS_PR, head=tip, branch=DOCS, squash=True)
+    marker = repo / ".harness" / "tmp" / f"merging-{DOCS_PR}.json"
+    marker.write_text(json.dumps({"pr": DOCS_PR, "head": tip, "review": "", "level": "change"}) + "\n")
+    why = refused_merge_docs(repo, gh)
+    assert "PR #8 was merged outside merge_request" in why
+    assert "N06-release (pending) not complete" in why
+    assert "post-merge-pr" not in entry(repo)["links"]
+
+
+# on the base after the move, a plan write names the post-merge branch, never the change branch GitHub deleted (plan
+# status and plan next read the base's copy: upstream's liveCopy, not carried)
+def test_a_plan_write_on_the_base_after_the_move_names_the_post_merge_branch(change: Callable[..., Path]) -> None:
+    repo, _, _ = on_docs(change)
+    git(repo, "switch", "-q", "develop")
+    git(repo, "pull", "-q", "--ff-only", "origin", "develop")
+    with pytest.raises(RefusedError) as err:
+        take(repo, "N06-release", change="CHG-0001")
+    assert str(err.value) == (
+        f"plan writes for CHG-0001 happen only on {DOCS}, its post-merge branch since the change merged (you are on "
+        "develop)"
+    )
