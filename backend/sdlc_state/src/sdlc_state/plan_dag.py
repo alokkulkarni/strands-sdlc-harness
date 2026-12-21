@@ -369,11 +369,15 @@ def abandoned_problem(root: Path | str, change_id: str, plan: Mapping[str, Any])
     return None
 
 
+# how write_plan writes the plan's branching (json.dumps, indent 2): the line git's -G looks for
+THREE_LEVEL_LINE = '"branching": "three-level"'
+
+
 def downgrade_problem(root: Path | str, change_id: str, plan: Mapping[str, Any]) -> str | None:
     """Why a plan without `branching` is a three-level change that dropped it, or None (upstream's owner decision
-    121: a change finishes as it began). Its plan.json as plan create committed it said three-level, or the plan keeps
-    a three-level record (phases, a change PR, a node's branch, PR or history). A history it cannot read refuses
-    (fails closed); a plan.json never committed has none to compare."""
+    121: a change finishes as it began). A version of its plan.json in any commit reachable from HEAD said
+    three-level, or the plan keeps a three-level record (phases, a change PR, a node's branch, PR or history). A
+    history it cannot read refuses (fails closed); a plan.json never committed has none to compare."""
     if is_three_level(plan):
         return None
     restore = "a change finishes as it began: restore branching: three-level"
@@ -385,14 +389,17 @@ def downgrade_problem(root: Path | str, change_id: str, plan: Mapping[str, Any])
         )
     path = f"{CHANGES}/{change_id}/plan.json"
     try:
-        added = safe_git(root, ["log", "--diff-filter=A", "--format=%H", "HEAD", "--", path]).split()
-        first = mapping(parse_json(safe_git(root, ["show", f"{added[-1]}:{path}"]))) if added else {}
-    except (GitError, DataError, UnicodeDecodeError) as err:
-        return f"{path} as plan create committed it cannot be read ({err}): it says how the change branches"
-    if is_three_level(first):
+        # every commit reachable from HEAD, merges against each parent, that added or removed the line: a version of
+        # plan.json that said three-level once is evidence, whatever the history's shape
+        said = safe_git(
+            root, ["log", "--full-history", "-m", "--format=%H", "-G", THREE_LEVEL_LINE, "HEAD", "--", path]
+        ).split()
+    except GitError as err:
+        return f"the history of {path} cannot be read ({err}): it says how the change branches"
+    if said:
         return (
-            f"{change_id} was planned three-level (plan create's commit {added[-1][:12]} of plan.json says branching: "
-            f"three-level), and its plan.json no longer says so: {restore}"
+            f"{change_id} was planned three-level (its plan.json says branching: three-level in {said[-1][:12]}), and "
+            f"its plan.json no longer says so: {restore}"
         )
     return None
 
