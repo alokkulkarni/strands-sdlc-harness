@@ -29,6 +29,7 @@ from sdlc_state.git import git_ok
 from sdlc_state.github import Check, PullRequest, Review
 from sdlc_state.merge_request import BaseMerge, LevelMerge, merge_base, merge_request
 from sdlc_state.plan_complete import complete
+from sdlc_state.plan_dag import plan_status
 from sdlc_state.pr_levels import _merged_by_hand
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
@@ -779,3 +780,24 @@ def test_a_change_pr_merged_outside_merge_request_or_at_another_head_is_never_re
     assert feature_status(repo) == "analysis"
     r = merge(repo, gh, 9)
     assert (r.level, r.already, feature_status(repo)) == ("change", False, "merged")
+
+
+# pr-levels.test.ts:441 (its approvals list half: M06 and M13)
+def test_plan_status_lists_the_node_phase_and_change_prs_waiting_for_a_person(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    assert plan_status(repo).waiting == [{"level": "node", "pr": 1, "branch": NODE_BRANCH, "node": NODE}]
+    review(gh, 1, "tl", "APPROVED", node_head)
+    merge(repo, gh, 1)
+    assert plan_status(repo).waiting == []
+    phase_pr(repo, gh)
+    assert plan_status(repo).waiting == [{"level": "phase", "pr": 2, "branch": P1, "phase": "1"}]
+    p = plan(repo)
+    p["status"] = "complete"
+    p["pr"] = {"number": 9}
+    save(repo, p, "chore(harness): marked complete (fixture)")
+    assert [w["level"] for w in plan_status(repo).waiting] == ["phase", "change"]
+    # a two-level plan waits on no level's PR
+    assert plan_status(three(branching=None)).waiting == []

@@ -27,6 +27,7 @@ from sdlc_cli.cli import run
 from test_audit import RUN, chain, recorded
 from test_branches import awaiting_requirements, three  # noqa: F401 - the three-level change reopen's case uses
 from test_merge_levels import reviewed
+from test_merge_request import NODE, NODE_BRANCH, awaiting
 from test_plan_md import extended, planned  # noqa: F401 - the fixtures plan md's cases use
 from test_plan_reopen import done, frozen  # noqa: F401 - the fixture and helper reopen's cases use
 
@@ -676,3 +677,20 @@ def test_audit_verify_says_ok_with_the_counts_and_names_each_broken_link_with_ex
     assert j["failures"]
     put(repo, RUN, chain(2))
     assert sdlc(repo, "audit", "verify").code == 0
+
+
+# pr-levels.test.ts:441: plan status names each PR waiting for a person, with the command
+def test_plan_status_names_the_prs_waiting_for_a_person(
+    three: Callable[..., Path],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    repo, _, _ = awaiting(three, tmp_path / "run")
+    r = sdlc(repo, "plan", "status")
+    assert r.code == 0, r.out
+    assert (
+        f"waiting for a person: node PR #1 ({NODE}, {NODE_BRANCH}): gh pr review 1 --approve; then merge_request "
+        "merges it" in r.out
+    )
+    assert sdlc(repo, "plan", "status", "--json").json["waiting"] == [
+        {"level": "node", "pr": 1, "branch": NODE_BRANCH, "node": NODE}
+    ]
