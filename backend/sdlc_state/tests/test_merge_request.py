@@ -201,8 +201,8 @@ def test_a_draft_conflicting_not_yet_computed_closed_or_unready_node_pr_is_refus
         merge_request(repo, 0, catalogue=CATALOGUE, github=gh)
 
 
-# New (upstream's own refusals, untested there): a PR from a fork, one the plan records no level for, a head GitHub has
-# not caught up with, a checkout off the change branch or with uncommitted work
+# pr-levels.test.ts:356 (a PR whose base is not its recorded level's, one the plan records nowhere), and new (upstream's
+# own refusals, untested there): a PR from a fork, a head GitHub has not caught up with, an unready checkout
 def test_a_node_pr_is_refused_from_a_fork_unrecorded_behind_origin_or_from_an_unready_checkout(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
     tmp_path: Path,
@@ -674,7 +674,7 @@ def test_the_change_pr_needs_its_required_checks_green_then_is_squashed_into_the
     assert (there.already, gh.merges, feature_status(repo)) == (True, [1, 2, 3, 4, 9], "merged")
 
 
-# pr-levels.test.ts:345
+# pr-levels.test.ts:326 (its reopen-after-ready case, :345, is the "not complete" arm of the test below)
 def test_the_change_pr_keeps_the_earlier_refusal_of_a_squad_or_platform_edit(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
     tmp_path: Path,
@@ -710,7 +710,7 @@ def change_pr(repo: Path, gh: FakeGitHub, **changes: Any) -> None:
     opened(repo, gh, 9, BRANCH, "develop")
 
 
-# pr-levels.test.ts:326 and :345 (the node half), three-level-flows.test.ts:84, :97
+# pr-levels.test.ts:345 (a reopened node: its "not complete" arm) and the change level's other refusals
 def test_the_change_pr_merges_only_once_every_node_before_the_merge_completes_and_every_phase_merged(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
 ) -> None:

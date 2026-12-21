@@ -171,8 +171,8 @@ def test_verify_node_fails_on_a_review_the_nodes_later_outputs_outdate(
     ]
 
 
-# pr-levels-edges.test.ts:470, its verify half (its merge refusal: below): a draft run amending the architecture needs
-# the architecture's critic to review the draft run's head
+# pr-levels-edges.test.ts:470, its verify half (its merge refusal: PR 8c, with the exit fixture's re-freeze): a draft
+# run amending the architecture needs the architecture's critic to review the draft run's head
 def test_verify_node_of_a_refreeze_amending_the_architecture_needs_its_critics_review_of_the_draft_head(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
 ) -> None:
