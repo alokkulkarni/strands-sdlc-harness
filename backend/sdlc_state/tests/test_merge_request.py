@@ -397,6 +397,24 @@ def test_a_fallback_change_whose_requester_is_an_email_merges_nothing(
     assert gh.merges == []
 
 
+# Owner decision 2026-12-21: the phase's verify, which reads its node PRs' approvals, fails the same way
+def test_a_fallback_changes_phase_verify_fails_when_its_requester_is_an_email(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    merge(repo, gh, 1)
+    phase_pr(repo, gh)
+    feature = json.loads((repo / CHG / "feature.json").read_text())
+    put(repo, f"{CHG}/feature.json", json.dumps({**feature, "requestedBy": "tl@corp.com"}))
+    commit(repo, "chore(harness): planned without a login (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    assert "approver ≠ requester cannot be checked: tl@corp.com is not a GitHub login (ADR-0004)" in verify(
+        repo, gh, phase="1"
+    )
+
+
 # New (critic of 8b): a merge call that fails after GitHub merged another head (a push and a merge in the web
 # interface in between) is recovered as any merge found merged is: the merge's second parent must be the head approved
 def test_a_failed_merge_call_does_not_record_githubs_merge_of_another_head(
