@@ -1333,7 +1333,7 @@ path 7a ported is dropped (owner: the Copilot surfaces are withdrawn, D-01).
 | pr-levels-edges 307 | a gate given on a phase PR is refused through `--ref` | ported; its `approvals list` half M06 and M13 |
 | pr-levels 479 | the re-freeze's approval on the p2-spec-s1 PR, bound to its recorded head | its approval half ported (the PR the plan records, an approval of another head refused, the verdict committed); the `-s1` phase's merge PR 8 |
 | pr-levels-edges 470 | the architecture a re-freeze amends is reviewed at the draft run's head | `writer_head` only ported (upstream records the critic's review with N05's own branch gone); its merge refusal PR 8b (`archReviewProblems` with merge_request) |
-| pr-levels 394 | a phase PR merged outside the harness fails `branching` | ported, both arms (no recorded head; recorded but not merged); its `merge --pr` refusal afterwards PR 8b |
+| pr-levels 394 | a phase PR merged outside the harness fails `branching` | ported, both arms (no recorded head; recorded but not merged); its `merge --pr` refusal afterwards ported in PR 8b (`test_merge_request.py`) |
 | pr-levels-edges 234 | GitHub unreadable fails `branching`; a commit outside the state paths fails it | ported |
 | pr-levels-edges 403 | a commit dressed as plan create's that changes the intent fails `branching` | ported: here plan create commits the change's state only (intents are M13's), so no plan create commit is exempt |
 | branches 1238 | a copilot-cloud claim cuts the phase branch only | dropped (owner, D-01) |
@@ -1431,7 +1431,8 @@ Departures:
 - `plan md` commits only in a three-level change (7c's `commit_state`, as upstream); D-51 says "writes and commits".
 - `plan reopen`'s next lines name the library's forms where upstream named withdrawn commands.
 - `gate verify` has no `--release`, `--pr`, `--node` or `--phase` and no D-54 drift check; `audit verify` has no
-  `--shipped`; `plan status` has no merged, post-merge or waiting lines (merge_request, PR 8b).
+  `--shipped`; `plan status` has no merged, post-merge or waiting lines (merge_request, PR 8b: `--node`, `--phase` and
+  the waiting lines came there).
 - Not carried: "nothing ready" (plan-dag-edges 243): D-51 has no `sdlc plan next`.
 - origin is read with `git config --get remote.origin.url`, before insteadOf rewrites it (upstream: `git remote get-url`).
 - `gate record` is not in D-51's list; it is here because this ledger put `gate record --file` in PR 8
@@ -1451,3 +1452,56 @@ read too (critic R2-1, validator V2-2); the squad file's name corrected here (va
 Progress (PR 8a): the `sdlc` entry point with D-51's commands and `gate record --file`; `sdlc init` with D-49's
 mode detection; the `gh` adapter. Left for PR 8b and later: merge_request, `gate verify --node/--phase`, the post-merge
 rules, the greenfield default flip and the exit fixture.
+
+## PR 8b: merge_request at each level, merge_base and gate verify --node/--phase (pr-levels, pr-levels-edges)
+
+Ported (`sdlc_state/tests/test_merge_request.py`, `test_merge_levels.py`; `sdlc_cli/tests/test_cli.py`, `test_gh.py`):
+
+| upstream case | what it holds | here |
+|---|---|---|
+| pr-levels 45, 202 | a node PR merges into its phase branch, a phase PR into the change branch, each only with a listed approver's approval of its head; recorded `{number, head, review}` | ported |
+| pr-levels 236, 251 | the requester's approval and the lite author's "Approved" comment | ported inverted: neither counts in harness-fallback mode (ADR-0004, REQ-GOV-005) |
+| pr-levels 287 | the change PR needs its required checks green (none, pending, failed); squashed; a re-run, from the change's checkout or the base's, says merged | ported; its `--auto` half 8c (no auto-merge at this level) |
+| pr-levels 313 | another approver's outstanding changes requested holds the PR | ported |
+| pr-levels 326, 345; three-level-flows 84, 97 | the change PR's earlier refusals: a squad or platform edit, a node not complete, the plan not marked complete, a phase not merged | ported |
+| pr-levels 375, 543; edges 449 | `merge --base`: the base merged as the CLI's own merge commit, a conflict refused with nothing kept, the checkout it runs in | ported (`merge_base`) |
+| pr-levels 394 | a phase PR merged on GitHub is never recorded | ported |
+| pr-levels 418; edges 208, 470 (verify half), 536 | `gate verify --node`/`--phase` | ported |
+| pr-levels 441 | `plan status` lists the PRs waiting for a person | ported; its `approvals list` half M06 and M13 |
+| pr-levels 479 | the re-freeze draft run's node PR merges into its `-s1` cut and ends its run | its node half ported; its freeze half 8c (the exit fixture) |
+| edges 141, 175, 349, 374 | draft, conflicting, not-yet-computed, closed and unready PRs refused; a crash between GitHub's merge and the record finished by a re-run; a merge outside merge_request never recorded, even with a forged record | ported |
+
+New (no upstream case): a fork's PR, an unrecorded PR, a head GitHub has not caught up with and an unready checkout
+refused; a merge GitHub refuses leaves no record; a record of one head does not cover GitHub's merge of another (node
+and change PRs: a mutation probe found each guard unheld until then); a writer node's review that names no commit
+fails closed; an open cut gone from origin has no head to verify; only phase 7's release-manager node waits for the
+change PR's merge; `merge_base` merges the base governance anchors, never plan.json's word; the checks rollup's mapping
+(`test_gh`).
+
+Departures:
+- `harness merge --pr` is `merge_request`, a library function (D-51): no CLI command. `harness merge --base` is
+  `merge_base`. `gate verify --node`/`--phase` is on the `sdlc` command too, refusing `--gate` beside them.
+- In harness-fallback mode a level's approval never comes from the requester (ADR-0004); upstream excluded the
+  requester only in regulated. Anything but `enforcement: github` on a lite or smart change counts as the fallback.
+  No lite author's "Approved" comment counts, so `plan status`'s waiting line does not offer one (`liteApprovalHowTo`
+  not carried).
+- The merge is GitHub's API (`PUT pulls/<n>/merge` with `sha=`, then the head branch deleted), not `gh pr merge
+  --match-head-commit --delete-branch`; the checkout stays on the change branch, so a checked-out base is not brought
+  up to date afterwards (not carried).
+- Node and phase merges are GitHub's; only `merge_base` makes a merge here, with `git.CLEAN_MERGE` in an empty git
+  directory that shares only the repository's objects, so no driver its config, the person's config or
+  `info/attributes` names runs (security review of 8b; git 2.56), and a conflict is decided on merge-tree's exit status.
+- The change PR's D-33 refusal covers every squad file the base's and the integration branch's platforms list, read fail
+  closed; upstream checked the `.harness/squads/` prefix only.
+- Checks are the PR's status check rollup (`gh pr view --json statusCheckRollup`), as `checksOf`; D-54's
+  `github.checks: none` is the earlier model's and does not apply to a three-level change PR (SH-02 §6).
+- Refusals fail closed where upstream read an empty value: a review naming no commit, an open cut gone from origin, a
+  node branch not on origin.
+- Not carried: node worktrees (M07); repository locks and `mergeOverlaps` (M13); the workflow-scope hint.
+- A change PR found merged is recorded on its marker, the head GitHub merged, the plan's PR number and status, and an
+  approval read again, as upstream; its whole-change verify is not re-run (the change branch is gone; the marker is a
+  local file only the person's checkout writes).
+
+Progress (PR 8b): `merge_request` for node → phase, phase → change and change → base; `merge_base`; `gate verify
+--node`/`--phase`; the GitHub interface's merge and checks; `plan status`'s waiting PRs. Left for PR 8c: the
+two-level change PR merge, the post-merge rules, the greenfield three-level default, `--auto`, and the exit fixture.
