@@ -348,6 +348,11 @@ def verify(repo: Path, gh: FakeGitHub, **options: Any) -> list[str]:
 def ran_release(repo: Path) -> None:
     """N06 run on the post-merge branch as a run runs it: claimed, its deploy record committed, completed."""
     take(repo, "N06-release")
+    release(repo)
+
+
+def release(repo: Path) -> None:
+    """The claimed N06's deploy record committed, and N06 completed."""
     out = repo / CHG / "evidence/deploy-record/record.md"
     out.write_text("deployed to non-prod\n")
     git(repo, "add", "--", str(out))
@@ -387,7 +392,9 @@ def commit_plan(repo: Path, change: Callable[[Any], object]) -> None:
 def test_on_the_post_merge_branch_the_merged_nodes_stand_and_its_pr_merges(change: Callable[..., Path]) -> None:
     repo, gh, squash = on_docs(change)
     assert verify(repo, gh) == []
-    ran_release(repo)
+    take(repo, "N06-release")
+    assert verify(repo, gh) == []  # mid-run: the claim's fields are a run's
+    release(repo)
     assert verify(repo, gh) == []
     docs_pr(repo, gh)
     with pytest.raises(RefusedError) as err:

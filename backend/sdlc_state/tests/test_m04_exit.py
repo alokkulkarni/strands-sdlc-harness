@@ -32,6 +32,12 @@ def test_the_m04_exit_a_default_greenfield_change_merges_level_by_level_only_wit
     # every node and phase PR merged through merge_request, with a merge commit, each after its approval
     assert gh.merges == [1, 2, 3, 4]
     assert {c["status"] for c in p["phases"]} == {"merged"}
+    # its gates first: the change PR's required checks green
+    review(gh, 9, "tl", "APPROVED", change_head)
+    with pytest.raises(RefusedError) as err:
+        merge(repo, gh, 9)
+    assert str(err.value).startswith("the change PR's required checks are not green: no check has reported yet")
+    gh.reviews_of[9] = []
     gh.checks_of[9] = [Check("sdlc gate verify", "success")]
     # the requester's own approval of the change PR's head never counts
     needs = (
