@@ -428,9 +428,9 @@ def test_merge_base_merges_the_base_into_the_change_branch_as_the_clean_merge_th
 ) -> None:
     repo = three()
     on_github(repo)
-    assert merge_base(repo) == BaseMerge("develop", BRANCH, merged=False)
+    assert merge_base(repo, catalogue=CATALOGUE) == BaseMerge("develop", BRANCH, merged=False)
     moved = base_moved(repo)
-    r = merge_base(repo)
+    r = merge_base(repo, catalogue=CATALOGUE)
     assert r == BaseMerge("develop", BRANCH, merged=True)
     tip = git(origin_of(repo), "rev-parse", f"refs/heads/{BRANCH}")
     assert head(repo) == tip
@@ -438,7 +438,7 @@ def test_merge_base_merges_the_base_into_the_change_branch_as_the_clean_merge_th
     assert git(repo, "log", "-1", "--format=%s", tip) == f"chore(harness): merge develop into {BRANCH}"
     assert git(repo, "status", "--porcelain") == ""
     assert branching(repo) == []
-    assert merge_base(repo).merged is False
+    assert merge_base(repo, catalogue=CATALOGUE).merged is False
 
 
 # pr-levels-edges.test.ts:449
@@ -452,7 +452,7 @@ def test_merge_base_refuses_a_base_that_does_not_merge_cleanly_and_keeps_nothing
     base_moved(repo, "README.md")
     before = head(repo)
     with pytest.raises(RefusedError, match=r"develop does not merge cleanly into .*: plan a coder node"):
-        merge_base(repo)
+        merge_base(repo, catalogue=CATALOGUE)
     assert head(repo) == before
     assert git(origin_of(repo), "rev-parse", f"refs/heads/{BRANCH}") == before
     assert git(repo, "status", "--porcelain") == ""
@@ -485,7 +485,7 @@ def test_merge_base_runs_no_merge_driver_and_ignores_the_checkouts_merge_config(
     ran = tmp_path / "DRIVER_RAN"
     git(repo, "config", "merge.probe.driver", f"touch {ran}; cp %B %A")
     git(repo, "config", "merge.conflictStyle", "diff3")
-    assert merge_base(repo).merged
+    assert merge_base(repo, catalogue=CATALOGUE).merged
     assert not ran.exists()
     assert (repo / "a.txt").read_text() == "one\n2\n3\n4\nfive\n"
     tip = git(origin_of(repo), "rev-parse", f"refs/heads/{BRANCH}")
@@ -499,15 +499,15 @@ def test_merge_base_is_for_a_three_level_change_on_its_branch_with_everything_co
     tmp_path: Path,
 ) -> None:
     with pytest.raises(RefusedError, match=r"merge_base is for a three-level change: CHG-0001 plans two levels"):
-        merge_base(extended(earlier=True))
+        merge_base(extended(earlier=True), catalogue=CATALOGUE)
     repo = three()
     put(repo, "notes.txt", "work in progress\n")
     with pytest.raises(RefusedError, match="the checkout has uncommitted changes"):
-        merge_base(repo)
+        merge_base(repo, catalogue=CATALOGUE)
     (repo / "notes.txt").unlink()
     git(repo, "switch", "-q", "-c", "elsewhere")
     with pytest.raises(RefusedError, match=rf"run merge_base in the checkout on {BRANCH} \(it is on elsewhere\)"):
-        merge_base(repo, change="CHG-0001")
+        merge_base(repo, catalogue=CATALOGUE, change="CHG-0001")
     git(repo, "switch", "-q", BRANCH)
     side = clone_of(repo, tmp_path / "side")
     git(side, "switch", "-q", BRANCH)
@@ -515,4 +515,18 @@ def test_merge_base_is_for_a_three_level_change_on_its_branch_with_everything_co
     git(side, "push", "-q", "origin", BRANCH)
     git(repo, *IDENTITY, "commit", "-q", "--allow-empty", "-m", "chore: here (fixture)")
     with pytest.raises(RefusedError, match=rf"the local {BRANCH} is not origin's: push or reconcile it first"):
-        merge_base(repo)
+        merge_base(repo, catalogue=CATALOGUE)
+
+
+# New (security review of 8b): the base merge_base merges is the one governance anchors outside the change (its record
+# on the state branch), never plan.json's word alone
+def test_merge_base_refuses_a_base_the_change_named_for_itself(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    git(repo, "push", "-q", "origin", "develop:refs/heads/elsewhere")
+    p = plan(repo)
+    p["baseBranch"] = "elsewhere"
+    save(repo, p, "chore: another base (fixture)")
+    with pytest.raises(RefusedError, match=r"governance: .*elsewhere"):
+        merge_base(repo, catalogue=CATALOGUE)
