@@ -35,7 +35,7 @@ from sdlc_state.git import RECEIVE_PACK, GitError, clean_merge, git, git_ok, has
 from sdlc_state.github import GitHub, PullRequest, Review, origin_repo
 from sdlc_state.governance import Governance, governance
 from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_verify_problems
-from sdlc_state.plan_dag import ActivePlan, active_plan, change_record
+from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, change_record
 from sdlc_state.plan_write import Change, write_plan
 from sdlc_state.platform import PLATFORM_FILE, PREFIX
 from sdlc_state.pr_levels import Approvers, _same, _short, branching_problems, draft_run, level_approvers
@@ -116,6 +116,10 @@ def _merge(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> Level
             f"PR #{n} goes from {info.head} into {info.base or 'unknown'}, not {level.base}: a {level.level} PR goes "
             f"into {level.base}; retarget it"
         )
+    # carried SH-02 §6: an abandoned change's PRs never merge, nor is a merge of one recorded (fails closed)
+    gone = abandoned_problem(a.root, a.change_id, a.plan)
+    if gone is not None:
+        raise RefusedError(gone)
     try:
         gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue)
     except GitError as err:
@@ -152,7 +156,7 @@ def _merge(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> Level
     review = _approved(a, n, head, level, gov, catalogue, github)
     if level.level == "change":
         _checks_green(a, n, github)
-    return _do_merge(a, n, level, head, review, github, catalogue)
+    return _do_merge(a, n, level, head, review, gov, github, catalogue)
 
 
 def _read_pull(root: Path, github: GitHub, n: int) -> PullRequest:
@@ -375,9 +379,17 @@ def _approval_of_head(reviews: list[Review], head: str, who: Approvers) -> Revie
 
 
 def _do_merge(
-    a: ActivePlan, n: int, level: _Level, head: str, review: str, github: GitHub, catalogue: Catalogue
+    a: ActivePlan,
+    n: int,
+    level: _Level,
+    head: str,
+    review: str,
+    gov: Governance,
+    github: GitHub,
+    catalogue: Catalogue,
 ) -> LevelMerge:
-    """GitHub's merge bound to `head`, its record written first so a crash after it is finished by a re-run."""
+    """GitHub's merge bound to `head`, its record written first so a crash after it is finished by a re-run. A call that
+    fails with the PR merged anyway is recovered as any PR found merged: GitHub may have merged another head."""
     marker = _marker(a.root, n)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"pr": n, "head": head, "review": review, "level": level.level}) + "\n")
@@ -394,9 +406,7 @@ def _do_merge(
         if now.state != "merged":
             marker.unlink(missing_ok=True)
             raise RefusedError(f"GitHub did not merge PR #{n}: {err}; fix that and run merge_request again") from None
-        merge_commit = now.merge_commit
-    if level.level == "node":
-        _drop_merged_branch(a.root, level.item["branch"], head)
+        return _recover(a, n, level, now, gov, catalogue, github)
     return _record(a, n, level, head, review, merge_commit, catalogue)
 
 
@@ -518,6 +528,8 @@ def _record(
 
     write_plan(a.root, a.change_id, mutate, catalogue=catalogue)
     _marker(a.root, n).unlink(missing_ok=True)
+    if level.level == "node":
+        _drop_merged_branch(a.root, level.item["branch"], head)
     return LevelMerge(n, level.level, level.base, merge_commit)
 
 

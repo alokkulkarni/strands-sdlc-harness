@@ -64,13 +64,18 @@ def gate_verify(
     `node` or `phase`: that level's verify in a three-level change (`level_verify`, M04 PR 8b) instead."""
     _known_gate(gate)
     a = active_plan(root, change)
+    plan = a.plan
+    # carried SH-02 §6: an abandoned change fails, so its change PR's required check fails, and each level's verify (a
+    # record it cannot read is governance's failure below)
+    entry = change_record(a.root, a.change_id)[1] or {}
+    if plan.get("status") == "abandoned" or entry.get("status") == "abandoned":
+        return [str(abandoned_problem(a.root, a.change_id, plan))]
     if node is not None or phase is not None:
         try:
             level_gov = governance(a.root, a.change_id, a.plan, catalogue=catalogue)
         except (RefusedError, GitError, UsageError) as err:
             return [f"governance: {err}"]
         return level_verify(a, level_gov, github, catalogue, node=node, phase=phase)
-    plan = a.plan
     skipped = set(skip)
 
     def want(g: str) -> bool:
@@ -78,11 +83,6 @@ def gate_verify(
 
     if plan.get("branching") != "three-level" and plan["branch"].startswith(POST_MERGE_PREFIX):
         return ["post-merge: a merged change's post-merge plan is verified from M04 PR 8, with merge_request (D-52)"]
-    # carried SH-02 §6: an abandoned change fails, so its change PR's required check fails (a record it cannot read is
-    # governance's failure below)
-    entry = change_record(a.root, a.change_id)[1] or {}
-    if plan.get("status") == "abandoned" or entry.get("status") == "abandoned":
-        return [str(abandoned_problem(a.root, a.change_id, plan))]
     failures = _spec_integrity(a) if want("spec-integrity") else []
     gov: Governance | None = None
     try:
