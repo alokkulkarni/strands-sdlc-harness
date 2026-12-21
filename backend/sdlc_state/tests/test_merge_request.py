@@ -380,6 +380,23 @@ def test_a_record_of_one_head_does_not_cover_githubs_merge_of_another(
     assert node_of(repo)["status"] == "awaiting-merge"
 
 
+# Owner decision 2026-12-21 (critic of 8b): a lite change planned without a login (its requester the git email) has
+# no requester to keep from approving in harness-fallback mode, so its PRs do not merge
+def test_a_fallback_change_whose_requester_is_an_email_merges_nothing(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    feature = json.loads((repo / CHG / "feature.json").read_text())
+    put(repo, f"{CHG}/feature.json", json.dumps({**feature, "requestedBy": "tl@corp.com"}))
+    commit(repo, "chore(harness): planned without a login (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    review(gh, 1, "tl", "APPROVED", node_head)
+    with pytest.raises(RefusedError, match=r"approver ≠ requester cannot be checked: tl@corp\.com is not a GitHub"):
+        merge(repo, gh, 1)
+    assert gh.merges == []
+
+
 # New (critic of 8b): a merge call that fails after GitHub merged another head (a push and a merge in the web
 # interface in between) is recovered as any merge found merged is: the merge's second parent must be the head approved
 def test_a_failed_merge_call_does_not_record_githubs_merge_of_another_head(
