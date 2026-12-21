@@ -1,0 +1,215 @@
+"""merge_request on a two-level change PR no check has reported on (D-54; carried SH-02 §6 "Checks on the change PR";
+REQ-GOV-005, REQ-GOV-008): it asks GitHub, read-only, whether a check could ever report on a PR into the base. A lite
+change whose base declares `github.checks: none` merges with none configured once approved, recorded
+`none-configured`; without the setting it refuses, naming the ways out.
+
+Ported from sdlc-harness `21adf8c` `packages/cli/test/merge-checks.test.ts` and `merge.test.ts:445`. Not carried: the
+`--auto` cases (:227, :248, :312; no auto-merge, frozen REQ-GOV-005), and :325's origin off github.com (merge_request
+refuses an origin not on GitHub before it reads a check). :407, the regulated profile refusing `github.checks: none`, is
+the config schema's. Departure: an approving review of the head is needed in every profile. Each case names its
+upstream test by line.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from github_fake import FakeGitHub
+from scratch import git, put, read
+from sdlc_state.checks_drift import checks_configured
+from sdlc_state.github import BranchRules, Check
+from test_freeze import head
+from test_merge_change import PR, approved, entry, merge, pushed, readied, refused
+from test_plan_claim import plan
+
+pytestmark = pytest.mark.usefixtures("no_actor")
+CONFIG = ".harness/config.yaml"
+NO_CI = (
+    "acme/shop has no CI checks (no workflow on develop, no required status check on develop): add a workflow that "
+    "runs on pull_request (sdlc init writes the harness workflows that are missing), or declare github.checks: none in "
+    ".harness/config.yaml on develop (lite only) through a person's reviewed PR into develop, outside any change (an "
+    "sdlc init run again commits nothing, and no node of a change owns .harness/config.yaml)"
+)
+NOT_GREEN = "the change PR's required checks are not green: "
+
+
+def declares_none(repo: Path) -> None:
+    """The checkout's .harness/config.yaml declares `github.checks: none`, committed."""
+    put(repo, CONFIG, f"{read(repo, CONFIG)}github:\n  owner: acme\n  enforcement: harness-fallback\n  checks: none\n")
+    git(repo, "commit", "-q", "-am", "chore: this repository runs no PR checks")
+
+
+def none_on_develop(repo: Path) -> None:
+    """A person's reviewed PR lands `github.checks: none` on develop (merge-checks.test.ts:377's path)."""
+    branch = git(repo, "branch", "--show-current")
+    git(repo, "switch", "-q", "develop")
+    git(repo, "pull", "-q", "--ff-only", "origin", "develop")
+    declares_none(repo)
+    git(repo, "push", "-q", "origin", "develop")
+    git(repo, "switch", "-q", branch)
+
+
+def took_develop(repo: Path, gh: FakeGitHub) -> str:
+    """The change merges develop in and pushes; PR #7 at that head."""
+    git(repo, "merge", "-q", "--no-edit", "develop")
+    return pushed(repo, gh)
+
+
+def declared(change: Callable[..., Path], *, open_: bool = False) -> tuple[Path, FakeGitHub, str]:
+    """`readied` on a base that declares `github.checks: none`, taken into the change; no check has reported."""
+    repo, gh, _ = readied(change, open_=open_)
+    none_on_develop(repo)
+    tip = took_develop(repo, gh)
+    gh.checks_of[PR] = []
+    return repo, gh, tip
+
+
+# merge-checks.test.ts:148: GitHub shows no workflow and no required check, so none ever reports: the ways out
+def test_no_workflow_and_no_required_check_refuses_with_the_ways_out(change: Callable[..., Path]) -> None:
+    repo, gh, tip = readied(change)
+    approved(gh, "tl", tip)
+    gh.checks_of[PR] = []
+    why = refused(repo, gh)
+    assert NO_CI in why
+    assert "no check has reported yet" not in why
+    assert gh.merges == []
+
+
+# merge-checks.test.ts:167: with github.checks: none (lite) it merges once approved, and the record says so
+def test_github_checks_none_merges_once_approved_and_records_none_configured(change: Callable[..., Path]) -> None:
+    repo, gh, tip = declared(change)
+    approved(gh, "tl", tip)
+    r = merge(repo, gh)
+    assert (r.level, r.checks) == ("change", "none-configured")
+    assert gh.merges == [PR]
+    assert (entry(repo)["status"], entry(repo)["checks"]) == ("merged", "none-configured")
+
+
+# merge-checks.test.ts:180: github.checks: none still waits for a check that reports, and for one GitHub shows
+# configured
+def test_github_checks_none_still_waits_for_a_reported_or_configured_check(change: Callable[..., Path]) -> None:
+    repo, gh, tip = declared(change)
+    approved(gh, "tl", tip)
+    gh.checks_of[PR] = [Check("ci/e2e", "pending")]
+    assert "ci/e2e pending" in refused(repo, gh)
+    gh.checks_of[PR] = [Check("t", "failed")]
+    assert "t failed" in refused(repo, gh)
+    gh.checks_of[PR] = []
+    gh.workflows_of["develop"] = ["ci.yml"]
+    assert (
+        f"{NOT_GREEN}no check has reported yet (github.checks: none, but GitHub shows 1 workflow on develop: any "
+        "workflow file on develop counts)"
+    ) in refused(repo, gh)
+    assert gh.merges == []
+
+
+# merge-checks.test.ts:203 and merge.test.ts:445: configured but not reported is pending, and so is a GitHub it cannot
+# read (fails closed)
+@pytest.mark.parametrize(
+    ("github", "why"),
+    [
+        ({"workflows_of": {"develop": ["a.yml", "b.yaml", "README.md"]}}, "(2 workflows on develop)"),
+        (
+            {"rules_of": {"develop": BranchRules(True, True, ("sdlc gate verify",), 0)}},
+            "(required status check sdlc gate verify on develop)",
+        ),
+        (
+            {"unreadable_rules": "Resource not accessible by integration (HTTP 403)"},
+            "(cannot read develop's protection (Resource not accessible by integration (HTTP 403)))",
+        ),
+    ],
+)
+def test_checks_configured_but_not_reported_stay_pending(
+    change: Callable[..., Path], github: dict[str, object], why: str
+) -> None:
+    repo, gh, tip = readied(change)
+    approved(gh, "tl", tip)
+    gh.checks_of[PR] = []
+    for k, v in github.items():
+        setattr(gh, k, v)
+    out = refused(repo, gh)
+    assert f"{NOT_GREEN}no check has reported yet {why}; run merge_request again once they pass (no auto-merge)" in out
+    assert gh.merges == []
+
+
+# merge-checks.test.ts:267: no check configured is refused before the completion mark is written
+def test_no_checks_configured_is_refused_before_the_mark(change: Callable[..., Path]) -> None:
+    repo, gh, tip = readied(change, open_=True)
+    gh.checks_of[PR] = []
+    assert NO_CI in refused(repo, gh)
+    assert head(repo) == tip
+    assert plan(repo)["status"] == "active"
+
+
+# merge-checks.test.ts:277 (its lite half is test_merge_change's mark case): under github.checks: none the mark's
+# refusal says there is nothing to wait for but the approval
+def test_the_marks_refusal_under_github_checks_none_names_only_the_approval(change: Callable[..., Path]) -> None:
+    repo, gh, _ = declared(change, open_=True)
+    why = refused(repo, gh)
+    marked = head(repo)[:12]
+    assert (
+        f"marked CHG-0001 complete in {marked} and pushed it; run merge_request again once a listed approver's "
+        f"approving review of {marked} covers that commit (an approval of an earlier commit does not): PR #7 has no "
+        "checks to wait for (github.checks: none)"
+    ) in why
+
+
+# merge-checks.test.ts:298: a workflow the change itself adds counts as configured, whatever GitHub shows on the base
+def test_a_workflow_the_change_adds_counts_as_configured(change: Callable[..., Path]) -> None:
+    repo, gh, _ = declared(change)
+    put(repo, ".github/workflows/ci.yml", "on: pull_request\njobs: {}\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "ci: the first workflow")
+    tip = pushed(repo, gh)
+    approved(gh, "tl", tip)
+    assert f"{NOT_GREEN}no check has reported yet (1 workflow in this change)" in refused(repo, gh)
+    assert gh.merges == []
+
+
+# merge-checks.test.ts:354: github.checks is governance, set on the base only: a change that declares it fails gate
+# verify, so merge_request refuses
+def test_a_change_that_declares_github_checks_none_on_its_own_branch_is_refused(change: Callable[..., Path]) -> None:
+    repo, gh, _ = readied(change)
+    declares_none(repo)
+    tip = pushed(repo, gh)
+    approved(gh, "tl", tip)
+    gh.checks_of[PR] = []
+    why = refused(repo, gh)
+    assert "gate verify fails; nothing merged" in why
+    assert "github.checks" in why
+    assert gh.merges == []
+
+
+# merge-checks.test.ts:377: a change in flight when a person lands github.checks: none on develop takes it by merging
+# develop in, then merges
+def test_a_change_in_flight_takes_github_checks_none_from_develop_then_merges(change: Callable[..., Path]) -> None:
+    repo, gh, tip = readied(change)
+    none_on_develop(repo)
+    gh.checks_of[PR] = []
+    approved(gh, "tl", tip)
+    before = refused(repo, gh)
+    assert "github.checks" in before
+    assert gh.merges == []
+    tip = took_develop(repo, gh)
+    approved(gh, "tl", tip)
+    assert merge(repo, gh).checks == "none-configured"
+    assert gh.merges == [PR]
+
+
+# checks-drift.ts `checksConfigured`: a base GitHub says is not there is a read that failed, not "none"; one read that
+# shows a check is enough
+def test_checks_configured_tells_configured_none_and_unknown_apart(change: Callable[..., Path]) -> None:
+    repo, gh, _ = readied(change)
+    assert checks_configured(repo, gh, "develop").state == "none"
+    gh.rules_of["develop"] = BranchRules(False, False, (), 0)
+    gone = checks_configured(repo, gh, "develop")
+    assert (gone.state, gone.why) == ("unknown", "GitHub says develop is not there")
+    gh.unreadable_workflows = "Bad Gateway (HTTP 502)"
+    gh.rules_of["develop"] = BranchRules(True, True, ("ci",), 0)
+    assert checks_configured(repo, gh, "develop").state == "configured"
+    gh.rules_of.clear()
+    found = checks_configured(repo, gh, "develop")
+    assert (found.state, found.why) == ("unknown", "cannot read the workflows on develop (Bad Gateway (HTTP 502))")
+    assert checks_configured(repo, gh, "-x").state == "unknown"
