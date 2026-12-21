@@ -369,10 +369,6 @@ def abandoned_problem(root: Path | str, change_id: str, plan: Mapping[str, Any])
     return None
 
 
-# how write_plan writes the plan's branching (json.dumps, indent 2): the line git's -G looks for
-THREE_LEVEL_LINE = '"branching": "three-level"'
-
-
 def downgrade_problem(root: Path | str, change_id: str, plan: Mapping[str, Any]) -> str | None:
     """Why a plan without `branching` is a three-level change that dropped it, or None (upstream's owner decision
     121: a change finishes as it began). A version of its plan.json in any commit reachable from HEAD said
@@ -389,18 +385,18 @@ def downgrade_problem(root: Path | str, change_id: str, plan: Mapping[str, Any])
         )
     path = f"{CHANGES}/{change_id}/plan.json"
     try:
-        # every commit reachable from HEAD, merges against each parent, that added or removed the line: a version of
-        # plan.json that said three-level once is evidence, whatever the history's shape
-        said = safe_git(
-            root, ["log", "--full-history", "-m", "--format=%H", "-G", THREE_LEVEL_LINE, "HEAD", "--", path]
-        ).split()
-    except GitError as err:
+        # every commit reachable from HEAD whose tree holds plan.json (merges against each parent): a tree-level
+        # comparison, which no .gitattributes changes
+        listed = safe_git(root, ["log", "--full-history", "-m", "--diff-filter=d", "--format=%H", "HEAD", "--", path])
+        for sha in reversed(list(dict.fromkeys(listed.split()))):
+            # the blob as committed (cat-file never runs a textconv), read by the parser the plan is read with
+            if is_three_level(mapping(parse_json(safe_git(root, ["cat-file", "blob", f"{sha}:{path}"])))):
+                return (
+                    f"{change_id} was planned three-level (its plan.json says branching: three-level in {sha[:12]}), "
+                    f"and its plan.json no longer says so: {restore}"
+                )
+    except (GitError, DataError, UnicodeDecodeError) as err:
         return f"the history of {path} cannot be read ({err}): it says how the change branches"
-    if said:
-        return (
-            f"{change_id} was planned three-level (its plan.json says branching: three-level in {said[-1][:12]}), and "
-            f"its plan.json no longer says so: {restore}"
-        )
     return None
 
 
