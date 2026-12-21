@@ -129,10 +129,15 @@ def three(tmp_path: Path) -> Callable[..., Path]:
     n = count()
 
     def make(
-        *, remote: bool = True, branching: str | None = "three-level", profile: str = "lite", requester: str = "@dev"
+        *,
+        remote: bool = True,
+        branching: str | None = "three-level",
+        profile: str = "lite",
+        requester: str = "@dev",
+        plugins: str = PLUGINS,
     ) -> Path:
         repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote, profile=profile)
-        set_config(repo, stacks=["java", "react"], plugins=PLUGINS)
+        set_config(repo, stacks=["java", "react"], plugins=plugins)
         add_developers(repo)
         put(repo, ".gitignore", ".harness/tmp/\n")  # as init writes it: the session cache is never committed
         commit(repo, "chore: stacks and plugins (fixture)")

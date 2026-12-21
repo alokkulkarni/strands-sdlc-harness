@@ -18,11 +18,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from gate_hooks import record
+from gate_hooks import review as critic
 from github_fake import FakeGitHub
 from scratch import IDENTITY, git, put
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.freeze import freeze
 from sdlc_state.gate_verify import gate_verify
-from sdlc_state.github import PullRequest, Review
+from sdlc_state.git import git_ok
+from sdlc_state.github import Check, PullRequest, Review
 from sdlc_state.merge_request import BaseMerge, LevelMerge, merge_base, merge_request
 from sdlc_state.pr_levels import _merged_by_hand
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
@@ -33,6 +37,7 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     awaiting_requirements,
     clone_of,
     commit,
+    complete,
     extended,
     head,
     origin_of,
@@ -40,9 +45,10 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     requirements_claimed,
     run_record,
     save,
+    take,
     three,
 )
-from test_gate_levels import SLUG, base_moved, on_github
+from test_gate_levels import SLUG, authored, base_moved, clarifications_committed, freeze_approval, on_github, tool
 from test_merge_levels import verdict, verify
 
 NODE = "N02-requirements"
@@ -506,6 +512,7 @@ def test_merge_base_runs_no_merge_driver_and_ignores_the_checkouts_merge_config(
     assert (repo / "a.txt").read_text() == "one\n2\n3\n4\nfive\n"
     tip = git(origin_of(repo), "rev-parse", f"refs/heads/{BRANCH}")
     assert _merged_by_hand(repo, tip, f"{tip}^1", f"{tip}^2") == ([], True)
+    assert not ran.exists()
 
 
 # pr-levels.test.ts:543, and the checkout merge_base works in
@@ -546,3 +553,224 @@ def test_merge_base_refuses_a_base_the_change_named_for_itself(
     save(repo, p, "chore: another base (fixture)")
     with pytest.raises(RefusedError, match=r"governance: .*elsewhere"):
         merge_base(repo, catalogue=CATALOGUE)
+
+
+# --- the change PR (SDD 02 §6 "Change PR") ----------------------------------------------------------------------------
+
+# the plugins without sdlc-design: phase 2 is the spec node and the freeze, no solution-arch node
+PLAIN = "sdlc-core,sdlc-quality,sdlc-docs,sdlc-backend,sdlc-web"
+P2 = f"{BRANCH}--p2-spec"
+STATE = "harness-state"
+
+
+def ready_change(three: Callable[..., Path], where: Path) -> tuple[Path, FakeGitHub, str]:  # noqa: F811
+    """Upstream's `throughFreeze3({ ready: true })`: phases 0-2 through their node and phase PRs, each merged by
+    merge_request, the spec frozen, the plan marked complete and its change PR #9 open into develop (pr_ready writes
+    that mark, M06: the test does). The whole change verifies. Returns the change PR's head."""
+    repo, gh, n02 = awaiting(three, where / "n02", plugins=PLAIN)
+    review(gh, 1, "tl", "APPROVED", n02)
+    merge(repo, gh, 1)
+    review(gh, 2, "po", "APPROVED", phase_pr(repo, gh))
+    merge(repo, gh, 2)
+    clarifications_committed(repo)
+    record(repo, "N01-clarify", "clarified", tool("orchestrator"))
+    take(repo, "N03-spec", run_id="s-1")
+    run = clone_of(repo, where / "n03")
+    git(run, "switch", "-q", f"{BRANCH}--N03-spec")
+    before = head(run)
+    put(run, f"{SPEC}/sdd.md", "# SDD\n")
+    git(run, "add", "-A")
+    git(run, "commit", "-q", "-m", "docs: the SDD\n\nHarness-Node: N03-spec")
+    git(run, "push", "-q", "origin", f"{BRANCH}--N03-spec")
+    authored(repo, "spec-author", "s-1", before, head(run))
+    record(repo, "N03-spec", "critic-verdict", critic())
+    complete(repo, "N03-spec", catalogue=CATALOGUE)
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == "N03-spec")["pr"] = {"number": 3}
+    save(repo, p, "chore(harness): N03-spec's PR #3 (fixture)")
+    review(gh, 3, "tl", "APPROVED", opened(repo, gh, 3, f"{BRANCH}--N03-spec", P2))
+    merge(repo, gh, 3)
+    tip = git(origin_of(repo), "rev-parse", f"refs/heads/{P2}")
+    p = plan(repo)
+    next(c for c in p["phases"] if c["branch"] == P2).update(status="pr-open", pr={"number": 4, "head": tip})
+    save(repo, p, "chore(harness): phase 2's PR #4 (fixture)")
+    opened(repo, gh, 4, P2, BRANCH)
+    review(gh, 4, "po", "APPROVED", tip)
+    freeze_approval(repo, gh, pr=4)
+    merge(repo, gh, 4)
+    freeze(repo, catalogue=CATALOGUE, github=gh)
+    complete(repo, "N04-spec-freeze", catalogue=CATALOGUE)
+    p = plan(repo)
+    p["status"] = "complete"
+    p["pr"] = {"number": 9}
+    save(repo, p, "chore(harness): CHG-0001 marked complete, its PR #9 (fixture)")
+    change_head = opened(repo, gh, 9, BRANCH, "develop")
+    assert gate_verify(repo, None, catalogue=CATALOGUE, github=gh, pr=9) == []
+    return repo, gh, change_head
+
+
+def feature_status(repo: Path) -> str:
+    return str(json.loads(git(origin_of(repo), "show", f"{STATE}:features/CHG-0001.json"))["status"])
+
+
+# pr-levels.test.ts:287 (its --auto half: 8c, which keeps no auto-merge at this level)
+def test_the_change_pr_needs_its_required_checks_green_then_is_squashed_into_the_base_and_recorded_merged(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, change_head = ready_change(three, tmp_path)
+    review(gh, 9, "tl", "APPROVED", change_head)
+    with pytest.raises(
+        RefusedError,
+        match=r"the change PR's required checks are not green: no check has reported yet; run merge_request again "
+        r"once they pass \(no auto-merge\)",
+    ):
+        merge(repo, gh, 9)
+    gh.checks_of[9] = [Check("sdlc gate verify", "pending")]
+    with pytest.raises(RefusedError, match="sdlc gate verify pending"):
+        merge(repo, gh, 9)
+    gh.checks_of[9] = [Check("ci", "success"), Check("sdlc gate verify", "failed")]
+    with pytest.raises(RefusedError, match=r"not green: sdlc gate verify failed;"):
+        merge(repo, gh, 9)
+    assert (gh.merges, feature_status(repo)) == ([], "in-progress")
+    gh.checks_of[9] = [Check("sdlc gate verify", "success")]
+    r = merge(repo, gh, 9)
+    assert (r.pr, r.level, r.base, r.already, r.warning) == (9, "change", "develop", False, "")
+    # squashed: one commit on the base with the change branch's tree, the change branch gone
+    develop = git(origin_of(repo), "rev-parse", "refs/heads/develop")
+    assert r.merge_commit == develop
+    assert len(git(origin_of(repo), "rev-list", "--parents", "-n", "1", develop).split()) == 2
+    assert git(origin_of(repo), "rev-parse", f"{develop}^{{tree}}") == git(repo, "rev-parse", f"{change_head}^{{tree}}")
+    assert git_ok(origin_of(repo), ["rev-parse", "--verify", "--quiet", f"refs/heads/{BRANCH}"]) is False
+    assert feature_status(repo) == "merged"
+    # its record stays: a re-run finds it and says the change merged, from the change's checkout or the base's
+    assert (repo / TMP / "merging-9.json").exists()
+    again = merge(repo, gh, 9)
+    assert (again.level, again.already, gh.merges) == ("change", True, [9])
+    git(repo, "switch", "-q", "develop")
+    git(repo, "pull", "-q", "--ff-only", "origin", "develop")
+    there = merge_request(repo, 9, catalogue=CATALOGUE, github=gh, change="CHG-0001")
+    assert (there.already, gh.merges, feature_status(repo)) == (True, [9], "merged")
+
+
+# pr-levels.test.ts:345
+def test_the_change_pr_keeps_the_earlier_refusal_of_a_squad_or_platform_edit(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, _ = ready_change(three, tmp_path)
+    put(repo, ".harness/squads/default.yaml", f"{(repo / '.harness/squads/default.yaml').read_text()}# edited\n")
+    commit(repo, "chore: squad edit (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    tip = head(repo)
+    gh.prs = [replace(p, head_sha=tip) if p.number == 9 else p for p in gh.prs]
+    review(gh, 9, "tl", "APPROVED", tip)
+    gh.checks_of[9] = [Check("ci", "success")]
+    with pytest.raises(
+        RefusedError,
+        match=r"CHG-0001 edits \.harness/squads/default\.yaml: a person merges squad and platform changes \(D-33\); "
+        "move them to a PR of their own",
+    ):
+        merge(repo, gh, 9)
+    assert gh.merges == []
+
+
+def change_pr(repo: Path, gh: FakeGitHub, **changes: Any) -> None:
+    """The plan recording change PR #9 with `changes` (each node's status `nodes`, the plan's `status`, its `phases`),
+    the PR open into develop at the change branch's tip."""
+    p = plan(repo)
+    for n in p["nodes"]:
+        n["status"] = changes.get("nodes", "complete")
+    p["status"] = changes.get("status", "complete")
+    p["phases"] = changes.get("phases", [])
+    p["pr"] = {"number": 9}
+    save(repo, p, "chore(harness): the change PR #9 (fixture)")
+    opened(repo, gh, 9, BRANCH, "develop")
+
+
+# pr-levels.test.ts:326 and :345 (the node half), three-level-flows.test.ts:84, :97
+def test_the_change_pr_merges_only_once_every_node_before_the_merge_completes_and_every_phase_merged(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    on_github(repo)
+    gh = FakeGitHub()
+    change_pr(repo, gh, nodes="pending", status="active")
+    with pytest.raises(
+        RefusedError,
+        match=r"PR #9 does not merge yet: N01-clarify \(pending\), N02-requirements \(pending\), .* not complete: "
+        "every node before the merge completes, then pr_ready marks the change PR ready again",
+    ):
+        merge(repo, gh, 9)
+    change_pr(repo, gh, status="active")
+    with pytest.raises(
+        RefusedError,
+        match="CHG-0001 is not marked complete: pr_ready builds the final evidence and marks it, then the person "
+        "approves",
+    ):
+        merge(repo, gh, 9)
+    cut = {"phase": "1", "branch": P1, "status": "pr-open", "pr": {"number": 2, "head": head(repo)}}
+    change_pr(repo, gh, phases=[cut])
+    with pytest.raises(RefusedError, match=rf"every phase merges first: {P1} \(pr-open\)"):
+        merge(repo, gh, 9)
+    # the checkout is not the PR's head: a commit here origin has not got
+    change_pr(repo, gh)
+    git(repo, *IDENTITY, "commit", "-q", "--allow-empty", "-m", "chore: not pushed (fixture)")
+    with pytest.raises(RefusedError, match=rf"the checkout's {BRANCH} is not the PR's head .*: git pull --ff-only"):
+        merge(repo, gh, 9)
+    assert gh.merges == []
+
+
+# New: the nodes after the merge (phase 7's release-manager, SDD 02 §1) wait for it; any other node does not
+def test_only_phase_7s_release_manager_node_waits_for_the_change_prs_merge(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    on_github(repo)
+    gh = FakeGitHub()
+    p = plan(repo)
+    watch = {**p["nodes"][-1], "id": "N09-watch", "phase": "7", "kind": "agent", "agent": "release-manager"}
+    gate = {**watch, "id": "N10-approve", "kind": "human-gate"}
+    p["nodes"] += [watch, gate]
+    save(repo, p, "chore: phase 7 nodes (fixture)")
+    change_pr(repo, gh)
+    p = plan(repo)
+    for n in p["nodes"]:
+        if n["phase"] == "7":
+            n["status"] = "pending"
+    save(repo, p, "chore: phase 7 pending (fixture)")
+    opened(repo, gh, 9, BRANCH, "develop")
+    with pytest.raises(RefusedError, match=r"PR #9 does not merge yet: N10-approve \(pending\) not complete"):
+        merge(repo, gh, 9)
+
+
+# merge-levels.ts `recover` at the change level: the record names this PR, the head GitHub merged, and the plan
+def test_a_change_pr_merged_outside_merge_request_or_at_another_head_is_never_recorded(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    on_github(repo)
+    gh = FakeGitHub()
+    change_pr(repo, gh)
+    tip = head(repo)
+    review(gh, 9, "tl", "APPROVED", tip)
+    gh.prs = [replace(p, state="merged", merge_commit="c" * 40) if p.number == 9 else p for p in gh.prs]
+    outside = "PR #9 was merged outside merge_request: it is not recorded"
+    with pytest.raises(RefusedError, match=outside):
+        merge(repo, gh, 9)
+    marker(repo, 9, "d" * 40, "change")
+    with pytest.raises(RefusedError, match=outside):
+        merge(repo, gh, 9)
+    marker(repo, 9, tip, "node")
+    with pytest.raises(RefusedError, match=outside):
+        merge(repo, gh, 9)
+    marker(repo, 9, tip, "change")
+    p = plan(repo)
+    p["status"] = "active"
+    save(repo, p, "chore: reopened (fixture)", push=False)
+    with pytest.raises(RefusedError, match=outside):
+        merge(repo, gh, 9)
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    assert feature_status(repo) == "in-progress"
+    r = merge(repo, gh, 9)
+    assert (r.level, r.already, feature_status(repo)) == ("change", False, "merged")

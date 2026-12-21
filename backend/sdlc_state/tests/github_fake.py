@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from scratch import GIT
-from sdlc_state.github import PullRequest, Review, WorkflowRun
+from sdlc_state.github import Check, PullRequest, Review, WorkflowRun
 
 
 @dataclass
@@ -29,6 +29,8 @@ class FakeGitHub:
     # what the merge call refuses with, as GitHub's message, when set
     refuse_merge: str | None = None
     merges: list[int] = field(default_factory=list)
+    # pull request number → its status check rollup; a PR not here has none reported
+    checks_of: dict[int, list[Check]] = field(default_factory=dict)
 
     def login(self) -> str:
         if self.user is None:
@@ -62,6 +64,11 @@ class FakeGitHub:
         if self.unreadable or self.unreadable_compare:
             raise RuntimeError("HTTP 502: Bad Gateway")
         return self.compares.get((base, head), "diverged")
+
+    def checks(self, root: Path, number: int) -> Sequence[Check]:
+        if self.unreadable:
+            raise RuntimeError("HTTP 502: the checks could not be read")
+        return list(self.checks_of.get(number, []))
 
     def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
         """GitHub's merge on the bare origin: refused when the branch's head is not `head` (409) or does not merge

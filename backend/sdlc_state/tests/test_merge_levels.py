@@ -344,6 +344,33 @@ def test_the_requester_approves_a_level_pr_only_where_github_enforces_a_lite_or_
     assert ("@tl" in who.not_by) is excluded
 
 
+# pr-levels.ts `levelApprovers`: the regulated change PR takes pr-approval's approvers (tech leads); every other level,
+# and the lite change PR, the squad's tech leads and product owners
+@pytest.mark.parametrize(
+    ("profile", "level", "approvers"),
+    [
+        ("regulated", "change", ("@tl",)),
+        ("regulated", "phase", ("@tl", "@po")),
+        ("regulated", "node", ("@tl", "@po")),
+        ("lite", "change", ("@tl", "@po")),
+    ],
+)
+def test_the_regulated_change_pr_is_approved_by_pr_approvals_approvers(
+    profile: str, level: str, approvers: tuple[str, ...]
+) -> None:
+    gov = Governance(
+        squad="default",
+        owners=GateOwners(("@po",), ("@tl",)),
+        base="develop",
+        integration="develop",
+        requester="@dev",
+        profile=profile,
+        roster={},
+        shared_agents=(),
+    )
+    assert level_approvers(gov, CATALOGUE, None, level=level).approvers == approvers
+
+
 def test_governance_reads_the_enforcement_mode_from_the_base_branch(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
 ) -> None:

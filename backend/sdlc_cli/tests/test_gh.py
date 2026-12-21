@@ -15,7 +15,7 @@ import pytest
 from scratch import IDENTITY, configure, git, put
 from sdlc_cli.gh import GhGitHub
 from sdlc_state.errors import UsageError
-from sdlc_state.github import PullRequest, Review, WorkflowRun
+from sdlc_state.github import Check, PullRequest, Review, WorkflowRun
 
 FAKE = """\
 import json, os, sys
@@ -387,3 +387,57 @@ def test_a_head_branch_already_gone_after_the_merge_still_returns_the_merge_comm
         ]
     )
     assert GhGitHub().merge(repo, 7, head="h" * 40, branch="feature/x", squash=False) == "m" * 40
+
+
+# merge.ts `checksOf`: the PR's status check rollup, check runs and commit statuses alike, as GitHub's GraphQL gives it
+def test_checks_are_the_pull_requests_status_check_rollup_each_success_pending_or_failed(gh: Gh, repo: Path) -> None:
+    def run(name: str, status: str, conclusion: str | None = None) -> dict[str, Any]:
+        return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion}
+
+    def status(context: str, state: str) -> dict[str, Any]:
+        return {"__typename": "StatusContext", "context": context, "state": state}
+
+    rollup = [
+        run("ci", "COMPLETED", "SUCCESS"),
+        run("lint", "COMPLETED", "NEUTRAL"),
+        run("docs", "COMPLETED", "SKIPPED"),
+        run("build", "IN_PROGRESS"),
+        run("queued", "QUEUED"),
+        run("unit", "COMPLETED", "FAILURE"),
+        run("e2e", "COMPLETED", "CANCELLED"),
+        status("deploy", "SUCCESS"),
+        status("scan", "PENDING"),
+        status("required", "EXPECTED"),
+        status("sonar", "ERROR"),
+        status("cover", "FAILURE"),
+    ]
+    gh.routes([{"args": f"pr view 7 --repo {SLUG} --json statusCheckRollup", "stdout": {"statusCheckRollup": rollup}}])
+    assert [(c.name, c.state) for c in GhGitHub().checks(repo, 7)] == [
+        ("ci", "success"),
+        ("lint", "success"),
+        ("docs", "success"),
+        ("build", "pending"),
+        ("queued", "pending"),
+        ("unit", "failed"),
+        ("e2e", "failed"),
+        ("deploy", "success"),
+        ("scan", "pending"),
+        ("required", "pending"),
+        ("sonar", "failed"),
+        ("cover", "failed"),
+    ]
+    assert gh.calls() == [["pr", "view", "7", "--repo", SLUG, "--json", "statusCheckRollup"]]
+
+
+def test_a_pull_request_no_check_reported_on_has_no_checks_and_an_unreadable_rollup_raises(gh: Gh, repo: Path) -> None:
+    gh.routes([{"args": f"pr view 7 --repo {SLUG}", "stdout": {"statusCheckRollup": []}}])
+    assert list(GhGitHub().checks(repo, 7)) == []
+    gh.routes([{"args": f"pr view 7 --repo {SLUG}", "stdout": {"statusCheckRollup": None}}])
+    assert list(GhGitHub().checks(repo, 7)) == []
+    gh.routes([{"args": f"pr view 7 --repo {SLUG}", "stdout": {"statusCheckRollup": [{"name": "ci"}, 3]}}])
+    with pytest.raises(RuntimeError, match="unexpected answer from GitHub for PR #7's checks"):
+        GhGitHub().checks(repo, 7)
+    gh.routes([{"args": f"pr view 7 --repo {SLUG}", "stderr": "HTTP 502\n", "code": 1}])
+    with pytest.raises(RuntimeError, match="HTTP 502"):
+        GhGitHub().checks(repo, 7)
+    assert Check("x", "pending") == Check("x", "pending")
