@@ -52,6 +52,25 @@ def gate_cuts(plan: Mapping[str, Any], gate: str) -> list[dict[str, Any]]:
     return [p for p in plan.get("phases") or [] if p.get("phase") == phase]
 
 
+def waiting_prs(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The node, phase and change PRs of a three-level plan that wait for a person's approval (SDD 02 §6 "Waiting for a
+    person"; upstream's `waitingPrs`), read from the plan alone: awaiting-merge nodes (and a re-freeze draft run) with
+    an open PR, phase cuts whose PR is open, and the change PR once the plan is marked complete."""
+    if not is_three_level(plan):
+        return []
+    out: list[dict[str, Any]] = []
+    for n in plan["nodes"]:
+        pr = n.get("pr") or {}
+        if pr and not pr.get("head") and n.get("branch") and (n["status"] == "awaiting-merge" or draft_run(n)):
+            out.append({"level": "node", "pr": pr["number"], "branch": n["branch"], "node": n["id"]})
+    for c in plan.get("phases") or []:
+        if c["status"] == "pr-open" and c.get("pr"):
+            out.append({"level": "phase", "pr": c["pr"]["number"], "branch": c["branch"], "phase": c["phase"]})
+    if plan.get("pr") and plan.get("status") == "complete":
+        out.append({"level": "change", "pr": plan["pr"]["number"], "branch": plan["branch"]})
+    return out
+
+
 def draft_run(node: Mapping[str, Any]) -> bool:
     """A spec node's re-freeze draft run: complete, holding a claim on its `-s<n>` branch (carried D-51 (1))."""
     return node.get("status") == "complete" and is_refreeze_branch(node.get("branch") or "")

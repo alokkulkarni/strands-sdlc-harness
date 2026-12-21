@@ -286,6 +286,12 @@ class _Command:
                     f"  (lease of {claim.get('runId')} expired at {claim.get('leaseUntil')}; a claim takes it over)"
                 )
             lines.append(f"{n['id']:<22} {n['phase']:<3} {n['status']:<15} {who}{label}")
+        for w in s.waiting:
+            what = w.get("node") or (f"phase {w['phase']}" if w["level"] == "phase" else "the change")
+            lines.append(
+                f"waiting for a person: {w['level']} PR #{w['pr']} ({what}, {w['branch']}): gh pr review {w['pr']} "
+                "--approve; then merge_request merges it"
+            )
         data = {
             "changeId": s.change_id,
             "branch": s.branch,
@@ -294,6 +300,7 @@ class _Command:
             "counts": s.counts,
             "nodes": s.nodes,
             **({"abandonment": s.abandonment} if s.abandonment else {}),
+            **({"waiting": s.waiting} if s.waiting else {}),
         }
         return self.out(data, lines)
 

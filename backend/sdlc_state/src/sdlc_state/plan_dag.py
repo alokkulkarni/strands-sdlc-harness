@@ -72,6 +72,8 @@ class PlanStatus:
     nodes: list[dict[str, Any]]
     # who abandoned the change, when and why, from its index entry (carried SH-02 §6, ADR-0012)
     abandonment: dict[str, Any] | None = None
+    # the PRs of a three-level change waiting for a person (SDD 02 §6): none once its index entry says merged
+    waiting: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _read_json(file: Path) -> Any:
@@ -370,6 +372,7 @@ def abandoned_problem(root: Path | str, change_id: str, plan: Mapping[str, Any])
 def plan_status(root: Path | str, change: str | None = None, now: datetime | None = None) -> PlanStatus:
     """`plan status`: the active change's nodes and their count by status; a running node whose lease expired says
     so. A node a re-freeze reopened shows as pending, with the reason (carried DEV-180, DEV-250)."""
+    from sdlc_state.pr_levels import waiting_prs  # pr_levels reads governance, which reads plans
     from sdlc_state.readiness import readiness, reopen_reason  # readiness reads verdicts, which read the plan
 
     a = active_plan(root, change)
@@ -390,16 +393,18 @@ def plan_status(root: Path | str, change: str | None = None, now: datetime | Non
                 **({"leaseExpired": True} if lease_expired(n, at) else {}),
             }
         )
-    return PlanStatus(
-        a.change_id, a.plan["branch"], a.plan.get("status"), a.plan["specFreeze"], counts, shown, _abandonment(a)
-    )
-
-
-def _abandonment(a: ActivePlan) -> dict[str, Any] | None:
-    """The abandonment its entry records, for display: an entry it cannot read shows none."""
     try:
-        _, entry = change_record(a.root, a.change_id)
-    except GitError:
-        return None
-    record = (entry or {}).get("abandonment") if (entry or {}).get("status") == "abandoned" else None
-    return dict(record) if isinstance(record, Mapping) else None
+        entry = change_record(a.root, a.change_id)[1] or {}
+    except GitError:  # an entry it cannot read shows no abandonment, and does not say the change merged
+        entry = {}
+    record = entry.get("abandonment") if entry.get("status") == "abandoned" else None
+    return PlanStatus(
+        a.change_id,
+        a.plan["branch"],
+        a.plan.get("status"),
+        a.plan["specFreeze"],
+        counts,
+        shown,
+        dict(record) if isinstance(record, Mapping) else None,
+        [] if entry.get("status") == "merged" else waiting_prs(a.plan),
+    )
