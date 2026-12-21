@@ -67,6 +67,12 @@ def branched_node(plan: Mapping[str, Any], node: Mapping[str, Any]) -> bool:
     return is_three_level(plan) and is_writer_node(plan, node)
 
 
+def new_plan_model(plan: dict[str, Any]) -> dict[str, Any]:
+    """The model plan create writes when `branching` is left out (branching.ts `newPlanModel`, carried D-48): one
+    change branch and PR until M04 PR 8c makes a greenfield plan three-level."""
+    return plan
+
+
 def as_three_level(plan: dict[str, Any]) -> dict[str, Any]:
     """The plan `plan create` writes when asked for three-level branching: `branching: three-level` and every writer
     node on `isolation: worktree` (carried owner decision 121, SDD 02 §6)."""

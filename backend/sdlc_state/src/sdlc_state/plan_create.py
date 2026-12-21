@@ -24,7 +24,7 @@ from sdlc_core.load import DataError, parse_yaml, read_data
 from sdlc_core.plan import validate_plan
 from sdlc_core.schemas import validate_schema
 
-from sdlc_state.branching import THREE_LEVEL, as_three_level
+from sdlc_state.branching import THREE_LEVEL, as_three_level, new_plan_model
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git, has_remote, ref_exists
@@ -302,7 +302,7 @@ def plan_create(root: Path | str, o: PlanCreateOptions, *, catalogue: Catalogue)
             **({"budgetUsd": budget} if budget is not None else {}),
             "nodes": _with_request(nodes, o.request),
         }
-        return as_three_level(made) if o.branching == THREE_LEVEL else made
+        return as_three_level(made) if o.branching == THREE_LEVEL else new_plan_model(made)
 
     # Preflight with a placeholder ID: template, approvers, plan and record shape.
     draft = validate_plan(plan_for("CHG-0000", "feature/CHG-0000-draft"), agents=list(catalogue.agents))
