@@ -222,7 +222,7 @@ def _then_move(a: ActivePlan, r: LevelMerge, catalogue: Catalogue, github: GitHu
         git(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"])
         git(a.root, ["merge", "-q", "--ff-only", f"refs/remotes/origin/{base}"])
         done = finish_merge(a.root, a.change_id, github=github, catalogue=catalogue, pr=r.pr)
-    except (GitError, RefusedError) as err:
+    except Exception as err:  # merged on GitHub whatever the move does: a re-run on the base moves it
         first = str(err).strip().split("\n", 1)[0]
         return replace(
             r,

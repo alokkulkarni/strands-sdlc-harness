@@ -194,6 +194,16 @@ def finish_merge(root: Path | str, change: str | None, *, github: GitHub, catalo
             "the checkout has uncommitted changes: commit or stash them; merge_request cuts the post-merge branch "
             "from a clean checkout"
         )
+    # merge_request's record of a merge it made (`_record`, after an approval and gate verify): a PR merged outside it
+    # is never recorded nor moved here (merge_request's `_recover` rule; no auto-merge, frozen REQ-GOV-005)
+    state_branch, entry = change_record(root, cid)
+    status = (entry or {}).get("status")
+    if status not in ("merged", "ready-for-release", "released"):
+        raise RefusedError(
+            f"{cid}'s index entry on {state_branch} does not say merged: PR #{pr} was not merged by merge_request, so "
+            f"its merge is not recorded and nothing is moved; a person reverts that merge on {base}, then the PR goes "
+            "through merge_request"
+        )
     anchor = merge_anchor(root, a, github, pr)
     # every node that runs before the merge was complete in the plan the merge landed, else the post-merge branch
     # would never verify (a PR merged outside merge_request), and nothing is written
@@ -205,13 +215,7 @@ def finish_merge(root: Path | str, change: str | None, *, github: GitHub, catalo
             f"{named} did not complete before {cid} merged (PR #{anchor.pr}): its post-merge nodes cannot verify "
             "against that merge; a person decides how the change goes on; nothing was moved"
         )
-    # the entry first: a run that stops after it moves the plan when run again (the entry's merged PR is the record)
-    state_branch, entry = change_record(root, cid)
-    if entry is None:
-        raise RefusedError(f"{cid} has no index entry on {state_branch} it can read: nothing is moved")
-    if entry.get("status") == "abandoned":
-        raise RefusedError(f"{cid} is abandoned on {state_branch}: nothing is moved")
-    status = entry["status"] if entry.get("status") in ("ready-for-release", "released") else "merged"
+    # the links first: a run that stops after them moves the plan when run again (the entry's merged PR is the record)
     set_feature_status(
         root,
         state_branch,
