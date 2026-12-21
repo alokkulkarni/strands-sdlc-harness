@@ -39,7 +39,7 @@ from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_v
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, change_record, downgrade_problem
 from sdlc_state.plan_write import Change, write_plan
 from sdlc_state.platform import PLATFORM_FILE, PREFIX
-from sdlc_state.post_merge import MERGE_COMMIT, MERGED_PR, PostMerge, finish_merge
+from sdlc_state.post_merge import MERGE_COMMIT, MERGED_PR, POST_MERGE_PR, PostMerge, finish_merge
 from sdlc_state.post_merge_rules import after_merge, is_post_merge, pending_after_merge
 from sdlc_state.pr_levels import Approvers, _same, _short, branching_problems, draft_run, level_approvers
 from sdlc_state.run_records import end_run
@@ -91,8 +91,9 @@ def merge_request(
         if downgraded:
             raise RefusedError(downgraded)
         base, current = a.plan["baseBranch"], git(a.root, ["branch", "--show-current"])
-        if not is_post_merge(a.plan) and current == base != a.plan["branch"]:
-            # carried D-56: on the base, where the change merged, the move of its post-merge nodes finishes
+        if current == base != a.plan["branch"]:
+            # carried D-56: on the base, where the change merged, the move of its post-merge nodes finishes (or the
+            # plan is found moved, or every node of it complete)
             return with_write_lock(a.root, lambda: _on_base(a, pr, catalogue, github))
         return with_write_lock(a.root, lambda: _merge_change(a, pr, catalogue, github))
     return with_write_lock(a.root, lambda: _merge(a, pr, catalogue, github))
@@ -635,8 +636,14 @@ def _recover(
         recorded = not is_three_level(a.plan) or (a.plan.get("pr") or {}).get("number") == n
         if info.head_sha != head or not recorded or a.plan.get("status") != "complete":
             raise RefusedError(outside)
-        # recorded already (the index entry says merged): nothing is recorded, so a re-run from any checkout says so
-        merged = (change_record(a.root, a.change_id)[1] or {}).get("status") == "merged"
+        # recorded already (the index entry says merged; a post-merge PR, the entry names it): nothing is recorded, so a
+        # re-run from any checkout says so
+        e = change_record(a.root, a.change_id)[1] or {}
+        links = e.get("links")
+        if is_post_merge(a.plan):
+            merged = isinstance(links, dict) and links.get(POST_MERGE_PR) == str(n)
+        else:
+            merged = e.get("status") == "merged"
         problems, none = ([], False) if merged else _recovered_change_problems(a, n, head, gov, catalogue, github)
         if problems:
             raise RefusedError(f"{outside} (its verify does not hold: {'; '.join(problems)})")
@@ -685,7 +692,8 @@ def _recovered_change_problems(
     base = a.plan["baseBranch"]
     if not git_ok(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"]):
         return [f"the base branch {base} cannot be fetched from origin"], False
-    waiting = [x for x in a.plan["nodes"] if x["status"] != "complete" and not after_merge(x)]
+    docs = is_post_merge(a.plan)
+    waiting = [x for x in a.plan["nodes"] if x["status"] != "complete" and (docs or not after_merge(x))]
     if waiting:
         return [f"{', '.join(f'{x["id"]} ({x["status"]})' for x in waiting)} not complete"], False
     unmerged = [c for c in a.plan.get("phases") or [] if c["status"] != "merged"]
@@ -753,7 +761,9 @@ def _record(
         try:
             extra = {"checks": "none-configured"} if none else None
             # carried D-56: the merge's anchor, which the move to the post-merge branch proves again from GitHub
-            links = None if is_post_merge(a.plan) else {MERGED_PR: str(n), MERGE_COMMIT: merge_commit}
+            links = (
+                {POST_MERGE_PR: str(n)} if is_post_merge(a.plan) else {MERGED_PR: str(n), MERGE_COMMIT: merge_commit}
+            )
             changed = set_feature_status(a.root, state_branch, a.change_id, "merged", extra, links)
         except Exception as err:  # merged on GitHub whatever the state branch says: a re-run writes it
             first = str(err).split("\n", 1)[0]

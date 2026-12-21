@@ -34,6 +34,8 @@ from sdlc_state.level_verify import level_verify
 from sdlc_state.node_outputs import export_problems, touches_diagrams
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, abandoned_problem, active_plan, change_record, downgrade_problem
+from sdlc_state.post_merge import post_merge_scope
+from sdlc_state.post_merge_rules import is_post_merge
 from sdlc_state.pr_levels import approval_change, branching_problems
 from sdlc_state.readiness import output_stale_issue
 from sdlc_state.refreeze_draft import draft_root, file_sha256, next_supersede
@@ -41,8 +43,6 @@ from sdlc_state.repo_files import NotRegularError, read_regular
 from sdlc_state.solution_arch import first_change_conflict, post_freeze_architecture, render_problems
 from sdlc_state.verdicts import is_attestation_gate, read_verdict, stale_issue, verdict_issues
 
-# upstream's POST_MERGE_PREFIX: a merged change's post-merge plan runs on `docs/<change branch>`
-POST_MERGE_PREFIX = "docs/"
 # the reverse-engineered rules register (upstream's `.harness/re` products, `rules/register.json`)
 RULES_REGISTER = ".harness/re/rules/register.json"
 
@@ -81,15 +81,20 @@ def gate_verify(
     def want(g: str) -> bool:
         return (not gate or gate == g) and g not in skipped
 
-    if plan.get("branching") != "three-level" and plan["branch"].startswith(POST_MERGE_PREFIX):
-        return ["post-merge: a merged change's post-merge plan is verified from M04 PR 8, with merge_request (D-52)"]
-    failures = _spec_integrity(a) if want("spec-integrity") else []
+    # carried D-56 (owner decision 139 (b)): on a merged change's post-merge branch the merge proved the nodes that ran
+    # before it: they are checked against its anchor, never again; the post-merge nodes get every check
+    pm = post_merge_scope(a, github) if is_post_merge(plan) else None
+    if pm is not None and not pm.anchored:
+        return pm.problems
+    landed = pm.merged if pm is not None else frozenset()
+    failures = list(pm.problems) if pm is not None else []
+    failures += _spec_integrity(a) if want("spec-integrity") else []
     gov: Governance | None = None
     try:
         gov = governance(a.root, a.change_id, plan, catalogue=catalogue)
     except (RefusedError, GitError, UsageError) as err:
         failures.append(f"governance: {err}")
-    failures += _verdicts(a, gov, catalogue, github, want)
+    failures += _verdicts(a, gov, catalogue, github, want, landed, pm is not None)
     if want("sme-rule-confirmation") and os.path.lexists(a.root / RULES_REGISTER):
         failures.append("rules: sme-confirmed rules are checked from M11 (D-52)")
     if want("citations") and any(n.get("agent") == "dependency-analyst" for n in plan["nodes"]):
@@ -99,7 +104,7 @@ def gate_verify(
     # diagram at all, under the node's gates
     diagrams = touches_diagrams(a.root, a)
     for n in plan["nodes"]:
-        if n["status"] != "complete":
+        if n["status"] != "complete" or n["id"] in landed:
             continue
         if diagrams and any(map(want, n["gates"])):
             failures += [f"{n['id']}: {p}" for p in export_problems(a.root, a, n)]
@@ -107,12 +112,15 @@ def gate_verify(
             v = read_verdict(a.root, f"{vdir}/{n['id']}.{g}.json")
             if not v:
                 failures.append(f"{n['id']} is complete but {g} has no verdict")
+            elif pm is not None and (v["node"] != n["id"] or v["gate"] != g):
+                failures.append(f"{n['id']} is complete but its {g} verdict file names {v['node']}.{v['gate']}")
             elif v["verdict"] != "pass":
                 failures.append(f"{n['id']} is complete but {g} is {v['verdict']}")
-    if plan.get("intent") and want("intent-accepted") and gov:
+    # the merge proved the intent's acceptance, the conformance register and the evidence of the merged change (D-56)
+    if plan.get("intent") and want("intent-accepted") and gov and pm is None:
         failures.append("intent-accepted: intents come in M13 (D-52)")
     if want("recipe"):
-        failures += _recipe(a)
+        failures += _recipe(a, landed)
     if want("chain"):
         failures += [f"chain: {p}" for p in stale_upstreams(a.root, a.change_id)]
     # carried D-44 (5), (7), (13): no commit after the freeze changes the solution architecture, the second of two first
@@ -124,10 +132,10 @@ def gate_verify(
             failures.append(f"spec-integrity: {conflict}")
     if want("chain"):
         failures += [f"chain: {p}" for p in render_problems(a.root, a)]
-    if want("conformance-accepted") and gov:
+    if want("conformance-accepted") and gov and pm is None:
         found = conformance_accepted(a.root, a, gov, github, catalogue=catalogue, pr=pr)
         failures += [f"conformance-accepted: {p}" for p in found]
-    if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete"):
+    if want("evidence-complete") and gov and catalogue.needs_gate(gov.profile, "evidence-complete") and pm is None:
         failures += [f"evidence-complete: {p}" for p in evidence_complete(a.root, a, pr)]
     if plan.get("branching") == "three-level" and want("branching") and gov:
         failures += branching_problems(a, gov, github, catalogue)
@@ -187,9 +195,17 @@ def _spec_integrity(a: ActivePlan) -> list[str]:
 
 
 def _verdicts(
-    a: ActivePlan, gov: Governance | None, catalogue: Catalogue, github: GitHub, want: Callable[[str], bool]
+    a: ActivePlan,
+    gov: Governance | None,
+    catalogue: Catalogue,
+    github: GitHub,
+    want: Callable[[str], bool],
+    landed: frozenset[str] = frozenset(),
+    post_merge: bool = False,
 ) -> list[str]:
-    """Every recorded verdict of the change against the verdict rules, attestations re-checked (carried SDD 02 §5)."""
+    """Every recorded verdict of the change against the verdict rules, attestations re-checked (carried SDD 02 §5). On
+    a post-merge branch a merged node's own verdict file is skipped (`landed`: the node read from the file's name, never
+    from its content), and any other names the node and gate it holds."""
     vdir = f"{CHANGES}/{a.change_id}/verdicts"
     nodes = {n["id"]: n for n in a.plan["nodes"]}
     out: list[str] = []
@@ -215,7 +231,13 @@ def _verdicts(
             continue
         if not want(v["gate"]):
             continue
+        own = f == f"{v['node']}.{v['gate']}.json"
+        if own and f.split(".", 1)[0] in landed:
+            continue
         label = f.removesuffix(".json")
+        if post_merge and not own:
+            out.append(f"{label}: the file holds {v['node']}'s {v['gate']} verdict, not {label}'s")
+            continue
         node = nodes.get(v["node"])
         human_gate = node is not None and node.get("kind") == "human-gate"
         if human_gate and not gov:
@@ -273,12 +295,12 @@ def _m11_checks(a: ActivePlan, node: Mapping[str, Any], v: Mapping[str, Any]) ->
     return out
 
 
-def _recipe(a: ActivePlan) -> list[str]:
+def _recipe(a: ActivePlan, landed: frozenset[str] = frozenset()) -> list[str]:
     """An upgrade-engineer build node's recipe is re-checked where it ran, and on a complete one of a Maven project
-    (M11)."""
+    (M11); a merged node's is not (D-56)."""
     out = []
     for node in a.plan["nodes"]:
-        if node.get("agent") != "upgrade-engineer" or node["phase"] != "5":
+        if node.get("agent") != "upgrade-engineer" or node["phase"] != "5" or node["id"] in landed:
             continue
         ran = os.path.lexists(a.root / CHANGES / a.change_id / "evidence/recipe" / node["id"])
         if ran or (node["status"] == "complete" and _maven(a.root, a.plan["baseBranch"])):

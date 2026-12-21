@@ -12,6 +12,7 @@ record is checked before it names a ref.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ from sdlc_state.state import set_feature_status
 # the index entry's links merge_request writes for a change PR's merge (the `links` map, no schema change)
 MERGED_PR = "merged-pr"
 MERGE_COMMIT = "merge-commit"
+# the post-merge PR merge_request merged (its merge is recorded once: a re-run says so)
+POST_MERGE_PR = "post-merge-pr"
 _HEX40 = re.compile(r"[0-9a-f]{40}")
 _PR = re.compile(r"[1-9][0-9]{0,9}")
 
@@ -93,11 +96,11 @@ def _links(entry: dict[str, Any] | None) -> dict[str, str]:
     return {k: v for k, v in found.items() if isinstance(v, str)}
 
 
-def merge_anchor(root: Path, a: ActivePlan, github: GitHub, pr: int) -> Anchor:
+def merge_anchor(root: Path, a: ActivePlan, github: GitHub, pr: int | None) -> Anchor:
     """The anchor of a merged change (owner decision 139 (b)): the PR its index entry records (`links["merged-pr"]`),
-    else `pr`; never taken on the entry's word. GitHub must say that PR merged into the plan's base, with the recorded
-    merge commit when one is recorded; the merge commit must be on origin's base, and the plan at it this change's,
-    naming the PR's head branch. Any doubt refuses (fails closed)."""
+    else `pr` (None: the entry's alone); never taken on the entry's word. GitHub must say that PR merged into the plan's
+    base, with the recorded merge commit when one is recorded; the merge commit must be on origin's base, and the plan
+    at it this change's, naming the PR's head branch. Any doubt refuses (fails closed)."""
     cid, base = a.change_id, a.plan["baseBranch"]
 
     def refuse(why: str) -> RefusedError:
@@ -108,6 +111,13 @@ def merge_anchor(root: Path, a: ActivePlan, github: GitHub, pr: int) -> Anchor:
     recorded = links.get(MERGED_PR)
     if recorded is not None and not _PR.fullmatch(recorded):
         raise refuse(f"its index entry on {state_branch} records {recorded[:20]!r}, no PR number")
+    if pr is None:
+        if recorded is None:
+            raise refuse(
+                f"its index entry on {state_branch} records no merged change PR (merge_request records the change PR "
+                "it merges)"
+            )
+        pr = int(recorded)
     if recorded is not None and int(recorded) != pr:
         raise refuse(f"its index entry records PR #{recorded} as its merged change PR, not #{pr}")
     try:
@@ -154,6 +164,11 @@ def finish_merge(root: Path | str, change: str | None, *, github: GitHub, catalo
     of its own and pushes it. Run again, it says the plan is there already and writes nothing."""
     a = active_plan(root, change)
     root, cid, plan = a.root, a.change_id, a.plan
+    if is_post_merge(plan) and all(n["status"] == "complete" for n in plan["nodes"]):
+        raise RefusedError(
+            f"{cid} has merged, and every node of it is complete (the last on {plan['branch']}): nothing to merge or "
+            "move"
+        )
     if is_post_merge(plan):
         raise RefusedError(f"{cid}'s plan is on its post-merge branch {plan['branch']} already: nothing to move")
     pending = [n["id"] for n in pending_after_merge(plan)]
@@ -260,3 +275,137 @@ def _move(a: ActivePlan, anchor: Anchor, docs: str, catalogue: Catalogue) -> Non
         git_ok(root, ["checkout", "-q", "-f", base])
         git_ok(root, ["branch", "-D", docs])
         raise
+
+
+@dataclass(frozen=True)
+class Scope:
+    """gate verify's reading of a post-merge branch: the nodes the merge proved (never checked again) and the
+    problems; `anchored` False when the anchor itself fails, and nothing else is checked (fail closed)."""
+
+    merged: frozenset[str]
+    problems: list[str]
+    anchored: bool
+
+
+# a node's fields a run changes; every other field stays as merged (post-merge.ts `RUN_FIELDS`)
+RUN_FIELDS = frozenset({"status", "claim", "executor", "attempts", "blockedReason", "dispatch"})
+# the plan's fields a run changes (post-merge.ts `PLAN_RUN_FIELDS`)
+PLAN_RUN_FIELDS = frozenset({"status", "spentUsd", "pausedReason", "budgetUsd", "nodes"})
+
+
+def post_merge_scope(a: ActivePlan, github: GitHub) -> Scope:
+    """gate verify of a change on its post-merge branch (post-merge.ts `postMergeScope`, owner decision 139 (b)): the
+    merge proved the nodes that ran before it, so they are checked against its anchor, never reviewed again. The plan
+    as merged (at the merge commit, moved as merge_request moves it) is the record, never the live plan's word: a node
+    added, dropped or changed outside what a run changes fails; so does any path of the change's own changed since the
+    merge, or any path this branch changes against the base, that is not a post-merge node's output, verdict or new run
+    record, or the plan. Beyond upstream: an anchor that holds but a branch that is not its post-merge branch, or does
+    not hold its merge commit, fails on that alone, as an anchor that fails does."""
+    root, cid, live = a.root, a.change_id, a.plan
+    try:
+        anchor = merge_anchor(root, a, github, None)
+    except RefusedError as err:
+        return Scope(frozenset(), [f"merged: {err}"], False)
+
+    def fail(why: str) -> Scope:
+        return Scope(frozenset(), [f"merged: {why}"], False)
+
+    docs = docs_branch_of(anchor.branch)
+    if live["branch"] != docs:
+        return fail(
+            f"{live['branch']} is not {cid}'s post-merge branch {docs} (PR #{anchor.pr} merged {anchor.branch})"
+        )
+    if not git_ok(root, ["merge-base", "--is-ancestor", anchor.commit, "HEAD"]):
+        return fail(
+            f"{docs} does not hold PR #{anchor.pr}'s merge commit {_short(anchor.commit)}: cut it from {anchor.base} "
+            "again"
+        )
+    at_merge = plan_at(root, anchor.commit, cid)
+    if at_merge is None or at_merge.get("baseBranch") != anchor.base or not isinstance(at_merge.get("nodes"), list):
+        return fail(f"the plan PR #{anchor.pr} merged cannot be read for {anchor.base}")
+    expected = copy.deepcopy(at_merge)
+    expected["branch"] = docs
+    merged = frozenset(n["id"] for n in expected["nodes"] if n.get("status") == "complete" and not after_merge(n))
+    post = [n for n in expected["nodes"] if n["id"] not in merged]
+    problems = [
+        f"merged: {n['id']} ran neither before {cid}'s merge (PR #{anchor.pr}) nor after it: a post-merge branch runs "
+        "only the nodes after the merge"
+        for n in post
+        if not after_merge(n)
+    ]
+    drift = plan_drift(expected, live, merged, anchor.pr)
+    if drift:
+        more = f"; and {len(drift) - 10} more" if len(drift) > 10 else ""
+        problems.append(
+            f"merged: the plan on {docs} differs from the plan PR #{anchor.pr} merged ({'; '.join(drift[:10])}{more}): "
+            "the post-merge nodes run as merged; restore it"
+        )
+    changes = f".harness/changes/{cid}"
+    evidence = f"{changes}/evidence/"
+
+    def diff(*args: str) -> set[str]:
+        return {p for p in git(root, ["diff", "-z", "--name-only", "--no-renames", *args]).split("\0") if p}
+
+    try:
+        own = diff(anchor.commit, "HEAD", "--", f"{changes}/", f"docs/specs/{cid}/")
+        runs = diff("--diff-filter=A", anchor.commit, "HEAD", "--", f"{changes}/runs/")
+        fork = git(root, ["merge-base", f"refs/remotes/origin/{anchor.base}", "HEAD"])
+        branch = diff(fork, "HEAD")
+    except GitError:
+        problems.append(f"merged: cannot read what {docs} changed since {cid}'s merge (git)")
+        return Scope(merged, problems, True)
+
+    def output(path: str, o: str) -> bool:
+        if not o.endswith("/"):
+            return path == o
+        # an attachment's record: the index, or its kind's records (evidence attach)
+        return path.startswith(o) or (
+            o.startswith(evidence)
+            and (path == f"{evidence}attachments.json" or path.startswith(f"{evidence}index/{o[len(evidence) :]}"))
+        )
+
+    def mine(path: str) -> bool:
+        return (
+            path == a.path
+            or path in runs
+            or any(
+                path.startswith((f"{changes}/verdicts/{n['id']}.", f"{changes}/verdicts/history/{n['id']}."))
+                or any(output(path, o) for o in n.get("outputs") or [])
+                for n in post
+            )
+        )
+
+    outside = sorted(p for p in own | branch if not mine(p))
+    if outside:
+        more = f" and {len(outside) - 10} more" if len(outside) > 10 else ""
+        problems.append(
+            f"merged: {', '.join(outside[:10])}{more} changed after {cid}'s merge (PR #{anchor.pr} as "
+            f"{_short(anchor.commit)}): the merged nodes stand as merged, and {docs} changes only its post-merge "
+            f"nodes' outputs ({', '.join(n['id'] for n in post)}); restore the rest"
+        )
+    return Scope(merged, problems, True)
+
+
+def plan_drift(expected: dict[str, Any], live: dict[str, Any], merged: frozenset[str], pr: int) -> list[str]:
+    """How the live plan differs from the plan as merged and moved (post-merge.ts `planDrift`): a node added or
+    dropped, a merged node changed in any way, a post-merge node changed outside what a run changes, a plan field
+    changed. Linear in the plan's size."""
+    out = [
+        f"plan {k[:40]}"
+        for k in sorted(set(expected) | set(live))
+        if k not in PLAN_RUN_FIELDS and expected.get(k) != live.get(k)
+    ]
+    want = {n["id"]: n for n in expected["nodes"]}
+    have = {n.get("id"): n for n in live["nodes"]}
+    out += [f"{str(i)[:100]} is not in the plan PR #{pr} merged" for i in have if i not in want]
+    for i, n in want.items():
+        h = have.get(i)
+        if h is None:
+            out.append(f"{i[:100]} is gone")
+            continue
+        out += [
+            f"{i[:100]}: {k[:40]}"
+            for k in sorted(set(n) | set(h))
+            if (i in merged or k not in RUN_FIELDS) and n.get(k) != h.get(k)
+        ]
+    return out
