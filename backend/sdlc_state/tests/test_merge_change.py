@@ -51,6 +51,9 @@ def readied(change: Callable[..., Path], *, open_: bool = False) -> tuple[Path, 
         edit(repo, lambda p: p.update(status="complete"), "chore(harness): mark CHG-0001 complete (fixture)")
     on_github(repo)
     git(repo, "push", "-q", "origin", BRANCH)
+    # sdlc init's .gitignore keeps .harness/tmp/ (merge_request's record of a merge) out of the tree
+    with (repo / ".git" / "info" / "exclude").open("a") as f:
+        f.write(".harness/tmp/\n")
     gh = FakeGitHub(origin=origin_of(repo))
     tip = head(repo)
     gh.prs.append(
@@ -163,7 +166,11 @@ def test_it_merges_only_into_the_plans_base_branch(change: Callable[..., Path]) 
         assert f"PR #7 targets {base}; merge_request merges only into develop" in refused(repo, gh)
     moved(gh, base="develop")
     for base in ("main", "release/9.9.9"):
-        edit(repo, lambda p, b=base: p.update(baseBranch=b), "chore: hand edit")
+
+        def rebased(p: dict[str, Any], b: str = base) -> None:
+            p["baseBranch"] = b
+
+        edit(repo, rebased, "chore: hand edit")
         pushed(repo, gh)
         assert base in refused(repo, gh)
     assert gh.merges == []

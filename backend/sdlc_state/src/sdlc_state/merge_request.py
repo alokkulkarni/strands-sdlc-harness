@@ -31,7 +31,7 @@ from sdlc_state.branching import is_three_level, remote_ref, tip_of, with_write_
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_verify import gate_verify
-from sdlc_state.git import RECEIVE_PACK, GitError, clean_merge, git, git_ok, has_remote, safe_git
+from sdlc_state.git import RECEIVE_PACK, UPLOAD_PACK, GitError, clean_merge, git, git_ok, has_remote, safe_git
 from sdlc_state.github import GitHub, PullRequest, Review, origin_repo
 from sdlc_state.governance import Governance, governance
 from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_verify_problems
@@ -125,7 +125,7 @@ def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -
         raise RefusedError(f"PR #{n} is {info.state}: reopen it on GitHub, then run merge_request again")
     if info.draft:
         raise RefusedError(f"PR #{n} is a draft: mark it ready for review, then run merge_request again")
-    has_base = git_ok(a.root, ["fetch", "-q", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"])
+    has_base = git_ok(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"])
     base_ref = remote_ref(base, True)
     if not has_base or not git_ok(a.root, ["rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}"]):
         raise RefusedError(f"the plan's base branch {base} is not here or on origin: fetch it (git fetch origin)")
@@ -365,7 +365,7 @@ def _change_problems(
     if unmerged:
         return [f"every phase merges first: {', '.join(f'{c["branch"]} ({c["status"]})' for c in unmerged)}"]
     branch = plan["branch"]
-    git(a.root, ["fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"])
+    git(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"])
     if git(a.root, ["rev-parse", "HEAD"]) != head:
         return [
             f"the checkout's {branch} is not the PR's head {_short(head)}: git pull --ff-only, then run merge_request "
@@ -547,11 +547,18 @@ def _recover(
         recorded = not is_three_level(a.plan) or (a.plan.get("pr") or {}).get("number") == n
         if info.head_sha != head or not recorded or a.plan.get("status") != "complete":
             raise RefusedError(outside)
+        # recorded already (the index entry says merged): nothing is recorded, so a re-run from any checkout says so
+        merged = (change_record(a.root, a.change_id)[1] or {}).get("status") == "merged"
+        problems = [] if merged else _recovered_change_problems(a, n, head, gov, catalogue, github)
+        if problems:
+            raise RefusedError(f"{outside} (its verify does not hold: {'; '.join(problems)})")
         return _record(
             a, n, level, head, _recovered_review(a, n, head, level, gov, catalogue, github, outside), mc, catalogue
         )
     try:
-        git(a.root, ["fetch", "-q", "origin", f"+refs/heads/{level.base}:refs/remotes/origin/{level.base}"])
+        git(
+            a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{level.base}:refs/remotes/origin/{level.base}"]
+        )
         parents = git(a.root, ["rev-list", "--parents", "-n", "1", mc]).split()
     except GitError as err:
         raise RefusedError(f"cannot read PR #{n}'s merge ({err}): run merge_request again once git can") from None
@@ -563,6 +570,43 @@ def _recover(
     return _record(
         a, n, level, head, _recovered_review(a, n, head, level, gov, catalogue, github, outside), mc, catalogue
     )
+
+
+def _recovered_change_problems(
+    a: ActivePlan, n: int, head: str, gov: Governance, catalogue: Catalogue, github: GitHub
+) -> list[str]:
+    """A recovered change PR's gates again, read now at the head its record names (the record is a local file): the
+    checkout on the change branch at that head, every node before the merge complete (three-level: every phase merged
+    too), no squad or platform edit against the base (origin's, the squash on it: the diff is still the change's own
+    commits, from where it left the base), gate verify, and its checks green."""
+    try:
+        _ready_checkout(a)
+    except RefusedError as err:
+        return [str(err)]
+    if git(a.root, ["rev-parse", "HEAD"]) != head:
+        return [f"the checkout is not at the merged head {_short(head)}"]
+    base = a.plan["baseBranch"]
+    if not git_ok(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"]):
+        return [f"the base branch {base} cannot be fetched from origin"]
+    waiting = [x for x in a.plan["nodes"] if x["status"] != "complete" and not after_merge(x)]
+    if waiting:
+        return [f"{', '.join(f'{x["id"]} ({x["status"]})' for x in waiting)} not complete"]
+    unmerged = [c for c in a.plan.get("phases") or [] if c["status"] != "merged"]
+    if unmerged:
+        return [f"{', '.join(f'{c["branch"]} ({c["status"]})' for c in unmerged)} not merged"]
+    squad = _squad_edits(a, gov, remote_ref(base, True))
+    if squad:
+        return [squad]
+    failures = gate_verify(a.root, a.change_id, catalogue=catalogue, github=github, pr=n)
+    if failures:
+        return [f"gate verify fails: {'; '.join(failures)}"]
+    try:
+        _checks_green(a, n, github)
+    except RefusedError as err:
+        if str(err).startswith("cannot read"):
+            raise
+        return [str(err)]
+    return []
 
 
 def _recovered_review(

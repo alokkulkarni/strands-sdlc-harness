@@ -854,13 +854,12 @@ def test_only_phase_7s_release_manager_node_waits_for_the_change_prs_merge(
 # merge-levels.ts `recover` at the change level: the record names this PR, the head GitHub merged, and the plan
 def test_a_change_pr_merged_outside_merge_request_or_at_another_head_is_never_recorded(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
 ) -> None:
-    repo = three()
-    on_github(repo)
-    gh = FakeGitHub()
-    change_pr(repo, gh)
-    tip = head(repo)
+    # the change as it verifies, its checks green: a recovered merge is recorded only when its gates hold again
+    repo, gh, tip = ready_change(three, tmp_path)
     review(gh, 9, "tl", "APPROVED", tip)
+    gh.checks_of[9] = [Check("sdlc gate verify", "success")]
     gh.prs = [replace(p, state="merged", merge_commit="c" * 40) if p.number == 9 else p for p in gh.prs]
     outside = "PR #9 was merged outside merge_request: it is not recorded"
     with pytest.raises(RefusedError, match=outside):
