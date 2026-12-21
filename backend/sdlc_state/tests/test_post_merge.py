@@ -238,8 +238,25 @@ def test_the_anchor_is_proved_from_github_and_git_never_a_record(change: Callabl
     )
 
 
-# post-merge.test.ts:580: a change whose nodes before the merge were not all complete when it merged (merged outside
-# merge_request) is never moved
+# a change PR GitHub merged outside merge_request (no approval or gate verify read) is never recorded on the base nor
+# moved: the index entry says merged only once merge_request made the merge (_recover's rule, frozen REQ-GOV-005)
+def test_a_change_pr_merged_outside_merge_request_is_not_recorded_or_moved(change: Callable[..., Path]) -> None:
+    repo, gh, tip = released(change)
+    gh.merge(repo, PR, head=tip, branch=BRANCH, squash=True)
+    git(repo, "switch", "-q", "develop")
+    git(repo, "pull", "-q", "--ff-only", "origin", "develop")
+    before = entry(repo)
+    assert refused_on_base(repo, gh) == (
+        "CHG-0001's index entry on harness-state does not say merged: PR #7 was not merged by merge_request, so its "
+        "merge is not recorded and nothing is moved; a person reverts that merge on develop, then the PR goes through "
+        "merge_request"
+    )
+    assert entry(repo) == before
+    assert on_origin(repo, DOCS) == ""
+
+
+# post-merge.test.ts:580: a change whose nodes before the merge were not all complete when it merged is never moved,
+# even with an index entry that says merged (edited, a fixture: merge_request merges only with those nodes complete)
 def test_a_change_whose_nodes_before_the_merge_were_open_when_it_merged_is_not_moved(
     change: Callable[..., Path],
 ) -> None:
@@ -248,6 +265,7 @@ def test_a_change_whose_nodes_before_the_merge_were_open_when_it_merged_is_not_m
     gh.merge(repo, PR, head=tip, branch=BRANCH, squash=True)
     git(repo, "switch", "-q", "develop")
     git(repo, "pull", "-q", "--ff-only", "origin", "develop")
+    edit_entry(repo, lambda e: e.update(status="merged"))
     why = refused_on_base(repo, gh)
     assert why.startswith("N07-pr-review (pending) did not complete before CHG-0001 merged (PR #7)")
     assert on_origin(repo, DOCS) == ""
