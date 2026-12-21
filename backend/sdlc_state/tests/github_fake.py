@@ -38,6 +38,12 @@ class FakeGitHub:
     # GitHub's message when branch rules, or the workflows directory, cannot be read
     unreadable_rules: str | None = None
     unreadable_workflows: str | None = None
+    # branch → GitHub's message when that branch's rules cannot be read
+    unreadable_rules_of: dict[str, str] = field(default_factory=dict)
+    # branch → classic protection's required approving reviews (an admin-level read); a branch not here cannot be read
+    approvals_of: dict[str, int] = field(default_factory=dict)
+    # every protection, workflow and approvals read, as `rules <b>`, `workflows <ref>` or `approvals <b>`
+    reads: list[str] = field(default_factory=list)
 
     def login(self) -> str:
         if self.user is None:
@@ -78,11 +84,21 @@ class FakeGitHub:
         return list(self.checks_of.get(number, []))
 
     def branch_rules(self, root: Path, branch: str) -> BranchRules:
+        self.reads.append(f"rules {branch}")
         if self.unreadable or self.unreadable_rules is not None:
             raise RuntimeError(self.unreadable_rules or "HTTP 502: Bad Gateway")
+        if branch in self.unreadable_rules_of:
+            raise RuntimeError(self.unreadable_rules_of[branch])
         return self.rules_of.get(branch, BranchRules(True, False, (), 0))
 
+    def classic_approvals(self, root: Path, branch: str) -> int:
+        self.reads.append(f"approvals {branch}")
+        if self.unreadable or branch not in self.approvals_of:
+            raise RuntimeError("HTTP 403: Resource not accessible by integration")
+        return self.approvals_of[branch]
+
     def workflows(self, root: Path, ref: str) -> Sequence[str]:
+        self.reads.append(f"workflows {ref}")
         if self.unreadable or self.unreadable_workflows is not None:
             raise RuntimeError(self.unreadable_workflows or "HTTP 502: Bad Gateway")
         return [w for w in self.workflows_of.get(ref, []) if w.endswith((".yml", ".yaml"))]

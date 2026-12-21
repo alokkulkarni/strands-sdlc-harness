@@ -249,3 +249,79 @@ def test_a_change_whose_workflows_cannot_be_read_stays_pending(
     gh.checks_of[PR] = []
     monkeypatch.setattr("sdlc_state.merge_request.workflows_in_change", lambda root, base_ref: None)
     assert f"{NOT_GREEN}no check has reported yet (cannot read the change's workflows)" in refused(repo, gh)
+
+
+@pytest.fixture
+def regulated_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Path]:
+    """`change` in the regulated profile, its base recording `github.enforcement: github` (regulated needs it, D-49)."""
+    from scratch import onboarded
+    from sdlc_state.plan_create import PlanCreateOptions, plan_create
+    from test_plan_claim import CATALOGUE
+
+    def make(*, remote: bool = False) -> Path:
+        repo, _ = onboarded(tmp_path / "regulated", remote=remote, profile="regulated")
+        put(repo, CONFIG, f"{read(repo, CONFIG)}github:\n  owner: acme\n  enforcement: github\n")
+        git(repo, "commit", "-q", "-am", "chore: branch protection on GitHub (fixture)")
+        if remote:
+            git(repo, "push", "-q", "origin", "develop")
+        # regulated: the requester is the person running plan create (GITHUB_ACTOR), never named
+        with monkeypatch.context() as m:
+            m.setenv("GITHUB_ACTOR", "dev")
+            plan_create(repo, PlanCreateOptions(title="Statements"), catalogue=CATALOGUE)
+        return repo
+
+    return make
+
+
+def regulated_ready(
+    regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, FakeGitHub, str]:
+    """`readied` in the regulated profile, the freeze approved on PR #7. Regulated gate verify cannot pass before M13
+    (its evidence ships the audit log first, D-52), so its own failures are left out here: these cases are about the
+    comparison merge_request runs after it, before anything is written."""
+    repo, gh, tip = readied(regulated_change, on_pr=True)
+    monkeypatch.setattr("sdlc_state.merge_request.gate_verify", lambda *args, **kwargs: [])
+    return repo, gh, tip
+
+
+# merge.test.ts:848: regulated, merge_request runs the comparison gate verify runs, before anything is written
+def test_regulated_refuses_when_github_does_not_enforce_what_the_config_says(
+    regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, tip = regulated_ready(regulated_change, monkeypatch)
+    approved(gh, "tl", tip)
+    why = refused(repo, gh)
+    assert why.startswith("gate verify fails; nothing merged: ")
+    assert "github: github.enforcement: github, but develop has no branch protection on GitHub" in why
+    assert (gh.merges, head(repo)) == ([], tip)
+
+
+# merge.test.ts:866: regulated, a repository no check can report on fails the comparison first, with no github.checks
+# way out (lite's alone)
+def test_regulated_with_no_check_configured_fails_the_comparison_without_lites_way_out(
+    regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, tip = regulated_ready(regulated_change, monkeypatch)
+    approved(gh, "tl", tip)
+    gh.checks_of[PR] = []
+    gh.rules_of["develop"] = BranchRules(True, True, (), 1)
+    why = refused(repo, gh)
+    assert why.startswith("gate verify fails; nothing merged: ")
+    assert "github: acme/shop has no CI checks" in why
+    assert "github.checks" not in why
+    assert (gh.merges, head(repo)) == ([], tip)
+
+
+# merge.test.ts:817's regulated merge, once GitHub enforces what the config says: it merges at the approved head
+def test_regulated_merges_once_github_enforces_what_the_config_says(
+    regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, tip = regulated_ready(regulated_change, monkeypatch)
+    approved(gh, "tl", tip)
+    gh.rules_of.update(
+        develop=BranchRules(True, True, ("harness gate verify",), 1),
+        main=BranchRules(True, True, ("harness gate verify",), 1),
+    )
+    gh.workflows_of["develop"] = ["harness-gates.yml"]
+    r = merge(repo, gh)
+    assert (r.level, gh.merges) == ("change", [PR])

@@ -36,17 +36,27 @@ BRANCH = "feature/CHG-0001-statements"
 PR = 7
 
 
-def readied(change: Callable[..., Path], *, open_: bool = False) -> tuple[Path, FakeGitHub, str]:
+def readied(change: Callable[..., Path], *, open_: bool = False, on_pr: bool = False) -> tuple[Path, FakeGitHub, str]:
     """Upstream's `ready()`: a change through phases 0-2 (its verdicts, the freeze approved and its node complete), so
     gate verify passes and no node before the merge is open; marked complete by hand unless `open_`; on GitHub with PR
-    #7 from its branch into develop at its head, the checks green. Returns the head."""
+    #7 from its branch into develop at its head, the checks green. With `on_pr`, the freeze approval is @po's review on
+    PR #7 (the regulated profile reads it from GitHub). Returns the head."""
     repo = drafted(lambda: change(remote=True))
     through_spec(repo)
     phase_0_2_verdicts(repo)
     commit(repo, "chore: the phase 0-2 verdicts (fixture)")
     review(repo, "N03-spec", "spec-author")
-    approve(repo)
-    frz(repo)
+    gh = FakeGitHub(origin=origin_of(repo))
+    pull = PullRequest(PR, BRANCH, "develop", "open", False, head_repo=SLUG, author="dev", mergeable=True)
+    gh.prs.append(pull)
+    if on_pr:
+        freeze = f"https://github.com/{SLUG}/pull/{PR}#pullrequestreview-700"
+        on_github(repo)
+        gh.reviews_of[PR] = [Review(700, "po", "APPROVED", head(repo), "2026-12-21T09:00:00Z", freeze)]
+        approve(repo, freeze)
+    else:
+        approve(repo)
+    frz(repo, gh)
     complete(repo, "N04-spec-freeze", catalogue=CATALOGUE)
     if not open_:
         edit(repo, lambda p: p.update(status="complete"), "chore(harness): mark CHG-0001 complete (fixture)")
@@ -55,11 +65,8 @@ def readied(change: Callable[..., Path], *, open_: bool = False) -> tuple[Path, 
     # sdlc init's .gitignore keeps .harness/tmp/ (merge_request's record of a merge) out of the tree
     with (repo / ".git" / "info" / "exclude").open("a") as f:
         f.write(".harness/tmp/\n")
-    gh = FakeGitHub(origin=origin_of(repo))
     tip = head(repo)
-    gh.prs.append(
-        PullRequest(PR, BRANCH, "develop", "open", False, head_repo=SLUG, author="dev", head_sha=tip, mergeable=True)
-    )
+    moved(gh, head_sha=tip)
     gh.checks_of[PR] = [Check("ci", "success")]
     return repo, gh, tip
 
