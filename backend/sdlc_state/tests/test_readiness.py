@@ -33,7 +33,8 @@ from test_plan_complete import put_verdict
 from test_refreeze_draft import REF, frozen
 
 SQS = "SQS-default-01JB8Z6Q4V9K3M2N7P5R8T0W1X"
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 _refs = iter(range(500, 1_000_000))
 
 

@@ -22,6 +22,9 @@ from sdlc_state.errors import UsageError
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import plan_next, plan_status, plan_validate
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 REPO = Path(__file__).resolve().parents[3]
 CATALOGUE = load_catalogue(REPO / "definitions")
 PLAN = ".harness/changes/CHG-0001/plan.json"

@@ -19,6 +19,17 @@ def no_actor(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.fixture
+def earlier_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A plan plan create writes without `branching` keeps the model it had before M04 PR 8c made a greenfield plan
+    three-level (one change branch and PR): the tests of that model's mechanics plan it, as a plan written before keeps
+    its model (carried owner decision 121; upstream's earlier-model.ts)."""
+    import sdlc_state.plan_create
+
+    monkeypatch.setattr(sdlc_state.plan_create, "new_plan_model", lambda plan: plan)
+    yield
+
+
+@pytest.fixture
 def change(tmp_path: Path) -> Callable[..., Path]:
     """An onboarded repository with CHG-0001 "Statements" planned by @dev (upstream's `change`); with `remote`, a bare
     origin too."""

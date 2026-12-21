@@ -24,7 +24,8 @@ from test_freeze import head
 from test_merge_change import PR, approved, entry, merge, merged_outside, pushed, readied, refused
 from test_plan_claim import plan
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 CONFIG = ".harness/config.yaml"
 NO_CI = (
     "acme/shop has no CI checks (no workflow on develop, no required status check on develop): add a workflow that "

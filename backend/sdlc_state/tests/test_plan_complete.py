@@ -28,7 +28,8 @@ from test_plan_claim import complete as done
 CHG = ".harness/changes/CHG-0001"
 SPEC = "docs/specs/CHG-0001"
 REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 AUTHOR = {
     "squadSessionId": "SQS-default-01JB8Z6Q4V9K3M2N7P5R8T0W1X",
     "changeId": "CHG-0001",

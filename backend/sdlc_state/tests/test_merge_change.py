@@ -32,7 +32,8 @@ from test_gate_verify import drafted
 from test_plan_claim import CATALOGUE, edit, plan
 from test_refreeze_draft import phase_0_2_verdicts
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 BRANCH = "feature/CHG-0001-statements"
 PR = 7
 

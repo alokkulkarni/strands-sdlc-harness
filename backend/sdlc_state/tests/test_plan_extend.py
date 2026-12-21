@@ -76,6 +76,9 @@ from sdlc_state.plan_extend import (
 from sdlc_state.plan_md import plan_md
 from sdlc_state.templates import GateOwners, front_nodes
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 CATALOGUE = load_catalogue(Path(__file__).resolve().parents[3] / "definitions")
 PLAN = ".harness/changes/CHG-0001/plan.json"
 SPEC = "docs/specs/CHG-0001"

@@ -47,6 +47,9 @@ from scratch import IDENTITY, git, put
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_record import RecordOptions, gate_record
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 NODE = "N02-requirements"
 GATE = "critic-verdict"
 

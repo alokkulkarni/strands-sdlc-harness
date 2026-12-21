@@ -53,6 +53,9 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
 from test_gate_levels import SLUG, authored, base_moved, clarifications_committed, freeze_approval, on_github, tool
 from test_merge_levels import verdict, verify
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 NODE = "N02-requirements"
 NODE_BRANCH = f"{BRANCH}--{NODE}"
 P1 = f"{BRANCH}--p1-requirements"

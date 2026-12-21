@@ -31,6 +31,9 @@ from test_merge_request import NODE, NODE_BRANCH, awaiting
 from test_plan_md import extended, planned  # noqa: F401 - the fixtures plan md's cases use
 from test_plan_reopen import done, frozen  # noqa: F401 - the fixture and helper reopen's cases use
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 

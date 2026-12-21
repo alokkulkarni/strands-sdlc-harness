@@ -32,7 +32,8 @@ BRANCH = "feature/CHG-0001-statements"
 EXPIRED = "2026-01-01T10:00:00.000Z"
 
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 
 def plan(repo: Path) -> Any:

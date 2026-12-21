@@ -48,7 +48,8 @@ EVIDENCE = f"{CHG}/evidence/evidence.json"
 REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
 ASKED = FakeGitHub(unreadable=True)  # any call to it fails: a build that asks GitHub reports it
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 # the plugins this repository's onboarded fixture enables, each on its channel (upstream's enables sdlc-core only)
 PLUGIN_VERSIONS = {

@@ -40,7 +40,8 @@ from test_readiness import verdict
 PLAN = f"{CHG}/plan.json"
 REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
 SQS = "SQS-default-01JB8Z6Q4V9K3M2N7P5R8T0W1X"
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 
 def verify(repo: Path, github: FakeGitHub | None = None, **options: Any) -> list[str]:

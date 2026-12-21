@@ -37,7 +37,8 @@ from test_freeze import head
 from test_merge_change import BRANCH, PR, approved, entry, merge, moved, pushed, readied
 from test_plan_claim import CATALOGUE, edit, plan, take
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 DOCS = "docs/CHG-0001-statements"
 CHG = ".harness/changes/CHG-0001"
 RELEASE = {

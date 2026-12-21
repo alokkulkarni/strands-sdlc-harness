@@ -50,6 +50,9 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     three,
 )
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 
 def tool(agent: str) -> str:
     return json.dumps({"verdict": "pass", "reviewer": {"kind": "tool", "id": agent}, "findings": []})

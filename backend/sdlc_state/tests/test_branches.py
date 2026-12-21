@@ -56,7 +56,8 @@ SPEC = "docs/specs/CHG-0001"
 FREEZE = f"{CHG}/spec-freeze.json"
 BRANCH = "feature/CHG-0001-statements"
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 
 def plan(repo: Path) -> Any:
