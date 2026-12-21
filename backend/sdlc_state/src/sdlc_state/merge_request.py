@@ -16,11 +16,14 @@ call, so the checkout stays on the change branch).
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from sdlc_core.load import DataError, parse_yaml
 
 from sdlc_state.approvals import decisive_reviews
 from sdlc_state.branching import is_three_level, remote_ref, tip_of, with_write_lock
@@ -33,6 +36,7 @@ from sdlc_state.governance import Governance, governance
 from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_verify_problems
 from sdlc_state.plan_dag import ActivePlan, active_plan, change_record
 from sdlc_state.plan_write import Change, write_plan
+from sdlc_state.platform import PLATFORM_FILE, PREFIX
 from sdlc_state.pr_levels import Approvers, _same, _short, branching_problems, draft_run, level_approvers
 from sdlc_state.run_records import end_run
 from sdlc_state.state import set_feature_status
@@ -278,7 +282,8 @@ def _change_problems(a: ActivePlan, n: int, head: str, catalogue: Catalogue, git
     if not git_ok(a.root, ["rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"]):
         return [f"the plan's base branch {plan['baseBranch']} is not on origin here: fetch it (git fetch origin)"]
     changed = safe_git(a.root, ["diff", "--name-only", "-z", "--no-renames", f"{base}...HEAD"]).split("\0")
-    squad = [f for f in changed if f.startswith(".harness/squads/") or f == ".harness/platform.yaml"]
+    listed = _squad_files(a.root, base)
+    squad = [f for f in changed if f.startswith(".harness/squads/") or f == PLATFORM_FILE or f in listed]
     if squad:
         return [
             f"{a.change_id} edits {', '.join(squad)}: a person merges squad and platform changes (D-33); move them to "
@@ -286,6 +291,17 @@ def _change_problems(a: ActivePlan, n: int, head: str, catalogue: Catalogue, git
         ]
     failures = gate_verify(a.root, a.change_id, catalogue=catalogue, github=github, pr=n)
     return [f"gate verify fails: {'; '.join(failures)}"] if failures else []
+
+
+def _squad_files(root: Path, base: str) -> set[str]:
+    """The squad files the base's platform names (its `squads` entries, under `.harness/`): a squad file outside
+    `.harness/squads/` is one too. A platform file that cannot be read names none beyond that folder."""
+    try:
+        platform = parse_yaml(safe_git(root, ["show", f"{base}:{PLATFORM_FILE}"]))
+    except (GitError, DataError, UnicodeDecodeError):
+        return set()
+    entries = platform.get("squads") if isinstance(platform, dict) else None
+    return {posixpath.normpath(f"{PREFIX}{e}") for e in entries or [] if isinstance(e, str) and e}
 
 
 # merge.ts `checksOf`: no check reported is pending, while one could still report
