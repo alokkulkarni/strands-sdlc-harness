@@ -167,9 +167,12 @@ def level_approvers(
     # fails closed: any mode but exactly "github" is the fallback
     if gov.enforcement == "github" and not catalogue.is_regulated(gov.profile):
         return Approvers(approvers, ())
+    # the state branch's record anchors the requester; feature.json (the change branch's word) only adds to it
     not_by = tuple(p for p in (gov.requester, requested_by or "") if p)
     gap = next((f"{p} is not a GitHub login" for p in not_by if not _LOGIN.fullmatch(p)), "")
-    return Approvers(approvers, not_by, gap if not_by else "the change records no requester")
+    return Approvers(
+        approvers, not_by, gap if gov.requester else "the change's record on the state branch names no requester"
+    )
 
 
 def _short(s: str | None) -> str:
