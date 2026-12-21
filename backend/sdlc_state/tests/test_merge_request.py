@@ -459,14 +459,21 @@ def test_merge_base_refuses_a_base_that_does_not_merge_cleanly_and_keeps_nothing
 
 
 # New (7c's critic F-7 the other way round): the merge merge_base writes runs no merge driver the repository names and
-# follows none of this checkout's merge settings, so it is the merge the branching check recomputes anywhere
+# follows none of this checkout's merge settings, so it is the merge the branching check recomputes anywhere. A driver
+# named by the repository's own info/attributes, or as merge.default in its config or the person's, runs neither
+@pytest.mark.parametrize("named", ["committed", "info-attributes", "merge-default", "global-merge-default"])
 def test_merge_base_runs_no_merge_driver_and_ignores_the_checkouts_merge_config(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    named: str,
 ) -> None:
     repo = three()
     put(repo, "a.txt", "1\n2\n3\n4\n5\n")
-    put(repo, ".gitattributes", "* merge=probe\n")
+    if named == "committed":
+        put(repo, ".gitattributes", "* merge=probe\n")
+    else:
+        put(repo, "keep.txt", "the commit below needs a change\n")
     commit(repo, "chore: a file both sides change (fixture)")
     git(repo, "push", "-q", "origin", BRANCH)
     git(repo, "switch", "-q", "develop")
@@ -485,6 +492,15 @@ def test_merge_base_runs_no_merge_driver_and_ignores_the_checkouts_merge_config(
     ran = tmp_path / "DRIVER_RAN"
     git(repo, "config", "merge.probe.driver", f"touch {ran}; cp %B %A")
     git(repo, "config", "merge.conflictStyle", "diff3")
+    if named == "info-attributes":
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        (repo / ".git" / "info" / "attributes").write_text("* merge=probe\n")
+    elif named == "merge-default":
+        git(repo, "config", "merge.default", "probe")
+    elif named == "global-merge-default":
+        person = tmp_path / "gitconfig"
+        person.write_text(f'[merge]\n\tdefault = probe\n[merge "probe"]\n\tdriver = touch {ran}; cp %B %A\n')
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(person))
     assert merge_base(repo, catalogue=CATALOGUE).merged
     assert not ran.exists()
     assert (repo / "a.txt").read_text() == "one\n2\n3\n4\nfive\n"
