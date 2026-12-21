@@ -51,7 +51,7 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     three,
 )
 from test_gate_levels import SLUG, authored, base_moved, clarifications_committed, freeze_approval, on_github, tool
-from test_merge_levels import verdict, verify
+from test_merge_levels import ARCH, verdict, verify
 
 # the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
 pytestmark = pytest.mark.usefixtures("earlier_model")
@@ -510,6 +510,56 @@ def test_a_refreeze_draft_runs_node_pr_merges_into_its_s1_cut_and_ends_its_run(
         {"number": 5, "head": draft, "review": url(5, 501)},
     )
     assert run_record(repo, "sa-2")["status"] == "succeeded"
+
+
+# pr-levels-edges.test.ts:470, its merge refusal: a re-freeze's draft amending the architecture merges into its -s1
+# cut only once the architecture's critic reviewed the draft run's head (its verify half: test_merge_levels.py)
+def test_a_refreeze_draft_amending_the_architecture_merges_only_after_its_critics_review_of_the_draft_head(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo = three()
+    on_github(repo)
+    s1n, s1p = f"{BRANCH}--N03-spec-s1", f"{BRANCH}--p2-spec-s1"
+    git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{s1p}")
+    run = clone_of(repo, tmp_path / "run")
+    git(run, "switch", "-q", "-c", s1n, f"origin/{BRANCH}")
+    put(run, "docs/proposals/CHG-0001/supersede-1/sdd.md", "# SDD\n\nAmended.\n")
+    put(run, ARCH, "# Accounts\n\nThe system, amended.\n")
+    git(run, "add", "-A")
+    git(run, *IDENTITY, "commit", "-q", "-m", "docs: the draft, the architecture amended\n\nHarness-Node: N03-spec")
+    git(run, "push", "-q", "origin", s1n)
+    draft = head(run)
+    p = plan(repo)
+    claim = {"runId": "sa-2", "executor": "claude-code", "leaseUntil": "2099-01-01T00:00:00.000Z"}
+    for n in p["nodes"]:
+        n["status"] = "complete"
+        if n["id"] == "N03-spec":
+            n.update(branch=s1n, claim=claim, pr={"number": 5})
+    p["phases"] = [{"phase": "2", "branch": s1p, "status": "open"}]
+    save(repo, p, "chore(harness): the re-freeze's draft run (fixture)")
+    put(repo, f"{CHG}/verdicts/N03-spec.critic-verdict.json", verdict("N03-spec", "critic-verdict", draft))
+    commit(repo, "chore(harness): record N03-spec.critic-verdict (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    gh = FakeGitHub()
+    opened(repo, gh, 5, s1n, s1p)
+    review(gh, 5, "tl", "APPROVED", draft)
+    with pytest.raises(RefusedError) as err:
+        merge(repo, gh, 5)
+    assert (
+        f"the re-freeze amends {ARCH}: N05-solution-arch's critic-verdict must review the re-freeze's head "
+        "(its critic records it again before the spec node's PR merges)"
+    ) in str(err.value)
+    assert gh.merges == []
+    put(
+        repo,
+        f"{CHG}/verdicts/N05-solution-arch.critic-verdict.json",
+        verdict("N05-solution-arch", "critic-verdict", draft),
+    )
+    commit(repo, "chore(harness): record N05-solution-arch.critic-verdict (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    r = merge(repo, gh, 5)
+    assert (r.level, r.base, gh.merges) == ("node", s1p, [5])
 
 
 # pr-levels.test.ts:394
