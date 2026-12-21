@@ -21,7 +21,7 @@ from scratch import git, put, read
 from sdlc_state.checks_drift import checks_configured
 from sdlc_state.github import BranchRules, Check
 from test_freeze import head
-from test_merge_change import PR, approved, entry, merge, pushed, readied, refused
+from test_merge_change import PR, approved, entry, merge, merged_outside, pushed, readied, refused
 from test_plan_claim import plan
 
 pytestmark = pytest.mark.usefixtures("no_actor")
@@ -217,3 +217,35 @@ def test_checks_configured_tells_configured_none_and_unknown_apart(change: Calla
     assert (found.state, found.why) == ("unknown", "cannot read the workflows on develop (Bad Gateway (HTTP 502))")
     assert checks_configured(repo, gh, "-x").state == "unknown"
 
+
+# a merge found made, with merge_request's record: no check reported is worked out again from GitHub, never from the
+# record, so a declared base records none-configured and one that declares nothing is never recorded
+def test_a_recovered_merge_with_no_check_reported_is_worked_out_again_from_github(change: Callable[..., Path]) -> None:
+    repo, gh, tip = declared(change)
+    approved(gh, "tl", tip)
+    merged_outside(repo, gh, tip)
+    r = merge(repo, gh)
+    assert (r.already, r.checks) == (False, "none-configured")
+    assert entry(repo)["checks"] == "none-configured"
+
+
+def test_a_recovered_merge_no_check_could_report_on_is_never_recorded(change: Callable[..., Path]) -> None:
+    repo, gh, tip = readied(change)
+    approved(gh, "tl", tip)
+    gh.checks_of[PR] = []
+    merged_outside(repo, gh, tip)
+    why = refused(repo, gh)
+    assert "PR #7 was merged outside merge_request" in why
+    assert "acme/shop has no CI checks" in why
+    assert entry(repo)["status"] != "merged"
+
+
+# merge.ts `workflowsInChange`: a diff it cannot read keeps the PR pending (fails closed)
+def test_a_change_whose_workflows_cannot_be_read_stays_pending(
+    change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, tip = readied(change)
+    approved(gh, "tl", tip)
+    gh.checks_of[PR] = []
+    monkeypatch.setattr("sdlc_state.merge_request.workflows_in_change", lambda root, base_ref: None)
+    assert f"{NOT_GREEN}no check has reported yet (cannot read the change's workflows)" in refused(repo, gh)
