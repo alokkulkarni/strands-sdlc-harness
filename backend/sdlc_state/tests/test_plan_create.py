@@ -688,5 +688,7 @@ def test_a_greenfield_plan_is_three_level_by_default(
     git(repo, "switch", "-q", "develop")
     create(repo, "U", template=template, branching="three-level")
     asked = plan(repo, "CHG-0002")
-    assert [(n["id"], n["isolation"]) for n in p["nodes"]] == [(n["id"], n["isolation"]) for n in asked["nodes"]]
-    assert any(n["isolation"] == "worktree" for n in p["nodes"])
+    assert [(n["id"], n.get("isolation")) for n in p["nodes"]] == [
+        (n["id"], n.get("isolation")) for n in asked["nodes"]
+    ]
+    assert any(n.get("isolation") == "worktree" for n in p["nodes"])
