@@ -26,7 +26,7 @@ from github_fake import FakeGitHub
 from scratch import STATE, git
 from sdlc_state.errors import RefusedError
 from sdlc_state.merge_request import LevelMerge, merge_request
-from sdlc_state.post_merge import PostMerge
+from sdlc_state.post_merge import PostMerge, finish_merge
 from sdlc_state.post_merge_rules import after_merge, docs_branch_of
 from sdlc_state.state import Write, write_state
 from test_branches import origin_of
@@ -279,3 +279,41 @@ def test_a_local_post_merge_branch_origin_does_not_have_is_kept(change: Callable
     assert refused_on_base(repo, gh).startswith(f"a local branch {DOCS} exists that origin does not have")
     assert git(repo, "rev-parse", DOCS) == mine
     assert git(repo, "branch", "--show-current") == "develop"
+
+
+# the move refuses, writing nothing, whatever it cannot prove or would overwrite: the checkout off the base, uncommitted
+# changes, a post-merge branch on origin that holds no post-merge plan, an entry whose PR is no number, a PR GitHub
+# cannot show, or shows closed; once moved, the plan on its post-merge branch has nothing left to move
+def test_the_move_refuses_what_it_cannot_prove_and_writes_nothing(change: Callable[..., Path]) -> None:
+    repo, gh, _ = unmoved(change)
+    git(repo, "switch", "-q", BRANCH)
+    with pytest.raises(RefusedError) as err:
+        finish_merge(repo, "CHG-0001", github=gh, catalogue=CATALOGUE, pr=PR)
+    assert str(err.value) == (
+        "run merge_request for PR #7 with change CHG-0001 on develop, where CHG-0001 merged (the checkout is on "
+        f"{BRANCH})"
+    )
+    git(repo, "switch", "-q", "develop")
+    (repo / "stray.txt").write_text("mine\n")
+    assert refused_on_base(repo, gh).startswith("the checkout has uncommitted changes")
+    (repo / "stray.txt").unlink()
+    git(repo, "push", "-q", "origin", f"develop:refs/heads/{DOCS}")
+    assert refused_on_base(repo, gh).startswith(f"{DOCS} exists but does not hold CHG-0001's post-merge plan")
+    git(repo, "push", "-q", "origin", f":refs/heads/{DOCS}")
+    git(repo, "update-ref", "-d", f"refs/remotes/origin/{DOCS}")
+    edit_entry(repo, lambda e: e["links"].update({"merged-pr": "seven"}))
+    assert refused_on_base(repo, gh) == (
+        "cannot prove CHG-0001's merge: its index entry on harness-state records 'seven', no PR number"
+    )
+    edit_entry(repo, lambda e: e["links"].pop("merged-pr"))
+    assert refused_on_base(repo, gh, pr=9) == (
+        "cannot prove CHG-0001's merge: cannot read PR #9 on GitHub: HTTP 404: no pull request 9"
+    )
+    moved(gh, state="closed")
+    assert refused_on_base(repo, gh) == "cannot prove CHG-0001's merge: PR #7 is closed, not merged"
+    assert on_origin(repo, DOCS) == ""
+    moved(gh, state="merged")
+    assert on_base(repo, gh=gh).post_merge is not None
+    with pytest.raises(RefusedError) as err:
+        finish_merge(repo, "CHG-0001", github=gh, catalogue=CATALOGUE, pr=PR)
+    assert str(err.value) == f"CHG-0001's plan is on its post-merge branch {DOCS} already: nothing to move"
