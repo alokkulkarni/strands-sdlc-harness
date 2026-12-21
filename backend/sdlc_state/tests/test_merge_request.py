@@ -670,10 +670,14 @@ P2 = f"{BRANCH}--p2-spec"
 STATE = "harness-state"
 
 
-def ready_change(three: Callable[..., Path], where: Path) -> tuple[Path, FakeGitHub, str]:  # noqa: F811
+def ready_change(
+    three: Callable[..., Path],  # noqa: F811
+    where: Path,
+    base: str = "develop",
+) -> tuple[Path, FakeGitHub, str]:
     """Upstream's `throughFreeze3({ ready: true })`: phases 0-2 through their node and phase PRs, each merged by
-    merge_request, the spec frozen, the plan marked complete and its change PR #9 open into develop (pr_ready writes
-    that mark, M06: the test does). The whole change verifies. Returns the change PR's head."""
+    merge_request, the spec frozen, the plan marked complete and its change PR #9 open into `base`, the plan's base
+    (pr_ready writes that mark, M06: the test does). The whole change verifies. Returns the change PR's head."""
     repo, gh, n02 = awaiting(three, where / "n02", plugins=PLAIN)
     review(gh, 1, "tl", "APPROVED", n02)
     merge(repo, gh, 1)
@@ -711,13 +715,33 @@ def ready_change(three: Callable[..., Path], where: Path) -> tuple[Path, FakeGit
     p["status"] = "complete"
     p["pr"] = {"number": 9}
     save(repo, p, "chore(harness): CHG-0001 marked complete, its PR #9 (fixture)")
-    change_head = opened(repo, gh, 9, BRANCH, "develop")
+    change_head = opened(repo, gh, 9, BRANCH, base)
     assert gate_verify(repo, None, catalogue=CATALOGUE, github=gh, pr=9) == []
     return repo, gh, change_head
 
 
 def feature_status(repo: Path) -> str:
     return str(json.loads(git(origin_of(repo), "show", f"{STATE}:features/CHG-0001.json"))["status"])
+
+
+# three-level-flows.test.ts:84: a fix to a release: the change PR goes into release/1.0 and merges there, squashed,
+# develop untouched
+def test_a_change_pr_into_a_release_branch_merges_there_squashed(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    release = "release/1.0"
+    repo, gh, change_head = ready_change(lambda **o: three(**{**o, "base": release}), tmp_path, release)
+    assert plan(repo)["baseBranch"] == release
+    develop = git(origin_of(repo), "rev-parse", "refs/heads/develop")
+    gh.checks_of[9] = [Check("sdlc gate verify", "success")]
+    review(gh, 9, "tl", "APPROVED", change_head)
+    r = merge(repo, gh, 9)
+    assert (r.pr, r.level, r.base, r.already) == (9, "change", release, False)
+    tip = git(origin_of(repo), "rev-parse", f"refs/heads/{release}")
+    assert r.merge_commit == tip
+    assert git(origin_of(repo), "rev-parse", f"{tip}^{{tree}}") == git(repo, "rev-parse", f"{change_head}^{{tree}}")
+    assert git(origin_of(repo), "rev-parse", "refs/heads/develop") == develop
 
 
 # pr-levels.test.ts:287 (its --auto half: 8c, which keeps no auto-merge at this level)

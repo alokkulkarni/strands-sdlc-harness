@@ -126,7 +126,7 @@ def clone_of(repo: Path, where: Path) -> Path:
 def three(tmp_path: Path) -> Callable[..., Path]:
     """Upstream's `change`: an onboarded repository with two stacks and the design plugin, so the plan has a
     solution-arch node (phase 2) and a UX design node (phase 3), planned by @dev with `branching` (three-level unless
-    None), its change branch on origin."""
+    None), its change branch on origin; with `base`, a release branch cut from develop (and pushed) it starts from."""
     n = count()
 
     def make(
@@ -136,6 +136,7 @@ def three(tmp_path: Path) -> Callable[..., Path]:
         profile: str = "lite",
         requester: str = "@dev",
         plugins: str = PLUGINS,
+        base: str | None = None,
     ) -> Path:
         repo, _ = onboarded(tmp_path / f"scratch-{next(n)}", remote=remote, profile=profile)
         set_config(repo, stacks=["java", "react"], plugins=plugins)
@@ -144,10 +145,14 @@ def three(tmp_path: Path) -> Callable[..., Path]:
         commit(repo, "chore: stacks and plugins (fixture)")
         if remote:
             git(repo, "push", "-q", "origin", "develop")
+        if base is not None:
+            git(repo, "branch", base, "develop")
+            if remote:
+                git(repo, "push", "-q", "origin", base)
         # in the regulated profile the requester is the person running it (GITHUB_ACTOR), never an option
         regulated = profile == "regulated"
         options = PlanCreateOptions(
-            title="Statements", requested_by=None if regulated else requester, branching=branching
+            title="Statements", requested_by=None if regulated else requester, branching=branching, base=base
         )
         with mock.patch.dict(os.environ, {"GITHUB_ACTOR": "dev"} if regulated else {}):
             plan_create(repo, options, catalogue=CATALOGUE)
