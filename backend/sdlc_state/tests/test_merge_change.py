@@ -444,7 +444,11 @@ def test_a_three_level_change_that_dropped_branching_is_refused(
     repo = three()
     edit(repo, lambda p: p.pop("branching"), "chore: one change PR after all (fixture)")
     gh = FakeGitHub()
-    with pytest.raises(RefusedError, match=r"CHG-0001 was planned three-level \(plan create's commit [0-9a-f]{12}"):
+    with pytest.raises(
+        RefusedError,
+        match=r"CHG-0001 was planned three-level \(its plan.json says branching: "
+        r"three-level in [0-9a-f]{12}\)",
+    ):
         merge_request(repo, PR, catalogue=CATALOGUE, github=gh)
     failures = gate_verify(repo, None, catalogue=CATALOGUE, github=gh)
     assert any(f.startswith("branching: CHG-0001 was planned three-level") for f in failures), failures
@@ -458,3 +462,12 @@ def test_a_plan_without_branching_that_keeps_a_three_level_record_is_refused(cha
     why = "CHG-0001's plan.json has no branching but keeps three-level records (pr)"
     assert why in refused(repo, gh)
     assert f"branching: {why}" in "\n".join(gate_verify(repo, None, catalogue=CATALOGUE, github=gh))
+
+
+# the security review of that check: any version of plan.json reachable from the head counts, not only plan create's
+def test_a_plan_that_said_three_level_in_any_commit_and_dropped_it_is_refused(change: Callable[..., Path]) -> None:
+    repo, gh, _ = readied(change)
+    edit(repo, lambda p: p.update(branching="three-level"), "chore: three levels (fixture)")
+    edit(repo, lambda p: p.pop("branching"), "chore: one change PR after all (fixture)")
+    pushed(repo, gh)
+    assert "CHG-0001 was planned three-level (its plan.json says branching: three-level in" in refused(repo, gh)
