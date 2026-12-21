@@ -378,11 +378,6 @@ def _do_merge(
     a: ActivePlan, n: int, level: _Level, head: str, review: str, github: GitHub, catalogue: Catalogue
 ) -> LevelMerge:
     """GitHub's merge bound to `head`, its record written first so a crash after it is finished by a re-run."""
-    if level.level == "node":
-        # its local branch goes first (all of it is on origin, checked above): GitHub deletes the branch it merged
-        branch = level.item["branch"]
-        if git(a.root, ["for-each-ref", "--format=%(refname)", f"refs/heads/{branch}"]):
-            git(a.root, ["branch", "-q", "-D", branch])
     marker = _marker(a.root, n)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"pr": n, "head": head, "review": review, "level": level.level}) + "\n")
@@ -400,7 +395,19 @@ def _do_merge(
             marker.unlink(missing_ok=True)
             raise RefusedError(f"GitHub did not merge PR #{n}: {err}; fix that and run merge_request again") from None
         merge_commit = now.merge_commit
+    if level.level == "node":
+        _drop_merged_branch(a.root, level.item["branch"], head)
     return _record(a, n, level, head, review, merge_commit, catalogue)
+
+
+def _drop_merged_branch(root: Path, branch: str, head: str) -> None:
+    """The local node branch, once GitHub merged and deleted origin's, goes too when the merged head holds all of it;
+    one with a commit never pushed is kept (nothing here is lost)."""
+    ref = f"refs/heads/{branch}"
+    if git_ok(root, ["rev-parse", "--verify", "--quiet", ref]) and git_ok(
+        root, ["merge-base", "--is-ancestor", ref, head]
+    ):
+        git(root, ["update-ref", "-d", ref])
 
 
 def _recover(

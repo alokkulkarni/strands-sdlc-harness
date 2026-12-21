@@ -134,6 +134,7 @@ def test_a_node_pr_merges_into_its_phase_branch_only_with_a_listed_approvers_app
         merge(repo, gh, 1)
     assert gh.merges == []
     review(gh, 1, "tl", "APPROVED", node_head)
+    git(repo, "update-ref", f"refs/heads/{NODE_BRANCH}", node_head)  # a local node branch GitHub's merge holds all of
     r = merge(repo, gh, 1)
     assert (r.level, r.base, r.already) == ("node", P1, False)
     assert gh.merges == [1]
@@ -152,12 +153,13 @@ def test_a_node_pr_merges_into_its_phase_branch_only_with_a_listed_approvers_app
     assert (again.already, gh.merges) == (True, [1])
 
 
-# pr-levels.test.ts:45 (the phase half)
+# pr-levels.test.ts:45 (the phase half) and :270 (checks are advisory on node and phase PRs: failed ones hold neither)
 def test_a_phase_pr_merges_into_the_change_branch_once_its_nodes_merged_and_its_head_is_approved(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
     tmp_path: Path,
 ) -> None:
     repo, gh, node_head = awaiting(three, tmp_path / "run")
+    gh.checks_of |= {1: [Check("ci", "failed")], 2: [Check("ci", "failed")]}
     review(gh, 1, "tl", "APPROVED", node_head)
     merge(repo, gh, 1)
     phase_head = phase_pr(repo, gh)
@@ -332,6 +334,7 @@ def test_a_merge_github_refuses_leaves_no_record(
 ) -> None:
     repo, gh, node_head = awaiting(three, tmp_path / "run")
     review(gh, 1, "tl", "APPROVED", node_head)
+    git(repo, "update-ref", f"refs/heads/{NODE_BRANCH}", node_head)
     gh.refuse_merge = "Base branch was modified. Review and try the merge again. (HTTP 405)"
     with pytest.raises(RefusedError, match=r"GitHub did not merge PR #1: Base branch was modified"):
         merge(repo, gh, 1)
