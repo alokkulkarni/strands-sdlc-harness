@@ -1,6 +1,6 @@
-"""merge_request on a two-level change PR no check has reported on (D-54; carried SH-02 §6 "Checks on the change PR";
-REQ-GOV-005, REQ-GOV-008): it asks GitHub, read-only, whether a check could ever report on a PR into the base. A lite
-change whose base declares `github.checks: none` merges with none configured once approved, recorded
+"""merge_request on a two-level change PR no check has reported on (carried D-54; carried SH-02 §6 "Checks on the
+change PR"; REQ-GOV-005, REQ-GOV-008): it asks GitHub, read-only, whether a check could ever report on a PR into the
+base. A lite change whose base declares `github.checks: none` merges with none configured once approved, recorded
 `none-configured`; without the setting it refuses, naming the ways out.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/merge-checks.test.ts` and `merge.test.ts:445`. Not carried: the
@@ -28,9 +28,9 @@ pytestmark = pytest.mark.usefixtures("no_actor")
 CONFIG = ".harness/config.yaml"
 NO_CI = (
     "acme/shop has no CI checks (no workflow on develop, no required status check on develop): add a workflow that "
-    "runs on pull_request (sdlc init writes the harness workflows that are missing), or declare github.checks: none in "
-    ".harness/config.yaml on develop (lite only) through a person's reviewed PR into develop, outside any change (an "
-    "sdlc init run again commits nothing, and no node of a change owns .harness/config.yaml)"
+    "runs on pull_request (as the harness's harness-gates.yml template does), or declare github.checks: none in "
+    ".harness/config.yaml on develop (lite only) through a person's reviewed PR into develop, outside any change "
+    "(sdlc init commits nothing, and no node of a change owns .harness/config.yaml)"
 )
 NOT_GREEN = "the change PR's required checks are not green: "
 
@@ -216,3 +216,4 @@ def test_checks_configured_tells_configured_none_and_unknown_apart(change: Calla
     found = checks_configured(repo, gh, "develop")
     assert (found.state, found.why) == ("unknown", "cannot read the workflows on develop (Bad Gateway (HTTP 502))")
     assert checks_configured(repo, gh, "-x").state == "unknown"
+

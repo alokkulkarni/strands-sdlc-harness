@@ -93,8 +93,9 @@ def api_branch_ok(name: str) -> bool:
 
 @dataclass(frozen=True)
 class BranchRules:
-    """A branch's protection as read-level calls show it (D-54; upstream's `branchRules`): classic protection's summary
-    and the rulesets that apply. Required approvals of classic protection need admin access, so are not here."""
+    """A branch's protection as read-level calls show it (carried D-54; upstream's `branchRules`): classic protection's
+    summary and the rulesets that apply. Required approvals of classic protection need admin access, so are not
+    here."""
 
     exists: bool  # False: GitHub has no such branch
     protected: bool  # classic protection, or a ruleset that applies

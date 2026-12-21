@@ -58,7 +58,7 @@ class LevelMerge:
     merge_commit: str
     already: bool = False
     warning: str = ""
-    # D-54: "none-configured" when the change PR merged with no check configured, as github.checks: none declares
+    # carried D-54: "none-configured" when the change PR merged with no check configured (github.checks: none)
     checks: str = ""
 
 
@@ -160,7 +160,7 @@ def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -
         )
     if info.mergeable is False:
         raise RefusedError(f"PR #{n} conflicts with {base}: merge {base} into {branch}, then run merge_request again")
-    # D-54: before the mark, so a repository no check can ever report on is refused with nothing written
+    # carried D-54: before the mark, so a repository no check can ever report on is refused with nothing written
     checks = _read_checks(a, n, github)
     none, why = (False, "") if checks else _no_check(a, gov, catalogue, github, slug, base_ref)
     if plan.get("status") != "complete":
@@ -448,9 +448,10 @@ def _checks_green(a: ActivePlan, n: int, github: GitHub) -> None:
 def _no_check(
     a: ActivePlan, gov: Governance, catalogue: Catalogue, github: GitHub, slug: str, base_ref: str
 ) -> tuple[bool, str]:
-    """D-54 on a change PR no check has reported on (merge.ts): whether none is to wait for (`github.checks: none`,
-    lite, and GitHub shows none configured), else why it stays pending. A repository no check could ever report on, and
-    that declares nothing, is refused with the ways out. A read that fails, or a check configured, keeps it pending."""
+    """Carried D-54 on a change PR no check has reported on (merge.ts): whether none is to wait for (`github.checks:
+    none`, lite, and GitHub shows none configured), else why it stays pending. A repository no check could ever report
+    on, and that declares nothing, is refused with the ways out. A read that fails, or a check configured, keeps it
+    pending."""
     base = a.plan["baseBranch"]
     lite = not catalogue.is_regulated(gov.profile)
     c = checks_configured(a.root, github, base)
@@ -633,9 +634,9 @@ def _recovered_change_problems(
     """A recovered change PR's gates again, read now at the head its record names (the record is a local file): the
     checkout on the change branch at that head, every node before the merge complete (three-level: every phase merged
     too), no squad or platform edit against the base (origin's, the squash on it: the diff is still the change's own
-    commits, from where it left the base), gate verify, and its checks green; for a two-level change with none reported,
-    D-54 again from GitHub (the record is never trusted for it). Returns the problems, and whether none was to wait
-    for."""
+    commits, from where it left the base), gate verify, and its checks green; for a two-level change with none
+    reported, carried D-54 again from GitHub (the record is never trusted for it). Returns the problems, and whether
+    none was to wait for."""
     try:
         _ready_checkout(a)
     except RefusedError as err:

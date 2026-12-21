@@ -443,8 +443,8 @@ def test_a_pull_request_no_check_reported_on_has_no_checks_and_an_unreadable_rol
     assert Check("x", "pending") == Check("x", "pending")
 
 
-# checks-drift.ts `branchRules` and `workflowsOn` (D-54): read-level calls only; a branch GitHub does not have has no
-# rules, a plan without rulesets has none that apply, and a page or listing at its cap may go on, so it raises
+# checks-drift.ts `branchRules` and `workflowsOn` (carried D-54): read-level calls only; a branch GitHub does not have
+# has no rules, a plan without rulesets has none that apply, and a page or listing at its cap may go on, so it raises
 def test_branch_rules_and_workflows_are_read_level_reads_that_never_guess(gh: Gh, repo: Path) -> None:
     rules = f"api repos/{SLUG}/rules/branches"
     gh.routes(

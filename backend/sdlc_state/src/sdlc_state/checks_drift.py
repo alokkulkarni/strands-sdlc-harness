@@ -1,9 +1,11 @@
 """What GitHub enforces on the base, read with read-level calls only, and whether a check could ever report on a PR into
-it (D-54; REQ-GOV-005, REQ-GOV-008; carried SH-02 §6 "Checks on the change PR", SDD 10 §8). A read that fails is
+it (carried D-54; REQ-GOV-005, REQ-GOV-008; carried SH-02 §6 "Checks on the change PR", SDD 10 §8). A read that fails is
 unknown, never a match.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/checks-drift.ts` (`checksConfigured`, `addChecks`, `configPr`) and
 `merge.ts` (`workflowsInChange`). The reads themselves (`branchRules`, `workflowsOn`) are the GitHub Protocol's.
+Upstream's ways out named the workflows and the branch protection file its init wrote; `sdlc init` writes neither
+(its "not carried" list), so these name the harness's `harness-gates.yml` template instead.
 """
 
 from __future__ import annotations
@@ -90,14 +92,14 @@ def config_pr(base: str) -> str:
     """How a setting of `.harness/config.yaml` reaches the integration branch `base` (DEV-292): a person's reviewed PR
     into it, outside any change (owner decision 15: these settings change only on the base)."""
     return (
-        f"through a person's reviewed PR into {base}, outside any change (an sdlc init run again commits nothing, and "
-        "no node of a change owns .harness/config.yaml)"
+        f"through a person's reviewed PR into {base}, outside any change (sdlc init commits nothing, and no node of a "
+        "change owns .harness/config.yaml)"
     )
 
 
 def add_checks(lite: bool, base: str) -> str:
     """The way out of "no CI checks" (lite adds `github.checks: none`)."""
-    way = "add a workflow that runs on pull_request (sdlc init writes the harness workflows that are missing)"
+    way = "add a workflow that runs on pull_request (as the harness's harness-gates.yml template does)"
     if not lite:
         return way
     return f"{way}, or declare github.checks: none in .harness/config.yaml on {base} (lite only) {config_pr(base)}"
