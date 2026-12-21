@@ -4,7 +4,7 @@ Ported from sdlc-harness `21adf8c` `packages/cli/src/plan-create.ts`: allocate t
 the feature branch from the up-to-date base branch, write and commit the plan. Refuses to start from main. Everything
 that can be checked is checked before the ID is allocated; a failure after it rolls back (record abandoned, branch
 and files removed). Not carried yet: `--from-intent` (intents, M13), `--squad` (squads, M13), and `feature start` (M06).
-`branching` (three-level, carried D-48) is an option until PR 8 makes it a greenfield plan's default.
+A greenfield plan is three-level (carried D-48, `new_plan_model`); `branching` asks for it by name.
 """
 
 from __future__ import annotations
@@ -55,8 +55,8 @@ class PlanCreateOptions:
     requested_by: str | None = None
     # a committed feature-request file the run reads as data: stored as the clarify node's input
     request: str | None = None
-    # `three-level` (carried D-48): node, phase and change branches; until PR 8 makes it a greenfield plan's default,
-    # a plan without it keeps one change branch and PR. Refused for a brownfield change.
+    # `three-level` (carried D-48): node, phase and change branches, a greenfield plan's default; a brownfield plan
+    # keeps one change branch and PR, and is refused it.
     branching: str | None = None
 
 
@@ -217,7 +217,8 @@ def plan_create(root: Path | str, o: PlanCreateOptions, *, catalogue: Catalogue)
     recorded_mode = plan_mode(o.mode, o.template)
     if o.branching is not None and o.branching != THREE_LEVEL:
         raise UsageError(
-            f"branching takes three-level only, not {o.branching!r}: leave it out for one change branch and PR"
+            f"branching takes three-level only, not {o.branching!r}: leave it out and a greenfield change plans "
+            "three-level, any other one change branch and PR"
         )
     # a brownfield change has no three-level path yet: refused before anything is written (never a change that
     # dead-ends)

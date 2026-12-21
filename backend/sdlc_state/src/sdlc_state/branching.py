@@ -68,9 +68,10 @@ def branched_node(plan: Mapping[str, Any], node: Mapping[str, Any]) -> bool:
 
 
 def new_plan_model(plan: dict[str, Any]) -> dict[str, Any]:
-    """The model plan create writes when `branching` is left out (branching.ts `newPlanModel`, carried D-48): one
-    change branch and PR until M04 PR 8c makes a greenfield plan three-level."""
-    return plan
+    """The model plan create writes when `branching` is left out (branching.ts `newPlanModel`, carried D-48): a
+    greenfield plan three-level; every other mode one change branch and PR until its rule and migration-plan reviews and
+    the upgrade recipe have three-level paths. A plan written before keeps its model (carried owner decision 121)."""
+    return as_three_level(plan) if plan.get("mode") == "greenfield" else plan
 
 
 def as_three_level(plan: dict[str, Any]) -> dict[str, Any]:
