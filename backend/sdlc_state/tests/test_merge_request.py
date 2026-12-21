@@ -29,8 +29,9 @@ from sdlc_state.git import git_ok
 from sdlc_state.github import Check, PullRequest, Review
 from sdlc_state.merge_request import BaseMerge, LevelMerge, _squad_files, merge_base, merge_request
 from sdlc_state.plan_complete import complete
-from sdlc_state.plan_dag import plan_status
+from sdlc_state.plan_dag import change_record, plan_status
 from sdlc_state.pr_levels import _merged_by_hand
+from sdlc_state.state import abandon_change
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
     CATALOGUE,
@@ -377,6 +378,48 @@ def test_a_record_of_one_head_does_not_cover_githubs_merge_of_another(
     with pytest.raises(RefusedError, match=r"PR #1 was merged outside merge_request"):
         merge(repo, gh, 1)
     assert node_of(repo)["status"] == "awaiting-merge"
+
+
+# New (critic of 8b): a merge call that fails after GitHub merged another head (a push and a merge in the web
+# interface in between) is recovered as any merge found merged is: the merge's second parent must be the head approved
+def test_a_failed_merge_call_does_not_record_githubs_merge_of_another_head(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    side = clone_of(repo, tmp_path / "side")
+    git(side, "switch", "-q", NODE_BRANCH)
+    put(side, f"{SPEC}/requirements.md", "# Requirements\n\nUnreviewed.\n")
+    git(side, *IDENTITY, "commit", "-q", "-am", f"docs: later\n\nHarness-Node: {NODE}")
+    real = gh.merge
+
+    def raced(root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
+        git(side, "push", "-q", "origin", NODE_BRANCH)
+        real(root, number, head=git(side, "rev-parse", "HEAD"), branch=branch, squash=squash)
+        raise RuntimeError("Head branch was modified. Review and try the merge again. (HTTP 409)")
+
+    monkeypatch.setattr(gh, "merge", raced)
+    with pytest.raises(RefusedError, match=r"PR #1 was merged outside merge_request"):
+        merge(repo, gh, 1)
+    assert node_of(repo)["status"] == "awaiting-merge"
+
+
+# Carried SH-02 §6 (critic of 8b): an abandoned change's PRs never merge, and its level verify fails, before GitHub is
+# asked to merge anything
+def test_an_abandoned_changes_node_pr_is_refused_before_githubs_merge_and_fails_its_verify(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    abandon_change(repo, change_record(repo, "CHG-0001")[0], "CHG-0001", "the wrong vehicle (fixture)")
+    with pytest.raises(RefusedError, match=r"CHG-0001 is abandoned"):
+        merge(repo, gh, 1)
+    assert 1 not in gh.merges
+    assert not (repo / TMP / "merging-1.json").exists()
+    assert [f for f in verify(repo, gh, node=NODE) if "is abandoned" in f]
 
 
 # pr-levels.test.ts:479, the draft run's node PR (its freeze half needs freeze --supersede's copy: the exit fixture's,
