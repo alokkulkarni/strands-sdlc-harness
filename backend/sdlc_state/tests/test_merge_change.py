@@ -275,6 +275,40 @@ def test_a_merge_that_landed_is_merged_even_when_the_index_entry_cannot_be_writt
     assert "could not set CHG-0001's index entry merged" in r.warning
 
 
+def merged_outside(repo: Path, gh: FakeGitHub, tip: str) -> None:
+    """PR #7 merged on GitHub by someone else, and merge_request's local record of a merge of `tip` written by hand:
+    the record is a local file, so a recovery holds only when the gates hold again, read now."""
+    gh.merge(repo, PR, head=tip, branch=BRANCH, squash=True)
+    marker = repo / ".harness" / "tmp" / f"merging-{PR}.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"pr": PR, "head": tip, "review": "", "level": "change"}) + "\n")
+
+
+# security review of slice A: a recovered two-level merge re-reads its checks at the head
+def test_a_merge_found_with_a_record_but_a_failed_check_is_never_recorded(change: Callable[..., Path]) -> None:
+    repo, gh, tip = readied(change)
+    approved(gh, "tl", tip)
+    merged_outside(repo, gh, tip)
+    gh.checks_of[PR] = [Check("ci", "failed")]
+    why = refused(repo, gh)
+    assert "PR #7 was merged outside merge_request" in why
+    assert "ci failed" in why
+    assert entry(repo)["status"] != "merged"
+
+
+# security review of slice A: a recovered two-level merge re-runs the gates before the merge at the head
+def test_a_merge_found_with_a_record_but_a_node_not_complete_is_never_recorded(change: Callable[..., Path]) -> None:
+    repo, gh, _ = readied(change)
+    nodes(repo, {"id": "N05-build", "phase": "5", "agent": "java-engineer"})
+    tip = pushed(repo, gh)
+    approved(gh, "tl", tip)
+    merged_outside(repo, gh, tip)
+    why = refused(repo, gh)
+    assert "PR #7 was merged outside merge_request" in why
+    assert "N05-build (pending)" in why
+    assert entry(repo)["status"] != "merged"
+
+
 def nodes(repo: Path, *added: dict[str, Any]) -> None:
     def change(p: Any) -> None:
         for n in added:
