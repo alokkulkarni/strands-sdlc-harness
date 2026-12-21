@@ -32,6 +32,13 @@ HOW = (
 )
 
 
+def protect(b: str) -> str:
+    return (
+        f"(acme/shop's Settings, Branches, or gh api -X PUT repos/acme/shop/branches/{b}/protection with its settings "
+        "as the body)"
+    )
+
+
 def owners() -> FakeGitHub:
     """The owner's repository (upstream's OWNERS): no workflow, develop and main unprotected."""
     return FakeGitHub(rules_of={"develop": UNPROTECTED, "main": UNPROTECTED})
@@ -64,15 +71,15 @@ def test_the_owners_repository_names_each_mismatch_with_its_fix(tmp_path: Path) 
     d = drift(owners(), config(), tmp_path)
     assert d.problems == [
         "github.enforcement: github and capabilities.branchProtection: true, but main has no branch protection on "
-        "GitHub: protect main on GitHub, requiring the status check harness gate verify (gh api -X PUT "
-        "repos/acme/shop/branches/main/protection, or the repository's Settings, Branches); harness gate verify runs "
+        "GitHub: protect main on GitHub, requiring the status check harness gate verify "
+        f"{protect('main')}; harness gate verify runs "
         "from .github/workflows/harness-gates.yml (the harness's harness-gates.yml template); or set "
         "github.enforcement: harness-fallback in .harness/config.yaml through a person's reviewed PR into the "
         "integration branch, outside any change (sdlc init commits nothing, and no node of a change owns "
         ".harness/config.yaml)",
         "github.enforcement: github and capabilities.branchProtection: true, but develop has no branch protection on "
-        "GitHub: protect develop on GitHub, requiring the status check harness gate verify (gh api -X PUT "
-        "repos/acme/shop/branches/develop/protection, or the repository's Settings, Branches); harness gate verify "
+        "GitHub: protect develop on GitHub, requiring the status check harness gate verify "
+        f"{protect('develop')}; harness gate verify "
         "runs from .github/workflows/harness-gates.yml (the harness's harness-gates.yml template); or set "
         "github.enforcement: harness-fallback in .harness/config.yaml through a person's reviewed PR into the "
         "integration branch, outside any change (sdlc init commits nothing, and no node of a change owns "
@@ -101,9 +108,8 @@ def test_protection_without_a_required_check_and_a_branch_not_on_github(tmp_path
     )
     d = drift(gh, config(), tmp_path)
     assert d.problems == [
-        "develop's protection requires no status check: require the status check harness gate verify on develop (gh "
-        "api -X PUT repos/acme/shop/branches/develop/protection, or the repository's Settings, Branches): GitHub "
-        "would merge a PR whose checks failed"
+        "develop's protection requires no status check: require the status check harness gate verify on develop "
+        f"{protect('develop')}: GitHub would merge a PR whose checks failed"
     ]
     assert "main is not on GitHub: not checked" in d.notes
 
@@ -151,8 +157,7 @@ def test_regulated_reads_required_approvals_and_an_unreadable_count_is_a_note(tm
     d = drift(gh, config("regulated"), tmp_path)
     assert d.problems == [
         "develop's protection requires no approving review: the regulated profile needs one: require an approving "
-        "review on develop (gh api -X PUT repos/acme/shop/branches/develop/protection, or the repository's "
-        "Settings, Branches)"
+        f"review on develop {protect('develop')}"
     ]
     assert (
         "main's required approvals: unknown (cannot read main's protection settings: HTTP 403: Resource not "
@@ -163,10 +168,10 @@ def test_regulated_reads_required_approvals_and_an_unreadable_count_is_a_note(tm
     ruleset.rules_of["develop"] = BranchRules(True, True, ("harness gate verify",), 1)
     ruleset.approvals_of["main"] = 2
     assert drift(ruleset, config("regulated"), tmp_path).problems == []
-    assert "approvals develop" not in ruleset.reads
+    assert "approvals develop" not in ruleset.drift_reads
     lite = matches()
     drift(lite, config(), tmp_path)
-    assert not any(r.startswith("approvals") for r in lite.reads)
+    assert not any(r.startswith("approvals") for r in lite.drift_reads)
 
 
 # checks-drift.test.ts:397 (review round 1): a base GitHub says is not there is unknown, never none
@@ -217,7 +222,7 @@ def test_without_protected_branches_the_default_list_is_compared(tmp_path: Path)
     gh = matches()
     d = drift(gh, conf, tmp_path)
     assert d.notes == ["rel/* is a pattern: not checked (its branches are not read)"]
-    assert {"rules main", "rules develop"} <= set(gh.reads)
+    assert {"rules main", "rules develop"} <= set(gh.drift_reads)
 
 
 # --- verify_drift: what gate verify and merge_request report --------------------------------------------------------
@@ -244,7 +249,7 @@ def test_nothing_to_compare_without_a_github_block_or_a_github_origin(tmp_path: 
     assert verify_drift(bare, gh, catalogue=CATALOGUE) == ([], [], [])
     block = onboarded_with(tmp_path / "b", owner="acme", enforcement="github")
     assert verify_drift(block, gh, catalogue=CATALOGUE) == ([], [], [])
-    assert gh.reads == []
+    assert gh.drift_reads == []
     # an origin that is not a github.com URL is said so, never compared (upstream's round 2)
     git(block, "remote", "add", "origin", "https://gitlab.example.com/acme/shop.git")
     assert verify_drift(block, gh, catalogue=CATALOGUE) == (
@@ -252,7 +257,7 @@ def test_nothing_to_compare_without_a_github_block_or_a_github_origin(tmp_path: 
         ["github: origin is not a github.com repository: the config is not compared with GitHub"],
         [],
     )
-    assert gh.reads == []
+    assert gh.drift_reads == []
 
 
 # checks-drift-cli.test.ts:104, :131: lite reports each item as a warning, regulated as a failure; notes apart

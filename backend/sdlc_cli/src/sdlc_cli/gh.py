@@ -286,6 +286,17 @@ class GhGitHub:
             and (_get(e, "type") or "file") == "file"
         ]
 
+    def classic_approvals(self, root: Path, branch: str) -> int:
+        """checks-drift.ts `driftItems`' regulated read: `GET branches/<b>/protection` (it needs admin access), its
+        required approving reviews; none when the protection requires no reviews."""
+        slug, b = self._slug(root), _api_branch(branch)
+        n = _get(
+            self._api(root, f"repos/{slug}/branches/{b}/protection"),
+            "required_pull_request_reviews",
+            "required_approving_review_count",
+        )
+        return n if isinstance(n, int) and not isinstance(n, bool) else 0
+
     def repository(self, root: Path) -> Repository:
         slug = self._slug(root)
         r = self._api(root, f"repos/{slug}")

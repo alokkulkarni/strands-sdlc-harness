@@ -142,6 +142,11 @@ class GitHub(Protocol):
         rules fill a page (the list may go on), or for a branch name it does not put in an API path."""
         ...
 
+    def classic_approvals(self, root: Path, branch: str) -> int:
+        """Classic protection's required approving reviews on `branch` (an admin-level read; rulesets' are in
+        `branch_rules`). Raises when it cannot be read, and for a branch name it does not put in an API path."""
+        ...
+
     def workflows(self, root: Path, ref: str) -> Sequence[str]:
         """The workflow files (`.github/workflows/*.yml|yaml`) on `ref`; none when the directory is not there. Raises
         when it cannot be read, when the listing reaches its cap, or for a ref name it does not put in an API path."""

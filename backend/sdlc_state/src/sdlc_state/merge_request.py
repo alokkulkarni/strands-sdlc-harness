@@ -29,7 +29,7 @@ from sdlc_core.load import DataError, parse_yaml
 from sdlc_state.approvals import decisive_reviews
 from sdlc_state.branching import is_three_level, remote_ref, tip_of, with_write_lock
 from sdlc_state.catalogue import Catalogue
-from sdlc_state.checks_drift import add_checks, checks_configured, workflows_in_change
+from sdlc_state.checks_drift import add_checks, checks_configured, verify_drift, workflows_in_change
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_verify import gate_verify
 from sdlc_state.git import RECEIVE_PACK, UPLOAD_PACK, GitError, clean_merge, git, git_ok, has_remote, safe_git
@@ -149,6 +149,11 @@ def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -
     failures = gate_verify(a.root, cid, catalogue=catalogue, github=github, pr=n)
     if failures:
         raise RefusedError(f"gate verify fails; nothing merged: {'; '.join(failures)}", {"failures": failures})
+    # carried D-54: in regulated, the comparison of the config with GitHub that gate verify runs; lite's differences
+    # are warnings, which sdlc gate verify prints, so lite's merge does not read them
+    drift = verify_drift(a.root, github, catalogue=catalogue).failures if catalogue.is_regulated(gov.profile) else []
+    if drift:
+        raise RefusedError(f"gate verify fails; nothing merged: {'; '.join(drift)}", {"failures": drift})
     head = git(a.root, ["rev-parse", "HEAD"])
     if info.head_sha != head:
         raise RefusedError(
