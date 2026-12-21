@@ -1473,7 +1473,11 @@ Ported (`sdlc_state/tests/test_merge_request.py`, `test_merge_levels.py`; `sdlc_
 | edges 141, 175, 349, 374 | draft, conflicting, not-yet-computed, closed and unready PRs refused; a crash between GitHub's merge and the record finished by a re-run; a merge outside merge_request never recorded, even with a forged record | ported |
 
 New (no upstream case): a fork's PR, a head GitHub has not caught up with and an unready checkout refused; a local node
-branch with work never pushed is kept after the merge (validator of 8b: it was deleted before GitHub's merge); a merge GitHub refuses leaves no record; a record of one head does not cover GitHub's merge of another (node
+branch with work never pushed is kept after the merge (validator of 8b: it was deleted before GitHub's merge); a merge
+call that fails with the PR merged is recovered, never recorded unchecked (critic of 8b); an abandoned change's PRs are
+refused before GitHub's merge and its level verify fails (critic of 8b, carried SH-02 §6); in harness-fallback mode a
+requester that is no GitHub login (a git email, "unknown", none) fails the merge and the phase verify closed (owner
+decision 2026-12-21, ADR-0004: upstream excluded the requester in regulated only); a merge GitHub refuses leaves no record; a record of one head does not cover GitHub's merge of another (node
 and change PRs: a mutation probe found each guard unheld until then); a writer node's review that names no commit
 fails closed; an open cut gone from origin has no head to verify; only phase 7's release-manager node waits for the
 change PR's merge; `merge_base` merges the base governance anchors, never plan.json's word; the checks rollup's mapping

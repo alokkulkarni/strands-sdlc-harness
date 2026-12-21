@@ -345,6 +345,11 @@ def _approved(
 ) -> str:
     """A listed approver's approving review of `head` (SDD 02 §6), its URL; refused with how to ask for it."""
     who = level_approvers(gov, catalogue, requester(a), level=level.level)
+    if who.gap:
+        raise RefusedError(
+            f"PR #{n} does not merge: approver ≠ requester cannot be checked: {who.gap} (ADR-0004); plan changes with "
+            "--requested-by @<login> or GITHUB_ACTOR, or have GitHub enforce the reviews"
+        )
     try:
         reviews = list(github.reviews(a.root, n))
     except Exception as err:  # whatever the GitHub client raises, the merge refuses (fails closed)

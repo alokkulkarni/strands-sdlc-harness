@@ -137,6 +137,7 @@ def recorded_heads(cuts: Sequence[Mapping[str, Any]]) -> str:
 
 _REVIEW_ID = re.compile(r"#pullrequestreview-(\d+)$")
 _SUPERSEDE = re.compile(r"-s([1-9][0-9]*)$")
+_LOGIN = re.compile(r"@[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 _PLAN_FILE = re.compile(r"N[0-9]{2,}-[a-z0-9-]+\.md")
 _REFREEZE = re.compile(r"chore\(harness\): re-freeze \S+ from (docs/proposals/[^/\s]+/supersede-[1-9][0-9]*)")
 
@@ -146,10 +147,13 @@ class Approvers:
     """Who approves a PR at a level (SDD 02 §6; upstream's `levelApprovers`): the squad's tech leads and product owners,
     pr-approval's approvers for the regulated change PR; never the requester unless GitHub enforces the reviews of a
     lite or smart change (ADR-0004: in harness-fallback mode, approvers other than the requester; regulated, never the
-    requester)."""
+    requester). `gap`: why the requester cannot be kept from approving, in the fallback: a requester that is no GitHub
+    login (a git email, "unknown") or none at all never matches a review's login (owner decision 2026-12-21: fails
+    closed)."""
 
     approvers: tuple[str, ...]
     not_by: tuple[str, ...]
+    gap: str = ""
 
 
 def level_approvers(
@@ -161,8 +165,11 @@ def level_approvers(
     else:
         approvers = tuple(dict.fromkeys([*owners.tech_leads, *owners.product_owners]))
     # fails closed: any mode but exactly "github" is the fallback
-    by_github = gov.enforcement == "github" and not catalogue.is_regulated(gov.profile)
-    return Approvers(approvers, () if by_github else tuple(p for p in (gov.requester, requested_by or "") if p))
+    if gov.enforcement == "github" and not catalogue.is_regulated(gov.profile):
+        return Approvers(approvers, ())
+    not_by = tuple(p for p in (gov.requester, requested_by or "") if p)
+    gap = next((f"{p} is not a GitHub login" for p in not_by if not _LOGIN.fullmatch(p)), "")
+    return Approvers(approvers, not_by, gap if not_by else "the change records no requester")
 
 
 def _short(s: str | None) -> str:
@@ -412,7 +419,7 @@ def branching_problems(a: ActivePlan, gov: Governance, github: GitHub, catalogue
     if not fork:
         return [f"branching: {a.plan['branch']} and {base} share no commit"]
     lines = _read(root, ["rev-list", "--first-parent", "--parents", "--reverse", f"{fork}..HEAD"])
-    out: list[str] = []
+    out = [f"branching: approver ≠ requester cannot be checked: {who.gap} (ADR-0004)"] if who.gap else []
     seen: set[int] = set()
     for line in filter(None, lines.split("\n")):
         c, p1, p2, more = _parents(line)

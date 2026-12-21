@@ -229,6 +229,8 @@ def phase_verify_problems(
         return [*out, "this repository's origin is not on GitHub, so its PRs and reviews cannot be read"]
     change, _ = _tips(a)
     who = level_approvers(gov, catalogue, requester(a))
+    if who.gap:
+        out.append(f"approver ≠ requester cannot be checked: {who.gap} (ADR-0004)")
     base_ref = remote_ref(a.plan["baseBranch"], has_remote(a.root))
     return out + phase_history_problems(a, cut, head, [onto or change], github, who, base_ref)
 
