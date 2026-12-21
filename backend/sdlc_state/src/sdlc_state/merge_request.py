@@ -80,11 +80,96 @@ def merge_request(
         raise UsageError("name the PR: a PR number (a node, phase or change PR of the change; plan status lists them)")
     a = active_plan(root, change)
     if not is_three_level(a.plan):
-        raise RefusedError(
-            f"{a.change_id} plans two levels: merge_request merges its change PR from M04 PR 8c (D-52); a person "
-            "merges it until then"
-        )
+        return with_write_lock(a.root, lambda: _merge_change(a, pr, catalogue, github))
     return with_write_lock(a.root, lambda: _merge(a, pr, catalogue, github))
+
+
+def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> LevelMerge:
+    """merge.ts `merge` for a change of the earlier model (two levels; carried SH-02 §6 "Checks on the change PR"):
+    an active or marked change, never into main; its PR from the plan's branch into the plan's base, open and ready;
+    the checkout on that branch, clean, at the PR's head; no squad or platform edit (D-33); every node before the merge
+    complete; gate verify passing. An unmarked plan is then marked complete in a commit of its own, and the run stops:
+    the next run merges that head, once a listed approver approved it and its checks are green (no auto-merge, frozen
+    REQ-GOV-005), squashed. Upstream's lite merge read no review: an approval is needed in every profile here."""
+    plan, cid = a.plan, a.change_id
+    gone = abandoned_problem(a.root, cid, plan)
+    if gone is not None:
+        raise RefusedError(gone)
+    if plan.get("status") not in ("active", "complete"):
+        raise RefusedError(f"{cid} is {plan.get('status')}: merge_request merges an active change")
+    base, branch = plan["baseBranch"], plan["branch"]
+    if base == "main":
+        raise RefusedError("the plan's base branch is main; merge_request never merges into main")
+    slug = origin_repo(a.root)
+    if not slug:
+        raise RefusedError("this repository's origin is not on GitHub: the change PR merges on GitHub")
+    try:
+        gov = governance(a.root, cid, plan, catalogue=catalogue)
+    except GitError as err:
+        raise RefusedError(f"governance: {err}") from None
+    info = _read_pull(a.root, github, n)
+    if info.head != branch:
+        raise RefusedError(f"PR #{n} is from {info.head or 'unknown'}, not {branch}")
+    if info.head_repo.lower() != slug.lower():
+        raise RefusedError(
+            f"PR #{n} is from {info.head_repo or 'a deleted repository'}, not {slug}: merge_request merges the "
+            f"change's own branch; ask the author to push to {slug}"
+        )
+    if info.base != base:
+        raise RefusedError(f"PR #{n} targets {info.base or 'unknown'}; merge_request merges only into {base}")
+    level = _Level("change", base, plan)
+    if info.state == "merged":
+        return _recover(a, n, level, info, gov, catalogue, github)
+    _ready_checkout(a)
+    if info.state != "open":
+        raise RefusedError(f"PR #{n} is {info.state}: reopen it on GitHub, then run merge_request again")
+    if info.draft:
+        raise RefusedError(f"PR #{n} is a draft: mark it ready for review, then run merge_request again")
+    has_base = git_ok(a.root, ["fetch", "-q", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"])
+    base_ref = remote_ref(base, True)
+    if not has_base or not git_ok(a.root, ["rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}"]):
+        raise RefusedError(f"the plan's base branch {base} is not here or on origin: fetch it (git fetch origin)")
+    squad = _squad_edits(a, gov, base_ref)
+    if squad:
+        raise RefusedError(squad)
+    waiting = [x for x in plan["nodes"] if x["status"] != "complete" and not after_merge(x)]
+    if waiting:
+        named = ", ".join(f"{x['id']} ({x['status']})" for x in waiting)
+        raise RefusedError(
+            f"{cid} has {len(waiting)} node(s) not complete: {named}; merge_request merges a change whose nodes "
+            "before the merge are complete",
+            {"pending": [{"id": x["id"], "status": x["status"]} for x in waiting]},
+        )
+    failures = gate_verify(a.root, cid, catalogue=catalogue, github=github, pr=n)
+    if failures:
+        raise RefusedError(f"gate verify fails; nothing merged: {'; '.join(failures)}", {"failures": failures})
+    head = git(a.root, ["rev-parse", "HEAD"])
+    if info.head_sha != head:
+        raise RefusedError(
+            f"PR #{n} is at {_short(info.head_sha)}, not the verified HEAD {_short(head)}; push or pull so they match"
+        )
+    if info.mergeable is None:
+        raise RefusedError(
+            f"GitHub has not yet worked out whether PR #{n} merges cleanly: run merge_request again in a minute"
+        )
+    if info.mergeable is False:
+        raise RefusedError(f"PR #{n} conflicts with {base}: merge {base} into {branch}, then run merge_request again")
+    if plan.get("status") != "complete":
+        # the head that merges carries the mark, so the approval and the checks must cover it: this run stops here
+        def mark(b: ActivePlan) -> Change[None]:
+            b.plan["status"] = "complete"
+            return Change(f"chore(harness): mark {cid} complete for merge", None)
+
+        write_plan(a.root, cid, mark, catalogue=catalogue)
+        marked = _short(git(a.root, ["rev-parse", "HEAD"]))
+        raise RefusedError(
+            f"marked {cid} complete in {marked} and pushed it; run merge_request again once PR #{n}'s checks and a "
+            f"listed approver's approving review of {marked} cover that commit (an approval of an earlier commit does "
+            "not)"
+        )
+    review = _approved(a, n, head, level, gov, catalogue, github)
+    _checks_green(a, n, github)
+    return _do_merge(a, n, level, head, review, gov, github, catalogue)
 
 
 def _merge(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> LevelMerge:
@@ -247,9 +332,11 @@ def _level_problems(
     return out
 
 
-def _after_merge(node: dict[str, Any]) -> bool:
-    """A node of a three-level plan that runs after the change PR's merge (post-merge-rules.ts `afterMerge`, SDD 02
-    §1): phase 7's release-manager node, which watches the deploy of the merge commit."""
+def after_merge(node: dict[str, Any]) -> bool:
+    """A node that runs after the change PR's merge (post-merge-rules.ts `afterMerge`, SDD 02 §1): phase 7's
+    release-manager node, which watches the deploy of the merge commit. Upstream's phase 8 after the merge, in a plan
+    of the earlier model laid out before D-56, is not carried: every plan this harness lays out runs phase 8 before
+    verify (carried SH-02 §6)."""
     return bool(node["phase"] == "7" and node["kind"] != "human-gate" and node.get("agent") == "release-manager")
 
 
@@ -262,7 +349,7 @@ def _change_problems(
     plan = a.plan
     if plan["baseBranch"] == "main":
         return ["the plan's base branch is main; merge_request never merges into main"]
-    waiting = [x for x in plan["nodes"] if x["status"] != "complete" and not _after_merge(x)]
+    waiting = [x for x in plan["nodes"] if x["status"] != "complete" and not after_merge(x)]
     if waiting:
         named = ", ".join(f"{x['id']} ({x['status']})" for x in waiting)
         return [
@@ -284,22 +371,30 @@ def _change_problems(
             f"the checkout's {branch} is not the PR's head {_short(head)}: git pull --ff-only, then run merge_request "
             "again"
         ]
-    # D-33: a person merges squad and platform changes (--no-renames: a squad file moved away is an edit of it too)
     base = remote_ref(plan["baseBranch"], True)
     if not git_ok(a.root, ["rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"]):
         return [f"the plan's base branch {plan['baseBranch']} is not on origin here: fetch it (git fetch origin)"]
-    changed = safe_git(a.root, ["diff", "--name-only", "-z", "--no-renames", f"{base}...HEAD"]).split("\0")
-    listed, unread = _squad_files(a.root, list(dict.fromkeys([base, remote_ref(gov.integration, True)])))
-    if unread:
-        return [unread]
-    squad = [f for f in changed if f.startswith(".harness/squads/") or f == PLATFORM_FILE or f in listed]
+    squad = _squad_edits(a, gov, base)
     if squad:
-        return [
-            f"{a.change_id} edits {', '.join(squad)}: a person merges squad and platform changes (D-33); move them to "
-            "a PR of their own"
-        ]
+        return [squad]
     failures = gate_verify(a.root, a.change_id, catalogue=catalogue, github=github, pr=n)
     return [f"gate verify fails: {'; '.join(failures)}"] if failures else []
+
+
+def _squad_edits(a: ActivePlan, gov: Governance, base_ref: str) -> str:
+    """D-33: why the change may not merge, if it edits a squad or platform file against `base_ref` (a person merges
+    those; --no-renames: a squad file moved away is an edit of it too), or ""."""
+    changed = safe_git(a.root, ["diff", "--name-only", "-z", "--no-renames", f"{base_ref}...HEAD"]).split("\0")
+    listed, unread = _squad_files(a.root, list(dict.fromkeys([base_ref, remote_ref(gov.integration, True)])))
+    if unread:
+        return unread
+    squad = [f for f in changed if f.startswith(".harness/squads/") or f == PLATFORM_FILE or f in listed]
+    if not squad:
+        return ""
+    return (
+        f"{a.change_id} edits {', '.join(squad)}: a person merges squad and platform changes (D-33); move them to a PR "
+        "of their own"
+    )
 
 
 def _squad_files(root: Path, refs: Sequence[str]) -> tuple[set[str], str]:
@@ -449,7 +544,8 @@ def _recover(
     if level.level == "change":
         # squashed, so no parent names the head: the change PR merged at the head merge_request verified and was
         # approved at, as the plan records it
-        if info.head_sha != head or (a.plan.get("pr") or {}).get("number") != n or a.plan.get("status") != "complete":
+        recorded = not is_three_level(a.plan) or (a.plan.get("pr") or {}).get("number") == n
+        if info.head_sha != head or not recorded or a.plan.get("status") != "complete":
             raise RefusedError(outside)
         return _record(
             a, n, level, head, _recovered_review(a, n, head, level, gov, catalogue, github, outside), mc, catalogue

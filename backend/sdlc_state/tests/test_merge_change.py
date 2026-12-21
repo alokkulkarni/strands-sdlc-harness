@@ -135,8 +135,9 @@ def test_it_merges_only_the_commit_it_verified(change: Callable[..., Path]) -> N
     put(repo, "notes.txt", "uncommitted\n")
     assert "uncommitted changes" in refused(repo, gh)
     git(repo, "clean", "-qfd")
-    git(repo, "switch", "-q", "-c", "scratch")
-    assert f"run merge_request in the checkout on {BRANCH}" in refused(repo, gh)
+    git(repo, "switch", "-q", "-c", "scratch")  # the plan is here, but this is not its branch
+    with pytest.raises(RefusedError, match=f"run merge_request in the checkout on {BRANCH}"):
+        merge_request(repo, PR, catalogue=CATALOGUE, github=gh, change="CHG-0001")
     assert gh.merges == []
 
 
@@ -278,7 +279,15 @@ def nodes(repo: Path, *added: dict[str, Any]) -> None:
     def change(p: Any) -> None:
         for n in added:
             p["nodes"].append(
-                {"kind": "agent", "status": "pending", "dependsOn": ["N04-spec-freeze"], "gates": [], **n}
+                {
+                    "kind": "agent",
+                    "status": "pending",
+                    "dependsOn": ["N04-spec-freeze"],
+                    "inputs": [],
+                    "outputs": [],
+                    "gates": [],
+                    **n,
+                }
             )
 
     edit(repo, change, "chore: nodes after the freeze (fixture)")
@@ -290,7 +299,13 @@ def test_every_node_not_complete_is_named_with_its_status(change: Callable[..., 
     nodes(
         repo,
         {"id": "N05-tests-backend", "phase": "4", "agent": "backend-qa", "status": "running"},
-        {"id": "N06-build-java", "phase": "5", "agent": "java-engineer", "status": "blocked", "blockedReason": "x"},
+        {
+            "id": "N06-build-java",
+            "phase": "5",
+            "agent": "java-engineer",
+            "status": "blocked",
+            "blockedReason": "overlap",
+        },
         {"id": "N07-security", "phase": "6", "agent": "security-reviewer", "status": "awaiting-gates"},
         {"id": "N08-validate", "phase": "6", "agent": "validator", "status": "failed"},
         {"id": "N09-pr-review", "phase": "6", "agent": "critic", "status": "paused-budget"},
