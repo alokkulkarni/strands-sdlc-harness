@@ -23,7 +23,7 @@ from sdlc_state.approvals import decisive_reviews
 from sdlc_state.branching import is_three_level, remote_ref, tip_of, with_write_lock
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.git import CLEAN_MERGE, RECEIVE_PACK, GitError, git, git_ok, has_remote, safe_git_bytes
+from sdlc_state.git import RECEIVE_PACK, GitError, clean_merge, git, git_ok, has_remote
 from sdlc_state.github import GitHub, PullRequest, Review, origin_repo
 from sdlc_state.governance import Governance, governance
 from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_verify_problems
@@ -366,7 +366,7 @@ class BaseMerge:
     merged: bool
 
 
-def merge_base(root: Path | str, *, change: str | None = None) -> BaseMerge:
+def merge_base(root: Path | str, *, catalogue: Catalogue, change: str | None = None) -> BaseMerge:
     """The base merged into the change branch (SDD 02 §6 "The base moves"; upstream's `mergeBase`): git's clean
     automatic merge of the two, written as `CLEAN_MERGE merge-tree` writes it (no merge driver the repository names and
     none of this checkout's merge settings: the branching check recomputes it exactly), committed as the state
@@ -376,11 +376,16 @@ def merge_base(root: Path | str, *, change: str | None = None) -> BaseMerge:
     if not is_three_level(a.plan):
         raise RefusedError(f"merge_base is for a three-level change: {a.change_id} plans two levels")
     _ready_checkout(a, "merge_base")
-    return with_write_lock(a.root, lambda: _merge_base(a))
+    return with_write_lock(a.root, lambda: _merge_base(a, catalogue))
 
 
-def _merge_base(a: ActivePlan) -> BaseMerge:
-    base, branch = a.plan["baseBranch"], a.plan["branch"]
+def _merge_base(a: ActivePlan, catalogue: Catalogue) -> BaseMerge:
+    # the base is the one governance anchors outside the change (its record on the state branch), plan.json agreeing
+    try:
+        base = governance(a.root, a.change_id, a.plan, catalogue=catalogue).base
+    except (GitError, RefusedError) as err:
+        raise RefusedError(f"governance: {err}") from None
+    branch = a.plan["branch"]
     remote = has_remote(a.root)
     if not tip_of(a.root, base, remote):
         raise RefusedError(f"{base} is not on origin: fetch it (git fetch origin)")
@@ -393,13 +398,8 @@ def _merge_base(a: ActivePlan) -> BaseMerge:
     ref = remote_ref(base, remote)
     if git_ok(a.root, ["merge-base", "--is-ancestor", ref, "HEAD"]):
         return BaseMerge(base, branch, merged=False)
-    out = safe_git_bytes(
-        a.root,
-        [*CLEAN_MERGE, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", start, ref],
-        ok=(0, 1),
-    )
-    tree, *conflicted = [x for x in out.decode("utf-8", "replace").split("\0") if x]
-    if conflicted:
+    tree, conflicted, clean = clean_merge(a.root, start, ref)
+    if not clean:
         shown = ", ".join(conflicted[:5]) + (f" and {len(conflicted) - 5} more" if len(conflicted) > 5 else "")
         raise RefusedError(
             f"{base} does not merge cleanly into {branch} ({shown}): plan a coder node whose node branch merges {base} "

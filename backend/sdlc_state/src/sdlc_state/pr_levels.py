@@ -24,7 +24,7 @@ from sdlc_core.plan import is_writer_node
 from sdlc_state.branching import branched_node, is_refreeze_branch, is_three_level, remote_ref, tip_of
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
-from sdlc_state.git import CLEAN_MERGE, GitError, has_remote, safe_git_bytes
+from sdlc_state.git import GitError, clean_merge, has_remote, safe_git_bytes
 from sdlc_state.github import GitHub, origin_repo
 from sdlc_state.governance import Governance
 from sdlc_state.node_trailer import messages_of, nodes_named
@@ -230,17 +230,9 @@ def _merged_by_hand(root: Path, c: str, p1: str, p2: str, specs: Sequence[str] =
     """What merge `c` of `p1` and `p2` changed beyond git's automatic merge of them (`merge-tree`, its conflicts'
     markers in place), among `specs` when given, and whether that automatic merge was clean: a merge's own content,
     which neither parent brought (SH-02 §6)."""
-    tree, *conflicted = [
-        x
-        for x in safe_git_bytes(
-            root, [*CLEAN_MERGE, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", p1, p2], ok=(0, 1)
-        )
-        .decode("utf-8", "replace")
-        .split("\0")
-        if x
-    ]
+    tree, _, clean = clean_merge(root, p1, p2)
     changed = _read(root, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", tree, c, "--", *specs])
-    return [p for p in changed.split("\0") if p], not conflicted
+    return [p for p in changed.split("\0") if p], clean
 
 
 def node_commit_problems(

@@ -130,6 +130,20 @@ CLEAN_MERGE = (
     *("-c", "merge.renormalize=false"),
 )
 
+
+def clean_merge(root: Path | str, ours: str, theirs: str) -> tuple[str, list[str], bool]:
+    """git's automatic merge of `ours` and `theirs` as `CLEAN_MERGE merge-tree` writes it: its tree (conflict markers in
+    place), the paths it conflicts on, and whether it is clean. Clean is merge-tree's exit status alone, never an empty
+    list of paths (fails closed); an exit other than 0 or 1 raises."""
+    args = [*CLEAN_MERGE, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs]
+    try:
+        out, clean = safe_git_bytes(root, args), True
+    except GitError:
+        out, clean = safe_git_bytes(root, args, ok=(0, 1)), False
+    tree, *conflicted = [x for x in out.decode("utf-8", "replace").split("\0") if x]
+    return tree, conflicted, clean
+
+
 _INHERITED = re.compile(
     r"^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE"
     r"|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|REPLACE_REF_BASE|GRAFT_FILE|SHALLOW_FILE|CONFIG"
