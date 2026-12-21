@@ -16,8 +16,8 @@ import pytest
 from scratch import git
 from sdlc_state.errors import RefusedError
 from sdlc_state.github import Check
-from test_branches import origin_of, three  # noqa: F401 - the fixture, as pytest finds it
-from test_merge_request import BRANCH, feature_status, merge, plan, ready_change, review
+from test_branches import BRANCH, origin_of, plan, three  # noqa: F401 - the fixture, as pytest finds it
+from test_merge_request import feature_status, merge, ready_change, review
 
 pytestmark = pytest.mark.usefixtures("no_actor")
 
