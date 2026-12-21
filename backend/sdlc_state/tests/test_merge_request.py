@@ -30,6 +30,7 @@ from sdlc_state.github import Check, PullRequest, Review
 from sdlc_state.merge_request import BaseMerge, LevelMerge, _squad_files, merge_base, merge_request
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_dag import change_record, plan_status
+from sdlc_state.plan_reopen import reopen
 from sdlc_state.pr_levels import _merged_by_hand
 from sdlc_state.state import abandon_change
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
@@ -1039,3 +1040,40 @@ def test_the_squad_files_are_those_each_platform_lists_and_an_unreadable_platfor
     none = head(repo)
     git(repo, "switch", "-q", BRANCH)
     assert _squad_files(repo, [none]) == (set(), "")
+
+
+# pr-levels.test.ts:479, its freeze half: the re-freeze's draft merges through its node PR into p2-spec-s1, that phase
+# PR merges into the change branch with the freeze's approval given on it, bound to its head, and freeze --supersede
+# applies the draft
+def test_a_refreeze_merges_through_its_s1_prs_and_supersede_applies_the_draft(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, _ = ready_change(three, tmp_path)
+    s1n, s1p = f"{BRANCH}--N03-spec-s1", f"{BRANCH}--p2-spec-s1"
+    reopen(repo, "N03-spec", catalogue=CATALOGUE, refreeze=True, run_id="draft-1")
+    run = clone_of(repo, tmp_path / "draft")
+    git(run, "switch", "-q", s1n)
+    before = head(run)
+    put(run, "docs/proposals/CHG-0001/supersede-1/sdd.md", "# SDD\n\nAmended.\n")
+    git(run, "add", "-A")
+    git(run, "commit", "-q", "-m", "docs: the re-freeze's draft\n\nHarness-Node: N03-spec")
+    git(run, "push", "-q", "origin", s1n)
+    authored(repo, "spec-author", "draft-1", before, head(run))
+    record(repo, "N03-spec", "critic-verdict", critic())
+    p = plan(repo)
+    next(n for n in p["nodes"] if n["id"] == "N03-spec")["pr"] = {"number": 10}
+    save(repo, p, "chore(harness): the draft's PR #10 (fixture)")
+    review(gh, 10, "tl", "APPROVED", opened(repo, gh, 10, s1n, s1p))
+    assert merge(repo, gh, 10).base == s1p
+    tip = git(origin_of(repo), "rev-parse", f"refs/heads/{s1p}")
+    p = plan(repo)
+    next(c for c in p["phases"] if c["branch"] == s1p).update(status="pr-open", pr={"number": 11, "head": tip})
+    save(repo, p, "chore(harness): p2-spec-s1's PR #11 (fixture)")
+    opened(repo, gh, 11, s1p, BRANCH)
+    review(gh, 11, "po", "APPROVED", tip)
+    freeze_approval(repo, gh, pr=11)
+    assert merge(repo, gh, 11).base == BRANCH
+    assert next(c for c in plan(repo)["phases"] if c["branch"] == s1p)["status"] == "merged"
+    freeze(repo, catalogue=CATALOGUE, github=gh, supersede=True)
+    assert "Amended." in (repo / SPEC / "sdd.md").read_text()
