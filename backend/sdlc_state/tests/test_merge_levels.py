@@ -345,14 +345,16 @@ def test_the_requester_approves_a_level_pr_only_where_github_enforces_a_lite_or_
 
 
 # Owner decision 2026-12-21 (critic of 8b): in harness-fallback mode a requester that is no GitHub login (a git email,
-# "unknown", none) cannot be compared with the reviews' logins, so the approval fails closed; where GitHub enforces the
-# reviews of a lite change nothing is compared
+# "unknown", none) cannot be compared with the reviews' logins, so the approval fails closed, and the record on the
+# state branch must name one itself; where GitHub enforces the reviews of a lite change nothing is compared
 @pytest.mark.parametrize(
     ("enforcement", "recorded", "named", "gap"),
     [
         ("harness-fallback", "tl@corp.com", "tl@corp.com", "tl@corp.com is not a GitHub login"),
         ("harness-fallback", "@tl", "unknown", "unknown is not a GitHub login"),
-        ("harness-fallback", "", None, "the change records no requester"),
+        ("harness-fallback", "", None, "the change's record on the state branch names no requester"),
+        # feature.json is the change branch's word: it adds to the exclusion, never stands in for the record
+        ("harness-fallback", "", "@tl", "the change's record on the state branch names no requester"),
         ("harness-fallback", "@tl", "@tl", ""),
         ("github", "tl@corp.com", "tl@corp.com", ""),
     ],
