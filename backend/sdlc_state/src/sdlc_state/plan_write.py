@@ -33,6 +33,7 @@ from sdlc_state.git import RECEIVE_PACK, GitError, git, git_ok, has_remote
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, check_plan, load_plan
 from sdlc_state.platform import mapping
+from sdlc_state.post_merge_rules import docs_branch_of, is_post_merge, pending_after_merge
 from sdlc_state.repo_files import no_link
 from sdlc_state.state import fetch_branch, on_origin
 
@@ -77,12 +78,23 @@ def _unchanged(at: Path, paths: Sequence[str]) -> bool:
     return not git(at, ["status", "--porcelain", "--untracked-files=all", "--", *paths])
 
 
-def _on_branch(at: Path, change_id: str, branch: str) -> None:
+def _on_branch(at: Path, change_id: str, branch: str, plan: dict[str, Any] | None = None) -> None:
     current = git(at, ["branch", "--show-current"])
-    if current != branch:
-        raise RefusedError(
-            f"plan writes for {change_id} happen only on {branch} (you are on {current or 'a detached HEAD'})"
-        )
+    if current == branch:
+        return
+    where = current or "a detached HEAD"
+    # carried D-56: the base's copy of a change moved to its post-merge branch names the change branch GitHub deleted
+    if plan is not None and not is_post_merge(plan) and pending_after_merge(plan):
+        docs = docs_branch_of(branch)
+        if any(
+            git_ok(at, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+            for ref in (f"refs/heads/{docs}", f"refs/remotes/origin/{docs}")
+        ):
+            raise RefusedError(
+                f"plan writes for {change_id} happen only on {docs}, its post-merge branch since the change merged "
+                f"(you are on {where})"
+            )
+    raise RefusedError(f"plan writes for {change_id} happen only on {branch} (you are on {where})")
 
 
 def on_change_branch(a: ActivePlan) -> None:
@@ -148,7 +160,7 @@ def _write_locked[T](
     at = found.root
     first = load_plan(at, found.change_id)
     branch: str = first.plan["branch"]
-    _on_branch(at, first.change_id, branch)
+    _on_branch(at, first.change_id, branch, first.plan)
     protected = mapping(load_config(at).get("git")).get("protectedBranches") or ["main"]
     if any(_matches(branch, p) for p in protected):
         raise RefusedError(f"{branch} is protected (carried D-26)")
