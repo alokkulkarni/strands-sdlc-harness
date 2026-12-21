@@ -24,7 +24,7 @@ from sdlc_core.schemas import validate_schema
 from sdlc_state.branching import is_three_level, phase_waits
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.git import GitError, git, safe_git
+from sdlc_state.git import GitError, cat_blobs, git, safe_git
 from sdlc_state.governance import REQUESTER_BOUND, Governance, gate_approvers, governance, requester_gap
 from sdlc_state.plan_create import load_config, same_login
 from sdlc_state.platform import is_login, mapping
@@ -388,9 +388,12 @@ def downgrade_problem(root: Path | str, change_id: str, plan: Mapping[str, Any])
         # every commit reachable from HEAD whose tree holds plan.json (merges against each parent): a tree-level
         # comparison, which no .gitattributes changes
         listed = safe_git(root, ["log", "--full-history", "-m", "--diff-filter=d", "--format=%H", "HEAD", "--", path])
-        for sha in reversed(list(dict.fromkeys(listed.split()))):
-            # the blob as committed (cat-file never runs a textconv), read by the parser the plan is read with
-            if is_three_level(mapping(parse_json(safe_git(root, ["cat-file", "blob", f"{sha}:{path}"])))):
+        shas = list(dict.fromkeys(listed.split()))
+        # each blob as committed (cat-file runs no textconv or filter), all in one git, read by the plan's parser
+        for sha, blob in zip(shas, cat_blobs(root, [f"{sha}:{path}" for sha in shas]), strict=True):
+            if blob is None:
+                raise GitError(["cat-file", "--batch"], f"{sha[:12]} lists {path} and holds none")
+            if is_three_level(mapping(parse_json(blob.decode("utf-8")))):
                 return (
                     f"{change_id} was planned three-level (its plan.json says branching: three-level in {sha[:12]}), "
                     f"and its plan.json no longer says so: {restore}"
