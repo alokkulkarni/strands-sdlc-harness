@@ -1512,3 +1512,20 @@ def test_conflict_refuses_an_open_cut_gone_from_origin(extended: Callable[..., P
     git(repo, "push", "-q", "origin", "--delete", p4)
     with pytest.raises(RefusedError, match=rf"{re.escape(p4)} is recorded in the plan but not on origin"):
         reopen(repo, a, catalogue=CATALOGUE, conflict=True)
+
+
+# pr-levels-edges.test.ts:254: a node whose PR merged into a phase not yet merged reads complete, never reopened (its
+# merge recorded as merge_request records it: the node's PR, head and review)
+def test_a_node_merged_into_a_phase_not_yet_merged_is_not_read_as_reopened(extended: Callable[..., Path]) -> None:
+    repo = extended()
+    merge_the_tests_into_their_phase(repo)
+    a, b = writers_of_phase4(repo)
+    p = plan(repo)
+    for number, n in enumerate((x for x in p["nodes"] if x["id"] in (a, b)), start=11):
+        n["pr"] = {"number": number, "head": head(repo), "review": f"https://github.com/o/r/pull/{number}#r-1"}
+    save(repo, p, "chore(harness): the tests nodes' PRs merged into p4-tests (fixture)")
+    assert next(c for c in plan(repo)["phases"] if c["phase"] == "4")["status"] == "open"
+    shown = {n["id"]: n for n in plan_status(repo).nodes}
+    for node_id in (a, b):
+        assert shown[node_id]["status"] == "complete"
+        assert "reopened" not in shown[node_id]
