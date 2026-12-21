@@ -29,10 +29,11 @@ from sdlc_core.load import DataError, parse_yaml
 from sdlc_state.approvals import decisive_reviews
 from sdlc_state.branching import is_three_level, remote_ref, tip_of, with_write_lock
 from sdlc_state.catalogue import Catalogue
+from sdlc_state.checks_drift import add_checks, checks_configured, workflows_in_change
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_verify import gate_verify
 from sdlc_state.git import RECEIVE_PACK, UPLOAD_PACK, GitError, clean_merge, git, git_ok, has_remote, safe_git
-from sdlc_state.github import GitHub, PullRequest, Review, origin_repo
+from sdlc_state.github import Check, GitHub, PullRequest, Review, origin_repo
 from sdlc_state.governance import Governance, governance
 from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_verify_problems
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, change_record, downgrade_problem
@@ -57,6 +58,8 @@ class LevelMerge:
     merge_commit: str
     already: bool = False
     warning: str = ""
+    # D-54: "none-configured" when the change PR merged with no check configured, as github.checks: none declares
+    checks: str = ""
 
 
 @dataclass(frozen=True)
@@ -157,6 +160,9 @@ def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -
         )
     if info.mergeable is False:
         raise RefusedError(f"PR #{n} conflicts with {base}: merge {base} into {branch}, then run merge_request again")
+    # D-54: before the mark, so a repository no check can ever report on is refused with nothing written
+    checks = _read_checks(a, n, github)
+    none, why = (False, "") if checks else _no_check(a, gov, catalogue, github, slug, base_ref)
     if plan.get("status") != "complete":
         # the head that merges carries the mark, so the approval and the checks must cover it: this run stops here
         def mark(b: ActivePlan) -> Change[None]:
@@ -165,14 +171,18 @@ def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -
 
         write_plan(a.root, cid, mark, catalogue=catalogue)
         marked = _short(git(a.root, ["rev-parse", "HEAD"]))
+        earlier = "(an approval of an earlier commit does not)"
         raise RefusedError(
-            f"marked {cid} complete in {marked} and pushed it; run merge_request again once PR #{n}'s checks and a "
-            f"listed approver's approving review of {marked} cover that commit (an approval of an earlier commit does "
-            "not)"
+            f"marked {cid} complete in {marked} and pushed it; run merge_request again once a listed approver's "
+            f"approving review of {marked} covers that commit {earlier}: PR #{n} has no checks to wait for "
+            "(github.checks: none)"
+            if none
+            else f"marked {cid} complete in {marked} and pushed it; run merge_request again once PR #{n}'s checks and "
+            f"a listed approver's approving review of {marked} cover that commit {earlier}"
         )
     review = _approved(a, n, head, level, gov, catalogue, github)
-    _checks_green(a, n, github)
-    return _do_merge(a, n, level, head, review, gov, github, catalogue)
+    _green(n, checks, none, why)
+    return _do_merge(a, n, level, head, review, gov, github, catalogue, none=none)
 
 
 def _merge(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> LevelMerge:
@@ -423,14 +433,47 @@ def _squad_files(root: Path, refs: Sequence[str]) -> tuple[set[str], str]:
 _NO_CHECK = "no check has reported yet"
 
 
-def _checks_green(a: ActivePlan, n: int, github: GitHub) -> None:
-    """The change PR's required checks green (SDD 02 §6: GitHub checks are required only on the change PR)."""
+def _read_checks(a: ActivePlan, n: int, github: GitHub) -> list[Check]:
     try:
-        checks = list(github.checks(a.root, n))
+        return list(github.checks(a.root, n))
     except Exception as err:  # whatever the GitHub client raises, the merge refuses (fails closed)
         raise RefusedError(f"cannot read PR #{n}'s checks: {err}; run merge_request again once it can") from None
+
+
+def _checks_green(a: ActivePlan, n: int, github: GitHub) -> None:
+    """The change PR's required checks green (SDD 02 §6: GitHub checks are required only on the change PR)."""
+    _green(n, _read_checks(a, n, github), False, "")
+
+
+def _no_check(
+    a: ActivePlan, gov: Governance, catalogue: Catalogue, github: GitHub, slug: str, base_ref: str
+) -> tuple[bool, str]:
+    """D-54 on a change PR no check has reported on (merge.ts): whether none is to wait for (`github.checks: none`,
+    lite, and GitHub shows none configured), else why it stays pending. A repository no check could ever report on, and
+    that declares nothing, is refused with the ways out. A read that fails, or a check configured, keeps it pending."""
+    base = a.plan["baseBranch"]
+    lite = not catalogue.is_regulated(gov.profile)
+    c = checks_configured(a.root, github, base)
+    own = workflows_in_change(a.root, base_ref) if c.state == "none" else 0
+    if own is None:
+        return False, "cannot read the change's workflows"
+    if own:
+        return False, f"{own} workflow{'' if own == 1 else 's'} in this change"
+    if c.state == "none" and lite and gov.checks == "none":
+        return True, ""
+    if c.state == "none":
+        raise RefusedError(f"{slug} has no CI checks ({c.why}): {add_checks(lite, base)}")
+    if c.state == "configured" and gov.checks == "none":
+        return False, f"github.checks: none, but GitHub shows {c.why}: any workflow file on {base} counts"
+    return False, c.why
+
+
+def _green(n: int, checks: list[Check], none: bool, why: str) -> None:
+    """Every check reported green; none reported is pending (saying why) unless there is none to wait for."""
     failed = [f"{c.name} failed" for c in checks if c.state == "failed"]
-    pending = [f"{c.name} pending" for c in checks if c.state == "pending"] if checks else [_NO_CHECK]
+    pending = [f"{c.name} pending" for c in checks if c.state == "pending"]
+    if not checks and not none:
+        pending = [f"{_NO_CHECK} ({why})" if why else _NO_CHECK]
     if failed or pending:
         raise RefusedError(
             f"the change PR's required checks are not green: {', '.join(failed + pending)}; run merge_request again "
@@ -490,6 +533,8 @@ def _do_merge(
     gov: Governance,
     github: GitHub,
     catalogue: Catalogue,
+    *,
+    none: bool = False,
 ) -> LevelMerge:
     """GitHub's merge bound to `head`, its record written first so a crash after it is finished by a re-run. A call that
     fails with the PR merged anyway is recovered as any PR found merged: GitHub may have merged another head."""
@@ -510,7 +555,7 @@ def _do_merge(
             marker.unlink(missing_ok=True)
             raise RefusedError(f"GitHub did not merge PR #{n}: {err}; fix that and run merge_request again") from None
         return _recover(a, n, level, now, gov, catalogue, github)
-    return _record(a, n, level, head, review, merge_commit, catalogue)
+    return _record(a, n, level, head, review, merge_commit, catalogue, none=none)
 
 
 def _drop_merged_branch(root: Path, branch: str, head: str) -> None:
@@ -552,11 +597,18 @@ def _recover(
             raise RefusedError(outside)
         # recorded already (the index entry says merged): nothing is recorded, so a re-run from any checkout says so
         merged = (change_record(a.root, a.change_id)[1] or {}).get("status") == "merged"
-        problems = [] if merged else _recovered_change_problems(a, n, head, gov, catalogue, github)
+        problems, none = ([], False) if merged else _recovered_change_problems(a, n, head, gov, catalogue, github)
         if problems:
             raise RefusedError(f"{outside} (its verify does not hold: {'; '.join(problems)})")
         return _record(
-            a, n, level, head, _recovered_review(a, n, head, level, gov, catalogue, github, outside), mc, catalogue
+            a,
+            n,
+            level,
+            head,
+            _recovered_review(a, n, head, level, gov, catalogue, github, outside),
+            mc,
+            catalogue,
+            none=none,
         )
     try:
         git(
@@ -577,39 +629,45 @@ def _recover(
 
 def _recovered_change_problems(
     a: ActivePlan, n: int, head: str, gov: Governance, catalogue: Catalogue, github: GitHub
-) -> list[str]:
+) -> tuple[list[str], bool]:
     """A recovered change PR's gates again, read now at the head its record names (the record is a local file): the
     checkout on the change branch at that head, every node before the merge complete (three-level: every phase merged
     too), no squad or platform edit against the base (origin's, the squash on it: the diff is still the change's own
-    commits, from where it left the base), gate verify, and its checks green."""
+    commits, from where it left the base), gate verify, and its checks green; for a two-level change with none reported,
+    D-54 again from GitHub (the record is never trusted for it). Returns the problems, and whether none was to wait
+    for."""
     try:
         _ready_checkout(a)
     except RefusedError as err:
-        return [str(err)]
+        return [str(err)], False
     if git(a.root, ["rev-parse", "HEAD"]) != head:
-        return [f"the checkout is not at the merged head {_short(head)}"]
+        return [f"the checkout is not at the merged head {_short(head)}"], False
     base = a.plan["baseBranch"]
     if not git_ok(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"]):
-        return [f"the base branch {base} cannot be fetched from origin"]
+        return [f"the base branch {base} cannot be fetched from origin"], False
     waiting = [x for x in a.plan["nodes"] if x["status"] != "complete" and not after_merge(x)]
     if waiting:
-        return [f"{', '.join(f'{x["id"]} ({x["status"]})' for x in waiting)} not complete"]
+        return [f"{', '.join(f'{x["id"]} ({x["status"]})' for x in waiting)} not complete"], False
     unmerged = [c for c in a.plan.get("phases") or [] if c["status"] != "merged"]
     if unmerged:
-        return [f"{', '.join(f'{c["branch"]} ({c["status"]})' for c in unmerged)} not merged"]
+        return [f"{', '.join(f'{c["branch"]} ({c["status"]})' for c in unmerged)} not merged"], False
     squad = _squad_edits(a, gov, remote_ref(base, True))
     if squad:
-        return [squad]
+        return [squad], False
     failures = gate_verify(a.root, a.change_id, catalogue=catalogue, github=github, pr=n)
     if failures:
-        return [f"gate verify fails: {'; '.join(failures)}"]
+        return [f"gate verify fails: {'; '.join(failures)}"], False
+    checks = _read_checks(a, n, github)
     try:
-        _checks_green(a, n, github)
+        none, why = (
+            _no_check(a, gov, catalogue, github, origin_repo(a.root) or "", remote_ref(base, True))
+            if not checks and not is_three_level(a.plan)
+            else (False, "")
+        )
+        _green(n, checks, none, why)
     except RefusedError as err:
-        if str(err).startswith("cannot read"):
-            raise
-        return [str(err)]
-    return []
+        return [str(err)], False
+    return [], none
 
 
 def _recovered_review(
@@ -632,7 +690,15 @@ def _recovered_review(
 
 
 def _record(
-    a: ActivePlan, n: int, level: _Level, head: str, review: str, merge_commit: str, catalogue: Catalogue
+    a: ActivePlan,
+    n: int,
+    level: _Level,
+    head: str,
+    review: str,
+    merge_commit: str,
+    catalogue: Catalogue,
+    *,
+    none: bool = False,
 ) -> LevelMerge:
     """Records a merge merge_request made: the node complete with its `pr` and its run ended, the phase merged, or the
     change's index entry merged (on the state branch: the change branch is gone, so its plan is not written; its record
@@ -640,7 +706,8 @@ def _record(
     if level.level == "change":
         state_branch = change_record(a.root, a.change_id)[0]
         try:
-            changed = set_feature_status(a.root, state_branch, a.change_id, "merged")
+            extra = {"checks": "none-configured"} if none else None
+            changed = set_feature_status(a.root, state_branch, a.change_id, "merged", extra)
         except Exception as err:  # merged on GitHub whatever the state branch says: a re-run writes it
             first = str(err).split("\n", 1)[0]
             return LevelMerge(
@@ -650,8 +717,11 @@ def _record(
                 merge_commit,
                 warning=f"merged, but could not set {a.change_id}'s index entry merged on {state_branch}: {first}; "
                 "run merge_request again",
+                checks="none-configured" if none else "",
             )
-        return LevelMerge(n, "change", level.base, merge_commit, already=not changed)
+        return LevelMerge(
+            n, "change", level.base, merge_commit, already=not changed, checks="none-configured" if none else ""
+        )
     pr = {"number": n, "head": head, "review": review}
     key = level.item["id"] if level.level == "node" else level.item["branch"]
     what = f"{key}'s PR #{n} merged into {level.base} ({_short(merge_commit)})"

@@ -76,6 +76,32 @@ class WorkflowRun:
     actor: str = ""  # the login that triggered it ("" when GitHub names none)
 
 
+# checks-drift.ts `branchOk`: a branch name the harness puts in an API path (git's rules, narrowed: no leading dot or
+# dash, no `..`)
+_API_BRANCH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
+
+
+def api_branch_ok(name: str) -> bool:
+    return bool(
+        _API_BRANCH.fullmatch(name)
+        and ".." not in name
+        and "//" not in name
+        and not name.endswith("/")
+        and not name.endswith(".lock")
+    )
+
+
+@dataclass(frozen=True)
+class BranchRules:
+    """A branch's protection as read-level calls show it (D-54; upstream's `branchRules`): classic protection's summary
+    and the rulesets that apply. Required approvals of classic protection need admin access, so are not here."""
+
+    exists: bool  # False: GitHub has no such branch
+    protected: bool  # classic protection, or a ruleset that applies
+    checks: tuple[str, ...]  # required status checks, from classic protection and rulesets
+    approvals: int  # required approving reviews, from rulesets
+
+
 class GitHub(Protocol):
     """GitHub as the person's own `gh` login reads it (D-50), for the repository at `root` (its GitHub remote). Each
     call raises when GitHub cannot be read."""
@@ -108,6 +134,16 @@ class GitHub(Protocol):
     def checks(self, root: Path, number: int) -> Sequence[Check]:
         """Pull request `number`'s status check rollup at its head, in GitHub's order; none when no check has
         reported."""
+        ...
+
+    def branch_rules(self, root: Path, branch: str) -> BranchRules:
+        """`branch`'s protection and the rulesets that apply (read-level calls). Raises when it cannot be read, when the
+        rules fill a page (the list may go on), or for a branch name it does not put in an API path."""
+        ...
+
+    def workflows(self, root: Path, ref: str) -> Sequence[str]:
+        """The workflow files (`.github/workflows/*.yml|yaml`) on `ref`; none when the directory is not there. Raises
+        when it cannot be read, when the listing reaches its cap, or for a ref name it does not put in an API path."""
         ...
 
     def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:

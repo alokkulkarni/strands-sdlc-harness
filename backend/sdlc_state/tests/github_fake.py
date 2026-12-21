@@ -8,13 +8,9 @@ import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from scratch import GIT
-from sdlc_state.github import Check, PullRequest, Review, WorkflowRun
-
-if TYPE_CHECKING:  # red commit only: the implementation adds it
-    from sdlc_state.github import BranchRules
+from sdlc_state.github import BranchRules, Check, PullRequest, Review, WorkflowRun
 
 
 @dataclass
@@ -84,8 +80,6 @@ class FakeGitHub:
     def branch_rules(self, root: Path, branch: str) -> BranchRules:
         if self.unreadable or self.unreadable_rules is not None:
             raise RuntimeError(self.unreadable_rules or "HTTP 502: Bad Gateway")
-        from sdlc_state.github import BranchRules  # red commit only: the implementation adds it
-
         return self.rules_of.get(branch, BranchRules(True, False, (), 0))
 
     def workflows(self, root: Path, ref: str) -> Sequence[str]:

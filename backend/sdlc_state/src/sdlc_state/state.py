@@ -206,9 +206,11 @@ def allocate_change_id(
     return write_state(cwd, state_branch, build, before_push)
 
 
-def set_feature_status(cwd: Path | str, state_branch: str, change_id: str, status: str) -> bool:
-    """Sets a change's index entry's status (upstream's `setFeatureStatus`); False when it already had it (nothing
-    written)."""
+def set_feature_status(
+    cwd: Path | str, state_branch: str, change_id: str, status: str, extra: Mapping[str, str] | None = None
+) -> bool:
+    """Sets a change's index entry's status, with the fields of `extra` (upstream's `setFeatureStatus`); False when it
+    already had that status (nothing written)."""
     path = f"features/{change_id}.json"
     tip = state_tip(cwd, state_branch)
     now = state_file(cwd, tip, path) if tip else None
@@ -219,7 +221,7 @@ def set_feature_status(cwd: Path | str, state_branch: str, change_id: str, statu
         text = state_file(cwd, tip, path)
         if text is None:
             raise StateError(f"{path} is not on {state_branch}")
-        record = {**json.loads(text), "status": status}
+        record = {**json.loads(text), "status": status, **(extra or {})}
         return Write(
             files={path: f"{json.dumps(record, indent=2, ensure_ascii=False)}\n"},
             message=f"chore(harness): {change_id} {status}",

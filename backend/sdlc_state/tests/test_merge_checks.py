@@ -177,8 +177,11 @@ def test_a_change_that_declares_github_checks_none_on_its_own_branch_is_refused(
     approved(gh, "tl", tip)
     gh.checks_of[PR] = []
     why = refused(repo, gh)
-    assert "gate verify fails; nothing merged" in why
-    assert "github.checks" in why
+    assert "changes github.checks from develop" in why
+    # DEV-292: where the setting changes, and how
+    assert (
+        "these settings change only on develop, through a person's reviewed PR into develop, outside any change;"
+    ) in why
     assert gh.merges == []
 
 
