@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -221,7 +222,7 @@ def _level_problems(
     which has the branching check."""
     x = level.item
     if level.level == "change":
-        return _change_problems(a, pr, head, catalogue, github)
+        return _change_problems(a, pr, head, gov, catalogue, github)
     if level.level == "node":
         if x["status"] != "awaiting-merge" and not draft_run(x):
             out = [
@@ -248,7 +249,9 @@ def _after_merge(node: dict[str, Any]) -> bool:
     return bool(node["phase"] == "7" and node["kind"] != "human-gate" and node.get("agent") == "release-manager")
 
 
-def _change_problems(a: ActivePlan, n: int, head: str, catalogue: Catalogue, github: GitHub) -> list[str]:
+def _change_problems(
+    a: ActivePlan, n: int, head: str, gov: Governance, catalogue: Catalogue, github: GitHub
+) -> list[str]:
     """The change PR as before D-48 (SDD 02 §6 "Change PR"; merge-levels.ts `changeLevel`): every node before the
     merge complete, the plan marked complete, every phase merged, the checkout at the PR's head, no squad or platform
     edit (D-33), and the whole change's gate verify."""
@@ -282,7 +285,9 @@ def _change_problems(a: ActivePlan, n: int, head: str, catalogue: Catalogue, git
     if not git_ok(a.root, ["rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"]):
         return [f"the plan's base branch {plan['baseBranch']} is not on origin here: fetch it (git fetch origin)"]
     changed = safe_git(a.root, ["diff", "--name-only", "-z", "--no-renames", f"{base}...HEAD"]).split("\0")
-    listed = _squad_files(a.root, base)
+    listed, unread = _squad_files(a.root, list(dict.fromkeys([base, remote_ref(gov.integration, True)])))
+    if unread:
+        return [unread]
     squad = [f for f in changed if f.startswith(".harness/squads/") or f == PLATFORM_FILE or f in listed]
     if squad:
         return [
@@ -293,15 +298,23 @@ def _change_problems(a: ActivePlan, n: int, head: str, catalogue: Catalogue, git
     return [f"gate verify fails: {'; '.join(failures)}"] if failures else []
 
 
-def _squad_files(root: Path, base: str) -> set[str]:
-    """The squad files the base's platform names (its `squads` entries, under `.harness/`): a squad file outside
-    `.harness/squads/` is one too. A platform file that cannot be read names none beyond that folder."""
-    try:
-        platform = parse_yaml(safe_git(root, ["show", f"{base}:{PLATFORM_FILE}"]))
-    except (GitError, DataError, UnicodeDecodeError):
-        return set()
-    entries = platform.get("squads") if isinstance(platform, dict) else None
-    return {posixpath.normpath(f"{PREFIX}{e}") for e in entries or [] if isinstance(e, str) and e}
+def _squad_files(root: Path, refs: Sequence[str]) -> tuple[set[str], str]:
+    """The squad files the platform at each of `refs` names (its `squads` entries, under `.harness/`): a squad file
+    outside `.harness/squads/` is one too. A ref without a platform file names none; one whose platform file cannot be
+    read, or whose `squads` is not a list, is the problem returned (fails closed)."""
+    files: set[str] = set()
+    for ref in refs:
+        if not git_ok(root, ["cat-file", "-e", f"{ref}:{PLATFORM_FILE}"]):
+            continue
+        try:
+            platform = parse_yaml(safe_git(root, ["show", f"{ref}:{PLATFORM_FILE}"]))
+        except (GitError, DataError, UnicodeDecodeError) as err:
+            return set(), f"{PLATFORM_FILE} on {ref} cannot be read ({err}): it names the squad files a person merges"
+        entries = platform.get("squads") if isinstance(platform, dict) else None
+        if not isinstance(entries, list):
+            return set(), f"{PLATFORM_FILE} on {ref} has no list of squads: it names the squad files a person merges"
+        files |= {posixpath.normpath(f"{PREFIX}{e}") for e in entries if isinstance(e, str) and e}
+    return files, ""
 
 
 # merge.ts `checksOf`: no check reported is pending, while one could still report
