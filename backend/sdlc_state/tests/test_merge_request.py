@@ -337,6 +337,23 @@ def test_a_merge_github_refuses_leaves_no_record(
         merge(repo, gh, 1)
     assert not (repo / TMP / "merging-1.json").exists()
     assert node_of(repo)["status"] == "awaiting-merge"
+    # nor anything here: the local node branch is kept
+    assert not gone(repo, f"refs/heads/{NODE_BRANCH}")
+
+
+# New (validator of 8b): the local node branch goes only once GitHub merged, and only when the merged head holds all of
+# it: a commit on it that was never pushed is kept
+def test_a_local_node_branch_with_work_never_pushed_is_kept_after_the_merge(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    tree = git(repo, "rev-parse", f"{node_head}^{{tree}}")
+    unpushed = git(repo, *IDENTITY, "commit-tree", tree, "-p", node_head, "-m", "wip: not pushed (fixture)")
+    git(repo, "update-ref", f"refs/heads/{NODE_BRANCH}", unpushed)
+    review(gh, 1, "tl", "APPROVED", node_head)
+    assert merge(repo, gh, 1).level == "node"
+    assert git(repo, "rev-parse", f"refs/heads/{NODE_BRANCH}") == unpushed
 
 
 # New (recover's second-parent check, untested upstream): a record naming the approved head does not cover a merge of a
