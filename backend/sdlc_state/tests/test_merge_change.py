@@ -125,6 +125,18 @@ def test_a_two_level_change_pr_merges_squashed_once_a_listed_approver_approved_i
     assert merge(repo, gh).already
 
 
+# merge.test.ts:670 (D-35): the requester is the one the state branch records, never the change's own feature.json
+def test_the_requester_is_the_state_branchs_never_the_changes_feature_json(change: Callable[..., Path]) -> None:
+    repo, gh, _ = readied(change)
+    record = json.loads(read(repo, f"{CHG}/feature.json"))
+    put(repo, f"{CHG}/feature.json", json.dumps({**record, "requestedBy": "@someone"}, indent=2) + "\n")
+    commit(repo, "chore: someone else asked for it (fixture)")
+    tip = pushed(repo, gh)
+    approved(gh, "dev", tip)
+    assert "(not the requester @dev)" in refused(repo, gh)
+    assert gh.merges == []
+
+
 # merge.test.ts:410 (its --auto halves not carried: merge_request never auto-merges)
 @pytest.mark.parametrize(
     ("state", "why"),
