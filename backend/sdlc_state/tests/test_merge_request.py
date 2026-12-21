@@ -397,7 +397,8 @@ def test_a_fallback_change_whose_requester_is_an_email_merges_nothing(
     assert gh.merges == []
 
 
-# Owner decision 2026-12-21: the phase's verify, which reads its node PRs' approvals, fails the same way
+# Owner decision 2026-12-21: the phase's verify and the change's branching check, which read the PRs' approvals, fail
+# the same way
 def test_a_fallback_changes_phase_verify_fails_when_its_requester_is_an_email(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
     tmp_path: Path,
@@ -412,6 +413,10 @@ def test_a_fallback_changes_phase_verify_fails_when_its_requester_is_an_email(
     git(repo, "push", "-q", "origin", BRANCH)
     assert "approver ≠ requester cannot be checked: tl@corp.com is not a GitHub login (ADR-0004)" in verify(
         repo, gh, phase="1"
+    )
+    # and the change's branching check, which reads the merged phases' approvals again
+    assert "branching: approver ≠ requester cannot be checked: tl@corp.com is not a GitHub login (ADR-0004)" in (
+        gate_verify(repo, None, catalogue=CATALOGUE, github=gh)
     )
 
 
