@@ -801,3 +801,29 @@ def test_plan_status_lists_the_node_phase_and_change_prs_waiting_for_a_person(
     assert [w["level"] for w in plan_status(repo).waiting] == ["phase", "change"]
     # a two-level plan waits on no level's PR
     assert plan_status(three(branching=None)).waiting == []
+
+
+# New (the D-33 refusal, read from the platform): a squad file the base's platform names outside .harness/squads/ is a
+# squad file too, so a change that edits it is a person's to merge
+def test_the_change_pr_refuses_an_edit_of_a_squad_file_the_platform_names_anywhere(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    on_github(repo)
+    gh = FakeGitHub()
+    git(repo, "switch", "-q", "develop")
+    (repo / ".harness/teams").mkdir()
+    git(repo, "mv", ".harness/squads/default.yaml", ".harness/teams/default.yaml")
+    put(repo, ".harness/platform.yaml", (repo / ".harness/platform.yaml").read_text().replace("squads/", "teams/"))
+    commit(repo, "chore: the squad file under teams/ (fixture)")
+    git(repo, "push", "-q", "origin", "develop")
+    git(repo, "switch", "-q", BRANCH)
+    assert merge_base(repo, catalogue=CATALOGUE).merged
+    put(repo, ".harness/teams/default.yaml", f"{(repo / '.harness/teams/default.yaml').read_text()}# edited\n")
+    commit(repo, "chore: squad edit (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    change_pr(repo, gh)
+    with pytest.raises(
+        RefusedError, match=r"CHG-0001 edits \.harness/teams/default\.yaml: a person merges squad and platform changes"
+    ):
+        merge(repo, gh, 9)
