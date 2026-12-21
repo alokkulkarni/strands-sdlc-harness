@@ -471,3 +471,16 @@ def test_a_plan_that_said_three_level_in_any_commit_and_dropped_it_is_refused(ch
     edit(repo, lambda p: p.pop("branching"), "chore: one change PR after all (fixture)")
     pushed(repo, gh)
     assert "CHG-0001 was planned three-level (its plan.json says branching: three-level in" in refused(repo, gh)
+
+
+# the security review of the history read: a .gitattributes the change commits never hides a version of plan.json
+def test_a_gitattributes_that_marks_the_plan_binary_does_not_hide_that_it_said_three_level(
+    change: Callable[..., Path],
+) -> None:
+    repo, gh, _ = readied(change)
+    put(repo, ".gitattributes", ".harness/** binary -diff\n")
+    commit(repo, "chore: the plan as binary (fixture)")
+    edit(repo, lambda p: p.update(branching="three-level"), "chore: three levels (fixture)")
+    edit(repo, lambda p: p.pop("branching"), "chore: one change PR after all (fixture)")
+    pushed(repo, gh)
+    assert "CHG-0001 was planned three-level (its plan.json says branching: three-level in" in refused(repo, gh)
