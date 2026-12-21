@@ -21,8 +21,10 @@ import pytest
 from github_fake import FakeGitHub
 from scratch import IDENTITY, git, put
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.github import PullRequest, Review
-from sdlc_state.merge_request import LevelMerge, merge_request
+from sdlc_state.merge_request import BaseMerge, LevelMerge, merge_base, merge_request
+from sdlc_state.pr_levels import _merged_by_hand
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
     CATALOGUE,
@@ -31,6 +33,7 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     awaiting_requirements,
     clone_of,
     commit,
+    extended,
     head,
     origin_of,
     plan,
@@ -39,7 +42,7 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     save,
     three,
 )
-from test_gate_levels import SLUG, on_github
+from test_gate_levels import SLUG, base_moved, on_github
 from test_merge_levels import verdict, verify
 
 NODE = "N02-requirements"
@@ -410,3 +413,106 @@ def test_a_phase_pr_merged_on_github_fails_the_branching_check_and_merge_request
     assert any("PR #2" in p for p in verify(repo, gh, node=NODE))
     with pytest.raises(RefusedError, match=r"PR #2 was merged outside merge_request"):
         merge(repo, gh, 2)
+
+
+# --- merge_base: the base moves (SDD 02 §6 "The base moves") ------------------------------------------------------
+
+
+def branching(repo: Path, gh: FakeGitHub | None = None) -> list[str]:
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=gh or FakeGitHub(), gate="branching")
+
+
+# pr-levels.test.ts:375
+def test_merge_base_merges_the_base_into_the_change_branch_as_the_clean_merge_the_branching_check_recomputes(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    on_github(repo)
+    assert merge_base(repo) == BaseMerge("develop", BRANCH, merged=False)
+    moved = base_moved(repo)
+    r = merge_base(repo)
+    assert r == BaseMerge("develop", BRANCH, merged=True)
+    tip = git(origin_of(repo), "rev-parse", f"refs/heads/{BRANCH}")
+    assert head(repo) == tip
+    assert git(repo, "rev-parse", f"{tip}^2") == moved
+    assert git(repo, "log", "-1", "--format=%s", tip) == f"chore(harness): merge develop into {BRANCH}"
+    assert git(repo, "status", "--porcelain") == ""
+    assert branching(repo) == []
+    assert merge_base(repo).merged is False
+
+
+# pr-levels-edges.test.ts:449
+def test_merge_base_refuses_a_base_that_does_not_merge_cleanly_and_keeps_nothing(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    put(repo, "README.md", "the change's README\n")
+    commit(repo, "docs: README on the change (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    base_moved(repo, "README.md")
+    before = head(repo)
+    with pytest.raises(RefusedError, match=r"develop does not merge cleanly into .*: plan a coder node"):
+        merge_base(repo)
+    assert head(repo) == before
+    assert git(origin_of(repo), "rev-parse", f"refs/heads/{BRANCH}") == before
+    assert git(repo, "status", "--porcelain") == ""
+
+
+# New (7c's critic F-7 the other way round): the merge merge_base writes runs no merge driver the repository names and
+# follows none of this checkout's merge settings, so it is the merge the branching check recomputes anywhere
+def test_merge_base_runs_no_merge_driver_and_ignores_the_checkouts_merge_config(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo = three()
+    put(repo, "a.txt", "1\n2\n3\n4\n5\n")
+    put(repo, ".gitattributes", "* merge=probe\n")
+    commit(repo, "chore: a file both sides change (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    git(repo, "switch", "-q", "develop")
+    git(repo, "merge", "-q", "--ff-only", BRANCH)
+    git(repo, "push", "-q", "origin", "develop")
+    git(repo, "switch", "-q", BRANCH)
+    put(repo, "a.txt", "1\n2\n3\n4\nfive\n")
+    commit(repo, "chore: ours (fixture)")
+    git(repo, "push", "-q", "origin", BRANCH)
+    base_moved(repo, "b.txt")
+    git(repo, "switch", "-q", "develop")
+    put(repo, "a.txt", "one\n2\n3\n4\n5\n")
+    commit(repo, "chore: theirs (fixture)")
+    git(repo, "push", "-q", "origin", "develop")
+    git(repo, "switch", "-q", BRANCH)
+    ran = tmp_path / "DRIVER_RAN"
+    git(repo, "config", "merge.probe.driver", f"touch {ran}; cp %B %A")
+    git(repo, "config", "merge.conflictStyle", "diff3")
+    assert merge_base(repo).merged
+    assert not ran.exists()
+    assert (repo / "a.txt").read_text() == "one\n2\n3\n4\nfive\n"
+    tip = git(origin_of(repo), "rev-parse", f"refs/heads/{BRANCH}")
+    assert _merged_by_hand(repo, tip, f"{tip}^1", f"{tip}^2") == ([], True)
+
+
+# pr-levels.test.ts:543, and the checkout merge_base works in
+def test_merge_base_is_for_a_three_level_change_on_its_branch_with_everything_committed_and_pushed(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    extended: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(RefusedError, match=r"merge_base is for a three-level change: CHG-0001 plans two levels"):
+        merge_base(extended(earlier=True))
+    repo = three()
+    put(repo, "notes.txt", "work in progress\n")
+    with pytest.raises(RefusedError, match="the checkout has uncommitted changes"):
+        merge_base(repo)
+    (repo / "notes.txt").unlink()
+    git(repo, "switch", "-q", "-c", "elsewhere")
+    with pytest.raises(RefusedError, match=rf"run merge_base in the checkout on {BRANCH} \(it is on elsewhere\)"):
+        merge_base(repo, change="CHG-0001")
+    git(repo, "switch", "-q", BRANCH)
+    side = clone_of(repo, tmp_path / "side")
+    git(side, "switch", "-q", BRANCH)
+    git(side, *IDENTITY, "commit", "-q", "--allow-empty", "-m", "chore: elsewhere (fixture)")
+    git(side, "push", "-q", "origin", BRANCH)
+    git(repo, *IDENTITY, "commit", "-q", "--allow-empty", "-m", "chore: here (fixture)")
+    with pytest.raises(RefusedError, match=rf"the local {BRANCH} is not origin's: push or reconcile it first"):
+        merge_base(repo)
