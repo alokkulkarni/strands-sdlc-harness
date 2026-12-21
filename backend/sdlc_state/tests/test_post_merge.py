@@ -25,14 +25,17 @@ import pytest
 from github_fake import FakeGitHub
 from scratch import STATE, git
 from sdlc_state.errors import RefusedError
+from sdlc_state.gate_verify import gate_verify
+from sdlc_state.github import Check, Review
 from sdlc_state.merge_request import LevelMerge, merge_request
+from sdlc_state.plan_complete import complete
 from sdlc_state.post_merge import PostMerge, finish_merge
 from sdlc_state.post_merge_rules import after_merge, docs_branch_of
 from sdlc_state.state import Write, write_state
 from test_branches import origin_of
 from test_freeze import head
 from test_merge_change import BRANCH, PR, approved, entry, merge, moved, pushed, readied
-from test_plan_claim import CATALOGUE, edit, plan
+from test_plan_claim import CATALOGUE, edit, plan, take
 
 pytestmark = pytest.mark.usefixtures("no_actor")
 DOCS = "docs/CHG-0001-statements"
@@ -317,3 +320,194 @@ def test_the_move_refuses_what_it_cannot_prove_and_writes_nothing(change: Callab
     with pytest.raises(RefusedError) as err:
         finish_merge(repo, "CHG-0001", github=gh, catalogue=CATALOGUE, pr=PR)
     assert str(err.value) == f"CHG-0001's plan is on its post-merge branch {DOCS} already: nothing to move"
+
+
+# --- D2: gate verify on the post-merge branch, and its PR's merge ---------------------------------------------------
+
+DOCS_PR = 8
+
+
+def on_docs(change: Callable[..., Path]) -> tuple[Path, FakeGitHub, str]:
+    """The change PR merged by merge_request and the plan moved to its post-merge branch: the checkout on it."""
+    repo, gh, tip = released(change)
+    approved(gh, "tl", tip)
+    r = merge(repo, gh)
+    assert git(repo, "branch", "--show-current") == DOCS
+    return repo, gh, r.merge_commit
+
+
+def verify(repo: Path, gh: FakeGitHub, **options: Any) -> list[str]:
+    return gate_verify(repo, None, catalogue=CATALOGUE, github=gh, **options)
+
+
+def ran_release(repo: Path) -> None:
+    """N06 run on the post-merge branch as a run runs it: claimed, its deploy record committed, completed."""
+    take(repo, "N06-release")
+    out = repo / CHG / "evidence/deploy-record/record.md"
+    out.write_text("deployed to non-prod\n")
+    git(repo, "add", "--", str(out))
+    git(repo, "commit", "-q", "-m", "docs: the deploy record")
+    complete(repo, "N06-release", catalogue=CATALOGUE)
+
+
+def docs_pr(repo: Path, gh: FakeGitHub) -> None:
+    """The post-merge branch pushed, PR #8 open from it into develop at its head, the checks green."""
+    git(repo, "push", "-q", "origin", DOCS)
+    gh.prs = [p for p in gh.prs if p.number != DOCS_PR]
+    gh.prs.append(replace(gh.prs[0], number=DOCS_PR, head=DOCS, state="open", merge_commit="", head_sha=head(repo)))
+    gh.checks_of[DOCS_PR] = [Check("ci", "success")]
+
+
+def approve_docs(gh: FakeGitHub, commit_: str) -> None:
+    reviews = gh.reviews_of.setdefault(DOCS_PR, [])
+    rid = 800 + len(reviews) + 1
+    url = f"https://github.com/acme/shop/pull/{DOCS_PR}#pullrequestreview-{rid}"
+    reviews.append(Review(rid, "tl", "APPROVED", commit_, f"2026-12-21T11:{len(reviews):02d}:00Z", url))
+
+
+def merge_docs(repo: Path, gh: FakeGitHub) -> LevelMerge:
+    return merge_request(repo, DOCS_PR, catalogue=CATALOGUE, github=gh)
+
+
+def commit_plan(repo: Path, change: Callable[[Any], object]) -> None:
+    p = plan(repo)
+    change(p)
+    (repo / CHG / "plan.json").write_text(json.dumps(p, indent=2) + "\n")
+    git(repo, "commit", "-q", "-am", "edit the live plan (fixture)")
+
+
+# post-merge.test.ts:333 and :666's second half: on the post-merge branch the merge proved the nodes before it, so they
+# are not checked again; the post-merge node runs and completes, its PR merges (marked, approved at that head, green),
+# the index entry records it, and run again from the post-merge branch or the base it says so and writes nothing
+def test_on_the_post_merge_branch_the_merged_nodes_stand_and_its_pr_merges(change: Callable[..., Path]) -> None:
+    repo, gh, squash = on_docs(change)
+    assert verify(repo, gh) == []
+    ran_release(repo)
+    assert verify(repo, gh) == []
+    docs_pr(repo, gh)
+    with pytest.raises(RefusedError) as err:
+        merge_docs(repo, gh)
+    assert str(err.value).startswith(f"marked CHG-0001 complete in {head(repo)[:12]} and pushed it")
+    marked = head(repo)
+    gh.prs = [replace(p, head_sha=marked) if p.number == DOCS_PR else p for p in gh.prs]
+    approve_docs(gh, marked)
+    r = merge_docs(repo, gh)
+    assert (r.pr, r.level, r.base, r.already, r.warning, r.post_merge) == (
+        DOCS_PR,
+        "change",
+        "develop",
+        False,
+        "",
+        None,
+    )
+    assert on_origin(repo, DOCS) == ""
+    e = entry(repo)
+    assert e["status"] == "merged"
+    assert e["links"] == {"branch": DOCS, "merged-pr": "7", "merge-commit": squash, "post-merge-pr": "8"}
+    assert merge_docs(repo, gh).already
+    git(repo, "switch", "-q", "develop")
+    git(repo, "pull", "-q", "--ff-only", "origin", "develop")
+    assert (plan(repo)["branch"], plan(repo)["status"]) == (DOCS, "complete")
+    assert refused_on_base(repo, gh) == (
+        f"CHG-0001 has merged, and every node of it is complete (the last on {DOCS}): nothing to merge or move"
+    )
+
+
+# post-merge.test.ts:414: a merged node's work changed on the post-merge branch, or any path outside the post-merge
+# nodes' outputs, fails; so does a run record of the merge changed (a post-merge node's run adds its own)
+def test_on_the_post_merge_branch_a_change_to_merged_work_fails(change: Callable[..., Path]) -> None:
+    repo, gh, squash = on_docs(change)
+    runs = sorted((repo / CHG / "runs").glob("*.json"))
+    assert runs
+    runs[0].write_text(runs[0].read_text().replace("succeeded", "failed"))
+    (repo / CHG / "clarifications.md").write_text("# Clarifications\n\n## Q1. Scope?\n\n**Answer:** Other.\n")
+    (repo / "README.md").write_text("# changed\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "docs: edit merged work (fixture)")
+    found = [f for f in verify(repo, gh) if f.startswith("merged: ")]
+    record = runs[0].relative_to(repo).as_posix()
+    assert found == [
+        f"merged: {CHG}/clarifications.md, {record}, README.md changed after CHG-0001's merge (PR #7 as "
+        f"{squash[:12]}): the merged nodes stand as merged, and {DOCS} changes only its post-merge nodes' outputs "
+        "(N06-release); restore the rest"
+    ]
+
+
+# post-merge.test.ts:613: the live plan as merged and moved: a post-merge node's outputs or gates edited, a node added,
+# a merged node edited, or a plan field changed, fail
+def test_the_live_plan_differs_from_the_plan_merged_fails(change: Callable[..., Path]) -> None:
+    repo, gh, _ = on_docs(change)
+    extra = {**RELEASE, "id": "N09-extra", "phase": "8", "agent": "okf-documenter", "outputs": ["src/"]}
+    edits: list[tuple[Callable[[Any], object], str]] = [
+        (
+            lambda p: p["nodes"][-1].update(outputs=[f"{CHG}/evidence/deploy-record/", "README.md"]),
+            "N06-release: outputs",
+        ),
+        (lambda p: p["nodes"][-1].update(gates=["critic-verdict"]), "N06-release: gates"),
+        (lambda p: p["nodes"].append(extra), "N09-extra is not in the plan PR #7 merged"),
+        (lambda p: p["nodes"][0].update(description="other"), "N01-"),
+        (lambda p: p.update(title="other"), "plan title"),
+    ]
+    moved_to = head(repo)
+    for edit_, why in edits:
+        git(repo, "reset", "-q", "--hard", moved_to)
+        commit_plan(repo, edit_)
+        found = [f for f in verify(repo, gh) if f.startswith(f"merged: the plan on {DOCS} differs from the plan PR #7")]
+        assert len(found) == 1, verify(repo, gh)
+        assert why in found[0]
+
+
+# post-merge.test.ts:644: a post-merge node's verdict file that holds a merged node's verdict is checked, never skipped
+def test_a_post_merge_nodes_verdict_file_naming_a_merged_node_fails(change: Callable[..., Path]) -> None:
+    repo, gh, _ = on_docs(change)
+    merged = sorted((repo / CHG / "verdicts").glob("N0*.json"))[0]
+    copy = repo / CHG / "verdicts" / "N06-release.critic-verdict.json"
+    copy.write_text(merged.read_text())
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "a verdict named for N06, of a merged node (fixture)")
+    assert any(f.startswith("N06-release.critic-verdict: ") for f in verify(repo, gh)), verify(repo, gh)
+
+
+# a post-merge branch the plan names but that is not this change's (its anchor's branch less feature/), or one that does
+# not hold the merge commit, fails on its anchor alone: nothing else is read
+def test_the_post_merge_branch_is_the_anchors_and_holds_its_merge(change: Callable[..., Path]) -> None:
+    repo, gh, squash = on_docs(change)
+    moved_to = head(repo)
+    commit_plan(repo, lambda p: p.update(branch="docs/CHG-0001-other"))
+    git(repo, "branch", "-q", "-m", "docs/CHG-0001-other")
+    assert verify(repo, gh) == [
+        f"merged: docs/CHG-0001-other is not CHG-0001's post-merge branch {DOCS} (PR #7 merged {BRANCH})"
+    ]
+    git(repo, "switch", "-q", "-c", DOCS + "-2", f"{squash}~1")
+    git(repo, "checkout", "-q", moved_to, "--", f"{CHG}/plan.json")
+    git(repo, "commit", "-q", "-m", "the plan without the merge (fixture)")
+    git(repo, "branch", "-q", "-D", DOCS)
+    git(repo, "branch", "-q", "-m", DOCS)
+    assert verify(repo, gh) == [
+        f"merged: {DOCS} does not hold PR #7's merge commit {squash[:12]}: cut it from develop again"
+    ]
+
+
+# a post-merge PR GitHub shows merged at the marked head, with merge_request's own record of that merge, is recorded
+# only once its verify holds again: every post-merge node complete (the change PR's exemption does not apply here)
+def test_a_recovered_post_merge_pr_runs_its_verify_again(change: Callable[..., Path]) -> None:
+    repo, gh, _ = on_docs(change)
+    docs_pr(repo, gh)
+    with pytest.raises(RefusedError):
+        merge_docs(repo, gh)  # marks the plan complete and stops
+    tip = head(repo)
+    gh.prs = [replace(p, head_sha=tip) if p.number == DOCS_PR else p for p in gh.prs]
+    gh.merge(repo, DOCS_PR, head=tip, branch=DOCS, squash=True)
+    marker = repo / ".harness" / "tmp" / f"merging-{DOCS_PR}.json"
+    marker.write_text(json.dumps({"pr": DOCS_PR, "head": tip, "review": "", "level": "change"}) + "\n")
+    approve_docs(gh, tip)
+    why = refused_merge_docs(repo, gh)
+    assert "PR #8 was merged outside merge_request" in why
+    assert "N06-release (pending)" in why
+    assert "post-merge-pr" not in entry(repo)["links"]
+
+
+def refused_merge_docs(repo: Path, gh: FakeGitHub) -> str:
+    with pytest.raises(RefusedError) as err:
+        merge_docs(repo, gh)
+    return str(err.value)
