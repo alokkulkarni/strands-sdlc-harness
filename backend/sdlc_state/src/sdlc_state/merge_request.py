@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from sdlc_state.approvals import decisive_reviews
-from sdlc_state.branching import is_three_level, tip_of, with_write_lock
+from sdlc_state.branching import is_three_level, remote_ref, tip_of, with_write_lock
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.git import GitError, git, has_remote
+from sdlc_state.git import CLEAN_MERGE, RECEIVE_PACK, GitError, git, git_ok, has_remote, safe_git_bytes
 from sdlc_state.github import GitHub, PullRequest, Review, origin_repo
 from sdlc_state.governance import Governance, governance
 from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_verify_problems
@@ -175,12 +175,12 @@ def _level_of(plan: dict[str, Any], head_ref: str, n: int) -> _Level | None:
     return _Level("phase", plan["branch"], cut) if cut is not None else None
 
 
-def _ready_checkout(a: ActivePlan) -> None:
+def _ready_checkout(a: ActivePlan, what: str = "merge_request") -> None:
     """The checkout merge_request verifies and records from: the change branch, every change committed."""
     current = git(a.root, ["branch", "--show-current"])
     if current != a.plan["branch"]:
         raise RefusedError(
-            f"run merge_request in the checkout on {a.plan['branch']} (it is on {current or 'a detached HEAD'})"
+            f"run {what} in the checkout on {a.plan['branch']} (it is on {current or 'a detached HEAD'})"
         )
     if git(a.root, ["status", "--porcelain"]) != "":
         raise RefusedError(
@@ -357,3 +357,64 @@ def _record(
     write_plan(a.root, a.change_id, mutate, catalogue=catalogue)
     _marker(a.root, n).unlink(missing_ok=True)
     return LevelMerge(n, level.level, level.base, merge_commit)
+
+
+@dataclass(frozen=True)
+class BaseMerge:
+    base: str
+    branch: str
+    merged: bool
+
+
+def merge_base(root: Path | str, *, change: str | None = None) -> BaseMerge:
+    """The base merged into the change branch (SDD 02 §6 "The base moves"; upstream's `mergeBase`): git's clean
+    automatic merge of the two, written as `CLEAN_MERGE merge-tree` writes it (no merge driver the repository names and
+    none of this checkout's merge settings: the branching check recomputes it exactly), committed as the state
+    library's own merge commit (no rebase) and pushed. Refused unless the local change branch is origin's; a conflict or
+    a failed push leaves nothing behind. A node's agent resolves a conflict through its PRs."""
+    a = active_plan(root, change)
+    if not is_three_level(a.plan):
+        raise RefusedError(f"merge_base is for a three-level change: {a.change_id} plans two levels")
+    _ready_checkout(a, "merge_base")
+    return with_write_lock(a.root, lambda: _merge_base(a))
+
+
+def _merge_base(a: ActivePlan) -> BaseMerge:
+    base, branch = a.plan["baseBranch"], a.plan["branch"]
+    remote = has_remote(a.root)
+    if not tip_of(a.root, base, remote):
+        raise RefusedError(f"{base} is not on origin: fetch it (git fetch origin)")
+    theirs = tip_of(a.root, branch, remote)
+    if theirs and theirs != git(a.root, ["rev-parse", "HEAD"]):
+        if not git_ok(a.root, ["merge-base", "--is-ancestor", "HEAD", theirs]):
+            raise RefusedError(f"the local {branch} is not origin's: push or reconcile it first (git pull --ff-only)")
+        git(a.root, ["merge", "-q", "--ff-only", theirs])
+    start = git(a.root, ["rev-parse", "HEAD"])
+    ref = remote_ref(base, remote)
+    if git_ok(a.root, ["merge-base", "--is-ancestor", ref, "HEAD"]):
+        return BaseMerge(base, branch, merged=False)
+    out = safe_git_bytes(
+        a.root,
+        [*CLEAN_MERGE, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", start, ref],
+        ok=(0, 1),
+    )
+    tree, *conflicted = [x for x in out.decode("utf-8", "replace").split("\0") if x]
+    if conflicted:
+        shown = ", ".join(conflicted[:5]) + (f" and {len(conflicted) - 5} more" if len(conflicted) > 5 else "")
+        raise RefusedError(
+            f"{base} does not merge cleanly into {branch} ({shown}): plan a coder node whose node branch merges {base} "
+            "and resolves it, through its node and phase PRs (plan extend --replan)"
+        )
+    message = f"chore(harness): merge {base} into {branch}"
+    merged = git(a.root, ["commit-tree", tree, "-p", start, "-p", ref, "-m", message])
+    git(a.root, ["merge", "-q", "--ff-only", merged])
+    if remote:
+        try:
+            git(a.root, ["push", "-q", RECEIVE_PACK, "origin", f"HEAD:refs/heads/{branch}"])
+        except GitError as err:
+            git(a.root, ["reset", "-q", "--hard", start])
+            raise RefusedError(
+                f"the merge of {base} could not be pushed ({str(err).splitlines()[0]}): nothing kept; run merge_base "
+                "again"
+            ) from None
+    return BaseMerge(base, branch, merged=True)
