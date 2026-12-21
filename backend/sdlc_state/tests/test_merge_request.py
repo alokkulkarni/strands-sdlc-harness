@@ -28,6 +28,7 @@ from sdlc_state.gate_verify import gate_verify
 from sdlc_state.git import git_ok
 from sdlc_state.github import Check, PullRequest, Review
 from sdlc_state.merge_request import BaseMerge, LevelMerge, merge_base, merge_request
+from sdlc_state.plan_complete import complete
 from sdlc_state.pr_levels import _merged_by_hand
 from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     BRANCH,
@@ -37,7 +38,6 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     awaiting_requirements,
     clone_of,
     commit,
-    complete,
     extended,
     head,
     origin_of,
@@ -632,7 +632,7 @@ def test_the_change_pr_needs_its_required_checks_green_then_is_squashed_into_the
     gh.checks_of[9] = [Check("ci", "success"), Check("sdlc gate verify", "failed")]
     with pytest.raises(RefusedError, match=r"not green: sdlc gate verify failed;"):
         merge(repo, gh, 9)
-    assert (gh.merges, feature_status(repo)) == ([], "in-progress")
+    assert (gh.merges, feature_status(repo)) == ([1, 2, 3, 4], "analysis")
     gh.checks_of[9] = [Check("sdlc gate verify", "success")]
     r = merge(repo, gh, 9)
     assert (r.pr, r.level, r.base, r.already, r.warning) == (9, "change", "develop", False, "")
@@ -646,11 +646,11 @@ def test_the_change_pr_needs_its_required_checks_green_then_is_squashed_into_the
     # its record stays: a re-run finds it and says the change merged, from the change's checkout or the base's
     assert (repo / TMP / "merging-9.json").exists()
     again = merge(repo, gh, 9)
-    assert (again.level, again.already, gh.merges) == ("change", True, [9])
+    assert (again.level, again.already, gh.merges) == ("change", True, [1, 2, 3, 4, 9])
     git(repo, "switch", "-q", "develop")
     git(repo, "pull", "-q", "--ff-only", "origin", "develop")
     there = merge_request(repo, 9, catalogue=CATALOGUE, github=gh, change="CHG-0001")
-    assert (there.already, gh.merges, feature_status(repo)) == (True, [9], "merged")
+    assert (there.already, gh.merges, feature_status(repo)) == (True, [1, 2, 3, 4, 9], "merged")
 
 
 # pr-levels.test.ts:345
@@ -672,7 +672,7 @@ def test_the_change_pr_keeps_the_earlier_refusal_of_a_squad_or_platform_edit(
         "move them to a PR of their own",
     ):
         merge(repo, gh, 9)
-    assert gh.merges == []
+    assert gh.merges == [1, 2, 3, 4]
 
 
 def change_pr(repo: Path, gh: FakeGitHub, **changes: Any) -> None:
@@ -685,6 +685,7 @@ def change_pr(repo: Path, gh: FakeGitHub, **changes: Any) -> None:
     p["phases"] = changes.get("phases", [])
     p["pr"] = {"number": 9}
     save(repo, p, "chore(harness): the change PR #9 (fixture)")
+    gh.prs = [x for x in gh.prs if x.number != 9]
     opened(repo, gh, 9, BRANCH, "develop")
 
 
@@ -729,8 +730,9 @@ def test_only_phase_7s_release_manager_node_waits_for_the_change_prs_merge(
     on_github(repo)
     gh = FakeGitHub()
     p = plan(repo)
-    watch = {**p["nodes"][-1], "id": "N09-watch", "phase": "7", "kind": "agent", "agent": "release-manager"}
-    gate = {**watch, "id": "N10-approve", "kind": "human-gate"}
+    freeze_gate = next(n for n in p["nodes"] if n["kind"] == "human-gate")
+    watch = {**p["nodes"][0], "id": "N09-watch", "phase": "7", "agent": "release-manager"}
+    gate = {**freeze_gate, "id": "N10-approve", "phase": "7"}
     p["nodes"] += [watch, gate]
     save(repo, p, "chore: phase 7 nodes (fixture)")
     change_pr(repo, gh)
@@ -739,6 +741,7 @@ def test_only_phase_7s_release_manager_node_waits_for_the_change_prs_merge(
         if n["phase"] == "7":
             n["status"] = "pending"
     save(repo, p, "chore: phase 7 pending (fixture)")
+    gh.prs = [x for x in gh.prs if x.number != 9]
     opened(repo, gh, 9, BRANCH, "develop")
     with pytest.raises(RefusedError, match=r"PR #9 does not merge yet: N10-approve \(pending\) not complete"):
         merge(repo, gh, 9)
@@ -758,8 +761,10 @@ def test_a_change_pr_merged_outside_merge_request_or_at_another_head_is_never_re
     outside = "PR #9 was merged outside merge_request: it is not recorded"
     with pytest.raises(RefusedError, match=outside):
         merge(repo, gh, 9)
+    # a record of another head, approved too: GitHub merged the PR's head, not the one merge_request verified
+    review(gh, 9, "po", "APPROVED", "d" * 40)
     marker(repo, 9, "d" * 40, "change")
-    with pytest.raises(RefusedError, match=outside):
+    with pytest.raises(RefusedError, match=rf"{outside}[^(]*$"):
         merge(repo, gh, 9)
     marker(repo, 9, tip, "node")
     with pytest.raises(RefusedError, match=outside):
@@ -771,6 +776,6 @@ def test_a_change_pr_merged_outside_merge_request_or_at_another_head_is_never_re
     with pytest.raises(RefusedError, match=outside):
         merge(repo, gh, 9)
     git(repo, "reset", "-q", "--hard", "HEAD~1")
-    assert feature_status(repo) == "in-progress"
+    assert feature_status(repo) == "analysis"
     r = merge(repo, gh, 9)
     assert (r.level, r.already, feature_status(repo)) == ("change", False, "merged")

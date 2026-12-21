@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from sdlc_state.errors import UsageError
-from sdlc_state.github import PullRequest, Review, WorkflowRun, origin_repo
+from sdlc_state.github import Check, PullRequest, Review, WorkflowRun, origin_repo
 from sdlc_state.init import Repository
 
 
@@ -95,6 +95,22 @@ def _pull(p: dict[str, Any]) -> PullRequest:
     )
 
 
+def _check(c: Any, number: int) -> Check:
+    """merge.ts `checksOf` on one rollup entry: a commit status by its `state`, a check run by its `status` and
+    `conclusion` (finished as SUCCESS, NEUTRAL or SKIPPED passes)."""
+    if not isinstance(c, dict):
+        raise RuntimeError(f"unexpected answer from GitHub for PR #{number}'s checks")
+    name = _str(c.get("name")) or _str(c.get("context")) or "check"
+    state = c.get("state")
+    if isinstance(state, str):
+        return Check(
+            name, "pending" if state in ("PENDING", "EXPECTED") else "success" if state == "SUCCESS" else "failed"
+        )
+    if c.get("status") != "COMPLETED":
+        return Check(name, "pending")
+    return Check(name, "success" if c.get("conclusion") in ("SUCCESS", "NEUTRAL", "SKIPPED") else "failed")
+
+
 class GhGitHub:
     """`sdlc_state.github.GitHub` and `sdlc_state.init.RepoReads` on `gh api`."""
 
@@ -169,6 +185,14 @@ class GhGitHub:
 
     def compare(self, root: Path, base: str, head: str) -> str:
         return _str(self._api(root, f"repos/{self._slug(root)}/compare/{base}...{head}").get("status"))
+
+    def checks(self, root: Path, number: int) -> Sequence[Check]:
+        what = f"PR #{number}'s checks"
+        args = ["pr", "view", str(number), "--repo", self._slug(root), "--json", "statusCheckRollup"]
+        rollup = _object(_json(gh(root, args), what), what).get("statusCheckRollup") or []
+        if not isinstance(rollup, list):
+            raise RuntimeError(f"unexpected answer from GitHub for {what}")
+        return [_check(c, number) for c in rollup]
 
     def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
         slug = self._slug(root)

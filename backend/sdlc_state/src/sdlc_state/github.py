@@ -56,6 +56,15 @@ class Review:
 
 
 @dataclass(frozen=True)
+class Check:
+    """One entry of a pull request's status check rollup (a check run or a commit status), as upstream's `checksOf`
+    reads it: `success`, `pending` (not finished, or a required status not reported yet) or `failed`."""
+
+    name: str
+    state: Literal["success", "pending", "failed"]
+
+
+@dataclass(frozen=True)
 class WorkflowRun:
     """An Actions run and the environment approvals given on it."""
 
@@ -94,6 +103,11 @@ class GitHub(Protocol):
 
     def compare(self, root: Path, base: str, head: str) -> str:
         """GitHub's comparison of `head` with `base`: `ahead`, `identical`, `behind` or `diverged`."""
+        ...
+
+    def checks(self, root: Path, number: int) -> Sequence[Check]:
+        """Pull request `number`'s status check rollup at its head, in GitHub's order; none when no check has
+        reported."""
         ...
 
     def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:

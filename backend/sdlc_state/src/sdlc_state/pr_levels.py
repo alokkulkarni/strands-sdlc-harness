@@ -26,7 +26,7 @@ from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
 from sdlc_state.git import GitError, clean_merge, has_remote, safe_git_bytes
 from sdlc_state.github import GitHub, origin_repo
-from sdlc_state.governance import Governance
+from sdlc_state.governance import Governance, gate_approvers
 from sdlc_state.node_trailer import messages_of, nodes_named
 from sdlc_state.plan_dag import CHANGES, ActivePlan
 from sdlc_state.refreeze_draft import draft_root
@@ -124,17 +124,23 @@ _REFREEZE = re.compile(r"chore\(harness\): re-freeze \S+ from (docs/proposals/[^
 
 @dataclass(frozen=True)
 class Approvers:
-    """Who approves a node or phase PR (SDD 02 §6; upstream's `levelApprovers` for those levels): the squad's tech
-    leads and product owners, never the requester unless GitHub enforces the reviews of a lite or smart change
-    (ADR-0004: in harness-fallback mode, approvers other than the requester; regulated, never the requester)."""
+    """Who approves a PR at a level (SDD 02 §6; upstream's `levelApprovers`): the squad's tech leads and product owners,
+    pr-approval's approvers for the regulated change PR; never the requester unless GitHub enforces the reviews of a
+    lite or smart change (ADR-0004: in harness-fallback mode, approvers other than the requester; regulated, never the
+    requester)."""
 
     approvers: tuple[str, ...]
     not_by: tuple[str, ...]
 
 
-def level_approvers(gov: Governance, catalogue: Catalogue, requested_by: str | None) -> Approvers:
+def level_approvers(
+    gov: Governance, catalogue: Catalogue, requested_by: str | None, *, level: str = "node"
+) -> Approvers:
     owners = gov.owners
-    approvers = tuple(dict.fromkeys([*owners.tech_leads, *owners.product_owners]))
+    if level == "change" and catalogue.is_regulated(gov.profile):
+        approvers = tuple(gate_approvers("pr-approval", owners))
+    else:
+        approvers = tuple(dict.fromkeys([*owners.tech_leads, *owners.product_owners]))
     # fails closed: any mode but exactly "github" is the fallback
     by_github = gov.enforcement == "github" and not catalogue.is_regulated(gov.profile)
     return Approvers(approvers, () if by_github else tuple(p for p in (gov.requester, requested_by or "") if p))
