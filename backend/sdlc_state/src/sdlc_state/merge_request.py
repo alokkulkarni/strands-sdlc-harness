@@ -19,7 +19,7 @@ import json
 import posixpath
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,8 @@ from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_v
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, change_record, downgrade_problem
 from sdlc_state.plan_write import Change, write_plan
 from sdlc_state.platform import PLATFORM_FILE, PREFIX
+from sdlc_state.post_merge import MERGE_COMMIT, MERGED_PR, PostMerge, finish_merge
+from sdlc_state.post_merge_rules import after_merge, is_post_merge, pending_after_merge
 from sdlc_state.pr_levels import Approvers, _same, _short, branching_problems, draft_run, level_approvers
 from sdlc_state.run_records import end_run
 from sdlc_state.state import set_feature_status
@@ -60,6 +62,8 @@ class LevelMerge:
     warning: str = ""
     # carried D-54: "none-configured" when the change PR merged with no check configured (github.checks: none)
     checks: str = ""
+    # carried D-56: the plan on its post-merge branch, when nodes run after the change PR's merge
+    post_merge: PostMerge | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,10 @@ def merge_request(
         downgraded = downgrade_problem(a.root, a.change_id, a.plan)
         if downgraded:
             raise RefusedError(downgraded)
+        base, current = a.plan["baseBranch"], git(a.root, ["branch", "--show-current"])
+        if not is_post_merge(a.plan) and current == base != a.plan["branch"]:
+            # carried D-56: on the base, where the change merged, the move of its post-merge nodes finishes
+            return with_write_lock(a.root, lambda: _on_base(a, pr, catalogue, github))
         return with_write_lock(a.root, lambda: _merge_change(a, pr, catalogue, github))
     return with_write_lock(a.root, lambda: _merge(a, pr, catalogue, github))
 
@@ -125,7 +133,7 @@ def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -
         raise RefusedError(f"PR #{n} targets {info.base or 'unknown'}; merge_request merges only into {base}")
     level = _Level("change", base, plan)
     if info.state == "merged":
-        return _recover(a, n, level, info, gov, catalogue, github)
+        return _then_move(a, _recover(a, n, level, info, gov, catalogue, github), catalogue, github)
     _ready_checkout(a)
     if info.state != "open":
         raise RefusedError(f"PR #{n} is {info.state}: reopen it on GitHub, then run merge_request again")
@@ -138,12 +146,17 @@ def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -
     squad = _squad_edits(a, gov, base_ref)
     if squad:
         raise RefusedError(squad)
-    waiting = [x for x in plan["nodes"] if x["status"] != "complete" and not after_merge(x)]
+    docs = is_post_merge(plan)
+    waiting = [x for x in plan["nodes"] if x["status"] != "complete" and (docs or not after_merge(x))]
     if waiting:
         named = ", ".join(f"{x['id']} ({x['status']})" for x in waiting)
         raise RefusedError(
-            f"{cid} has {len(waiting)} node(s) not complete: {named}; merge_request merges a change whose nodes "
-            "before the merge are complete",
+            f"{cid} has {len(waiting)} node(s) not complete: {named}; merge_request merges "
+            + (
+                f"{branch} once every post-merge node is complete"
+                if docs
+                else "a change whose nodes before the merge are complete"
+            ),
             {"pending": [{"id": x["id"], "status": x["status"]} for x in waiting]},
         )
     failures = gate_verify(a.root, cid, catalogue=catalogue, github=github, pr=n)
@@ -187,7 +200,36 @@ def _merge_change(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -
         )
     review = _approved(a, n, head, level, gov, catalogue, github)
     _green(n, checks, none, why)
-    return _do_merge(a, n, level, head, review, gov, github, catalogue, none=none)
+    return _then_move(a, _do_merge(a, n, level, head, review, gov, github, catalogue, none=none), catalogue, github)
+
+
+def _on_base(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> LevelMerge:
+    """merge_request on the base for a merged change with nodes after its merge (post-merge.ts `finishMerge`): the
+    move finished, or the plan found on its post-merge branch already (nothing written)."""
+    done = finish_merge(a.root, a.change_id, github=github, catalogue=catalogue, pr=n)
+    return LevelMerge(done.pr, "change", a.plan["baseBranch"], done.commit, already=not done.moved, post_merge=done)
+
+
+def _then_move(a: ActivePlan, r: LevelMerge, catalogue: Catalogue, github: GitHub) -> LevelMerge:
+    """A two-level change PR just merged (or found merged and recorded) with nodes still to run after it: the checkout
+    goes to the base, as origin has it, and the plan moves to its post-merge branch. The merge stands whatever the move
+    does: a move that fails is a warning naming the way on (merge_request on the base)."""
+    if r.warning or is_post_merge(a.plan) or not pending_after_merge(a.plan):
+        return r
+    base = a.plan["baseBranch"]
+    try:
+        git(a.root, ["switch", "-q", base])
+        git(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}"])
+        git(a.root, ["merge", "-q", "--ff-only", f"refs/remotes/origin/{base}"])
+        done = finish_merge(a.root, a.change_id, github=github, catalogue=catalogue, pr=r.pr)
+    except (GitError, RefusedError) as err:
+        first = str(err).strip().split("\n", 1)[0]
+        return replace(
+            r,
+            warning=f"merged, but {a.change_id}'s post-merge nodes were not moved to their branch ({first}): run "
+            f"merge_request for PR #{r.pr} with change {a.change_id} on {base}",
+        )
+    return replace(r, post_merge=done)
 
 
 def _merge(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> LevelMerge:
@@ -348,14 +390,6 @@ def _level_problems(
     if onto is None:
         out += branching_problems(a, gov, github, catalogue)
     return out
-
-
-def after_merge(node: dict[str, Any]) -> bool:
-    """A node that runs after the change PR's merge (post-merge-rules.ts `afterMerge`, SDD 02 §1): phase 7's
-    release-manager node, which watches the deploy of the merge commit. Upstream's phase 8 after the merge, in a plan
-    of the earlier model laid out before D-56, is not carried: every plan this harness lays out runs phase 8 before
-    verify (carried SH-02 §6)."""
-    return bool(node["phase"] == "7" and node["kind"] != "human-gate" and node.get("agent") == "release-manager")
 
 
 def _change_problems(
@@ -718,7 +752,9 @@ def _record(
         state_branch = change_record(a.root, a.change_id)[0]
         try:
             extra = {"checks": "none-configured"} if none else None
-            changed = set_feature_status(a.root, state_branch, a.change_id, "merged", extra)
+            # carried D-56: the merge's anchor, which the move to the post-merge branch proves again from GitHub
+            links = None if is_post_merge(a.plan) else {MERGED_PR: str(n), MERGE_COMMIT: merge_commit}
+            changed = set_feature_status(a.root, state_branch, a.change_id, "merged", extra, links)
         except Exception as err:  # merged on GitHub whatever the state branch says: a re-run writes it
             first = str(err).split("\n", 1)[0]
             return LevelMerge(

@@ -207,21 +207,32 @@ def allocate_change_id(
 
 
 def set_feature_status(
-    cwd: Path | str, state_branch: str, change_id: str, status: str, extra: Mapping[str, str] | None = None
+    cwd: Path | str,
+    state_branch: str,
+    change_id: str,
+    status: str,
+    extra: Mapping[str, str] | None = None,
+    links: Mapping[str, str] | None = None,
 ) -> bool:
-    """Sets a change's index entry's status, with the fields of `extra` (upstream's `setFeatureStatus`); False when it
-    already had that status (nothing written)."""
+    """Sets a change's index entry's status, with the fields of `extra` and the `links` added to its links (upstream's
+    `setFeatureStatus`); False when it already had that status and those links (nothing written)."""
     path = f"features/{change_id}.json"
     tip = state_tip(cwd, state_branch)
     now = state_file(cwd, tip, path) if tip else None
-    if now is not None and json.loads(now).get("status") == status:
-        return False
+    if now is not None:
+        was = json.loads(now)
+        had = was.get("links") if isinstance(was.get("links"), dict) else {}
+        if was.get("status") == status and all(had.get(k) == v for k, v in (links or {}).items()):
+            return False
 
     def build(tip: str) -> Write[bool]:
         text = state_file(cwd, tip, path)
         if text is None:
             raise StateError(f"{path} is not on {state_branch}")
         record = {**json.loads(text), "status": status, **(extra or {})}
+        if links:
+            had = record.get("links")
+            record["links"] = {**(had if isinstance(had, dict) else {}), **links}
         return Write(
             files={path: f"{json.dumps(record, indent=2, ensure_ascii=False)}\n"},
             message=f"chore(harness): {change_id} {status}",

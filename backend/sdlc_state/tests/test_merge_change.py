@@ -22,8 +22,9 @@ from scratch import STATE, git, put, read
 from sdlc_state.errors import RefusedError
 from sdlc_state.gate_verify import gate_verify
 from sdlc_state.github import Check, PullRequest, Review
-from sdlc_state.merge_request import LevelMerge, after_merge, merge_request
+from sdlc_state.merge_request import LevelMerge, merge_request
 from sdlc_state.plan_complete import complete
+from sdlc_state.post_merge_rules import after_merge
 from test_branches import origin_of, three  # noqa: F401 (the fixture)
 from test_freeze import CHG, approve, commit, frz, head, review, through_spec
 from test_gate_levels import SLUG, on_github
