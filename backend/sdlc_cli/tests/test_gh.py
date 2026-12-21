@@ -526,3 +526,31 @@ def test_branch_rules_and_workflows_are_read_level_reads_that_never_guess(gh: Gh
         hub.workflows(repo, "full")
     with pytest.raises(RuntimeError, match="HTTP 500"):
         hub.workflows(repo, "odd")
+
+
+# checks-drift.ts `driftItems`' regulated read: classic protection's required approving reviews need admin access, so a
+# read that fails raises (the drift notes it); protection without required reviews requires none
+def test_classic_approvals_read_the_protection_settings_and_never_guess(gh: Gh, repo: Path) -> None:
+    protection = f"api repos/{SLUG}/branches"
+    gh.routes(
+        [
+            {
+                "args": f"{protection}/develop/protection",
+                "stdout": {"required_pull_request_reviews": {"required_approving_review_count": 2}},
+            },
+            {"args": f"{protection}/loose/protection", "stdout": {"required_status_checks": {"contexts": []}}},
+            {
+                "args": f"{protection}/odd/protection",
+                "stdout": {"required_pull_request_reviews": {"required_approving_review_count": True}},
+            },
+            {"args": f"{protection}/main/protection", "stderr": "gh: Not Found (HTTP 404)", "code": 1},
+        ]
+    )
+    hub = GhGitHub()
+    assert hub.classic_approvals(repo, "develop") == 2
+    assert hub.classic_approvals(repo, "loose") == 0
+    assert hub.classic_approvals(repo, "odd") == 0
+    with pytest.raises(RuntimeError, match="HTTP 404"):
+        hub.classic_approvals(repo, "main")
+    with pytest.raises(RuntimeError, match="is not a branch name it reads"):
+        hub.classic_approvals(repo, "a..b")
