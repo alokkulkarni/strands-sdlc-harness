@@ -15,7 +15,7 @@ import pytest
 from scratch import IDENTITY, configure, git, put
 from sdlc_cli.gh import GhGitHub
 from sdlc_state.errors import UsageError
-from sdlc_state.github import PullRequest, Review, WorkflowRun
+from sdlc_state.github import Check, PullRequest, Review, WorkflowRun
 
 FAKE = """\
 import json, os, sys
@@ -313,3 +313,131 @@ def test_answers_of_the_wrong_shape_raise(gh: Gh, repo: Path) -> None:
     gh.routes([{"args": "api user", "stdout": [1]}])
     with pytest.raises(RuntimeError, match="unexpected answer"):
         GhGitHub().login()
+
+
+# M04 PR 8b (merge_request): the single read of a PR carries what a merge is decided on, GitHub's own mergeable
+# included (the listing never computes it)
+@pytest.mark.parametrize(("mergeable", "want"), [(None, None), (False, False), (True, True)])
+def test_a_pull_request_read_by_number_carries_its_head_commit_draft_and_mergeable(
+    gh: Gh, repo: Path, mergeable: bool | None, want: bool | None
+) -> None:
+    pr = {
+        "number": 7,
+        "head": {"ref": "feature/x", "sha": "a" * 40, "repo": {"full_name": SLUG}},
+        "base": {"ref": "develop"},
+        "state": "open",
+        "draft": True,
+        "mergeable": mergeable,
+        "user": {"login": "dev"},
+    }
+    gh.routes([{"args": f"api repos/{SLUG}/pulls/7", "stdout": pr}])
+    got = GhGitHub().pull_request(repo, "7")
+    assert (got.head_sha, got.draft, got.mergeable) == ("a" * 40, True, want)
+
+
+# M04 PR 8b: the merge binds the head merge_request verified (GitHub refuses it when the head moved), with a merge
+# commit or squashed, then deletes the head branch, as upstream's gh pr merge --match-head-commit --delete-branch
+@pytest.mark.parametrize(("squash", "method"), [(False, "merge"), (True, "squash")])
+def test_merge_binds_the_verified_head_and_deletes_the_branch(gh: Gh, repo: Path, squash: bool, method: str) -> None:
+    gh.routes(
+        [
+            {"args": f"api -X PUT repos/{SLUG}/pulls/7/merge", "stdout": {"sha": "m" * 40, "merged": True}},
+            {"args": f"api -X DELETE repos/{SLUG}/git/refs/heads/feature/x", "stdout": ""},
+        ]
+    )
+    assert GhGitHub().merge(repo, 7, head="h" * 40, branch="feature/x", squash=squash) == "m" * 40
+    put_call, delete_call = gh.calls()
+    assert put_call == [
+        "api",
+        "-X",
+        "PUT",
+        f"repos/{SLUG}/pulls/7/merge",
+        "-f",
+        f"sha={'h' * 40}",
+        "-f",
+        f"merge_method={method}",
+    ]
+    assert delete_call == ["api", "-X", "DELETE", f"repos/{SLUG}/git/refs/heads/feature/x"]
+
+
+def test_a_merge_github_refuses_raises_its_message_and_deletes_nothing(gh: Gh, repo: Path) -> None:
+    gh.routes(
+        [
+            {
+                "args": f"api -X PUT repos/{SLUG}/pulls/7/merge",
+                "stderr": "gh: Head branch was modified. Review and try the merge again. (HTTP 409)\n",
+                "code": 1,
+            }
+        ]
+    )
+    with pytest.raises(RuntimeError, match="Head branch was modified"):
+        GhGitHub().merge(repo, 7, head="h" * 40, branch="feature/x", squash=False)
+    assert len(gh.calls()) == 1
+
+
+def test_a_head_branch_already_gone_after_the_merge_still_returns_the_merge_commit(gh: Gh, repo: Path) -> None:
+    gh.routes(
+        [
+            {"args": f"api -X PUT repos/{SLUG}/pulls/7/merge", "stdout": {"sha": "m" * 40, "merged": True}},
+            {
+                "args": f"api -X DELETE repos/{SLUG}/git/refs/heads/feature/x",
+                "stderr": "gh: Reference does not exist (HTTP 422)\n",
+                "code": 1,
+            },
+        ]
+    )
+    assert GhGitHub().merge(repo, 7, head="h" * 40, branch="feature/x", squash=False) == "m" * 40
+
+
+# merge.ts `checksOf`: the PR's status check rollup, check runs and commit statuses alike, as GitHub's GraphQL gives it
+def test_checks_are_the_pull_requests_status_check_rollup_each_success_pending_or_failed(gh: Gh, repo: Path) -> None:
+    def run(name: str, status: str, conclusion: str | None = None) -> dict[str, Any]:
+        return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion}
+
+    def status(context: str, state: str) -> dict[str, Any]:
+        return {"__typename": "StatusContext", "context": context, "state": state}
+
+    rollup = [
+        run("ci", "COMPLETED", "SUCCESS"),
+        run("lint", "COMPLETED", "NEUTRAL"),
+        run("docs", "COMPLETED", "SKIPPED"),
+        run("build", "IN_PROGRESS"),
+        run("queued", "QUEUED"),
+        run("unit", "COMPLETED", "FAILURE"),
+        run("e2e", "COMPLETED", "CANCELLED"),
+        status("deploy", "SUCCESS"),
+        status("scan", "PENDING"),
+        status("required", "EXPECTED"),
+        status("sonar", "ERROR"),
+        status("cover", "FAILURE"),
+    ]
+    gh.routes([{"args": f"pr view 7 --repo {SLUG} --json statusCheckRollup", "stdout": {"statusCheckRollup": rollup}}])
+    assert [(c.name, c.state) for c in GhGitHub().checks(repo, 7)] == [
+        ("ci", "success"),
+        ("lint", "success"),
+        ("docs", "success"),
+        ("build", "pending"),
+        ("queued", "pending"),
+        ("unit", "failed"),
+        ("e2e", "failed"),
+        ("deploy", "success"),
+        ("scan", "pending"),
+        ("required", "pending"),
+        ("sonar", "failed"),
+        ("cover", "failed"),
+    ]
+    assert gh.calls() == [["pr", "view", "7", "--repo", SLUG, "--json", "statusCheckRollup"]]
+
+
+def test_a_pull_request_no_check_reported_on_has_no_checks_and_an_unreadable_rollup_raises(gh: Gh, repo: Path) -> None:
+    gh.routes([{"args": f"pr view 7 --repo {SLUG}", "stdout": {"statusCheckRollup": []}}])
+    assert list(GhGitHub().checks(repo, 7)) == []
+    gh.routes([{"args": f"pr view 7 --repo {SLUG}", "stdout": {"statusCheckRollup": None}}])
+    assert list(GhGitHub().checks(repo, 7)) == []
+    gh.routes([{"args": f"pr view 7 --repo {SLUG}", "stdout": {"statusCheckRollup": [{"name": "ci"}, 3]}}])
+    with pytest.raises(RuntimeError, match="unexpected answer from GitHub for PR #7's checks"):
+        GhGitHub().checks(repo, 7)
+    gh.routes([{"args": f"pr view 7 --repo {SLUG}", "stderr": "HTTP 502\n", "code": 1}])
+    with pytest.raises(RuntimeError, match="HTTP 502"):
+        GhGitHub().checks(repo, 7)
+    assert Check("x", "pending") == Check("x", "pending")

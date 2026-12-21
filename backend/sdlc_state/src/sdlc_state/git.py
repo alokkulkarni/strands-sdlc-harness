@@ -130,6 +130,31 @@ CLEAN_MERGE = (
     *("-c", "merge.renormalize=false"),
 )
 
+
+def clean_merge(root: Path | str, ours: str, theirs: str) -> tuple[str, list[str], bool]:
+    """git's automatic merge of `ours` and `theirs` as `CLEAN_MERGE merge-tree` writes it: its tree (conflict markers in
+    place), the paths it conflicts on, and whether it is clean. Clean is merge-tree's exit status alone, never an empty
+    list of paths (fails closed); an exit other than 0 or 1 raises.
+
+    It runs in an empty git directory that shares only the repository's objects (its tree is written there, so it is
+    kept): no config of the repository's or the person's, and no info/attributes, names a merge driver (which runs a
+    program) or a merge.default, so it is the same merge on every machine."""
+    commits = [safe_git(root, ["rev-parse", "--verify", "--end-of-options", f"{x}^{{commit}}"]) for x in (ours, theirs)]
+    objects = safe_git(root, ["rev-parse", "--path-format=absolute", "--git-path", "objects"])
+    object_format = safe_git(root, ["rev-parse", "--show-object-format"])
+    args = [*CLEAN_MERGE, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", *commits]
+    with tempfile.TemporaryDirectory(prefix="clean-merge-") as empty:
+        alone = {"GIT_CONFIG_GLOBAL": os.devnull}
+        safe_git_bytes(empty, ["init", "-q", "--bare", "--template=", f"--object-format={object_format}"], env=alone)
+        alone |= {"GIT_DIR": empty, "GIT_OBJECT_DIRECTORY": objects}
+        try:
+            out, clean = safe_git_bytes(empty, args, env=alone), True
+        except GitError:
+            out, clean = safe_git_bytes(empty, args, ok=(0, 1), env=alone), False
+    tree, *conflicted = [x for x in out.decode("utf-8", "replace").split("\0") if x]
+    return tree, conflicted, clean
+
+
 _INHERITED = re.compile(
     r"^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|NAMESPACE"
     r"|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|REPLACE_REF_BASE|GRAFT_FILE|SHALLOW_FILE|CONFIG"
@@ -160,14 +185,20 @@ MAX_SAFE_READ = 8 * 1024 * 1024
 
 
 def safe_git_bytes(
-    root: Path | str, args: Sequence[str], *, limit: int = MAX_SAFE_READ, ok: Sequence[int] = (0,)
+    root: Path | str,
+    args: Sequence[str],
+    *,
+    limit: int = MAX_SAFE_READ,
+    ok: Sequence[int] = (0,),
+    env: Mapping[str, str] | None = None,
 ) -> bytes:
-    """git with SAFE_GIT and safe_env(); stdout as bytes, untrimmed (a blob as committed, byte for byte). Raises
-    GitError on an exit not in `ok`, and when git prints more than `limit` bytes (git is stopped; no more is read)."""
+    """git with SAFE_GIT and safe_env() (`env` set over it); stdout as bytes, untrimmed (a blob as committed, byte for
+    byte). Raises GitError on an exit not in `ok`, and when git prints more than `limit` bytes (git is stopped; no more
+    is read)."""
     with (
         tempfile.TemporaryFile() as err,
         subprocess.Popen(  # noqa: S603 - an argument list, never a shell
-            [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), stdout=subprocess.PIPE, stderr=err
+            [_GIT, *SAFE_GIT, *args], cwd=root, env={**safe_env(), **(env or {})}, stdout=subprocess.PIPE, stderr=err
         ) as child,
     ):
         out = cast("IO[bytes]", child.stdout).read(limit + 1)  # stdout=PIPE: always a pipe

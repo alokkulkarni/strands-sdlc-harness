@@ -206,6 +206,29 @@ def allocate_change_id(
     return write_state(cwd, state_branch, build, before_push)
 
 
+def set_feature_status(cwd: Path | str, state_branch: str, change_id: str, status: str) -> bool:
+    """Sets a change's index entry's status (upstream's `setFeatureStatus`); False when it already had it (nothing
+    written)."""
+    path = f"features/{change_id}.json"
+    tip = state_tip(cwd, state_branch)
+    now = state_file(cwd, tip, path) if tip else None
+    if now is not None and json.loads(now).get("status") == status:
+        return False
+
+    def build(tip: str) -> Write[bool]:
+        text = state_file(cwd, tip, path)
+        if text is None:
+            raise StateError(f"{path} is not on {state_branch}")
+        record = {**json.loads(text), "status": status}
+        return Write(
+            files={path: f"{json.dumps(record, indent=2, ensure_ascii=False)}\n"},
+            message=f"chore(harness): {change_id} {status}",
+            result=True,
+        )
+
+    return write_state(cwd, state_branch, build)
+
+
 def abandon_change(cwd: Path | str, state_branch: str, change_id: str, reason: str) -> None:
     """Marks a change's index entry abandoned (carried SH-02 §6; D-52 ports it for `plan create`'s rollback). Upstream
     also frees the change's intent; intents are M13 (carried REQ-ORC-012)."""

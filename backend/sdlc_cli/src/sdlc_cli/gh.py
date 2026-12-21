@@ -13,11 +13,12 @@ import re
 import shutil
 import subprocess
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from sdlc_state.errors import UsageError
-from sdlc_state.github import PullRequest, Review, WorkflowRun, origin_repo
+from sdlc_state.github import Check, PullRequest, Review, WorkflowRun, origin_repo
 from sdlc_state.init import Repository
 
 
@@ -88,7 +89,26 @@ def _pull(p: dict[str, Any]) -> PullRequest:
         _str(_get(p, "user", "login")),
         # an open PR's merge_commit_sha is GitHub's test merge, not a merge: only a merged PR's is kept
         _str(p.get("merge_commit_sha")) if state == "merged" else "",
+        _str(_get(p, "head", "sha")),
+        p.get("draft") is True,
+        mergeable if isinstance(mergeable := p.get("mergeable"), bool) else None,
     )
+
+
+def _check(c: Any, number: int) -> Check:
+    """merge.ts `checksOf` on one rollup entry: a commit status by its `state`, a check run by its `status` and
+    `conclusion` (finished as SUCCESS, NEUTRAL or SKIPPED passes)."""
+    if not isinstance(c, dict):
+        raise RuntimeError(f"unexpected answer from GitHub for PR #{number}'s checks")
+    name = _str(c.get("name")) or _str(c.get("context")) or "check"
+    state = c.get("state")
+    if isinstance(state, str):
+        return Check(
+            name, "pending" if state in ("PENDING", "EXPECTED") else "success" if state == "SUCCESS" else "failed"
+        )
+    if c.get("status") != "COMPLETED":
+        return Check(name, "pending")
+    return Check(name, "success" if c.get("conclusion") in ("SUCCESS", "NEUTRAL", "SKIPPED") else "failed")
 
 
 class GhGitHub:
@@ -165,6 +185,28 @@ class GhGitHub:
 
     def compare(self, root: Path, base: str, head: str) -> str:
         return _str(self._api(root, f"repos/{self._slug(root)}/compare/{base}...{head}").get("status"))
+
+    def checks(self, root: Path, number: int) -> Sequence[Check]:
+        what = f"PR #{number}'s checks"
+        args = ["pr", "view", str(number), "--repo", self._slug(root), "--json", "statusCheckRollup"]
+        rollup = _object(_json(gh(root, args), what), what).get("statusCheckRollup") or []
+        if not isinstance(rollup, list):
+            raise RuntimeError(f"unexpected answer from GitHub for {what}")
+        return [_check(c, number) for c in rollup]
+
+    def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
+        slug = self._slug(root)
+        method = "squash" if squash else "merge"
+        path = f"repos/{slug}/pulls/{number}/merge"
+        done = _object(
+            _json(gh(root, ["api", "-X", "PUT", path, "-f", f"sha={head}", "-f", f"merge_method={method}"]), path), path
+        )
+        sha = done.get("sha")
+        if done.get("merged") is not True or not isinstance(sha, str) or not sha:
+            raise RuntimeError(f"unexpected answer from GitHub for the merge of PR #{number}")
+        with suppress(GhError):  # merged: a head branch already gone (GitHub's own deletion, say) is no failure
+            gh(root, ["api", "-X", "DELETE", f"repos/{slug}/git/refs/heads/{branch}"])
+        return sha
 
     def repository(self, root: Path) -> Repository:
         slug = self._slug(root)

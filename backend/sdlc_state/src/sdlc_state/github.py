@@ -35,6 +35,11 @@ class PullRequest:
     author: str = ""
     # GitHub's merge_commit_sha: for a merged PR, the commit its merge made on the base ("" before)
     merge_commit: str = ""
+    # the commit at the head of its branch ("" where the read does not say)
+    head_sha: str = ""
+    draft: bool = False
+    # whether GitHub can merge it cleanly: None until GitHub has worked it out (a listing never says)
+    mergeable: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,15 @@ class Review:
     submitted_at: str
     url: str
     body: str = ""
+
+
+@dataclass(frozen=True)
+class Check:
+    """One entry of a pull request's status check rollup (a check run or a commit status), as upstream's `checksOf`
+    reads it: `success`, `pending` (not finished, or a required status not reported yet) or `failed`."""
+
+    name: str
+    state: Literal["success", "pending", "failed"]
 
 
 @dataclass(frozen=True)
@@ -89,6 +103,17 @@ class GitHub(Protocol):
 
     def compare(self, root: Path, base: str, head: str) -> str:
         """GitHub's comparison of `head` with `base`: `ahead`, `identical`, `behind` or `diverged`."""
+        ...
+
+    def checks(self, root: Path, number: int) -> Sequence[Check]:
+        """Pull request `number`'s status check rollup at its head, in GitHub's order; none when no check has
+        reported."""
+        ...
+
+    def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
+        """Merges pull request `number` at exactly `head` (GitHub refuses it when the branch moved), with a merge commit
+        or squashed, then deletes its head branch `branch` (already gone is no failure). Returns GitHub's merge commit;
+        raises with GitHub's message when it does not merge."""
         ...
 
 

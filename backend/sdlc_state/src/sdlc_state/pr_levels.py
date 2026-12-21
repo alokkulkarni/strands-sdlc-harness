@@ -24,9 +24,9 @@ from sdlc_core.plan import is_writer_node
 from sdlc_state.branching import branched_node, is_refreeze_branch, is_three_level, remote_ref, tip_of
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
-from sdlc_state.git import CLEAN_MERGE, GitError, has_remote, safe_git_bytes
+from sdlc_state.git import GitError, clean_merge, has_remote, safe_git_bytes
 from sdlc_state.github import GitHub, origin_repo
-from sdlc_state.governance import Governance
+from sdlc_state.governance import Governance, gate_approvers
 from sdlc_state.node_trailer import messages_of, nodes_named
 from sdlc_state.plan_dag import CHANGES, ActivePlan
 from sdlc_state.refreeze_draft import draft_root
@@ -50,6 +50,25 @@ def gate_cuts(plan: Mapping[str, Any], gate: str) -> list[dict[str, Any]]:
     if not is_three_level(plan) or phase is None:
         return []
     return [p for p in plan.get("phases") or [] if p.get("phase") == phase]
+
+
+def waiting_prs(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The node, phase and change PRs of a three-level plan that wait for a person's approval (SDD 02 §6 "Waiting for a
+    person"; upstream's `waitingPrs`), read from the plan alone: awaiting-merge nodes (and a re-freeze draft run) with
+    an open PR, phase cuts whose PR is open, and the change PR once the plan is marked complete."""
+    if not is_three_level(plan):
+        return []
+    out: list[dict[str, Any]] = []
+    for n in plan["nodes"]:
+        pr = n.get("pr") or {}
+        if pr and not pr.get("head") and n.get("branch") and (n["status"] == "awaiting-merge" or draft_run(n)):
+            out.append({"level": "node", "pr": pr["number"], "branch": n["branch"], "node": n["id"]})
+    for c in plan.get("phases") or []:
+        if c["status"] == "pr-open" and c.get("pr"):
+            out.append({"level": "phase", "pr": c["pr"]["number"], "branch": c["branch"], "phase": c["phase"]})
+    if plan.get("pr") and plan.get("status") == "complete":
+        out.append({"level": "change", "pr": plan["pr"]["number"], "branch": plan["branch"]})
+    return out
 
 
 def draft_run(node: Mapping[str, Any]) -> bool:
@@ -118,24 +137,42 @@ def recorded_heads(cuts: Sequence[Mapping[str, Any]]) -> str:
 
 _REVIEW_ID = re.compile(r"#pullrequestreview-(\d+)$")
 _SUPERSEDE = re.compile(r"-s([1-9][0-9]*)$")
+_LOGIN = re.compile(r"@[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 _PLAN_FILE = re.compile(r"N[0-9]{2,}-[a-z0-9-]+\.md")
 _REFREEZE = re.compile(r"chore\(harness\): re-freeze \S+ from (docs/proposals/[^/\s]+/supersede-[1-9][0-9]*)")
 
 
 @dataclass(frozen=True)
 class Approvers:
-    """Who approves a node or phase PR (SDD 02 §6; upstream's `levelApprovers` for those levels): the squad's tech
-    leads and product owners; in a regulated profile never the requester."""
+    """Who approves a PR at a level (SDD 02 §6; upstream's `levelApprovers`): the squad's tech leads and product owners,
+    pr-approval's approvers for the regulated change PR; never the requester unless GitHub enforces the reviews of a
+    lite or smart change (ADR-0004: in harness-fallback mode, approvers other than the requester; regulated, never the
+    requester). `gap`: why the requester cannot be kept from approving, in the fallback: a requester that is no GitHub
+    login (a git email, "unknown") or none at all never matches a review's login (owner decision 2026-12-21: fails
+    closed)."""
 
     approvers: tuple[str, ...]
     not_by: tuple[str, ...]
+    gap: str = ""
 
 
-def level_approvers(gov: Governance, catalogue: Catalogue, requested_by: str | None) -> Approvers:
+def level_approvers(
+    gov: Governance, catalogue: Catalogue, requested_by: str | None, *, level: str = "node"
+) -> Approvers:
     owners = gov.owners
-    approvers = tuple(dict.fromkeys([*owners.tech_leads, *owners.product_owners]))
-    regulated = catalogue.is_regulated(gov.profile)
-    return Approvers(approvers, tuple(p for p in (gov.requester, requested_by or "") if p) if regulated else ())
+    if level == "change" and catalogue.is_regulated(gov.profile):
+        approvers = tuple(gate_approvers("pr-approval", owners))
+    else:
+        approvers = tuple(dict.fromkeys([*owners.tech_leads, *owners.product_owners]))
+    # fails closed: any mode but exactly "github" is the fallback
+    if gov.enforcement == "github" and not catalogue.is_regulated(gov.profile):
+        return Approvers(approvers, ())
+    # the state branch's record anchors the requester; feature.json (the change branch's word) only adds to it
+    not_by = tuple(p for p in (gov.requester, requested_by or "") if p)
+    gap = next((f"{p} is not a GitHub login" for p in not_by if not _LOGIN.fullmatch(p)), "")
+    return Approvers(
+        approvers, not_by, gap if gov.requester else "the change's record on the state branch names no requester"
+    )
 
 
 def _short(s: str | None) -> str:
@@ -228,17 +265,9 @@ def _merged_by_hand(root: Path, c: str, p1: str, p2: str, specs: Sequence[str] =
     """What merge `c` of `p1` and `p2` changed beyond git's automatic merge of them (`merge-tree`, its conflicts'
     markers in place), among `specs` when given, and whether that automatic merge was clean: a merge's own content,
     which neither parent brought (SH-02 §6)."""
-    tree, *conflicted = [
-        x
-        for x in safe_git_bytes(
-            root, [*CLEAN_MERGE, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", p1, p2], ok=(0, 1)
-        )
-        .decode("utf-8", "replace")
-        .split("\0")
-        if x
-    ]
+    tree, _, clean = clean_merge(root, p1, p2)
     changed = _read(root, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", tree, c, "--", *specs])
-    return [p for p in changed.split("\0") if p], not conflicted
+    return [p for p in changed.split("\0") if p], clean
 
 
 def node_commit_problems(
@@ -393,7 +422,7 @@ def branching_problems(a: ActivePlan, gov: Governance, github: GitHub, catalogue
     if not fork:
         return [f"branching: {a.plan['branch']} and {base} share no commit"]
     lines = _read(root, ["rev-list", "--first-parent", "--parents", "--reverse", f"{fork}..HEAD"])
-    out: list[str] = []
+    out = [f"branching: approver ≠ requester cannot be checked: {who.gap} (ADR-0004)"] if who.gap else []
     seen: set[int] = set()
     for line in filter(None, lines.split("\n")):
         c, p1, p2, more = _parents(line)
