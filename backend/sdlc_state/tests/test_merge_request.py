@@ -27,7 +27,7 @@ from sdlc_state.freeze import freeze
 from sdlc_state.gate_verify import gate_verify
 from sdlc_state.git import git_ok
 from sdlc_state.github import Check, PullRequest, Review
-from sdlc_state.merge_request import BaseMerge, LevelMerge, merge_base, merge_request
+from sdlc_state.merge_request import BaseMerge, LevelMerge, _squad_files, merge_base, merge_request
 from sdlc_state.plan_complete import complete
 from sdlc_state.plan_dag import plan_status
 from sdlc_state.pr_levels import _merged_by_hand
@@ -827,3 +827,36 @@ def test_the_change_pr_refuses_an_edit_of_a_squad_file_the_platform_names_anywhe
         RefusedError, match=r"CHG-0001 edits \.harness/teams/default\.yaml: a person merges squad and platform changes"
     ):
         merge(repo, gh, 9)
+
+
+# New: the squad files a platform names, read fail closed (CLAUDE.md rule 21) from the base and the integration branch
+def test_the_squad_files_are_those_each_platform_lists_and_an_unreadable_platform_refuses(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    at = head(repo)
+    assert _squad_files(repo, ["develop"]) == ({".harness/squads/default.yaml"}, "")
+
+    def platform_at(text: str) -> str:
+        git(repo, "switch", "-q", "--detach", at)
+        put(repo, ".harness/platform.yaml", text)
+        commit(repo, "chore: another platform (fixture)")
+        made = head(repo)
+        git(repo, "switch", "-q", BRANCH)
+        return made
+
+    other = platform_at("squads:\n  - teams/web.yaml\n  - ./teams/../teams/api.yaml\n")
+    assert _squad_files(repo, ["develop", other])[0] == {
+        ".harness/squads/default.yaml",
+        ".harness/teams/web.yaml",
+        ".harness/teams/api.yaml",
+    }
+    for bad in ("squads: teams/web.yaml\n", "squads: [\n", "- just a list\n"):
+        files, problem = _squad_files(repo, [platform_at(bad)])
+        assert (files, problem.startswith(".harness/platform.yaml on ")) == (set(), True), bad
+    git(repo, "switch", "-q", "--detach", at)
+    git(repo, "rm", "-q", ".harness/platform.yaml")
+    commit(repo, "chore: no platform (fixture)")
+    none = head(repo)
+    git(repo, "switch", "-q", BRANCH)
+    assert _squad_files(repo, [none]) == (set(), "")
