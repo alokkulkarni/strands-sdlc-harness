@@ -624,7 +624,7 @@ def test_rolls_back_after_the_switch_when_writing_the_plan_fails(
     assert json.loads(git(origin, "show", f"{STATE}:features/CHG-0001.json"))["status"] == "abandoned"
 
 
-# --- plan-create.test.ts 455-512: the branching model a plan gets (PR 7a; the greenfield default is PR 8's) ----
+# --- plan-create.test.ts 452-512: the branching model a plan gets (PR 7a; the greenfield default, PR 8c) ---------
 
 BROWNFIELD = [("brownfield", None), ("docs-only", "docs-only"), ("migration", "migration"), ("upgrade", "upgrade")]
 
@@ -666,6 +666,27 @@ def test_a_greenfield_plan_is_three_level_when_asked_and_another_model_is_refuse
     create(repo, "T", branching="three-level")
     assert plan(repo, "CHG-0001")["branching"] == "three-level"
     git(repo, "switch", "-q", "develop")
-    with pytest.raises(UsageError, match=r"^branching takes three-level only, not 'two-level'"):
+    with pytest.raises(UsageError) as err:
         create(repo, "U", branching="two-level")
+    assert str(err.value) == (
+        "branching takes three-level only, not 'two-level': leave it out and a greenfield change plans three-level, "
+        "any other one change branch and PR"
+    )
     assert git(repo, "branch", "--list", "feature/CHG-0002-*") == ""
+
+
+# plan-create.test.ts:506 (M20e, carried D-48; owner 2026-12-18: the flip in PR 8): a greenfield plan is three-level
+# with branching left out, the smoke template's too, its writer nodes on worktrees as three-level puts them
+@pytest.mark.parametrize("template", [None, "smoke"])
+def test_a_greenfield_plan_is_three_level_by_default(
+    onboard: Callable[..., tuple[Path, Path]], template: str | None
+) -> None:
+    repo, _ = onboard()
+    create(repo, "T", template=template)
+    p = plan(repo, "CHG-0001")
+    assert p["branching"] == "three-level"
+    git(repo, "switch", "-q", "develop")
+    create(repo, "U", template=template, branching="three-level")
+    asked = plan(repo, "CHG-0002")
+    assert [(n["id"], n["isolation"]) for n in p["nodes"]] == [(n["id"], n["isolation"]) for n in asked["nodes"]]
+    assert any(n["isolation"] == "worktree" for n in p["nodes"])
