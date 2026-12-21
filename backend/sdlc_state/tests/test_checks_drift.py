@@ -295,3 +295,19 @@ def test_a_regulated_change_whose_approvals_cannot_be_read_still_passes(tmp_path
     d = verify_drift(repo, gh, catalogue=CATALOGUE)
     assert d.failures == []
     assert any(n.startswith("github: main's required approvals: unknown") for n in d.notes)
+
+
+# gh's own message where the client kept it (GhError's stderr), never the command line it ran
+def test_an_unreadable_read_names_ghs_message(tmp_path: Path) -> None:
+    class GhFailedError(RuntimeError):
+        stderr = "gh: Resource not accessible by integration (HTTP 403)\n"
+
+    class Refusing(FakeGitHub):
+        def workflows(self, root: Path, ref: str) -> list[str]:
+            raise GhFailedError(f"gh api repos/acme/shop/contents/.github/workflows?ref={ref}: HTTP 403")
+
+    d = drift(Refusing(rules_of={"develop": UNPROTECTED, "main": UNPROTECTED}), config(), tmp_path)
+    assert d.unknown == [
+        "cannot read the workflows on develop (Resource not accessible by integration (HTTP 403)): unknown, never a "
+        "match"
+    ]

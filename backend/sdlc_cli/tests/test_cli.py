@@ -557,8 +557,15 @@ def test_gate_verify_reports_the_drift_of_a_whole_change_verify(
     assert (bad.code, bad.out) == (1, "✗ github: develop has no branch protection on GitHub: protect it"), bad.out
     j = sdlc(repo, "gate", "verify", "--json").json
     assert (j["ok"], j["failures"], j["notes"]) == (False, found.failures, found.notes)
+    # a gate's failure and lite's warnings together: the failures, then the warnings
+    found = Drift([], ["github: develop has no branch protection on GitHub: protect it"], [])
+    clarified(repo, "fail")
+    both = sdlc(repo, "gate", "verify")
+    assert both.code == 1
+    assert both.out.splitlines()[-1] == "warning: github: develop has no branch protection on GitHub: protect it"
+    assert both.out.startswith("✗ N01-clarify.clarified: the verdict is fail")
     calls.clear()
-    assert sdlc(repo, "gate", "verify", "--gate", "clarified").code == 0
+    assert sdlc(repo, "gate", "verify", "--gate", "clarified").code == 1
     assert calls == []
 
 

@@ -274,14 +274,22 @@ def regulated_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callabl
 
 
 def regulated_ready(
-    regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+    regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch, *, open_: bool = False
 ) -> tuple[Path, FakeGitHub, str]:
     """`readied` in the regulated profile, the freeze approved on PR #7. Regulated gate verify cannot pass before M13
     (its evidence ships the audit log first, D-52), so its own failures are left out here: these cases are about the
     comparison merge_request runs after it, before anything is written."""
-    repo, gh, tip = readied(regulated_change, on_pr=True)
+    repo, gh, tip = readied(regulated_change, open_=open_, on_pr=True)
     monkeypatch.setattr("sdlc_state.merge_request.gate_verify", lambda *args, **kwargs: [])
     return repo, gh, tip
+
+
+def enforced(gh: FakeGitHub) -> None:
+    """GitHub enforces what the config says: develop and main protected with the required check and an approving
+    review, the harness workflow on develop."""
+    rules = BranchRules(True, True, ("harness gate verify",), 1)
+    gh.rules_of.update(develop=rules, main=rules)
+    gh.workflows_of["develop"] = ["harness-gates.yml"]
 
 
 # merge.test.ts:848: regulated, merge_request runs the comparison gate verify runs, before anything is written
@@ -312,16 +320,48 @@ def test_regulated_with_no_check_configured_fails_the_comparison_without_lites_w
     assert (gh.merges, head(repo)) == ([], tip)
 
 
-# merge.test.ts:817's regulated merge, once GitHub enforces what the config says: it merges at the approved head
+# the regulated merge once GitHub enforces what the config says: it merges at the approved head
 def test_regulated_merges_once_github_enforces_what_the_config_says(
     regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo, gh, tip = regulated_ready(regulated_change, monkeypatch)
     approved(gh, "tl", tip)
-    gh.rules_of.update(
-        develop=BranchRules(True, True, ("harness gate verify",), 1),
-        main=BranchRules(True, True, ("harness gate verify",), 1),
-    )
-    gh.workflows_of["develop"] = ["harness-gates.yml"]
+    enforced(gh)
     r = merge(repo, gh)
     assert (r.level, gh.merges) == ("change", [PR])
+
+
+# merge.test.ts:817 (D-54 (4)): regulated, the approval must cover the marked head; the refusal says a new review is
+# needed, an approval of the earlier head is refused, and a new one merges
+def test_regulated_the_approval_must_cover_the_marked_head(
+    regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, tip = regulated_ready(regulated_change, monkeypatch, open_=True)
+    enforced(gh)
+    approved(gh, "tl", tip)
+    first = refused(repo, gh)
+    marked = head(repo)
+    assert first.startswith(
+        f"marked CHG-0001 complete in {marked[:12]} and pushed it; run merge_request again once PR #7's checks and a "
+        f"listed approver's approving review of {marked[:12]} cover that commit"
+    )
+    pushed(repo, gh)
+    assert f"PR #7 needs an approving review of {marked[:12]}" in refused(repo, gh)
+    approved(gh, "tl", marked)
+    assert (merge(repo, gh).level, gh.merges) == ("change", [PR])
+
+
+# a regulated merge found made outside merge_request is recorded only when the comparison holds again, read now
+def test_a_recovered_regulated_merge_runs_the_comparison_again(
+    regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, tip = regulated_ready(regulated_change, monkeypatch)
+    approved(gh, "tl", tip)
+    merged_outside(repo, gh, tip)
+    why = refused(repo, gh)
+    assert "PR #7 was merged outside merge_request" in why
+    assert "github: github.enforcement: github, but develop has no branch protection on GitHub" in why
+    assert entry(repo)["status"] != "merged"
+    enforced(gh)
+    assert merge(repo, gh).merge_commit
+    assert entry(repo)["status"] == "merged"
