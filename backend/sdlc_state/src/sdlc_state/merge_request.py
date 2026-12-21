@@ -639,9 +639,9 @@ def _recovered_change_problems(
     """A recovered change PR's gates again, read now at the head its record names (the record is a local file): the
     checkout on the change branch at that head, every node before the merge complete (three-level: every phase merged
     too), no squad or platform edit against the base (origin's, the squash on it: the diff is still the change's own
-    commits, from where it left the base), gate verify, and its checks green; for a two-level change with none
-    reported, carried D-54 again from GitHub (the record is never trusted for it). Returns the problems, and whether
-    none was to wait for."""
+    commits, from where it left the base), gate verify (a regulated two-level change's comparison with GitHub too), and
+    its checks green; for a two-level change with none reported, carried D-54 again from GitHub (the record is never
+    trusted for it). Returns the problems, and whether none was to wait for."""
     try:
         _ready_checkout(a)
     except RefusedError as err:
@@ -663,6 +663,11 @@ def _recovered_change_problems(
     failures = gate_verify(a.root, a.change_id, catalogue=catalogue, github=github, pr=n)
     if failures:
         return [f"gate verify fails: {'; '.join(failures)}"], False
+    # carried D-54: as a two-level merge does, in regulated, the config against what GitHub enforces, read now
+    if not is_three_level(a.plan) and catalogue.is_regulated(gov.profile):
+        drift = verify_drift(a.root, github, catalogue=catalogue).failures
+        if drift:
+            return [f"gate verify fails: {'; '.join(drift)}"], False
     checks = _read_checks(a, n, github)
     try:
         none, why = (
