@@ -20,10 +20,11 @@ import pytest
 from github_fake import FakeGitHub
 from scratch import STATE, git, put, read
 from sdlc_state.errors import RefusedError
+from sdlc_state.gate_verify import gate_verify
 from sdlc_state.github import Check, PullRequest, Review
 from sdlc_state.merge_request import LevelMerge, after_merge, merge_request
 from sdlc_state.plan_complete import complete
-from test_branches import origin_of
+from test_branches import origin_of, three  # noqa: F401 (the fixture)
 from test_freeze import CHG, approve, commit, frz, head, review, through_spec
 from test_gate_levels import SLUG, on_github
 from test_gate_verify import drafted
@@ -433,3 +434,27 @@ def test_after_merge_exempts_phase_7s_release_manager_agent_node_only() -> None:
     assert not after_merge(node("7", agent="characterisation-tester"))
     assert not after_merge(node("8", agent="okf-documenter"))
     assert not after_merge(node("6"))
+
+
+# security review of slice A (owner decision 2026-12-21): a change finishes as it began, so a three-level change that
+# drops `branching` from its plan.json never takes the two-level merge, and its gate verify fails
+def test_a_three_level_change_that_dropped_branching_is_refused(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+) -> None:
+    repo = three()
+    edit(repo, lambda p: p.pop("branching"), "chore: one change PR after all (fixture)")
+    gh = FakeGitHub()
+    with pytest.raises(RefusedError, match=r"CHG-0001 was planned three-level \(plan create's commit [0-9a-f]{12}"):
+        merge_request(repo, PR, catalogue=CATALOGUE, github=gh)
+    failures = gate_verify(repo, None, catalogue=CATALOGUE, github=gh)
+    assert any(f.startswith("branching: CHG-0001 was planned three-level") for f in failures), failures
+
+
+# the same review: a plan without `branching` that keeps a three-level record (here a change PR) is refused too
+def test_a_plan_without_branching_that_keeps_a_three_level_record_is_refused(change: Callable[..., Path]) -> None:
+    repo, gh, _ = readied(change)
+    edit(repo, lambda p: p.update(pr={"number": PR}), "chore: a change PR record (fixture)")
+    pushed(repo, gh)
+    why = "CHG-0001's plan.json has no branching but keeps three-level records (pr)"
+    assert why in refused(repo, gh)
+    assert f"branching: {why}" in "\n".join(gate_verify(repo, None, catalogue=CATALOGUE, github=gh))
