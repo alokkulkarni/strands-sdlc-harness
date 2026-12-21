@@ -21,10 +21,10 @@ from sdlc_core.load import DataError, parse_json
 from sdlc_core.plan import validate_plan
 from sdlc_core.schemas import validate_schema
 
-from sdlc_state.branching import phase_waits
+from sdlc_state.branching import is_three_level, phase_waits
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
-from sdlc_state.git import GitError, git
+from sdlc_state.git import GitError, git, safe_git
 from sdlc_state.governance import REQUESTER_BOUND, Governance, gate_approvers, governance, requester_gap
 from sdlc_state.plan_create import load_config, same_login
 from sdlc_state.platform import is_login, mapping
@@ -366,6 +366,34 @@ def abandoned_problem(root: Path | str, change_id: str, plan: Mapping[str, Any])
         return f"cannot read {change_id}'s record on {state_branch}: a write first checks the change is not abandoned"
     if entry.get("status") == "abandoned":
         return f"{change_id} is abandoned (features/{change_id}.json on {state_branch}): {never}"
+    return None
+
+
+def downgrade_problem(root: Path | str, change_id: str, plan: Mapping[str, Any]) -> str | None:
+    """Why a plan without `branching` is a three-level change that dropped it, or None (upstream's owner decision
+    121: a change finishes as it began). Its plan.json as plan create committed it said three-level, or the plan keeps
+    a three-level record (phases, a change PR, a node's branch, PR or history). A history it cannot read refuses
+    (fails closed); a plan.json never committed has none to compare."""
+    if is_three_level(plan):
+        return None
+    restore = "a change finishes as it began: restore branching: three-level"
+    traces = [k for k in ("phases", "pr") if plan.get(k) is not None]
+    traces += sorted({k for n in plan["nodes"] for k in ("branch", "pr", "history") if n.get(k) is not None})
+    if traces:
+        return (
+            f"{change_id}'s plan.json has no branching but keeps three-level records ({', '.join(traces)}): {restore}"
+        )
+    path = f"{CHANGES}/{change_id}/plan.json"
+    try:
+        added = safe_git(root, ["log", "--diff-filter=A", "--format=%H", "HEAD", "--", path]).split()
+        first = mapping(parse_json(safe_git(root, ["show", f"{added[-1]}:{path}"]))) if added else {}
+    except (GitError, DataError, UnicodeDecodeError) as err:
+        return f"{path} as plan create committed it cannot be read ({err}): it says how the change branches"
+    if is_three_level(first):
+        return (
+            f"{change_id} was planned three-level (plan create's commit {added[-1][:12]} of plan.json says branching: "
+            f"three-level), and its plan.json no longer says so: {restore}"
+        )
     return None
 
 

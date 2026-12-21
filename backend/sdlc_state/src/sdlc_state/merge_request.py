@@ -35,7 +35,7 @@ from sdlc_state.git import RECEIVE_PACK, UPLOAD_PACK, GitError, clean_merge, git
 from sdlc_state.github import GitHub, PullRequest, Review, origin_repo
 from sdlc_state.governance import Governance, governance
 from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_verify_problems
-from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, change_record
+from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, change_record, downgrade_problem
 from sdlc_state.plan_write import Change, write_plan
 from sdlc_state.platform import PLATFORM_FILE, PREFIX
 from sdlc_state.pr_levels import Approvers, _same, _short, branching_problems, draft_run, level_approvers
@@ -80,6 +80,9 @@ def merge_request(
         raise UsageError("name the PR: a PR number (a node, phase or change PR of the change; plan status lists them)")
     a = active_plan(root, change)
     if not is_three_level(a.plan):
+        downgraded = downgrade_problem(a.root, a.change_id, a.plan)
+        if downgraded:
+            raise RefusedError(downgraded)
         return with_write_lock(a.root, lambda: _merge_change(a, pr, catalogue, github))
     return with_write_lock(a.root, lambda: _merge(a, pr, catalogue, github))
 

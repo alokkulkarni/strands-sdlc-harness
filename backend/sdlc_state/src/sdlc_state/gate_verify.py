@@ -33,7 +33,7 @@ from sdlc_state.governance import Governance, governance
 from sdlc_state.level_verify import level_verify
 from sdlc_state.node_outputs import export_problems, touches_diagrams
 from sdlc_state.plan_create import load_config
-from sdlc_state.plan_dag import CHANGES, ActivePlan, abandoned_problem, active_plan, change_record
+from sdlc_state.plan_dag import CHANGES, ActivePlan, abandoned_problem, active_plan, change_record, downgrade_problem
 from sdlc_state.pr_levels import approval_change, branching_problems
 from sdlc_state.readiness import output_stale_issue
 from sdlc_state.refreeze_draft import draft_root, file_sha256, next_supersede
@@ -131,6 +131,9 @@ def gate_verify(
         failures += [f"evidence-complete: {p}" for p in evidence_complete(a.root, a, pr)]
     if plan.get("branching") == "three-level" and want("branching") and gov:
         failures += branching_problems(a, gov, github, catalogue)
+    downgraded = downgrade_problem(a.root, a.change_id, plan) if want("branching") else None
+    if downgraded:
+        failures.append(f"branching: {downgraded}")
     if gov:
         failures += _enforcement(a.root, catalogue)
     return failures
