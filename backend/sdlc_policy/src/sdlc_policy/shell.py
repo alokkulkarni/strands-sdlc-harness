@@ -177,15 +177,15 @@ def split(line: str) -> list[Segment]:
 
 
 def _output_values(arguments: list[str]) -> list[str]:
-    """The files `--output=<file>` and `--output <file>` name (git's diff, log and show write there), with every
-    prefix of `--output`, because git takes an unambiguous prefix of a long option (`--outp`)."""
+    """The files `--output=<file>`, `--output:<file>` (dotnet) and `--output <file>` name (git's diff, log and show
+    write there), with every prefix of `--output`, because git takes an unambiguous prefix of a long option."""
     values: list[str] = []
     for i, argument in enumerate(arguments):
-        name, equals, value = argument.removeprefix("--").partition("=")
+        name, *value = re.split("[=:]", argument.removeprefix("--"), maxsplit=1)
         if not argument.startswith("--") or not name or not "output".startswith(name):
             continue
-        if equals:
-            values.append(value)
+        if value:
+            values.append(value[0])
         elif i + 1 < len(arguments):
             values.append(arguments[i + 1])
     return values
@@ -199,6 +199,7 @@ def _path_words(arguments: list[str]) -> list[str]:
             continue
         if not argument.startswith("--"):  # `-rf/etc/passwd`: any suffix may be a value attached to an option
             paths.extend(argument[k:] for k in range(2, len(argument)))
-        if "=" in argument and argument.split("=", 1)[1]:
-            paths.append(argument.split("=", 1)[1])
+        for separator in "=:":  # `--file=x`, and dotnet's `--output:x`
+            if argument.partition(separator)[2]:
+                paths.append(argument.partition(separator)[2])
     return paths
