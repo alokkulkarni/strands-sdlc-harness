@@ -123,8 +123,11 @@ enumeration of built tools (REQ-POL-001).
   environment.
 - **Not ported from spec-integrity** (outside the owner's ".harness/ plus frozen" scope, 2026-12-22): a record-like
   name outside `.harness/` (`verdict.json`, `gate-record.json`, `attestation.json`, m09d-records.test.ts:28): ours
-  reads verdicts only from `.harness/`, through typed tools; the person's-own-session override (no person runs a
-  sandbox session); `.claude/settings.json`; the case-fold half (a Linux sandbox).
+  reads verdicts only from `.harness/`, through typed tools; the person's-own-session override (m04d.test.ts:78: no
+  person runs a sandbox session); CI's identity (m04d.test.ts:468: the same calls as :92 and :116 deny here);
+  `.claude/settings.json`; the case-fold half (a Linux sandbox); a frozen file edited from the main checkout or from
+  outside the worktree (round4.test.ts:193: one worktree per run). An agent's own file under `.harness/re/`
+  (m11c-review2.test.ts:47, its allow half) denies too: agents write the register through `rules_register`.
 - **checkout-scope covers the shell** (SDD §9.3's table), which sdlc-harness's did not: each candidate is followed
   through its links.
 - **deny-default-branch** judges the typed `commit` and `push`. Every shell form (refspecs, tags, `--all`, aliases,
@@ -141,12 +144,17 @@ enumeration of built tools (REQ-POL-001).
   (`node.branch`, or `<plan.branch>--<node>`, as sdlc_state names it). This holds at any level, which is the owner's
   push answer: upstream let no agent push in a three-level change (m20c-hooks.test.ts:241). A typed push may name
   only that branch.
+- **A re-freeze draft** counts as running (m20c-hooks.test.ts:731): `plan reopen --refreeze` leaves the spec node
+  complete while its draft run holds a live claim on a `-s<n>` branch, and that node's agent may commit and push there,
+  as upstream's `runningNode` reads it. The live lease is needed either way.
 - **Recorded for M06** (owner 2026-12-22): the worker stamps the `Harness-Node` trailer and pushes an explicit
   `refs/heads/<node>` refspec from a scratch git environment (m20c-hooks.test.ts:327; m04d.test.ts:158, :442), so the
   rule has no trailer check. Node-branch sync (m20c-hooks.test.ts:248) and PR update-branch (:592) stay default-denied.
 - **Not ported from deny-default-branch:** the worktree hand-out and lock rows (m20c-hooks.test.ts:418–543; the worker
   prepares and locks worktrees, SDD §6.1); the two-level and no-branching models (:194, :304, :362); a person's own
-  session, CI identity and the Copilot payload (m04d.test.ts:182, :343, :382; guards.test.ts:58).
+  session, CI identity and the Copilot payload (m04d.test.ts:182, :343, :382; guards.test.ts:58); the remote platform
+  pointer's `platform.yaml` (m16-hooks.test.ts:314: here only the base branch's `.harness/config.yaml` is read, and
+  one that cannot be parsed denies).
 - **deny-direct-merge and deny-agent-approval** name the GitHub MCP merge, file- and branch-write, ruleset and review
   tools on any server (upstream's lists), so a later grant cannot open them. Their shell forms (`gh pr merge`,
   `gh pr review`, `gh api`) meet `forbid/shell/gh` first. Upstream judged `update_pull_request_branch` (D-48); here it
@@ -198,3 +206,31 @@ enumeration of built tools (REQ-POL-001).
     reader the runtime injects, `verdicts/history/` included (m04f-review.test.ts:126).
   Not ported: the Claude and Copilot Stop/SubagentStop event pairs and launch modes (m04f.test.ts:66, :123;
   m04f-review.test.ts:98), which have no counterpart in one Strands event.
+- **Carried to 5c and M06** (the audit and agent-session hooks, which are no §9.3 rule):
+  - run identity and attribution, which `init_agent` binds and the typed tools carry, never a payload, an env var or
+    a shell line's `--node` or `--run-id`: conformance-build-record.test.ts:36, :50; m04e.test.ts:51;
+    m05e.test.ts:51, :79, :133, :183; review-authors.test.ts:88, :106, :137, :184, :246; m22b-hooks.test.ts:233;
+    mcp-allowlist.test.ts:122; m04e-review.test.ts:118, :141, :173, :251;
+  - the per-run hash-chained audit segment, M06's writer (SDD §9.5): m04e.test.ts:139, :162, :202;
+    m04e-review.test.ts:74, :99, :206, :231. The engine's record already keeps only `arguments_sha256`;
+  - telemetry spans, one per decision, with no reason or input (5c plugin, M06 run fields): m07e.test.ts:61, :98,
+    :122, :165, :279, :374;
+  - the stop rules' timing in the plugin (5c): process.test.ts:63.
+  - **Reversed on purpose:** upstream never denied when a record could not be written; here a sink that fails
+    denies, because an unaudited allow is no allow (m04e.test.ts:219; m04e-review.test.ts:186; m07e.test.ts:452).
+- **Parity** (`backend/sdlc_policy/tests/test_parity.py`): `data/parity/inventory.jsonl` gives each of upstream's 630
+  hook cases its class: 105 ported as unit tests, 257 replayed, 49 carried (above), 132 with no counterpart and 87
+  that map to a module's own tests, each with its note. The 257 replayed cases make 1428 calls, each recorded with
+  upstream's answer and ours through `rules.RULES` and a clean state (the run on its running node's branch, nothing
+  frozen or spent, every server `proposed`). Upstream's feature-branch records stand for our node branch; the three
+  commit and push records made on `develop` or `release/2` carry that head. Ten properties name the test that covers
+  them (`covered_by`).
+
+  | upstream | ours | calls | what |
+  | --- | --- | ---: | --- |
+  | deny | deny | 1027 | |
+  | allow | allow | 160 | |
+  | allow | deny | 231 | stricter: default-deny 110 (forms in no grant), shell-unreadable 50, the typed tools' shell forms (`forbid/shell/gh` 32, `git push` 10, `git commit` 5, `sdlc …` 11), paths outside the worktree or in `.git` 11, MCP tools in no registry 2 (each counted by its first forbid) |
+  | deny | allow | 10 | known gaps: 9 runner forms that name a package (the general-purpose-runtime item; the sandbox holds no GitHub credentials) and `.claude/settings.json` (not ported) |
+
+  The test holds the last row to exactly those ten.
