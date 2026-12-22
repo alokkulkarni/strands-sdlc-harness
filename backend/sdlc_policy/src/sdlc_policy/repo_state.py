@@ -143,9 +143,12 @@ class RepoState:
         )
         entries = [(entry[:2], entry[3:]) for entry in status.split("\0") if entry]
         self._refuse_conversions([name for code, name in entries if "D" not in code])
-        data = {name: b"" if "D" in code else self._bytes(name) for code, name in entries}
-        if sum(len(raw) for raw in data.values()) > MAX_TEXT:
-            raise ValueError(f"the commit records more than {MAX_TEXT} bytes: commit fewer files at once")
+        data, size = {}, 0
+        for code, name in entries:
+            data[name] = b"" if "D" in code else self._bytes(name, MAX_TEXT - size)
+            size += len(data[name])
+            if size > MAX_TEXT:
+                raise ValueError(f"the commit records more than {MAX_TEXT} bytes: commit fewer files at once")
         found = {name: _decoded(raw) for name, raw in data.items()}
         self._committed[key] = found
         return found
@@ -268,9 +271,9 @@ class RepoState:
             if value not in ("unspecified", "unset"):
                 raise ValueError(f"{name} has {attribute}={value}: git converts it on commit, so it cannot be read")
 
-    def _bytes(self, name: str) -> bytes:
-        """A file's bytes as the worktree holds it, read to its end or one byte past MAX_TEXT, so neither a short
-        read nor a multibyte character hides a tail: a link's target; never through a linked directory, never from
+    def _bytes(self, name: str, room: int) -> bytes:
+        """A file's bytes as the worktree holds it, read to its end or one byte past `room`, so neither a short read
+        nor a multibyte character hides a tail: a link's target; never through a linked directory, never from
         anything but a regular file (opened without following a link or waiting on a pipe)."""
         parts = name.split("/")
         if any(self._root.joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts))):
@@ -286,7 +289,7 @@ class RepoState:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ValueError(f"{name} is not a regular file")
             chunks, size = [], 0
-            while size <= MAX_TEXT and (chunk := os.read(fd, MAX_TEXT + 1 - size)):
+            while size <= room and (chunk := os.read(fd, room + 1 - size)):
                 chunks.append(chunk)
                 size += len(chunk)
         finally:
