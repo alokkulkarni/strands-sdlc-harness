@@ -212,7 +212,7 @@ def _mcp_tool(call: Call) -> str | None:
 
 
 def deny_agent_approval(call: Call, run: Run, view: View) -> Deny | None:
-    """No agent writes a pull-request review: approvals stay people's own GitHub reviews (SDD §9.3; D-33)."""
+    """No agent writes a pull-request review: approvals stay people's own GitHub reviews (SDD §9.3; D-05, ADR-0004)."""
     tool = _mcp_tool(call)
     if tool in _REVIEW_TOOLS:
         return Deny(f"{tool} writes a pull-request review: approvals stay people's own reviews", "deny-agent-approval")

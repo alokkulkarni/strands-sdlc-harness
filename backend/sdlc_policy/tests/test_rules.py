@@ -392,7 +392,7 @@ def test_a_push_naming_another_branch_denies(bundle: Bundle) -> None:
     assert rule_of(decide(bundle, FakeState(), "push", {"branch": 3})) == "fail-closed"
 
 
-# --- deny-agent-approval and deny-direct-merge: GitHub MCP tools by name, on any server (SDD §9.3; D-33) ------------
+# --- deny-agent-approval and deny-direct-merge: GitHub MCP tools by name, on any server (SDD §9.3; D-05) ------------
 # Cedar denies these today (no grant, an unregistered server, or forbid/mcp/destructive); the rules keep a later grant
 # from opening them, so they are tested as functions.
 
