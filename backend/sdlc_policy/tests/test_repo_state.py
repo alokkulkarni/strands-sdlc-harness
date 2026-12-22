@@ -329,6 +329,50 @@ def test_the_base_branchs_committed_config_adds_to_the_defaults_and_the_worktree
     )
 
 
+PLATFORM = {
+    "repos": [
+        {"name": "payments-api", "url": "https://github.com/example/payments-api.git"},
+        {"name": "payments-web", "url": "git@github.com:example/payments-web.git"},
+    ]
+}
+
+
+def test_a_squads_repos_are_qualified_by_the_platform_file(repo: Path) -> None:
+    """Security review (owner 2026-12-22): a squad names repositories bare; platform.yaml's URLs give their owner."""
+    squad = {
+        "id": "cards",
+        "mcpScope": {"github": {"repos": ["payments-api", "payments-web"]}, "aws": {"accounts": ["1"]}},
+    }
+    state = RepoState(repo, squad=lambda: squad, platform=lambda: PLATFORM)
+    assert state.scope() == {
+        "github": {"repos": ["example/payments-api", "example/payments-web"]},
+        "aws": {"accounts": ["1"]},
+    }
+
+
+@pytest.mark.parametrize(
+    "platform",
+    [
+        None,  # no platform file
+        {"repos": [{"name": "payments-web", "url": "https://github.com/example/payments-web.git"}]},  # not listed
+        {"repos": [{"name": "payments-api", "url": "https://github.com/payments-api"}]},  # no owner in the URL
+        {"repos": "payments-api"},
+    ],
+)
+def test_a_squads_repo_the_platform_cannot_qualify_raises(repo: Path, platform: Mapping[str, Any] | None) -> None:
+    squad = {"id": "cards", "mcpScope": {"github": {"repos": ["payments-api"]}}}
+    with pytest.raises(ValueError, match="platform"):
+        RepoState(repo, squad=lambda: squad, platform=lambda: platform).scope()
+
+
+def test_a_scope_without_repos_never_reads_the_platform(repo: Path) -> None:
+    def unread() -> Mapping[str, Any] | None:
+        raise AssertionError("the platform was read")
+
+    squad = {"id": "cards", "mcpScope": {"atlassian": {"projects": ["ACC"]}}}
+    assert RepoState(repo, squad=lambda: squad, platform=unread).scope() == {"atlassian": {"projects": ["ACC"]}}
+
+
 def test_a_live_draft_claim_on_a_re_freeze_branch_is_a_draft(repo: Path) -> None:
     """m20c-hooks.test.ts:731: plan reopen --refreeze leaves the spec node complete, its claim live on `-s<n>`."""
     claim = {"leaseUntil": "2026-12-22T13:00:00Z"}

@@ -16,7 +16,7 @@ from sdlc_policy.state import Branches, Node, Spend
 REPO = Path(__file__).resolve().parents[3]
 SQUAD_SCOPE = {
     "atlassian": {"projects": ["ACC"], "confluenceSpaces": ["DOCS"]},
-    "github": {"repos": ["payments-api"]},
+    "github": {"repos": ["shop/payments-api"]},  # as RepoState.scope qualifies it from platform.yaml
     "aws": {"accounts": ["111111111111"]},
     "azure": {"subscriptions": ["sub-dev"]},
 }
@@ -481,6 +481,9 @@ def scoped(tool: str, arguments: Mapping[str, object], state: FakeState | None =
         ("mcp:atlassian:searchJiraIssuesUsingJql", {"cloudId": "c", "jql": "project = OTHER"}),  # JQL: residual
         ("mcp:atlassian:getConfluencePage", {"projectKey": "ACC", "spaceKey": "DOCS"}),  # policy.test.ts:93
         ("mcp:github:get_issue", {"owner": "shop", "repo": "payments-api"}),
+        ("mcp:github:get_issue", {"owner": "SHOP", "repo": "Payments-API"}),  # GitHub names ignore case
+        ("mcp:github:get_file_contents", {"repo": "shop/payments-api", "path": "README.md"}),
+        ("mcp:github:get_issue", {"owner": "shop", "repo": "shop/payments-api"}),
         ("mcp:aws:call_aws", {"cli_command": "aws s3 ls", "accountId": "111111111111"}),
         ("mcp:aws:call_aws", {"accountId": 111111111111}),
         ("mcp:azure:list_groups", {"subscription": "SUB-DEV"}),
@@ -503,6 +506,18 @@ def test_values_inside_the_squads_scope_pass(tool: str, arguments: Mapping[str, 
         ("mcp:atlassian:addCommentToJiraIssue", {"issueIdOrKey": ["ACC-1", "OPS-2"]}),
         ("mcp:atlassian:getConfluencePage", {"spaceId": "98765"}),  # policy.test.ts:93
         ("mcp:github:get_issue", {"owner": "shop", "repo": "secrets"}),
+        # security review: a repository is judged by its owner too
+        ("mcp:github:create_issue", {"owner": "anyone", "repo": "payments-api", "title": "x"}),
+        ("mcp:github:create_issue", {"repo": "anyone/payments-api"}),
+        ("mcp:github:get_issue", {"repo": "payments-api"}),  # no owner
+        ("mcp:github:get_issue", {"owner": 3, "repo": "payments-api"}),
+        ("mcp:github:get_issue", {"owner": "anyone", "repo": "shop/payments-api"}),  # owners that disagree
+        ("mcp:github:get_issue", {"owner": "shop", "repo": "shop/payments-api/x"}),
+        ("mcp:github:get_issue", {"owner": "shop", "repo": 7}),
+        # critic F-6: a scope key holding what no scope value is
+        ("mcp:aws:call_aws", {"accountId": 111111111111.0}),
+        ("mcp:atlassian:getJiraIssue", {"projectKey": True}),
+        ("mcp:atlassian:getJiraIssue", {"projectKey": None}),
         ("mcp:aws:call_aws", {"cli_command": "aws s3 ls", "accountId": "999999999999"}),
         ("mcp:aws:call_aws", {"cli_command": "aws iam get-role --role-arn arn:aws:iam::999999999999:role/x"}),
         ("mcp:aws:call_aws", {"accountId": "1234"}),  # policy.test.ts:93: not an account id
