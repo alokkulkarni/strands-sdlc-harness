@@ -93,3 +93,21 @@ Open, for 5b or the owner:
 Left for M06 (REQ-POL-001, -007, REQ-QA-002, REQ-AGT-003): the hash chain and `sdlc audit verify`, the bundle hash
 in the run record, and a golden file for each built agent configuration. 5c adds the Strands plugin and its
 enumeration of built tools (REQ-POL-001).
+
+## PR 5b
+- **Forbids at every separator** (security review of 58c9f38): a shell command is asked of Cedar a second time with
+  every character outside `[A-Za-z0-9_.-]` made a space (`--call='x;git push'` → `call x git push`). Only a forbid
+  in that answer counts, so it can deny and never allow. It replaces 5a's `=`/`/` glue clauses; §9.2's context keys
+  are unchanged.
+- **Paths inside a word**: every run of `[A-Za-z0-9_.+/@-]` inside a word, and each piece after an `@`, is a path
+  candidate, so `--call='cat /etc/passwd'` and `node -e 'x("/etc/x")'` meet the path forbids. An option also keeps its
+  whole value after the first `=` or `:`. Every character that ends a run also ends a word for the forbids' second
+  request. Runs do not overlap, so the work is linear without a cap.
+- **URLs**: only the `//host` after a whole `http:` or `https:` run is not a path. Other schemes
+  (`jdbc:postgresql://host/db`, `ftp://`, `file:///`) read as paths outside the worktree and deny. Failing closed is
+  accepted.
+- **Accepted false denies** from the above: a character no path rule reads splits a run, so `grep '^/api'` or a
+  quoted `~/x` leaves an absolute fragment and denies `outside-worktree`.
+- **Not closed by parsing**: code a runtime builds at run time (`node -e "'/et'+'c'"`) and runner forms that name a
+  package (`npx -y @sdlc-harness/cli merge`, `npx file:./node_modules/@sdlc-harness/cli merge`). These belong with
+  5a's general-purpose-runtime item; the sandbox is the control.
