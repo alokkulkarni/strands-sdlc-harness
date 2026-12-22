@@ -514,6 +514,9 @@ def test_values_inside_the_squads_scope_pass(tool: str, arguments: Mapping[str, 
         ("mcp:github:get_issue", {"owner": "anyone", "repo": "shop/payments-api"}),  # owners that disagree
         ("mcp:github:get_issue", {"owner": "shop", "repo": "shop/payments-api/x"}),
         ("mcp:github:get_issue", {"owner": "shop", "repo": 7}),
+        # critic (5b review): an owner that is no string denies even when the repo names one
+        ("mcp:github:get_issue", {"owner": 3, "repo": "shop/payments-api"}),
+        ("mcp:github:get_issue", {"owner": {"login": "anyone"}, "repo": "shop/payments-api"}),
         # critic F-6: a scope key holding what no scope value is
         ("mcp:aws:call_aws", {"accountId": 111111111111.0}),
         ("mcp:atlassian:getJiraIssue", {"projectKey": True}),

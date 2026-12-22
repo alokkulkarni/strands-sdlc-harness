@@ -388,6 +388,14 @@ def test_a_squads_repos_are_qualified_by_the_platform_file(repo: Path) -> None:
         {"repos": [{"name": "payments-web", "url": "https://github.com/example/payments-web.git"}]},  # not listed
         {"repos": [{"name": "payments-api", "url": "https://github.com/payments-api"}]},  # no owner in the URL
         {"repos": "payments-api"},
+        # critic (5b review): the host is github.com itself, and one name gives one owner
+        {"repos": [{"name": "payments-api", "url": "https://notgithub.com/example/payments-api"}]},
+        {
+            "repos": [
+                {"name": "payments-api", "url": "https://github.com/example/payments-api"},
+                {"name": "payments-api", "url": "https://github.com/other/payments-api"},
+            ]
+        },
     ],
 )
 def test_a_squads_repo_the_platform_cannot_qualify_raises(repo: Path, platform: Mapping[str, Any] | None) -> None:

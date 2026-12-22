@@ -12,6 +12,7 @@ from pathlib import Path
 
 import cedarpy
 import pytest
+from sdlc_core.definitions import load_agents
 from sdlc_policy.compile import RUNNERS, Bundle, CompileError, compile_bundle, main, write_bundle
 
 REPO = Path(__file__).resolve().parents[3]
@@ -229,14 +230,52 @@ def test_an_agents_bare_name_names_one_agent() -> None:
     assert len(bare) == len(set(bare))
 
 
-def test_every_javascript_runner_an_agent_is_granted_is_a_forbidden_runner() -> None:
-    """Security review: a granted runner that the runner forbids leave out would carry the harness CLI past them."""
-    known = {"bun", "bunx", "deno", "node", "npm", "npx", "pnpm", "yarn"}
-    allowed = "".join(
-        line
-        for p in (REPO / "definitions/agents").glob("*/*.md")
-        for line in p.read_text().splitlines()
-        if line.startswith("bashAllow:")
-    )
-    granted = {word for word in known if f'"{word} ' in allowed}
-    assert granted and granted <= set(RUNNERS)
+# Granted commands that run no program named in their arguments (critic, 5b review). Every other granted command is
+# a runner, so a new grant must be put on one side or the other.
+NOT_RUNNERS = {
+    "adb",  # runs on the device, not in the sandbox
+    "drawio",
+    "gh",  # forbidden outright
+    "git",  # its reads are granted; commit and push are forbidden
+    "gitleaks",
+    "grype",
+    "harness",  # the CLI itself, granted through the command map
+    "maestro",
+    "pod",
+    "scc",
+    "semgrep",
+    "syft",
+    "trivy",
+    "upgrade-assistant",
+    "xcodebuild",
+}
+
+
+def test_every_granted_command_is_a_runner_or_named_as_none() -> None:
+    """Security and critic reviews: a granted program that runs another by name, left out of the runner forbids,
+    would carry the harness CLI past them."""
+    granted = {
+        entry.split()[0].removeprefix("./")
+        for agent in load_agents(REPO / "definitions" / "agents")
+        for entry in agent.definition.get("bashAllow") or []
+    }
+    assert granted - NOT_RUNNERS <= set(RUNNERS)
+    assert not set(RUNNERS) & NOT_RUNNERS
+
+
+def test_every_shell_forbid_is_lower_case(bundle: Bundle) -> None:
+    """Critic (5b review): the engine's second request is lowercased, so a forbid word in upper case could never
+    match a glued form."""
+    forbids = [line for line in bundle.policies.splitlines() if line.startswith('@id("forbid/shell/')]
+    assert forbids and all(line == line.lower() for line in forbids)
+
+
+def test_two_plugins_with_an_agent_of_one_name_fail_the_compile(tmp_path: Path) -> None:
+    """Critic (5b review): plan.json names a node's agent bare, so a second agent of that name would let one
+    plugin's agent commit on the other's node."""
+    root = inputs(tmp_path)
+    twin = root / "definitions/agents/sdlc-quality/critic.md"
+    shutil.copy(root / "definitions/agents/sdlc-core/critic.md", twin)
+    edit(twin, "plugin: sdlc-core", "plugin: sdlc-quality")
+    with pytest.raises(CompileError, match="sdlc-core/critic and sdlc-quality/critic share the name critic"):
+        compile_bundle(root)

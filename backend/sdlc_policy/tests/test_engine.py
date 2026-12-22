@@ -586,6 +586,28 @@ def test_a_forbidden_word_glued_after_equals_or_a_slash_is_matched(
     assert denied(engine.decide(shell(command), run("sdlc-web/react-engineer"))).rule == rule
 
 
+@pytest.mark.parametrize(
+    ("agent", "command", "forbid"),
+    [
+        (
+            "sdlc-backend/java-engineer",
+            'mvn exec:exec -Dexec.executable=sdlc -Dexec.args="intent accept intent/x.md --pr 3"',
+            "mvn sdlc",
+        ),
+        ("sdlc-backend/java-engineer", "mvn exec:exec -Dexec.executable=harness -Dexec.args=merge", "mvn harness"),
+        ("sdlc-backend/java-engineer", "./mvnw exec:exec -Dexec.executable=harness", "mvnw harness"),
+        ("sdlc-backend/java-engineer", "./gradlew run --args=sdlc", "gradlew sdlc"),
+        ("sdlc-backend/dotnet-engineer", "dotnet tool run sdlc merge", "dotnet sdlc"),
+    ],
+)
+def test_a_build_tool_that_runs_a_program_cannot_run_the_harness_cli(
+    engine: PolicyEngine, agent: str, command: str, forbid: str
+) -> None:
+    """Critic (5b review): the owner's runner forbids cover every granted program that runs another by name
+    (intent-accept-pr.test.ts:24, allowlist.test.ts:285), not only the JavaScript ones."""
+    assert f"forbid/shell/{forbid}" in denied(engine.decide(shell(command), run(agent))).rule.split(", ")
+
+
 def test_long_input_is_decided_within_the_budget(bundle: Bundle) -> None:
     """Upstream checkout-scope 426, m20c-hooks 699: linear work, so a long word or a deep path is decided in time."""
     engine = PolicyEngine(bundle, sink=MemorySink())
