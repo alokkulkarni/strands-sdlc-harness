@@ -12,8 +12,9 @@ needs (each agent's role and `readOnly`, each MCP tool's risk class, and a repor
 - **`bashAllow`**, through the command map: a sandbox command becomes a command grant (`harness …` as `sdlc …`); a
   typed-tool command a grant of its tools; a writer's `git ` the typed `commit` and `push` plus the reads SDD §6
   names (`git status`, `diff`, `log`, `show`). Withdrawn and delivery-sandbox commands are reported, not compiled.
-- **MCP**: each agent's servers (`mcp`, `mcpOptional`) ∩ the access grants for its role or id, never a destructive
-  tool. Environments are checked by the stateful `mcp-allowlist` rule (owner 2026-12-22), not here.
+- **MCP**: each agent's servers (`mcp`, `mcpOptional`) ∩ the access grants for its role or id, on approved servers
+  only, never a destructive tool. The manifest names each server's scope dimensions for the `mcp-allowlist` rule.
+  Environment tiers are not compiled (owner 2026-12-22: a stateful rule's; plan/port-ledger-m05.md).
 - **Default deny**, and `forbid` rules no grant overrides (SDD §9.2).
 
 An entry the command map lacks, or governance that does not validate, fails the compile: nothing is guessed.
@@ -201,7 +202,7 @@ def _mcp_grants(
     servers = [*(agent.definition.get("mcp") or []), *(agent.definition.get("mcpOptional") or [])]
     granted: set[str] = set()
     for grant in access:
-        if grant["server"] not in servers:
+        if grant["server"] not in servers or grant["server"] not in tools:
             continue
         if grant.get("role") != agent.definition["role"] and grant.get("agent") != agent.id:
             continue
@@ -242,6 +243,8 @@ def compile_bundle(root: Path) -> Bundle:
     tools: dict[str, dict[str, str]] = {
         server: {t["name"]: t["risk"] for t in entry["tools"]} for server, entry in registry["servers"].items()
     }
+    # Only an approved server's tools are granted (REQ-MCP-006; owner 2026-12-22): a proposed entry is not yet reviewed.
+    approved = {server: names for server, names in tools.items() if registry["servers"][server]["status"] == "approved"}
     rows = _command_map(root)
 
     policies: list[tuple[str, str]] = []
@@ -256,7 +259,7 @@ def compile_bundle(root: Path) -> Bundle:
         who = f"{agent.plugin}/{agent.id}"
         manifest_agents[who] = {"role": agent.definition["role"], "readOnly": bool(agent.definition.get("readOnly"))}
         grants = _bash_grants(rows, who, agent.definition.get("bashAllow") or [], report)
-        grants.mcp = _mcp_grants(agent, access["grants"], tools)
+        grants.mcp = _mcp_grants(agent, access["grants"], approved)
         principal = f"principal == Agent::{_string(who)}"
         if grants.typed:
             policies.append(
@@ -344,7 +347,14 @@ def compile_bundle(root: Path) -> Bundle:
             "the bundle does not validate against its schema: " + "; ".join(str(e) for e in result.errors)
         )
     risk = {f"mcp:{s}:{n}": r for s, names in tools.items() for n, r in names.items()}
-    manifest = {"agents": manifest_agents, "generated": GENERATED, "report": sorted(report), "risk": risk}
+    scopes = {s: e["scopeDimensions"] for s, e in registry["servers"].items() if e.get("scopeDimensions")}
+    manifest = {
+        "agents": manifest_agents,
+        "generated": GENERATED,
+        "report": sorted(report),
+        "risk": risk,
+        "scopes": scopes,
+    }
     return Bundle(text, schema, json.dumps(manifest, indent=1, sort_keys=True) + "\n")
 
 

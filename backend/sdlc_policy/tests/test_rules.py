@@ -436,6 +436,8 @@ def scoped(tool: str, arguments: Mapping[str, object], state: FakeState | None =
         ("mcp:aws:call_aws", {"accountId": 111111111111}),
         ("mcp:azure:list_groups", {"subscription": "SUB-DEV"}),
         ("mcp:atlassian:getJiraIssue", {}),  # names no scope value
+        ("mcp:atlassian:addCommentToJiraIssue", {"issueIdOrKey": ["ACC-1", "acc-2"], "body": "x", "notify": True}),
+        ("mcp:atlassian:getJiraIssue", {"projectKey": "ACC", "weight": 1.5, "x": None}),  # other values are not read
     ],
 )
 def test_values_inside_the_squads_scope_pass(tool: str, arguments: Mapping[str, object]) -> None:

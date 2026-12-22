@@ -18,7 +18,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
@@ -79,6 +79,7 @@ class View:
     segments: tuple[shell.Segment, ...]
     paths: frozenset[str]
     state: State
+    scopes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # each scoped MCP server's dimensions
 
 
 Rule = Callable[[Call, Run, View], Deny | None]
@@ -164,6 +165,7 @@ class _Loaded:
     schema: cedarpy.Schema
     agents: Mapping[str, Mapping[str, Any]]
     risk: Mapping[str, str]
+    scopes: Mapping[str, tuple[str, ...]]
 
 
 class PolicyEngine:
@@ -193,6 +195,7 @@ class PolicyEngine:
                     cedarpy.Schema.from_json_str(bundle.schema),
                     manifest["agents"],
                     manifest["risk"],
+                    {server: tuple(dims) for server, dims in manifest["scopes"].items()},
                 )
             except Exception as error:  # fail closed: every call denies
                 self._error = f"the policy bundle does not load: {type(error).__name__}: {error}"
@@ -292,7 +295,7 @@ class PolicyEngine:
         if not self._rules:
             return Allow(), "cedar", ", ".join(sorted(grants))
         named = frozenset(p for context in contexts for p in cast(list[str], context["paths"]))
-        view = View(segments, named, NO_STATE if self._state is None else self._state(run))
+        view = View(segments, named, NO_STATE if self._state is None else self._state(run), loaded.scopes)
         for rule in self._rules:
             denial = rule(call, run, view)
             if denial is not None:

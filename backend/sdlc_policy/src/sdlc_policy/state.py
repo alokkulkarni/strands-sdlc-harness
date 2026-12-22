@@ -34,6 +34,11 @@ class State(Protocol):
         release/*, harness-state); never the worktree's own config. Raises when they cannot be read."""
         ...
 
+    def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
+        """The run's squad's `mcpScope` (server → dimension → values), as the squad file of record has it; empty when
+        it narrows nothing. Raises when the squad file cannot be read."""
+        ...
+
     def node(self, node_id: str) -> Node | None:
         """The node in the plan the worker holds, or None when the plan has no such node. Raises when the plan cannot
         be read."""

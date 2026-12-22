@@ -6,7 +6,7 @@ resolver applies `..` after the links before it."""
 
 import posixpath
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from fnmatch import fnmatchcase
 from typing import TypeGuard, cast
 
@@ -230,7 +230,82 @@ def deny_direct_merge(call: Call, run: Run, view: View) -> Deny | None:
     return None
 
 
+# The tool arguments that name a scope value, per dimension, matched at any depth (sdlc-harness SCOPE_KEYS): an issue
+# key gives its project (`ACC-12` → ACC), an ARN anywhere gives its account. A value that cannot be mapped (a numeric
+# Jira id) denies where the squad narrows that dimension. Not read (residuals; the identity's own permissions are the
+# hard limit): free-text queries (JQL, CQL), ids that need a lookup, and accounts implied by credentials.
+_SCOPE_KEYS: Mapping[str, frozenset[str]] = {
+    "projects": frozenset({"projectKey", "projectIdOrKey", "projectKeys", "project"}),
+    "confluenceSpaces": frozenset({"spaceKey", "spaceKeys", "spaceId"}),
+    "repos": frozenset({"repo", "repository", "repositoryName"}),
+    "accounts": frozenset({"accountId", "account_id", "AccountId", "awsAccountId", "account"}),
+    "subscriptions": frozenset({"subscription", "subscriptionId", "subscription_id"}),
+}
+_ISSUE_KEYS = frozenset({"issueKey", "issueIdOrKey", "issueKeys"})
+_ISSUE = re.compile(r"([A-Za-z][A-Za-z0-9_]*)-[0-9]+")
+_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+_ACCOUNT = re.compile(r"[0-9]{12}")
+_ARN_ACCOUNT = re.compile(r"arn:aws[a-z-]*:[^:\s]*:[^:\s]*:([0-9]{12}):")
+_MAX_DEPTH = 8
+
+
+def _scope_values(dimension: str, value: object, key: str = "", depth: int = 0) -> Iterator[tuple[str, str | None]]:
+    """(key, value) for each scope value the arguments name in `dimension`; the value is None when it cannot be mapped,
+    as is everything past the depth bound."""
+    if depth > _MAX_DEPTH:
+        yield key, None
+    elif isinstance(value, Mapping):
+        for k, v in value.items():
+            yield from _scope_values(dimension, v, str(k), depth + 1)
+    elif isinstance(value, list | tuple):
+        for v in value:
+            yield from _scope_values(dimension, v, key, depth + 1)
+    elif isinstance(value, str | int) and not isinstance(value, bool):
+        yield from _leaf(dimension, key, str(value))
+
+
+def _leaf(dimension: str, key: str, text: str) -> Iterator[tuple[str, str | None]]:
+    if dimension == "accounts":
+        yield from (("ARN", m.group(1)) for m in _ARN_ACCOUNT.finditer(text))
+    if dimension == "projects" and key in _ISSUE_KEYS:
+        issue = _ISSUE.fullmatch(text)
+        yield key, issue.group(1) if issue else None
+    elif key in _SCOPE_KEYS[dimension]:
+        if dimension == "accounts":
+            yield key, text if _ACCOUNT.fullmatch(text) else None
+        elif dimension in ("projects", "confluenceSpaces"):
+            yield key, text if _KEY.fullmatch(text) else None
+        elif dimension == "repos":
+            yield key, text.rsplit("/", 1)[-1] or None
+        else:
+            yield key, text or None
+
+
+def mcp_allowlist(call: Call, run: Run, view: View) -> Deny | None:
+    """An MCP call's scope values stay within the run's squad's mcpScope (SDD §9.3, REQ-MCP-002); Cedar grants the
+    tools. A server with no scope dimensions is never narrowed, and its calls never read the squad."""
+    if not call.tool.startswith("mcp:"):
+        return None
+    server = call.tool.split(":")[1]
+    dimensions = view.scopes.get(server, ())
+    if not dimensions:
+        return None
+    narrowed = view.state.scope().get(server) or {}
+    for dimension in dimensions:
+        if dimension not in narrowed:
+            continue
+        fold = dimension != "accounts"
+        allowed = {v.upper() if fold else v for v in narrowed[dimension]}
+        for key, value in _scope_values(dimension, dict(call.arguments)):
+            if value is None or (value.upper() if fold else value) not in allowed:
+                named = "a value the policy cannot map" if value is None else f"{key} {value}"
+                listed = ", ".join(sorted(allowed)) or "none"
+                return Deny(f"{server}: {named} is outside the squad's {dimension} scope ({listed})", "mcp-allowlist")
+    return None
+
+
 RULES: tuple[Rule, ...] = (
+    mcp_allowlist,
     checkout_scope,
     deny_default_branch,
     deny_direct_merge,

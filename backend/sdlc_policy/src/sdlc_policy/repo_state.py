@@ -46,12 +46,14 @@ class RepoState:
         root: Path | str,
         *,
         plan: Callable[[], Mapping[str, Any] | None] = lambda: None,
+        squad: Callable[[], Mapping[str, Any] | None] = lambda: None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
-        """`root` is the run's worktree on the host; `plan` reads the change's plan as the worker holds it (None: it
-        cannot be read, so commits and pushes deny)."""
+        """`root` is the run's worktree on the host. `plan` and `squad` read the change's plan and the run's squad file
+        as the worker holds them, from the coordination repository (None: it cannot be read, so commits, pushes and
+        scoped MCP calls deny)."""
         self._root = Path(root)
-        self._plan_reader, self._now = plan, now
+        self._plan_reader, self._squad_reader, self._now = plan, squad, now
         self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
 
     def frozen(self) -> dict[str, str]:
@@ -185,6 +187,20 @@ class RepoState:
             {settings["stateBranch"]} if isinstance(settings.get("stateBranch"), str) else set()
         )
         return Branches(tuple(sorted(protected)), tuple(sorted(state)))
+
+    def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
+        """`State.scope`."""
+        squad = self._squad_reader()
+        if not isinstance(squad, Mapping):
+            raise ValueError("the run's squad file cannot be read, so its mcpScope is unknown")
+        scope = squad.get("mcpScope") or {}
+        if not isinstance(scope, Mapping) or not all(
+            isinstance(dims, Mapping)
+            and all(isinstance(v, list) and all(isinstance(x, str) for x in v) for v in dims.values())
+            for dims in scope.values()
+        ):
+            raise ValueError("the squad's mcpScope is not server → dimension → values")
+        return scope
 
     def node(self, node_id: str) -> Node | None:
         """`State.node`: its branch is the node's own, or the plan's branch with `--<node>` (three-level branching)."""

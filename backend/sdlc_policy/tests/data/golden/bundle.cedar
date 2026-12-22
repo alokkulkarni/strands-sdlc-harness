@@ -13,9 +13,6 @@ permit(principal == Agent::"sdlc-backend/dotnet-engineer", action == Action::"sh
   || (context.command == "git show" || context.command like "git show *")
   || (context.command == "git status" || context.command like "git status *") };
 
-@id("grant/sdlc-backend/dotnet-engineer/mcp")
-permit(principal == Agent::"sdlc-backend/dotnet-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
-
 @id("grant/sdlc-backend/java-engineer/typed")
 permit(principal == Agent::"sdlc-backend/java-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push"], resource);
 
@@ -31,9 +28,6 @@ permit(principal == Agent::"sdlc-backend/java-engineer", action == Action::"shel
   || (context.command == "java" || context.command like "java *")
   || (context.command == "mvn" || context.command like "mvn *") };
 
-@id("grant/sdlc-backend/java-engineer/mcp")
-permit(principal == Agent::"sdlc-backend/java-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
-
 @id("grant/sdlc-core/critic/typed")
 permit(principal == Agent::"sdlc-core/critic", action in [Action::"record_gate", Action::"record_verdict"], resource);
 
@@ -43,9 +37,6 @@ permit(principal == Agent::"sdlc-core/critic", action == Action::"shell", resour
   || (context.command == "git log" || context.command like "git log *")
   || (context.command == "git show" || context.command like "git show *")
   || (context.command == "sdlc docs diagram export --check" || context.command like "sdlc docs diagram export --check *") };
-
-@id("grant/sdlc-core/critic/mcp")
-permit(principal == Agent::"sdlc-core/critic", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
 
 @id("grant/sdlc-core/orchestrator/typed")
 permit(principal == Agent::"sdlc-core/orchestrator", action in [Action::"chain_stamp", Action::"ci_status", Action::"commit", Action::"dispatch_node", Action::"docs_render", Action::"evidence_attach", Action::"evidence_build", Action::"feature_overlaps", Action::"feature_start", Action::"feature_status", Action::"feature_sync", Action::"freeze", Action::"gate_verify", Action::"issue_comment", Action::"issue_create", Action::"issue_view", Action::"merge_request", Action::"node_complete", Action::"plan_create", Action::"plan_extend", Action::"plan_md", Action::"plan_next", Action::"plan_reopen", Action::"plan_status", Action::"plan_validate", Action::"pr_comment", Action::"pr_edit", Action::"pr_open", Action::"pr_ready", Action::"pr_status", Action::"push", Action::"record_gate", Action::"record_verdict", Action::"rules_register", Action::"squad_status"], resource);
@@ -58,12 +49,6 @@ permit(principal == Agent::"sdlc-core/orchestrator", action == Action::"shell", 
   || (context.command == "git status" || context.command like "git status *")
   || (context.command == "sdlc conformance verify" || context.command like "sdlc conformance verify *")
   || (context.command == "sdlc docs diagram export --check" || context.command like "sdlc docs diagram export --check *") };
-
-@id("grant/sdlc-core/orchestrator/mcp")
-permit(principal == Agent::"sdlc-core/orchestrator", action in [Action::"mcp:atlassian:addCommentToJiraIssue", Action::"mcp:atlassian:getJiraIssue", Action::"mcp:atlassian:getTransitionsForJiraIssue", Action::"mcp:atlassian:searchJiraIssuesUsingJql", Action::"mcp:atlassian:transitionJiraIssue", Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:github:add_issue_comment", Action::"mcp:github:create_issue", Action::"mcp:github:create_pull_request", Action::"mcp:github:get_file_contents", Action::"mcp:github:get_issue", Action::"mcp:github:get_pull_request", Action::"mcp:github:search_issues"], resource);
-
-@id("grant/sdlc-core/requirements-analyst/mcp")
-permit(principal == Agent::"sdlc-core/requirements-analyst", action in [Action::"mcp:atlassian:getConfluencePage", Action::"mcp:atlassian:getJiraIssue", Action::"mcp:atlassian:searchConfluenceUsingCql", Action::"mcp:atlassian:searchJiraIssuesUsingJql"], resource);
 
 @id("grant/sdlc-core/security-reviewer/typed")
 permit(principal == Agent::"sdlc-core/security-reviewer", action in [Action::"delivery_verify", Action::"evidence_attach", Action::"gate_verify", Action::"record_gate", Action::"record_verdict"], resource);
@@ -78,12 +63,6 @@ permit(principal == Agent::"sdlc-core/security-reviewer", action == Action::"she
   || (context.command == "syft" || context.command like "syft *")
   || (context.command == "trivy" || context.command like "trivy *") };
 
-@id("grant/sdlc-core/security-reviewer/mcp")
-permit(principal == Agent::"sdlc-core/security-reviewer", action in [Action::"mcp:snyk:snyk_code_scan", Action::"mcp:snyk:snyk_container_scan", Action::"mcp:snyk:snyk_iac_scan", Action::"mcp:snyk:snyk_sbom_scan", Action::"mcp:snyk:snyk_sca_scan"], resource);
-
-@id("grant/sdlc-core/spec-author/mcp")
-permit(principal == Agent::"sdlc-core/spec-author", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
-
 @id("grant/sdlc-core/validator/typed")
 permit(principal == Agent::"sdlc-core/validator", action in [Action::"conformance_build", Action::"gate_verify", Action::"record_gate", Action::"record_verdict", Action::"trace_build"], resource);
 
@@ -96,20 +75,11 @@ permit(principal == Agent::"sdlc-core/validator", action == Action::"shell", res
   || (context.command == "sdlc re citations" || context.command like "sdlc re citations *")
   || (context.command == "sdlc re cite" || context.command like "sdlc re cite *") };
 
-@id("grant/sdlc-core/validator/mcp")
-permit(principal == Agent::"sdlc-core/validator", action in [Action::"mcp:atlassian:getJiraIssue", Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
-
 @id("grant/sdlc-design/drawio-architect/shell")
 permit(principal == Agent::"sdlc-design/drawio-architect", action == Action::"shell", resource)
   when { (context.command == "drawio" || context.command like "drawio *")
   || (context.command == "sdlc docs diagram" || context.command like "sdlc docs diagram *")
   || (context.command == "xvfb-run drawio" || context.command like "xvfb-run drawio *") };
-
-@id("grant/sdlc-design/drawio-architect/mcp")
-permit(principal == Agent::"sdlc-design/drawio-architect", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
-
-@id("grant/sdlc-design/ux-designer/mcp")
-permit(principal == Agent::"sdlc-design/ux-designer", action in [Action::"mcp:figma:add_code_connect_map", Action::"mcp:figma:create_frame", Action::"mcp:figma:get_code_connect_map", Action::"mcp:figma:get_design_context", Action::"mcp:figma:get_metadata", Action::"mcp:figma:get_screenshot", Action::"mcp:figma:get_variable_defs", Action::"mcp:figma:set_variables"], resource);
 
 @id("grant/sdlc-docs/okf-documenter/typed")
 permit(principal == Agent::"sdlc-docs/okf-documenter", action in [Action::"commit", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
@@ -124,9 +94,6 @@ permit(principal == Agent::"sdlc-docs/okf-documenter", action == Action::"shell"
   || (context.command == "sdlc re cite" || context.command like "sdlc re cite *")
   || (context.command == "sdlc re coverage" || context.command like "sdlc re coverage *") };
 
-@id("grant/sdlc-docs/okf-documenter/mcp")
-permit(principal == Agent::"sdlc-docs/okf-documenter", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:model-tasks:classify", Action::"mcp:model-tasks:compare", Action::"mcp:model-tasks:extract_structured", Action::"mcp:model-tasks:summarise"], resource);
-
 @id("grant/sdlc-mobile/flutter-engineer/typed")
 permit(principal == Agent::"sdlc-mobile/flutter-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push"], resource);
 
@@ -140,9 +107,6 @@ permit(principal == Agent::"sdlc-mobile/flutter-engineer", action == Action::"sh
   || (context.command == "git status" || context.command like "git status *")
   || (context.command == "maestro" || context.command like "maestro *") };
 
-@id("grant/sdlc-mobile/flutter-engineer/mcp")
-permit(principal == Agent::"sdlc-mobile/flutter-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:figma:get_code_connect_map", Action::"mcp:figma:get_design_context", Action::"mcp:figma:get_variable_defs"], resource);
-
 @id("grant/sdlc-mobile/kotlin-engineer/typed")
 permit(principal == Agent::"sdlc-mobile/kotlin-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push"], resource);
 
@@ -155,9 +119,6 @@ permit(principal == Agent::"sdlc-mobile/kotlin-engineer", action == Action::"she
   || (context.command == "git show" || context.command like "git show *")
   || (context.command == "git status" || context.command like "git status *")
   || (context.command == "gradle" || context.command like "gradle *") };
-
-@id("grant/sdlc-mobile/kotlin-engineer/mcp")
-permit(principal == Agent::"sdlc-mobile/kotlin-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:figma:get_code_connect_map", Action::"mcp:figma:get_design_context", Action::"mcp:figma:get_variable_defs"], resource);
 
 @id("grant/sdlc-mobile/react-native-engineer/typed")
 permit(principal == Agent::"sdlc-mobile/react-native-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push"], resource);
@@ -177,9 +138,6 @@ permit(principal == Agent::"sdlc-mobile/react-native-engineer", action == Action
   || (context.command == "pod" || context.command like "pod *")
   || (context.command == "xcodebuild" || context.command like "xcodebuild *") };
 
-@id("grant/sdlc-mobile/react-native-engineer/mcp")
-permit(principal == Agent::"sdlc-mobile/react-native-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:figma:get_code_connect_map", Action::"mcp:figma:get_design_context", Action::"mcp:figma:get_variable_defs"], resource);
-
 @id("grant/sdlc-mobile/swift-engineer/typed")
 permit(principal == Agent::"sdlc-mobile/swift-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push"], resource);
 
@@ -192,9 +150,6 @@ permit(principal == Agent::"sdlc-mobile/swift-engineer", action == Action::"shel
   || (context.command == "swift" || context.command like "swift *")
   || (context.command == "xcodebuild" || context.command like "xcodebuild *")
   || (context.command == "xcrun" || context.command like "xcrun *") };
-
-@id("grant/sdlc-mobile/swift-engineer/mcp")
-permit(principal == Agent::"sdlc-mobile/swift-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:figma:get_code_connect_map", Action::"mcp:figma:get_design_context", Action::"mcp:figma:get_variable_defs"], resource);
 
 @id("grant/sdlc-modernise/characterisation-tester/typed")
 permit(principal == Agent::"sdlc-modernise/characterisation-tester", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
@@ -210,12 +165,6 @@ permit(principal == Agent::"sdlc-modernise/characterisation-tester", action == A
   || (context.command == "sdlc characterise diff" || context.command like "sdlc characterise diff *")
   || (context.command == "sdlc characterise run" || context.command like "sdlc characterise run *") };
 
-@id("grant/sdlc-modernise/characterisation-tester/mcp")
-permit(principal == Agent::"sdlc-modernise/characterisation-tester", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
-
-@id("grant/sdlc-modernise/migration-planner/mcp")
-permit(principal == Agent::"sdlc-modernise/migration-planner", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
-
 @id("grant/sdlc-modernise/upgrade-engineer/typed")
 permit(principal == Agent::"sdlc-modernise/upgrade-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push"], resource);
 
@@ -230,9 +179,6 @@ permit(principal == Agent::"sdlc-modernise/upgrade-engineer", action == Action::
   || (context.command == "mvn" || context.command like "mvn *")
   || (context.command == "sdlc upgrade recipe" || context.command like "sdlc upgrade recipe *")
   || (context.command == "upgrade-assistant" || context.command like "upgrade-assistant *") };
-
-@id("grant/sdlc-modernise/upgrade-engineer/mcp")
-permit(principal == Agent::"sdlc-modernise/upgrade-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
 
 @id("grant/sdlc-platform/mcp-engineer/typed")
 permit(principal == Agent::"sdlc-platform/mcp-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"pr_open", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
@@ -251,9 +197,6 @@ permit(principal == Agent::"sdlc-platform/mcp-engineer", action == Action::"shel
   || (context.command == "npx" || context.command like "npx *")
   || (context.command == "pnpm" || context.command like "pnpm *") };
 
-@id("grant/sdlc-platform/mcp-engineer/mcp")
-permit(principal == Agent::"sdlc-platform/mcp-engineer", action in [Action::"mcp:atlassian:addCommentToJiraIssue", Action::"mcp:atlassian:getJiraIssue", Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:github:add_issue_comment", Action::"mcp:github:create_pull_request", Action::"mcp:github:get_file_contents", Action::"mcp:github:get_issue"], resource);
-
 @id("grant/sdlc-quality/backend-qa/typed")
 permit(principal == Agent::"sdlc-quality/backend-qa", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
 
@@ -271,9 +214,6 @@ permit(principal == Agent::"sdlc-quality/backend-qa", action == Action::"shell",
   || (context.command == "npm" || context.command like "npm *")
   || (context.command == "npx" || context.command like "npx *")
   || (context.command == "pnpm" || context.command like "pnpm *") };
-
-@id("grant/sdlc-quality/backend-qa/mcp")
-permit(principal == Agent::"sdlc-quality/backend-qa", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
 
 @id("grant/sdlc-quality/mobile-qa/typed")
 permit(principal == Agent::"sdlc-quality/mobile-qa", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
@@ -309,9 +249,6 @@ permit(principal == Agent::"sdlc-quality/web-qa", action == Action::"shell", res
   || (context.command == "npx" || context.command like "npx *")
   || (context.command == "pnpm" || context.command like "pnpm *") };
 
-@id("grant/sdlc-quality/web-qa/mcp")
-permit(principal == Agent::"sdlc-quality/web-qa", action in [Action::"mcp:playwright:browser_click", Action::"mcp:playwright:browser_navigate", Action::"mcp:playwright:browser_network_requests", Action::"mcp:playwright:browser_snapshot", Action::"mcp:playwright:browser_take_screenshot", Action::"mcp:playwright:browser_type"], resource);
-
 @id("grant/sdlc-release/release-manager/typed")
 permit(principal == Agent::"sdlc-release/release-manager", action in [Action::"ci_dispatch", Action::"ci_status", Action::"commit", Action::"delivery_verify", Action::"evidence_attach", Action::"gate_verify", Action::"pr_edit", Action::"pr_open", Action::"pr_status", Action::"push", Action::"record_gate", Action::"record_verdict", Action::"release_assemble", Action::"release_record", Action::"release_status"], resource);
 
@@ -321,9 +258,6 @@ permit(principal == Agent::"sdlc-release/release-manager", action == Action::"sh
   || (context.command == "git log" || context.command like "git log *")
   || (context.command == "git show" || context.command like "git show *")
   || (context.command == "git status" || context.command like "git status *") };
-
-@id("grant/sdlc-release/release-manager/mcp")
-permit(principal == Agent::"sdlc-release/release-manager", action in [Action::"mcp:atlassian:editJiraIssue", Action::"mcp:atlassian:getJiraIssue", Action::"mcp:atlassian:getTransitionsForJiraIssue", Action::"mcp:atlassian:transitionJiraIssue", Action::"mcp:aws:call_aws", Action::"mcp:aws:suggest_aws_commands", Action::"mcp:azure:group_list", Action::"mcp:azure:subscription_list", Action::"mcp:github:add_issue_comment", Action::"mcp:github:get_file_contents", Action::"mcp:github:get_issue", Action::"mcp:github:get_pull_request"], resource);
 
 @id("grant/sdlc-reverse/dependency-analyst/shell")
 permit(principal == Agent::"sdlc-reverse/dependency-analyst", action == Action::"shell", resource)
@@ -339,9 +273,6 @@ permit(principal == Agent::"sdlc-reverse/dependency-analyst", action == Action::
   || (context.command == "sdlc re deps" || context.command like "sdlc re deps *")
   || (context.command == "swift package show-dependencies" || context.command like "swift package show-dependencies *") };
 
-@id("grant/sdlc-reverse/dependency-analyst/mcp")
-permit(principal == Agent::"sdlc-reverse/dependency-analyst", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:snyk:snyk_sbom_scan", Action::"mcp:snyk:snyk_sca_scan"], resource);
-
 @id("grant/sdlc-reverse/repo-cartographer/shell")
 permit(principal == Agent::"sdlc-reverse/repo-cartographer", action == Action::"shell", resource)
   when { (context.command == "git log" || context.command like "git log *")
@@ -354,9 +285,6 @@ permit(principal == Agent::"sdlc-reverse/repo-cartographer", action == Action::"
   || (context.command == "sdlc re inventory" || context.command like "sdlc re inventory *")
   || (context.command == "sdlc re update" || context.command like "sdlc re update *") };
 
-@id("grant/sdlc-reverse/repo-cartographer/mcp")
-permit(principal == Agent::"sdlc-reverse/repo-cartographer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:model-tasks:classify", Action::"mcp:model-tasks:compare", Action::"mcp:model-tasks:extract_structured", Action::"mcp:model-tasks:summarise"], resource);
-
 @id("grant/sdlc-reverse/rules-extractor/typed")
 permit(principal == Agent::"sdlc-reverse/rules-extractor", action in [Action::"rules_register"], resource);
 
@@ -364,9 +292,6 @@ permit(principal == Agent::"sdlc-reverse/rules-extractor", action in [Action::"r
 permit(principal == Agent::"sdlc-reverse/rules-extractor", action == Action::"shell", resource)
   when { (context.command == "git log" || context.command like "git log *")
   || (context.command == "sdlc re cite" || context.command like "sdlc re cite *") };
-
-@id("grant/sdlc-reverse/rules-extractor/mcp")
-permit(principal == Agent::"sdlc-reverse/rules-extractor", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:model-tasks:classify", Action::"mcp:model-tasks:compare", Action::"mcp:model-tasks:extract_structured", Action::"mcp:model-tasks:summarise"], resource);
 
 @id("grant/sdlc-reverse/ui-reverse-engineer/shell")
 permit(principal == Agent::"sdlc-reverse/ui-reverse-engineer", action == Action::"shell", resource)
@@ -378,9 +303,6 @@ permit(principal == Agent::"sdlc-reverse/ui-reverse-engineer", action == Action:
   || (context.command == "sdlc re ui catalogue" || context.command like "sdlc re ui catalogue *")
   || (context.command == "sdlc re ui inventory" || context.command like "sdlc re ui inventory *")
   || (context.command == "xcrun simctl" || context.command like "xcrun simctl *") };
-
-@id("grant/sdlc-reverse/ui-reverse-engineer/mcp")
-permit(principal == Agent::"sdlc-reverse/ui-reverse-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:figma:add_code_connect_map", Action::"mcp:figma:create_frame", Action::"mcp:figma:get_code_connect_map", Action::"mcp:figma:get_design_context", Action::"mcp:figma:get_metadata", Action::"mcp:figma:get_screenshot", Action::"mcp:figma:get_variable_defs", Action::"mcp:figma:set_variables", Action::"mcp:playwright:browser_click", Action::"mcp:playwright:browser_navigate", Action::"mcp:playwright:browser_snapshot", Action::"mcp:playwright:browser_take_screenshot", Action::"mcp:playwright:browser_type"], resource);
 
 @id("grant/sdlc-web/react-engineer/typed")
 permit(principal == Agent::"sdlc-web/react-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push"], resource);
@@ -395,9 +317,6 @@ permit(principal == Agent::"sdlc-web/react-engineer", action == Action::"shell",
   || (context.command == "npm" || context.command like "npm *")
   || (context.command == "npx" || context.command like "npx *")
   || (context.command == "pnpm" || context.command like "pnpm *") };
-
-@id("grant/sdlc-web/react-engineer/mcp")
-permit(principal == Agent::"sdlc-web/react-engineer", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols", Action::"mcp:figma:get_code_connect_map", Action::"mcp:figma:get_design_context", Action::"mcp:figma:get_variable_defs"], resource);
 
 @id("grant/harness-defaults")
 permit(principal, action in Action::"harness-defaults", resource);

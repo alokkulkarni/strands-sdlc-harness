@@ -199,5 +199,20 @@
   "mcp:snyk:snyk_iac_scan": "read",
   "mcp:snyk:snyk_sbom_scan": "read",
   "mcp:snyk:snyk_sca_scan": "read"
+ },
+ "scopes": {
+  "atlassian": [
+   "projects",
+   "confluenceSpaces"
+  ],
+  "aws": [
+   "accounts"
+  ],
+  "azure": [
+   "subscriptions"
+  ],
+  "github": [
+   "repos"
+  ]
  }
 }
