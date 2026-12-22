@@ -19,7 +19,7 @@ from sdlc_policy.paths import GIT, WORKTREE
 from sdlc_policy.state import Branches, Node, Spend
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
-MAX_TEXT = 8 * 1024 * 1024  # bytes a commit may record for deny-secrets to read
+MAX_TEXT = 1024 * 1024  # bytes a commit may record for deny-secrets to read, within its 2 s budget
 _ENV = {
     "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
     "HOME": os.devnull,

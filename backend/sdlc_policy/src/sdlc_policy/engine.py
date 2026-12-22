@@ -9,8 +9,8 @@
    A Cedar error denies, even when a permit matched.
 3. **Stateful rules** (SDD §9.3; 5b adds them), only for calls Cedar allowed: a rule's deny is final.
 
-Any exception denies; so does a decision over its time budget (50 ms, owner 2026-12-22) and a sink that cannot take
-the record. Step 4 (a person, or the smart profile's classifier) is 5c.
+Any exception denies; so does a decision over its time budget (50 ms; 2 s for a commit or push, which read git; owner
+2026-12-22) and a sink that cannot take the record. Step 4 (a person, or the smart profile's classifier) is 5c.
 """
 
 import hashlib
@@ -30,6 +30,8 @@ from sdlc_policy.compile import Bundle
 from sdlc_policy.state import NO_STATE, State
 
 BUDGET_SECONDS = 0.050
+GIT_BUDGET_SECONDS = 2.0  # a decision that reads the worktree's git (owner 2026-12-22)
+GIT_TOOLS = frozenset({"commit", "push"})
 CONTEXT_KEYS = ("command", "paths", "pathRoots", "pathAncestors", "pathSegments", "branch", "risk", "destination")
 Step = Literal["fail-closed", "cedar", "rules"]
 _PATH_ARGUMENT = ("read", "write", "edit")  # the built-in file tools take one absolute `path`
@@ -207,10 +209,11 @@ class PolicyEngine:
         resume_bound: int = RESUME_BOUND,
         state: Callable[[Run], State] | None = None,
         budget: float = BUDGET_SECONDS,
+        git_budget: float = GIT_BUDGET_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sink, self._rules, self._budget, self._clock = sink, tuple(rules), budget, clock
-        self._stop_rules, self._resume_bound = tuple(stop_rules), resume_bound
+        self._stop_rules, self._resume_bound, self._git_budget = tuple(stop_rules), resume_bound, git_budget
         self._state = state  # the runtime's per-run reader of what the rules read (SDD §9.3)
         self._loaded: _Loaded | None = None
         self._error = "no policy bundle"
@@ -262,8 +265,9 @@ class PolicyEngine:
                 "",
             )
         elapsed = self._clock() - start
-        if isinstance(decision, Allow) and elapsed > self._budget:
-            took, budget = round(elapsed * 1000), round(self._budget * 1000)
+        limit = self._git_budget if call.tool in GIT_TOOLS else self._budget
+        if isinstance(decision, Allow) and elapsed > limit:
+            took, budget = round(elapsed * 1000), round(limit * 1000)
             decision, step = (
                 Deny(f"the decision took {took} ms, over its {budget} ms budget", "fail-closed"),
                 "fail-closed",

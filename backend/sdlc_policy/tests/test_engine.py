@@ -340,9 +340,9 @@ def test_a_commit_or_push_has_its_own_budget_for_its_git_reads(bundle: Bundle, s
     java = run("sdlc-backend/java-engineer")
     for call in (Call("commit", {"paths": ["src/A.java"], "message": "m"}), Call("push", {})):
         within = clock(10.0, 11.999)
-        assert PolicyEngine(bundle, sink=sink, clock=lambda c=within: next(c)).decide(call, java) == Allow()
+        assert PolicyEngine(bundle, sink=sink, clock=within.__next__).decide(call, java) == Allow()
         over = clock(10.0, 12.001)
-        decision = denied(PolicyEngine(bundle, sink=sink, clock=lambda c=over: next(c)).decide(call, java))
+        decision = denied(PolicyEngine(bundle, sink=sink, clock=over.__next__).decide(call, java))
         assert decision.reason == "the decision took 2001 ms, over its 2000 ms budget"
     slow = clock(10.0, 10.051)
     write = Call("write", {"path": "src/A.java", "content": "x"})
