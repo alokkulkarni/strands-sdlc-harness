@@ -54,7 +54,7 @@ def test_an_unreadable_freeze_record_raises(tmp_path: Path, record: str) -> None
     """m04c-review1.test.ts:175 (m2), m04c.test.ts:255, m04d.test.ts:106: the rule then denies every write."""
     change(tmp_path, "CHG-0001")
     (tmp_path / ".harness/changes/CHG-0001/spec-freeze.json").write_text(record)
-    with pytest.raises(ValueError, match="CHG-0001's spec-freeze.json cannot be read"):
+    with pytest.raises(ValueError, match=r"CHG-0001's spec-freeze\.json cannot be read"):
         RepoState(tmp_path).frozen()
 
 
