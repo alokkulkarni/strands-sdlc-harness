@@ -270,7 +270,9 @@ def test_an_edit_is_read_by_the_text_it_puts_in(bundle: Bundle) -> None:
     removing = {"path": "src/a.ts", "old_str": f"k = '{SECRET}'", "new_str": "k = env('K')"}
     assert decide(bundle, FakeState(), "edit", removing) == Allow()
     assert rule_of(decide(bundle, FakeState(), "edit", {**plain, "new_str": SECRET})) == "deny-secrets"
-    assert rule_of(decide(bundle, FakeState(), "edit", {"path": "src/a.ts", "old_str": "a"})) == "fail-closed"
+    engine = PolicyEngine(bundle, sink=MemorySink(), rules=rules.RULES, state=lambda r: FakeState())
+    no_new_text = Call("edit", {"path": "src/a.ts", "old_str": "a"})  # past the helper, which fills new_str in
+    assert rule_of(engine.decide(no_new_text, JAVA)) == "fail-closed"
 
 
 @pytest.mark.parametrize("content", [None, 3, ["x"]])
