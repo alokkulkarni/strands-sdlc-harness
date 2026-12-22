@@ -67,6 +67,13 @@ SEARCH_COMMANDS = ("find", "grep", "ls")  # Grep and Glob as read-only shell com
 FIND_FORBIDDEN = ("-delete", "-exec", "-execdir", "-fls", "-fprint", "-fprint0", "-fprintf", "-ok", "-okdir")
 GIT_READS = ("git diff", "git log", "git show", "git status")  # SDD §6: the read-only git directory's reads
 SHELL_FORBIDDEN = ("gh", "git commit", "git push")  # SDD §9.2
+# The harness's CLI behind a runner, its package's path pieces, and git-push (owner 2026-12-22, validator M1).
+RUNNER_FORBIDDEN = (
+    *(f"{runner} {cli}" for runner in ("bunx", "node", "npx", "pnpm", "yarn") for cli in ("harness", "sdlc")),
+    "git-push",
+    "harness-sdlc",
+    "sdlc-harness",
+)
 CREDENTIAL_NAMES = (".aws", ".azure", ".docker", ".git-credentials", ".gnupg", ".kube", ".netrc", ".ssh")
 CREDENTIAL_DIRS = ("/home/harness/.config/gh", "/proc/self/environ", "/run/secrets", "/var/run/secrets")
 
@@ -327,7 +334,7 @@ def compile_bundle(root: Path) -> Bundle:
         for key, row in rows.items()
         if key.startswith("harness ") and (row.kind in ("typed tool", "withdrawn") or row.kind.startswith("delivery"))
     )
-    for command in (*SHELL_FORBIDDEN, *forbidden_sdlc):
+    for command in (*SHELL_FORBIDDEN, *RUNNER_FORBIDDEN, *forbidden_sdlc):
         policies.append(
             (
                 f"forbid/shell/{command}",

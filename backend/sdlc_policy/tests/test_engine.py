@@ -573,7 +573,7 @@ def test_dev_null_is_neither_outside_the_worktree_nor_a_read_only_write(engine: 
         ("npx --call='git push origin HEAD:main'", "forbid/shell/git push"),
         ("npx --call='gh pr merge 1'", "forbid/shell/gh"),
         ("pnpm exec node_modules/.bin/gh pr list", "forbid/shell/gh"),
-        ("npx --call='sdlc gate record --gate critic-verdict'", "forbid/shell/sdlc gate record"),
+        ("npx --call='sdlc gate record --gate critic-verdict'", "forbid/shell/npx sdlc, forbid/shell/sdlc gate record"),
     ],
 )
 def test_a_forbidden_word_glued_after_equals_or_a_slash_is_matched(

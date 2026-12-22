@@ -362,9 +362,10 @@ class PolicyEngine:
         self, request: Mapping[str, object], context: Mapping[str, object], loaded: _Loaded, entities: cedarpy.Entities
     ) -> Deny | None:
         """The command once more with every separator a shell or program may split on made a space
-        (`--call='x;git push'` → `call x git push`): only a forbid counts, so this can deny, never allow."""
+        (`--call='x;git push'` → `call x git push`), and in lower case: only a forbid counts, so this can deny, never
+        allow."""
         command = str(context["command"])
-        spaced = _SEPARATORS.sub(" ", command).strip()
+        spaced = _SEPARATORS.sub(" ", command).strip().lower()
         if spaced == command:
             return None
         again = {**request, "context": {**context, "command": spaced}}

@@ -33,19 +33,10 @@ ROWS = [json.loads(line) for line in (DATA / "calls.jsonl").read_text().splitlin
 CALLS = [row for row in ROWS if "covered_by" not in row]
 INVENTORY = [json.loads(line) for line in (DATA / "inventory.jsonl").read_text().splitlines()]
 
-# Upstream denies, ours allows: each a known gap the ledger records (PR 5a's general-purpose-runtime item: a runner
-# that names a package is not closed by parsing, and the sandbox, which holds no GitHub credentials, is the control;
-# `.claude/settings.json` is not ported, as no Claude settings file exists in a Strands run).
+# Upstream denies, ours allows: each a known gap the ledger records. `.claude/settings.json` is not ported: no Claude
+# settings file exists in a Strands run. (The harness CLI behind a runner was one until the owner forbade it by name,
+# 2026-12-22.)
 KNOWN_GAPS = {
-    ("intent-accept-pr.test.ts:24", "pnpm exec sdlc intent accept intent/x.md --pr 3"),
-    ("intent-accept-pr.test.ts:24", "npx sdlc intent accept intent/x.md --pr 3"),
-    ("m04b-review2.test.ts:114", "node node_modules/@SDLC-harness/CLI/dist/bin.js merge"),
-    ("m04b-review2.test.ts:114", "node node_modules/@sdlc-harness/cli/dist/bin.js merge"),
-    ("allowlist.test.ts:285", "npx -y @sdlc-harness/cli merge"),
-    ("allowlist.test.ts:285", "npx @harness-sdlc/cli@1.0.0 merge"),
-    ("m04b-review1.test.ts:31", "npx ./node_modules/@sdlc-harness/cli merge"),
-    ("m04b-review1.test.ts:31", "npx file:./node_modules/@sdlc-harness/cli merge"),
-    ("round4.test.ts:128", "pnpm exec node_modules/.bin/git-push origin HEAD:main"),
     ("m16-hooks.test.ts:356", "/workspace/.claude/settings.json"),
 }
 
