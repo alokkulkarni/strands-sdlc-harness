@@ -15,6 +15,7 @@ the record. Step 4 (a person, or the smart profile's classifier) is 5c.
 
 import hashlib
 import json
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -30,7 +31,8 @@ from sdlc_policy.compile import Bundle
 BUDGET_SECONDS = 0.050
 CONTEXT_KEYS = ("command", "paths", "pathRoots", "pathAncestors", "pathSegments", "branch", "risk", "destination")
 Step = Literal["fail-closed", "cedar", "rules"]
-_PATH_ARGUMENT = ("read", "write", "edit")  # the built-in file tools take one absolute `path`
+_PATH_ARGUMENT = ("read", "write", "edit")
+_SEPARATORS = re.compile(r"[^A-Za-z0-9_.-]+")  # the built-in file tools take one absolute `path`
 
 
 @dataclass(frozen=True)
@@ -229,12 +231,34 @@ class PolicyEngine:
             denial = _verdict(result, _subject(call, context), run.agent)
             if denial is not None:
                 return denial, "fail-closed" if denial.rule == "fail-closed" else "cedar", ""
+            if call.tool == "shell":
+                denial = self._glued_forbid(request, context, loaded, entities)
+                if denial is not None:
+                    return denial, "fail-closed" if denial.rule == "fail-closed" else "cedar", ""
             grants.update(_policy_ids(result))
         for rule in self._rules:
             denial = rule(call, run)
             if denial is not None:
                 return denial, "rules", ""
         return Allow(), "cedar", ", ".join(sorted(grants))
+
+    def _glued_forbid(
+        self, request: Mapping[str, object], context: Mapping[str, object], loaded: _Loaded, entities: cedarpy.Entities
+    ) -> Deny | None:
+        """The command once more with every separator a shell or program may split on made a space
+        (`--call='x;git push'` → `call x git push`): only a forbid counts, so this can deny, never allow."""
+        command = str(context["command"])
+        spaced = _SEPARATORS.sub(" ", command).strip()
+        if spaced == command:
+            return None
+        again = {**request, "context": {**context, "command": spaced}}
+        result = cedarpy.is_authorized(again, loaded.policies, entities, schema=loaded.schema)
+        if result.diagnostics.errors:
+            return Deny("policy error: " + "; ".join(result.diagnostics.errors), "fail-closed")
+        forbids = [] if result.allowed else _policy_ids(result)
+        if forbids:
+            return Deny(f"shell `{command}` is forbidden ({', '.join(forbids)})", ", ".join(forbids))
+        return None
 
     def _entities_for(self, run: Run, loaded: _Loaded) -> cedarpy.Entities:
         entities = self._entities.get(run)

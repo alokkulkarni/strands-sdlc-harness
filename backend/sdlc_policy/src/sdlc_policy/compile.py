@@ -122,7 +122,8 @@ def _command(prefix: str) -> str:
 def _anywhere(words: str) -> str:
     """`words` appear, whole, at any position of `context.command`. A forbid requires each of its words this way, so
     neither a granted wrapper (`xvfb-run git push`) nor git's global options (`git -C . push`) carry a command past
-    it, nor one glued after `=` or `/`. It may deny a command that only mentions the words; that is failing closed."""
+    it. The engine also asks with every separator made a space, for the forms that glue a word (`--call='x;git push'`,
+    `node_modules/.bin/gh`). It may deny a command that only mentions the words; that is failing closed."""
     return (
         "("
         + " || ".join(
@@ -131,8 +132,6 @@ def _anywhere(words: str) -> str:
                 f"context.command like {_like(words + ' {}')}",
                 f"context.command like {_like('{} ' + words)}",
                 f"context.command like {_like('{} ' + words + ' {}')}",
-                # glued to an option value or a path: `--call=git push`, `node_modules/.bin/gh pr list`
-                *(f"context.command like {_like('{}' + glue + words + tail)}" for glue in "=/" for tail in ("", " {}")),
             ]
         )
         + ")"

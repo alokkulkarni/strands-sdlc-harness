@@ -16,6 +16,8 @@ from sdlc_policy import paths
 _ENVIRONMENT_PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 MAX_LINE = 16384  # characters: bounds the work, so a decision stays within its budget (refused past it)
 MAX_COMMANDS = 64
+MAX_SEPARATORS = 32  # in one word, so the values after them stay linear
+_VALUE_SEPARATORS = "=:;,@"
 _DISCARD = "/dev/null"  # a redirection there names no file
 _GLOB = "*?["
 _GROUPING = "(){}"
@@ -203,11 +205,21 @@ def _output_values(arguments: list[str]) -> list[str]:
     return values
 
 
+def _after_separators(word: str) -> list[str]:
+    """What follows each `=`, `:`, `;`, `,` or `@` of a word, where a program may read a value: `--file=x`, dotnet's
+    `--output:x`, `-Xlog:gc:/etc/x`, `-flp:v=d;logfile=/etc/x`. More than `MAX_SEPARATORS` is refused."""
+    at = [i for i, c in enumerate(word) if c in _VALUE_SEPARATORS]
+    if len(at) > MAX_SEPARATORS:
+        raise UnreadableError(f"a word with more than {MAX_SEPARATORS} separators")
+    return [word[i + 1 :] for i in at if word[i + 1 :]]
+
+
 def _path_words(arguments: list[str]) -> list[str]:
     found: list[str] = []
     for argument in arguments:
         if not argument.startswith("-"):
             found.append(argument)
+            found.extend(_after_separators(argument))  # `DESTDIR=/etc/x`
             continue
         if not argument.startswith("--") and len(argument) > 2:
             # A value attached to an option starts right after an option letter: `-f/etc/passwd`, or in a cluster
@@ -217,7 +229,5 @@ def _path_words(arguments: list[str]) -> list[str]:
             first = next((k for k in range(2, len(argument)) if not argument[k].isalnum()), 2)
             if first > 2:
                 found.append(argument[first:])
-        for separator in "=:":  # `--file=x`, and dotnet's `--output:x`
-            if argument.partition(separator)[2]:
-                found.append(argument.partition(separator)[2])
+        found.extend(_after_separators(argument))
     return found
