@@ -165,3 +165,31 @@ def test_a_star_in_a_command_grant_is_literal(tmp_path: Path) -> None:
     edit(root / "definitions/agents/sdlc-core/critic.md", '"git diff"', '"npm run *x", "git diff"')
     policies = compile_bundle(root).policies
     assert 'context.command == "npm run *x" || context.command like "npm run \\*x *"' in policies
+
+
+APPROVED_GITHUB = (
+    '    status: approved\n    approvedBy: "@approver"\n    approvedAt: "2026-12-01"\n    reviewBy: "2027-06-01"\n'
+    "    definitionsFile: governance/mcp-tools/github.json\n    definitionsHash: sha256:" + "0" * 64 + "\n"
+    '    requestedBy: "@requester"\n    evidence: https://example.invalid/pull/1\n  atlassian:'
+)
+
+
+def test_only_an_approved_servers_tools_are_granted(tmp_path: Path, bundle: Bundle) -> None:
+    """REQ-MCP-006, owner 2026-12-22: every server is `proposed` today, so no agent is granted an MCP tool
+    (c3b-run-grants.test.ts:190)."""
+    assert '/mcp")' not in bundle.policies
+    root = inputs(tmp_path)
+    edit(root / "governance" / "mcp-registry.yaml", "    status: proposed\n  atlassian:", APPROVED_GITHUB)
+    policies = compile_bundle(root).policies
+    granted = policies.split('@id("grant/sdlc-core/orchestrator/mcp")\n', 1)[1].split("\n", 1)[0]
+    assert 'Action::"mcp:github:create_issue"' in granted
+    assert "mcp:atlassian:" not in granted and "mcp:code-intel:" not in granted
+
+
+def test_the_manifest_names_each_scoped_servers_dimensions(bundle: Bundle) -> None:
+    """c3b-run-grants.test.ts:218: a server's scope dimensions come from the registry."""
+    scopes = json.loads(bundle.manifest)["scopes"]
+    assert scopes["github"] == ["repos"]
+    assert scopes["atlassian"] == ["projects", "confluenceSpaces"]
+    assert (scopes["aws"], scopes["azure"]) == (["accounts"], ["subscriptions"])
+    assert "code-intel" not in scopes

@@ -14,6 +14,12 @@ from sdlc_policy.engine import Allow, Call, Deny, PolicyEngine, Run, View
 from sdlc_policy.state import Branches, Node
 
 REPO = Path(__file__).resolve().parents[3]
+SQUAD_SCOPE = {
+    "atlassian": {"projects": ["ACC"], "confluenceSpaces": ["DOCS"]},
+    "github": {"repos": ["payments-api"]},
+    "aws": {"accounts": ["111111111111"]},
+    "azure": {"subscriptions": ["sub-dev"]},
+}
 NODE_BRANCH = "feature/CHG-0001-x--N01"
 RUNNING = Node("running", "sdlc-backend/java-engineer", NODE_BRANCH, live=True)
 SPEC = "docs/specs/CHG-0001/sdd.md"
@@ -30,6 +36,7 @@ class FakeState:
     protected: tuple[str, ...] = ("main", "develop", "release/*")
     state_branches: tuple[str, ...] = ("harness-state",)
     nodes: Mapping[str, Node] | None = field(default_factory=lambda: {"N01": RUNNING})  # None: the plan is unreadable
+    squad_scope: Mapping[str, Mapping[str, Sequence[str]]] | None = field(default_factory=lambda: SQUAD_SCOPE)
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
@@ -44,6 +51,11 @@ class FakeState:
 
     def branches(self) -> Branches:
         return Branches(self.protected, self.state_branches)
+
+    def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
+        if self.squad_scope is None:
+            raise ValueError("the squad file cannot be read")
+        return self.squad_scope
 
     def node(self, node_id: str) -> Node | None:
         if self.nodes is None:
@@ -392,3 +404,88 @@ def test_reads_and_the_typed_tools_pass_both_rules(tool: str) -> None:
 
 def test_both_rules_run_in_the_engine() -> None:
     assert rules.deny_agent_approval in rules.RULES and rules.deny_direct_merge in rules.RULES
+
+
+# --- mcp-allowlist: tool arguments within the squad's mcpScope (SDD §9.3; REQ-MCP-002) ------------------------------
+# Cedar grants the tools; this rule reads the scope values a call names, as sdlc-harness's SCOPE_KEYS did.
+
+SCOPES = {
+    "atlassian": ("projects", "confluenceSpaces"),
+    "github": ("repos",),
+    "aws": ("accounts",),
+    "azure": ("subscriptions",),
+}
+
+
+def scoped(tool: str, arguments: Mapping[str, object], state: FakeState | None = None) -> Deny | None:
+    view = View((), frozenset(), FakeState() if state is None else state, SCOPES)
+    return rules.mcp_allowlist(Call(tool, arguments), JAVA, view)
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("mcp:atlassian:getJiraIssue", {"issueIdOrKey": "ACC-12"}),
+        ("mcp:atlassian:getJiraIssue", {"issueKey": "ACC-7", "fields": {"summary": "x"}}),
+        ("mcp:atlassian:getJiraIssue", {"projectKey": "ACC"}),
+        ("mcp:atlassian:getJiraIssue", {"issueKey": "acc-1"}),  # Jira keys ignore case
+        ("mcp:atlassian:searchJiraIssuesUsingJql", {"cloudId": "c", "jql": "project = OTHER"}),  # JQL: residual
+        ("mcp:atlassian:getConfluencePage", {"projectKey": "ACC", "spaceKey": "DOCS"}),  # policy.test.ts:93
+        ("mcp:github:get_issue", {"owner": "shop", "repo": "payments-api"}),
+        ("mcp:aws:call_aws", {"cli_command": "aws s3 ls", "accountId": "111111111111"}),
+        ("mcp:aws:call_aws", {"accountId": 111111111111}),
+        ("mcp:azure:list_groups", {"subscription": "SUB-DEV"}),
+        ("mcp:atlassian:getJiraIssue", {}),  # names no scope value
+    ],
+)
+def test_values_inside_the_squads_scope_pass(tool: str, arguments: Mapping[str, object]) -> None:
+    """mcp-allowlist.test.ts:149, :190; policy.test.ts:93."""
+    assert scoped(tool, arguments) is None
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("mcp:atlassian:getJiraIssue", {"issueIdOrKey": "OTHER-3"}),
+        ("mcp:atlassian:getJiraIssue", {"projectKey": "OTH"}),
+        ("mcp:atlassian:getJiraIssue", {"issueIdOrKey": "10023"}),  # a numeric id cannot be mapped
+        ("mcp:atlassian:addCommentToJiraIssue", {"issueIdOrKey": ["ACC-1", "OPS-2"]}),
+        ("mcp:atlassian:getConfluencePage", {"spaceId": "98765"}),  # policy.test.ts:93
+        ("mcp:github:get_issue", {"owner": "shop", "repo": "secrets"}),
+        ("mcp:aws:call_aws", {"cli_command": "aws s3 ls", "accountId": "999999999999"}),
+        ("mcp:aws:call_aws", {"cli_command": "aws iam get-role --role-arn arn:aws:iam::999999999999:role/x"}),
+        ("mcp:aws:call_aws", {"accountId": "1234"}),  # policy.test.ts:93: not an account id
+        ("mcp:azure:list_groups", {"subscription": "sub-prod"}),
+        ("mcp:atlassian:getJiraIssue", {"a": {"b": {"c": {"d": {"e": {"f": {"g": {"h": {"projectKey": "ACC"}}}}}}}}}),
+    ],
+)
+def test_a_value_outside_the_squads_scope_or_unmappable_denies(tool: str, arguments: Mapping[str, object]) -> None:
+    """mcp-allowlist.test.ts:167; c3b-run-grants.test.ts:472; past the depth bound denies (upstream stopped reading)."""
+    denied = scoped(tool, arguments)
+    assert denied is not None and denied.rule == "mcp-allowlist" and "scope" in denied.reason
+
+
+def test_an_unreadable_squad_denies_scoped_servers_only() -> None:
+    """mcp-allowlist.test.ts:218; m16-hooks.test.ts:164, :251; policy.test.ts:52."""
+    with pytest.raises(ValueError, match="squad"):
+        scoped("mcp:atlassian:getJiraIssue", {"issueIdOrKey": "ACC-3"}, FakeState(squad_scope=None))
+    assert scoped("mcp:code-intel:search_symbols", {"query": "x"}, FakeState(squad_scope=None)) is None
+
+
+def test_a_server_or_dimension_the_squad_does_not_narrow_is_not_narrowed() -> None:
+    """mcp-allowlist.test.ts:231; m16-hooks.test.ts:276."""
+    assert scoped("mcp:atlassian:getJiraIssue", {"issueIdOrKey": "ANY-1"}, FakeState(squad_scope={})) is None
+    only_spaces = FakeState(squad_scope={"atlassian": {"confluenceSpaces": ["DOCS"]}})
+    assert scoped("mcp:atlassian:getJiraIssue", {"issueIdOrKey": "ANY-1"}, only_spaces) is None
+
+
+def test_an_empty_scope_narrows_to_nothing() -> None:
+    """mcp-allowlist.test.ts:200: a narrowing applies."""
+    none = FakeState(squad_scope={"atlassian": {"projects": []}})
+    assert scoped("mcp:atlassian:getJiraIssue", {"issueIdOrKey": "ACC-3"}, none) is not None
+
+
+def test_calls_that_are_not_mcp_pass_and_the_rule_runs_in_the_engine() -> None:
+    """mcp-allowlist.test.ts:108."""
+    assert scoped("read", {"path": "src/A.java", "projectKey": "OTHER"}) is None
+    assert rules.mcp_allowlist in rules.RULES

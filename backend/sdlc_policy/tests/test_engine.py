@@ -7,6 +7,7 @@ that raises, a decision over its time budget. These tests use the bundle compile
 """
 
 import json
+import shutil
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from sdlc_core.load import read_data
 from sdlc_policy.audit import DecisionRecord, MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import (
@@ -145,7 +147,45 @@ def test_an_agent_without_a_grant_is_denied(engine: PolicyEngine) -> None:
         assert denied(engine.decide(call, author)).rule == "default-deny", call
 
 
-def test_mcp_tools_follow_the_access_grants(engine: PolicyEngine) -> None:
+def approved_bundle(root: Path) -> Bundle:
+    """This repository's bundle with every registry server approved, as a platform approver would (REQ-MCP-006)."""
+    shutil.copytree(REPO / "definitions" / "agents", root / "definitions" / "agents")
+    (root / "governance").mkdir()
+    shutil.copy(REPO / "governance" / "mcp-access.yaml", root / "governance" / "mcp-access.yaml")
+    registry = read_data(REPO / "governance" / "mcp-registry.yaml")
+    for server, entry in registry["servers"].items():
+        entry["status"] = "approved"
+        approval = {
+            "approvedBy": "@approver",
+            "approvedAt": "2026-12-01",
+            "reviewBy": "2027-06-01",
+            "definitionsFile": f"governance/mcp-tools/{server}.json",
+            "definitionsHash": "sha256:" + "0" * 64,
+            "requestedBy": "@requester",
+            "evidence": "https://example.invalid/pull/1",
+        }
+        for key, value in approval.items():
+            entry.setdefault(key, value)
+    (root / "governance" / "mcp-registry.yaml").write_text(json.dumps(registry, default=str), encoding="utf-8")
+    (root / "docs" / "sdd").mkdir(parents=True)
+    shutil.copy(REPO / "docs" / "sdd" / "command-map.md", root / "docs" / "sdd" / "command-map.md")
+    return compile_bundle(root)
+
+
+@pytest.fixture(scope="module")
+def approved(tmp_path_factory: pytest.TempPathFactory) -> Bundle:
+    return approved_bundle(tmp_path_factory.mktemp("approved"))
+
+
+def test_no_mcp_tool_is_granted_while_every_server_is_proposed(engine: PolicyEngine) -> None:
+    """Owner 2026-12-22: the registry's status is honoured now (REQ-MCP-006)."""
+    orchestrator = run("sdlc-core/orchestrator")
+    for tool in ("mcp:github:create_issue", "mcp:github:get_issue", "mcp:code-intel:search_symbols"):
+        assert denied(engine.decide(Call(tool=tool, arguments={}), orchestrator)).rule == "default-deny", tool
+
+
+def test_mcp_tools_follow_the_access_grants(approved: Bundle, sink: MemorySink) -> None:
+    engine = PolicyEngine(approved, sink=sink)
     orchestrator = run("sdlc-core/orchestrator")
     assert engine.decide(Call(tool="mcp:github:create_issue", arguments={}), orchestrator) == Allow()
     assert (
@@ -587,3 +627,17 @@ def test_a_rule_that_reads_state_the_engine_was_not_given_denies(bundle: Bundle,
 def test_a_path_inside_a_quoted_word_meets_the_path_forbids(engine: PolicyEngine) -> None:
     react = run("sdlc-web/react-engineer")
     assert denied(engine.decide(shell("npx --call='cat /etc/passwd'"), react)).rule == "forbid/path/outside-worktree"
+
+
+def test_the_rules_see_each_servers_scope_dimensions(bundle: Bundle, sink: MemorySink) -> None:
+    seen: list[Mapping[str, tuple[str, ...]]] = []
+
+    def rule(call: Call, run: Run, view: View) -> Deny | None:
+        seen.append(view.scopes)
+        return None
+
+    engine = PolicyEngine(bundle, sink=sink, rules=[rule])
+    assert (
+        engine.decide(Call(tool="read", arguments={"path": "src/A.java"}), run("sdlc-backend/java-engineer")) == Allow()
+    )
+    assert seen[0]["github"] == ("repos",) and "code-intel" not in seen[0]

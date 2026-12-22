@@ -352,3 +352,30 @@ def test_the_release_prefix_is_protected_and_a_plan_without_a_base_raises(repo: 
     assert "rel-*" in RepoState(repo, plan=planned()).branches().protected
     with pytest.raises(ValueError, match="names no base branch"):
         RepoState(repo, plan=lambda: {"nodes": []}).branches()
+
+
+# --- the squad's mcpScope (mcp-allowlist) -------------------------------------------------------------------------
+
+
+def test_scope_is_the_squads_mcp_scope_from_the_reader_the_runtime_gives(repo: Path) -> None:
+    """m16-hooks.test.ts:153, :276: the run's squad file of record, as the worker holds it; none narrows nothing."""
+    scope = {"atlassian": {"projects": ["ACC"]}}
+    assert RepoState(repo, squad=lambda: {"id": "cards", "mcpScope": scope}).scope() == scope
+    assert RepoState(repo, squad=lambda: {"id": "cards"}).scope() == {}
+
+
+@pytest.mark.parametrize(
+    "squad",
+    [
+        None,  # m16-hooks.test.ts:164: no squad file for the run's squad
+        {"mcpScope": ["atlassian"]},  # m16-hooks.test.ts:251: of the wrong shape
+        {"mcpScope": {"atlassian": ["ACC"]}},
+        {"mcpScope": {"atlassian": {"projects": "ACC"}}},
+        {"mcpScope": {"atlassian": {"projects": [3]}}},
+    ],
+)
+def test_a_squad_that_cannot_be_read_raises(repo: Path, squad: Mapping[str, Any] | None) -> None:
+    with pytest.raises(ValueError, match="squad"):
+        RepoState(repo, squad=lambda: squad).scope()
+    with pytest.raises(ValueError, match="squad"):
+        RepoState(repo).scope()
