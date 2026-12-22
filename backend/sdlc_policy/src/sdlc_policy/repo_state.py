@@ -167,10 +167,10 @@ class RepoState:
             raise ValueError(f"the base branch {base} is nowhere in this repository, so its config cannot be read")
         text = self._show(f"{ref}:.harness/config.yaml")
         try:
-            config = {} if text is None else parse_yaml(text)
+            config = ({} if text is None else parse_yaml(text)) or {}  # an empty file is no config
         except Exception:
             raise ValueError(f".harness/config.yaml on {base} cannot be read") from None
-        settings = config.get("git", {}) if isinstance(config, dict) else None
+        settings = (config.get("git") or {}) if isinstance(config, dict) else None
         if not isinstance(settings, dict):
             raise ValueError(f".harness/config.yaml on {base} has no readable git settings")
         listed = settings.get("protectedBranches") or []
