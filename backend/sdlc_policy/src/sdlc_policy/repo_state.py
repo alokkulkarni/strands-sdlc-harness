@@ -71,10 +71,10 @@ class RepoState:
         change's plan is neither complete nor abandoned; a plan it cannot read leaves the record binding; a record it
         cannot read raises."""
         changes = self._changes_reader()
-        if changes is None:
+        if changes is None or not changes.is_dir():  # missing is not empty (security review)
             raise ValueError("the change records cannot be read, so what is frozen is unknown")
         found: dict[str, str] = {}
-        for folder in sorted(changes.iterdir()) if changes.is_dir() else ():
+        for folder in sorted(changes.iterdir()):
             try:
                 record = _json(folder / "spec-freeze.json")
             except ValueError:
