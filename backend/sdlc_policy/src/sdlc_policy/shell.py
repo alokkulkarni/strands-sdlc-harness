@@ -24,10 +24,12 @@ class UnreadableError(ValueError):
 @dataclass(frozen=True)
 class Segment:
     """One command of a shell line: its words, quotes removed, and the words that may name files (arguments that are
-    not options, the values of `--option=value`, and redirection targets), for the path rules."""
+    not options, the values of `--option=value`, and redirection targets), for the path rules; and the files it
+    writes as the shell sees them (`>` and `>>` targets, `--output` values), for read-only agents."""
 
     words: tuple[str, ...]
     paths: tuple[str, ...]
+    writes: tuple[str, ...] = ()
 
 
 @dataclass
@@ -145,28 +147,41 @@ def split(line: str) -> list[Segment]:
     """The commands of `line`, in order; raises `UnreadableError` for a form it cannot read."""
     segments: list[Segment] = []
     words: list[str] = []
-    targets: list[str] = []
+    targets: list[tuple[str, str]] = []  # (operator, file)
     tokens = _tokens(line)
-    expecting_target = False
+    expecting_target = ""
     for kind, text in [*tokens, ("op", "end")]:
         if expecting_target and kind != "word":
             raise UnreadableError("a redirection without a target")
         if kind == "word":
             if expecting_target:
-                targets.append(text)
-                expecting_target = False
+                targets.append((expecting_target, text))
+                expecting_target = ""
             else:
                 words.append(text)
         elif kind == "redirect":
-            expecting_target = True
+            expecting_target = text
         else:
             if not words:
                 raise UnreadableError("an empty command")
             if _ENVIRONMENT_PREFIX.match(words[0]):
                 raise UnreadableError(f"an environment prefix ({words[0].split('=')[0]}=)")
-            segments.append(Segment(tuple(words), tuple(_path_words(words[1:]) + targets)))
+            files = [file for _, file in targets]
+            writes = _output_values(words[1:]) + [file for operator, file in targets if operator != "<"]
+            segments.append(Segment(tuple(words), tuple(_path_words(words[1:]) + files), tuple(writes)))
             words, targets = [], []
     return segments
+
+
+def _output_values(arguments: list[str]) -> list[str]:
+    """The files `--output=<file>` and `--output <file>` name (git's diff, log and show write there)."""
+    values: list[str] = []
+    for i, argument in enumerate(arguments):
+        if argument.startswith("--output="):
+            values.append(argument.removeprefix("--output="))
+        elif argument == "--output" and i + 1 < len(arguments):
+            values.append(arguments[i + 1])
+    return values
 
 
 def _path_words(arguments: list[str]) -> list[str]:
