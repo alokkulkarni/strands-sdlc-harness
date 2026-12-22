@@ -572,7 +572,7 @@ def test_a_rule_sees_the_calls_commands_paths_and_the_runs_state(bundle: Bundle,
 
 def test_a_rule_that_reads_state_the_engine_was_not_given_denies(bundle: Bundle, sink: MemorySink) -> None:
     def needs_state(call: Call, r: Run, view: View) -> Deny | None:
-        view.state.frozen_paths()
+        view.state.frozen()
         return None
 
     decision = denied(
