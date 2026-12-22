@@ -135,7 +135,9 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_committed_names_each_file_a_commit_records_and_the_text_it_adds(repo: Path) -> None:
+def test_committed_names_each_file_a_commit_records_and_its_whole_new_text(repo: Path) -> None:
+    """The whole text, read from the worktree, never a patch parsed (security review of f654fdb): attributes, NUL
+    bytes and headers cannot hide what a commit records."""
     (repo / "docs/a.md").write_text("one\ntwo\n")
     (repo / "docs/new.md").write_text("fresh\n")
     (repo / "gone.md").unlink()
@@ -144,11 +146,11 @@ def test_committed_names_each_file_a_commit_records_and_the_text_it_adds(repo: P
     state = RepoState(repo)
     assert state.committed(["."]) == {
         ".gitignore": "*.log\n",
-        "docs/a.md": "two\n",
+        "docs/a.md": "one\ntwo\n",
         "docs/new.md": "fresh\n",
         "gone.md": "",
     }
-    assert state.committed(["docs"]) == {"docs/a.md": "two\n", "docs/new.md": "fresh\n"}
+    assert state.committed(["docs"]) == {"docs/a.md": "one\ntwo\n", "docs/new.md": "fresh\n"}
     assert state.committed(["src"]) == {}
 
 
@@ -157,13 +159,21 @@ def test_an_untracked_link_adds_its_target_never_what_it_points_at(repo: Path) -
     assert RepoState(repo).committed(["hosts"]) == {"hosts": "/etc/hosts"}
 
 
-def test_a_name_git_quotes_cannot_be_read(repo: Path) -> None:
+def test_a_name_git_would_quote_is_read(repo: Path) -> None:
+    """Replaces the quoted-name refusal: `git status -z` names files unquoted, and no patch is parsed."""
     (repo / "docs/a\tb.md").write_text("x\n")
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "c")
     (repo / "docs/a\tb.md").write_text("y\n")
-    with pytest.raises(ValueError, match="git quotes the file name"):
-        RepoState(repo).committed(["docs"])
+    assert RepoState(repo).committed(["docs"]) == {"docs/a\tb.md": "y\n"}
+
+
+def test_attributes_and_nul_bytes_hide_nothing(repo: Path) -> None:
+    (repo / ".gitattributes").write_text("*.md -diff binary\n")
+    git(repo, "add", ".gitattributes")
+    git(repo, "commit", "-q", "-m", "attributes")
+    (repo / "docs/a.md").write_bytes(b"one\x00\nsecret\n")
+    assert RepoState(repo).committed(["docs"]) == {"docs/a.md": "one\x00\nsecret\n"}
 
 
 def test_a_commit_past_the_bound_cannot_be_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
