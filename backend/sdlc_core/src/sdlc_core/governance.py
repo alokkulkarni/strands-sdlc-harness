@@ -211,6 +211,17 @@ def validate_mcp_access(
                 Issue("unknown-server", f"{path}/server", f"grant names unregistered server {grant['server']}")
             )
             continue
+        if isinstance(grant.get("ask"), list):  # D-59: ask names only tools this grant gives
+            given = (
+                set(grant["tools"])
+                if isinstance(grant["tools"], list)
+                else {tool["name"] for tool in server["tools"] if tool["risk"] == "read"}
+            )
+            issues.extend(
+                Issue("ask-not-granted", f"{path}/ask", f"the {grant['server']} grant gives no {name} to ask about")
+                for name in grant["ask"]
+                if name not in given
+            )
         if not isinstance(grant["tools"], list):  # "all-read": every read tool of the server
             continue
         names = {tool["name"] for tool in server["tools"]}
