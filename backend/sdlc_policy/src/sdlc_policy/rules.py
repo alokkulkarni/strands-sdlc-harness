@@ -252,8 +252,9 @@ _MAX_DEPTH = 8
 def _scope_values(dimension: str, value: object, key: str = "", depth: int = 0) -> Iterator[tuple[str, str | None]]:
     """(key, value) for each scope value the arguments name in `dimension`; the value is None when it cannot be mapped,
     as is everything past the depth bound."""
-    if depth > _MAX_DEPTH:
-        yield key, None
+    scoped = key in _SCOPE_KEYS[dimension] or (dimension == "projects" and key in _ISSUE_KEYS)
+    if depth > _MAX_DEPTH or (scoped and isinstance(value, Mapping)):
+        yield key, None  # past the bound, or a mapping where a scope value goes (security review)
     elif isinstance(value, Mapping):
         for k, v in value.items():
             if dimension == "repos" and k in _SCOPE_KEYS["repos"]:
@@ -265,7 +266,7 @@ def _scope_values(dimension: str, value: object, key: str = "", depth: int = 0) 
             yield from _scope_values(dimension, v, key, depth + 1)
     elif isinstance(value, str | int) and not isinstance(value, bool):
         yield from _leaf(dimension, key, str(value))
-    elif key in _SCOPE_KEYS[dimension] or (dimension == "projects" and key in _ISSUE_KEYS):
+    elif scoped:
         yield key, None  # a float, a bool or null where a scope value goes (critic F-6)
 
 
