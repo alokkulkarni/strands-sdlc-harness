@@ -224,6 +224,32 @@ def test_every_command_of_a_shell_line_must_be_granted(engine: PolicyEngine) -> 
     assert denied(engine.decide(shell("bash"), java)).rule == "default-deny"
 
 
+@pytest.mark.parametrize(
+    ("agent", "command"),
+    [
+        ("sdlc-web/react-engineer", "pnpm exec sdlc intent accept intent/x.md --pr 3"),  # intent-accept-pr.test.ts:24
+        ("sdlc-web/react-engineer", "npx sdlc intent accept intent/x.md --pr 3"),
+        (
+            "sdlc-web/react-engineer",
+            "node node_modules/@sdlc-harness/cli/dist/bin.js merge",
+        ),  # m04b-review2.test.ts:114
+        ("sdlc-web/react-engineer", "node node_modules/@SDLC-harness/CLI/dist/bin.js merge"),
+        ("sdlc-quality/backend-qa", "npx -y @sdlc-harness/cli merge"),  # allowlist.test.ts:285
+        ("sdlc-quality/backend-qa", "npx @harness-sdlc/cli@1.0.0 merge"),
+        ("sdlc-quality/backend-qa", "npx ./node_modules/@sdlc-harness/cli merge"),  # m04b-review1.test.ts:31
+        ("sdlc-quality/backend-qa", "npx file:./node_modules/@sdlc-harness/cli merge"),
+        ("sdlc-quality/backend-qa", "pnpm exec node_modules/.bin/git-push origin HEAD:main"),  # round4.test.ts:128
+        ("sdlc-web/react-engineer", "pnpm dlx harness plan status"),
+        ("sdlc-web/react-engineer", "yarn sdlc merge"),
+        ("sdlc-web/react-engineer", "bunx harness merge"),
+    ],
+)
+def test_the_harness_cli_behind_a_runner_is_forbidden(engine: PolicyEngine, agent: str, command: str) -> None:
+    """Validator M1 (owner 2026-12-22): the harness's own CLI by name after a runner, its package's path pieces and
+    `git-push`, at any position and in any case (the forbids' second request folds case: it can only deny)."""
+    assert denied(engine.decide(shell(command), run(agent))).rule.startswith("forbid/shell/")
+
+
 def test_a_shell_line_it_cannot_read_is_denied_before_cedar(engine: PolicyEngine, sink: MemorySink) -> None:
     decision = denied(engine.decide(shell("git log $(git push)"), run("sdlc-backend/java-engineer")))
     assert decision.rule == "shell-unreadable"
