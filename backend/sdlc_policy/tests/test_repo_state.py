@@ -177,9 +177,9 @@ def test_attributes_and_nul_bytes_hide_nothing(repo: Path) -> None:
 
 
 def test_a_commit_past_the_bound_cannot_be_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("sdlc_policy.repo_state.MAX_ADDED", 4)
+    monkeypatch.setattr("sdlc_policy.repo_state.MAX_TEXT", 4)
     (repo / "docs/a.md").write_text("one\ntwo three\n")
-    with pytest.raises(ValueError, match="adds more than 4 characters"):
+    with pytest.raises(ValueError, match="records more than 4 characters"):
         RepoState(repo).committed(["docs"])
 
 

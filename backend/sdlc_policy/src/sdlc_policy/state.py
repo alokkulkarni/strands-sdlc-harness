@@ -14,8 +14,8 @@ class State(Protocol):
 
     def committed(self, paths: Sequence[str]) -> Mapping[str, str]:
         """Each worktree-relative file a commit of these literal worktree-relative paths records (changed, added,
-        deleted or untracked and not ignored), with the text it adds: its diff's added lines against HEAD, an untracked
-        file's text, a link's target; nothing for a deletion. Raises when it cannot tell."""
+        deleted or untracked and not ignored), with the text it records: the file's whole new text (stricter than its
+        diff), a link's target, nothing for a deletion. Raises when it cannot tell."""
         ...
 
     def frozen(self) -> Mapping[str, str]:
