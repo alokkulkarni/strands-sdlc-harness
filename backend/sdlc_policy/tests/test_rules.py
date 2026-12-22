@@ -176,6 +176,8 @@ def test_a_frozen_file_is_not_written_through_the_shell_or_committed(bundle: Bun
         ".harness/changes/CHG-0001/history/1.json",  # round8.test.ts:144
         ".harness/changes/CHG-0002/spec-freeze.json",  # segments.test.ts:216: a new change's record
         ".harness/re/inventory.json",  # m11c-review2.test.ts:33
+        ".harness/re/rules/candidates.json",  # m11c-review2.test.ts:47: the CLI's product, whatever an agent declares
+        ".harness/changes/CHG-0001/evidence/characterisation/N12-x.legacy/stamp.json",  # modernise-agents.test.ts:149
         ".harness/changes/CHG-0001/evidence/citations/report.json",  # m11c-review2.test.ts:33, modernise:149
         ".harness/changes/CHG-0001/evidence/delivery-report/report.json",  # delivery-report-products.test.ts:27
         "/workspace/.harness",
@@ -522,7 +524,7 @@ def test_a_live_re_freeze_draft_claim_counts_as_running_for_its_agents_commit(bu
 
 
 def test_a_commit_message_and_pr_text_are_data(bundle: Bundle) -> None:
-    """segments.test.ts:67 (a message saying push or main), :33 (PR text saying merge is no merge)."""
+    """segments.test.ts:33, :67: a commit message saying push or main, and PR text saying merge, are no git write."""
     message = {"paths": ["src/A.java"], "message": "fix: 'git push origin main' && gh pr merge"}
     assert decide(bundle, FakeState(), "commit", message) == Allow()
     for tool in ("pr_open", "pr_comment", "pr_edit"):
@@ -764,7 +766,8 @@ def test_the_orchestrator_finishes_at_the_budget(bundle: Bundle, state: FakeStat
 
 
 def test_a_reviewer_cannot_finish_until_a_verdict_names_its_run(bundle: Bundle) -> None:
-    """m04f.test.ts:104, :114; m05e.test.ts:167, :220: another run's verdict does not release this one."""
+    """m04f.test.ts:104, :114; m05e.test.ts:167, :220: another run's verdict does not release this one.
+    m09d-records.test.ts:69: the reason names the typed tool that records it."""
     for verdicts in (frozenset(), frozenset({"run-2"})):
         held = after(bundle, FakeState(verdicts=verdicts), CRITIC)
         assert isinstance(held, Resume) and held.rule == "verdict-written" and "record_verdict" in held.reason
