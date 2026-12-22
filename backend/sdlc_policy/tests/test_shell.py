@@ -257,3 +257,13 @@ def test_only_a_web_urls_host_is_not_a_path(line: str, path: str) -> None:
 def test_a_web_urls_host_is_not_a_path() -> None:
     (segment,) = split("sdlc re ui capture --base=http://localhost:4173 --url HTTPS://example.com/a")
     assert not [p for p in segment.paths if p.startswith("//")]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["java -cp lib:http://etc/x Main", "java -Dp=lib:http://etc/x Main", "java -cp http://etc/x Main"],
+)
+def test_a_url_in_a_path_list_or_with_no_network_host_is_a_path(line: str) -> None:
+    """Security review of b0f9295: a path list (`-cp a:b`) reads `http` and `//etc/x` as files. A scheme after `:`,
+    `;` or `,` is a list item, and a host that is not `localhost`, an address or a dotted name is a path."""
+    assert "//etc/x" in [p for segment in split(line) for p in segment.paths]
