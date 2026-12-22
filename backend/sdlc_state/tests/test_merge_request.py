@@ -255,8 +255,8 @@ def test_a_node_pr_merges_only_from_a_checkout_at_origins_change_branch(
         with pytest.raises(RefusedError) as err:
             merge(repo, gh, 1)
         assert str(err.value) == (
-            f"the checkout's {BRANCH} ({local[:12]}) is not origin's ({theirs[:12]}): git pull --ff-only (or push), "
-            "then run merge_request again"
+            f"the checkout's {BRANCH} ({local[:12]}) is not origin's ({theirs[:12]}): bring it to origin's (git pull "
+            "--ff-only, or reconcile it with origin), then run merge_request again"
         )
 
     # a commit here not pushed
@@ -280,9 +280,32 @@ def test_a_node_pr_merges_only_from_a_checkout_at_origins_change_branch(
     with pytest.raises(RefusedError) as err:
         merge(repo, gh, 1)
     assert str(err.value) == (
-        f"cannot fetch {BRANCH} from origin: a node or phase PR merges from a checkout at origin's change branch"
+        f"cannot fetch {BRANCH} from origin: a node or phase PR merges from a checkout at origin's change branch; "
+        "run merge_request again once origin has it"
     )
     assert gh.merges == []
+
+
+def test_a_phase_pr_merges_only_from_a_checkout_at_origins_change_branch(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    merge(repo, gh, 1)
+    phase_head = phase_pr(repo, gh)
+    review(gh, 2, "po", "APPROVED", phase_head)
+    mine = head(repo)
+    git(repo, *IDENTITY, "commit", "-q", "--allow-empty", "-m", "chore: local only")
+    with pytest.raises(RefusedError) as err:
+        merge(repo, gh, 2)
+    assert str(err.value) == (
+        f"the checkout's {BRANCH} ({head(repo)[:12]}) is not origin's ({mine[:12]}): bring it to origin's (git pull "
+        "--ff-only, or reconcile it with origin), then run merge_request again"
+    )
+    assert gh.merges == [1]
+    git(repo, "reset", "-q", "--hard", mine)
+    assert merge(repo, gh, 2).level == "phase"
 
 
 # pr-levels.test.ts:313
