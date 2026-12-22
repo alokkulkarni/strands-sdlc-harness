@@ -211,7 +211,8 @@ def _after_separators(word: str) -> list[str]:
     at = [i for i, c in enumerate(word) if c in _VALUE_SEPARATORS]
     if len(at) > MAX_SEPARATORS:
         raise UnreadableError(f"a word with more than {MAX_SEPARATORS} separators")
-    return [word[i + 1 :] for i in at if word[i + 1 :]]
+    # `scheme://host`: what follows the scheme's `:` is a URL's host, not the file `//host`
+    return [word[i + 1 :] for i in at if word[i + 1 :] and not (word[i] == ":" and word[i + 1 : i + 3] == "//")]
 
 
 def _path_words(arguments: list[str]) -> list[str]:
