@@ -184,8 +184,26 @@ def test_attributes_and_nul_bytes_hide_nothing(repo: Path) -> None:
 def test_a_commit_past_the_bound_cannot_be_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sdlc_policy.repo_state.MAX_TEXT", 4)
     (repo / "docs/a.md").write_text("one\ntwo three\n")
-    with pytest.raises(ValueError, match="records more than 4 characters"):
+    with pytest.raises(ValueError, match="records more than 4 bytes"):
         RepoState(repo).committed(["docs"])
+
+
+def test_a_file_past_the_bound_in_bytes_denies_however_few_characters_it_decodes_to(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Security review: 40 two-byte characters are 80 bytes; a read capped at 65 bytes would scan 32 characters and
+    leave the rest, where a secret could sit, unread."""
+    monkeypatch.setattr("sdlc_policy.repo_state.MAX_TEXT", 64)
+    (repo / "docs/a.md").write_text("é" * 40, encoding="utf-8")
+    with pytest.raises(ValueError, match="records more than 64 bytes"):
+        RepoState(repo).committed(["docs"])
+
+
+def test_a_file_is_read_whole_however_short_each_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    read = os.read
+    monkeypatch.setattr("sdlc_policy.repo_state.os.read", lambda fd, n: read(fd, min(n, 3)))
+    (repo / "docs/a.md").write_text("one two three four\n")
+    assert RepoState(repo).committed(["docs"]) == {"docs/a.md": "one two three four\n"}
 
 
 def test_outside_a_repository_git_fails_and_so_raises(tmp_path: Path) -> None:
