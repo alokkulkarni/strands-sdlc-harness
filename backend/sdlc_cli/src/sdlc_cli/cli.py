@@ -24,6 +24,7 @@ from sdlc_state.audit import audit_verify
 from sdlc_state.branching import branched_node
 from sdlc_state.catalogue import Catalogue, load_catalogue
 from sdlc_state.checkout import GitError, repo_root
+from sdlc_state.checks_drift import Drift, verify_drift
 from sdlc_state.conformance import person_only
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.gate_binding import JIRA
@@ -433,8 +434,18 @@ class _Command:
             node=a.node,
             phase=a.phase,
         )
+        # carried D-54: a change's whole verify also compares the config with what GitHub enforces (lite: warnings)
+        drift = Drift([], [], []) if a.gate or level else verify_drift(root, self.github, catalogue=self.catalogue)
+        failures = [*failures, *drift.failures]
+        told = {
+            **({"warnings": drift.warnings} if drift.warnings else {}),
+            **({"notes": drift.notes} if drift.notes else {}),
+        }
+        warned = [f"warning: {w}" for w in drift.warnings]
         if failures:
-            return self.failed({"failures": failures}, [f"✗ {f}" for f in failures])
+            return self.failed({"failures": failures, **told}, [*(f"✗ {f}" for f in failures), *warned])
+        if not (a.gate or level):
+            return self.out({"failures": [], **told}, [*warned, "gate verify: ok"])
         # carried DEV-283: a gate a node still needs a verdict for is said on the ok line, never a bare ok
         notes = pending_gate_notes(root, a.change, a.gate, catalogue=self.catalogue) if a.gate else []
         shown = f" ({'; '.join(notes) if notes else a.gate})" if a.gate else ""

@@ -12,13 +12,14 @@ import json
 import re
 import shutil
 import subprocess
+import urllib.parse
 from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from sdlc_state.errors import UsageError
-from sdlc_state.github import Check, PullRequest, Review, WorkflowRun, origin_repo
+from sdlc_state.github import BranchRules, Check, PullRequest, Review, WorkflowRun, api_branch_ok, origin_repo
 from sdlc_state.init import Repository
 
 
@@ -109,6 +110,16 @@ def _check(c: Any, number: int) -> Check:
     if c.get("status") != "COMPLETED":
         return Check(name, "pending")
     return Check(name, "success" if c.get("conclusion") in ("SUCCESS", "NEUTRAL", "SKIPPED") else "failed")
+
+
+_RULES_PAGE = 100  # at this many rules (one page) the list may go on
+_CONTENTS_CAP = 1000  # a directory listing returns at most this many entries
+
+
+def _api_branch(name: str) -> str:
+    if not api_branch_ok(name):
+        raise RuntimeError(f"{json.dumps(name)} is not a branch name it reads")
+    return name
 
 
 class GhGitHub:
@@ -207,6 +218,84 @@ class GhGitHub:
         with suppress(GhError):  # merged: a head branch already gone (GitHub's own deletion, say) is no failure
             gh(root, ["api", "-X", "DELETE", f"repos/{slug}/git/refs/heads/{branch}"])
         return sha
+
+    def branch_rules(self, root: Path, branch: str) -> BranchRules:
+        """checks-drift.ts `branchRules`: `GET branches/<b>` (404: no such branch) and the rulesets that apply (a plan
+        without rulesets, 403 "Upgrade", has none)."""
+        slug, b = self._slug(root), _api_branch(branch)
+        try:
+            br = self._api(root, f"repos/{slug}/branches/{b}")
+        except GhError as err:
+            if "HTTP 404" in err.stderr:
+                return BranchRules(False, False, (), 0)
+            raise
+        path = f"repos/{slug}/rules/branches/{b}?per_page={_RULES_PAGE}"
+        try:
+            listed: Any = _json(gh(root, ["api", path]), path)
+        except GhError as err:
+            if "Upgrade to GitHub" not in err.stderr:
+                raise
+            listed = []
+        if not isinstance(listed, list):
+            raise RuntimeError(f"unexpected answer from GitHub for {path}: the rules are not a list")
+        if len(listed) >= _RULES_PAGE:
+            raise RuntimeError(f"{len(listed)} rules, a full page: the list may go on")
+        rsc = _get(br, "protection", "required_status_checks")
+        checks: dict[str, None] = {}
+        contexts = _get(rsc, "contexts")
+        for c in contexts if isinstance(contexts, list) else []:
+            if isinstance(c, str):
+                checks[c] = None
+        runs = _get(rsc, "checks")
+        for c in runs if isinstance(runs, list) else []:
+            if isinstance(ctx := _get(c, "context"), str):
+                checks[ctx] = None
+        approvals = 0
+        for r in listed:
+            kind = _get(r, "type")
+            if kind == "required_status_checks":
+                required = _get(r, "parameters", "required_status_checks")
+                for c in required if isinstance(required, list) else []:
+                    if isinstance(ctx := _get(c, "context"), str):
+                        checks[ctx] = None
+            if kind == "pull_request":
+                n = _get(r, "parameters", "required_approving_review_count")
+                if isinstance(n, int) and not isinstance(n, bool) and n > approvals:
+                    approvals = n
+        return BranchRules(True, br.get("protected") is True or len(listed) > 0, tuple(checks), approvals)
+
+    def workflows(self, root: Path, ref: str) -> Sequence[str]:
+        """checks-drift.ts `workflowsOn`: the `.github/workflows` listing on `ref` (404: none)."""
+        slug, r = self._slug(root), _api_branch(ref)
+        path = f"repos/{slug}/contents/.github/workflows?ref={urllib.parse.quote(r, safe='')}"
+        try:
+            listed = _json(gh(root, ["api", path]), path)
+        except GhError as err:
+            if "HTTP 404" in err.stderr:
+                return []
+            raise
+        if not isinstance(listed, list):
+            raise RuntimeError(f"unexpected answer from GitHub for {path}: the workflows directory is not a list")
+        if len(listed) >= _CONTENTS_CAP:
+            raise RuntimeError(f"{len(listed)} entries, the listing's cap")
+        return [
+            name
+            for e in listed
+            if isinstance(name := _get(e, "name"), str)
+            and re.search(r"\.ya?ml$", name)
+            and (_get(e, "type") or "file") == "file"
+        ]
+
+    def classic_approvals(self, root: Path, branch: str) -> int:
+        """checks-drift.ts `driftItems`' regulated read: `GET branches/<b>/protection` (it needs admin access), its
+        required approving reviews; none when the protection requires no reviews."""
+        slug, b = self._slug(root), _api_branch(branch)
+        n = _get(
+            self._api(root, f"repos/{slug}/branches/{b}/protection"),
+            "required_pull_request_reviews",
+            "required_approving_review_count",
+        )
+        return n if isinstance(n, int) and not isinstance(n, bool) else 0
 
     def repository(self, root: Path) -> Repository:
         slug = self._slug(root)

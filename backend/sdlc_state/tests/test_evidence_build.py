@@ -48,7 +48,8 @@ EVIDENCE = f"{CHG}/evidence/evidence.json"
 REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
 ASKED = FakeGitHub(unreadable=True)  # any call to it fails: a build that asks GitHub reports it
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 # the plugins this repository's onboarded fixture enables, each on its channel (upstream's enables sdlc-core only)
 PLUGIN_VERSIONS = {
@@ -83,6 +84,17 @@ def test_records_a_lite_bypass_mode_as_model_access_and_the_default_none(
     config(repo, f"models:\n  access: {access}\n")
     built(repo)
     assert pack(repo)["modelAccess"] == access
+
+
+# checks-drift-cli.test.ts:360 (DEV-264, carried D-54): a config that declares github.checks: none records
+# none-configured, and one that does not records no checks
+def test_records_checks_none_configured_only_where_the_config_declares_it(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    built(repo)
+    assert "checks" not in pack(repo)
+    config(repo, "github:\n  owner: o\n  enforcement: github\n  checks: none\n")
+    built(repo)
+    assert pack(repo)["checks"] == "none-configured"
 
 
 # evidence.test.ts:118

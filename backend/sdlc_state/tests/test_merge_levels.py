@@ -45,6 +45,9 @@ from test_gate_levels import (
     requirements_reviewable,
 )
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 ARCH = "docs/architecture/solution.md"
 
 

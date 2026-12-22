@@ -43,7 +43,8 @@ from test_diagram_lint import GOOD, doc, page, vertex
 from test_plan_claim import CATALOGUE, complete, edit, plan
 from test_plan_complete import AUTHOR, put_verdict
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 ARCH = "N05-solution-arch"
 DOC = "docs/architecture/solution.md"

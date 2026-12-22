@@ -15,7 +15,7 @@ import pytest
 from scratch import IDENTITY, configure, git, put
 from sdlc_cli.gh import GhGitHub
 from sdlc_state.errors import UsageError
-from sdlc_state.github import Check, PullRequest, Review, WorkflowRun
+from sdlc_state.github import BranchRules, Check, PullRequest, Review, WorkflowRun
 
 FAKE = """\
 import json, os, sys
@@ -441,3 +441,116 @@ def test_a_pull_request_no_check_reported_on_has_no_checks_and_an_unreadable_rol
     with pytest.raises(RuntimeError, match="HTTP 502"):
         GhGitHub().checks(repo, 7)
     assert Check("x", "pending") == Check("x", "pending")
+
+
+# checks-drift.ts `branchRules` and `workflowsOn` (carried D-54): read-level calls only; a branch GitHub does not have
+# has no rules, a plan without rulesets has none that apply, and a page or listing at its cap may go on, so it raises
+def test_branch_rules_and_workflows_are_read_level_reads_that_never_guess(gh: Gh, repo: Path) -> None:
+    rules = f"api repos/{SLUG}/rules/branches"
+    gh.routes(
+        [
+            {
+                "args": f"api repos/{SLUG}/branches/develop",
+                "stdout": {
+                    "name": "develop",
+                    "protected": True,
+                    "protection": {
+                        "required_status_checks": {"contexts": ["ci"], "checks": [{"context": "e2e"}, {"x": 1}]}
+                    },
+                },
+            },
+            {
+                "args": f"{rules}/develop?per_page=100",
+                "stdout": [
+                    {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci"}]}},
+                    {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "lint"}]}},
+                    {"type": "pull_request", "parameters": {"required_approving_review_count": 2}},
+                    {"type": "pull_request", "parameters": {"required_approving_review_count": 1}},
+                ],
+            },
+            {"args": f"api repos/{SLUG}/branches/gone", "stderr": "gh: Not Found (HTTP 404)", "code": 1},
+            {"args": f"api repos/{SLUG}/branches/free", "stdout": {"name": "free", "protected": False}},
+            {
+                "args": f"{rules}/free?per_page=100",
+                "stderr": "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)",
+                "code": 1,
+            },
+            {"args": f"api repos/{SLUG}/branches/ruled", "stdout": {"name": "ruled"}},
+            {"args": f"{rules}/ruled?per_page=100", "stdout": [{"type": "deletion"}]},
+            {"args": f"api repos/{SLUG}/branches/many", "stdout": {"name": "many"}},
+            {"args": f"{rules}/many?per_page=100", "stdout": [{"type": "deletion"}] * 100},
+            {"args": f"api repos/{SLUG}/branches/odd", "stdout": {"name": "odd"}},
+            {"args": f"{rules}/odd?per_page=100", "stderr": "gh: Server Error (HTTP 500)", "code": 1},
+            {
+                "args": f"api repos/{SLUG}/contents/.github/workflows?ref=develop",
+                "stdout": [
+                    {"name": "ci.yml", "type": "file"},
+                    {"name": "e2e.yaml", "type": "file"},
+                    {"name": "README.md", "type": "file"},
+                    {"name": "old.yml", "type": "dir"},
+                ],
+            },
+            {
+                "args": f"api repos/{SLUG}/contents/.github/workflows?ref=none",
+                "stderr": "gh: Not Found (HTTP 404)",
+                "code": 1,
+            },
+            {
+                "args": f"api repos/{SLUG}/contents/.github/workflows?ref=full",
+                "stdout": [{"name": f"w{i}.yml", "type": "file"} for i in range(1000)],
+            },
+            {
+                "args": f"api repos/{SLUG}/contents/.github/workflows?ref=odd",
+                "stderr": "gh: Server Error (HTTP 500)",
+                "code": 1,
+            },
+        ]
+    )
+    hub = GhGitHub()
+    assert hub.branch_rules(repo, "develop") == BranchRules(True, True, ("ci", "e2e", "lint"), 2)
+    assert hub.branch_rules(repo, "gone") == BranchRules(False, False, (), 0)
+    assert hub.branch_rules(repo, "free") == BranchRules(True, False, (), 0)
+    assert hub.branch_rules(repo, "ruled") == BranchRules(True, True, (), 0)
+    with pytest.raises(RuntimeError, match="100 rules, a full page: the list may go on"):
+        hub.branch_rules(repo, "many")
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        hub.branch_rules(repo, "odd")
+    for bad in ("-x", "a..b", "a//b", "a/", "x.lock", ".x"):
+        with pytest.raises(RuntimeError, match="is not a branch name it reads"):
+            hub.branch_rules(repo, bad)
+        with pytest.raises(RuntimeError, match="is not a branch name it reads"):
+            hub.workflows(repo, bad)
+    assert list(hub.workflows(repo, "develop")) == ["ci.yml", "e2e.yaml"]
+    assert list(hub.workflows(repo, "none")) == []
+    with pytest.raises(RuntimeError, match="1000 entries, the listing's cap"):
+        hub.workflows(repo, "full")
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        hub.workflows(repo, "odd")
+
+
+# checks-drift.ts `driftItems`' regulated read: classic protection's required approving reviews need admin access, so a
+# read that fails raises (the drift notes it); protection without required reviews requires none
+def test_classic_approvals_read_the_protection_settings_and_never_guess(gh: Gh, repo: Path) -> None:
+    protection = f"api repos/{SLUG}/branches"
+    gh.routes(
+        [
+            {
+                "args": f"{protection}/develop/protection",
+                "stdout": {"required_pull_request_reviews": {"required_approving_review_count": 2}},
+            },
+            {"args": f"{protection}/loose/protection", "stdout": {"required_status_checks": {"contexts": []}}},
+            {
+                "args": f"{protection}/odd/protection",
+                "stdout": {"required_pull_request_reviews": {"required_approving_review_count": True}},
+            },
+            {"args": f"{protection}/main/protection", "stderr": "gh: Not Found (HTTP 404)", "code": 1},
+        ]
+    )
+    hub = GhGitHub()
+    assert hub.classic_approvals(repo, "develop") == 2
+    assert hub.classic_approvals(repo, "loose") == 0
+    assert hub.classic_approvals(repo, "odd") == 0
+    with pytest.raises(RuntimeError, match="HTTP 404"):
+        hub.classic_approvals(repo, "main")
+    with pytest.raises(RuntimeError, match="is not a branch name it reads"):
+        hub.classic_approvals(repo, "a..b")

@@ -44,14 +44,13 @@ from sdlc_state.github import GitHub
 from sdlc_state.governance import governance
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, active_plan
+from sdlc_state.post_merge_rules import is_post_merge
 from sdlc_state.repo_files import MAX_FILE_BYTES, read_regular, read_text
 from sdlc_state.tdd import tdd_commits
 from sdlc_state.verdicts import read_verdict
 
 # the largest pull request number a JSON reader takes exactly (JavaScript's Number.MAX_SAFE_INTEGER)
 _MAX_PR = 2**53 - 1
-# upstream's POST_MERGE_PREFIX (gate verify's): a merged change's post-merge plan runs on `docs/<change branch>`
-_POST_MERGE = "docs/"
 _REPO = re.compile(r"[/:]([^/:]+/[^/]+?)(\.git)?$")
 
 
@@ -68,7 +67,7 @@ def evidence_build(
     root = a.root
     plan = a.plan
     # carried DEV-291: on a merged change's post-merge branch the change PR's evidence stands as merged
-    if plan.get("branching") != "three-level" and plan["branch"].startswith(_POST_MERGE):
+    if is_post_merge(plan):
         raise RefusedError(
             f"{a.change_id} has merged, and {plan['branch']} runs only its nodes after the merge: the change's "
             "evidence pack stands as its change PR merged it, so evidence build builds none here (gate verify asks for "

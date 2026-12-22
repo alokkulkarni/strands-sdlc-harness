@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from scratch import GIT
-from sdlc_state.github import Check, PullRequest, Review, WorkflowRun
+from sdlc_state.github import BranchRules, Check, PullRequest, Review, WorkflowRun
 
 
 @dataclass
@@ -31,6 +31,19 @@ class FakeGitHub:
     merges: list[int] = field(default_factory=list)
     # pull request number → its status check rollup; a PR not here has none reported
     checks_of: dict[int, list[Check]] = field(default_factory=dict)
+    # branch → its protection as read-level calls show it; a branch not here is on GitHub, unprotected, no rules
+    rules_of: dict[str, BranchRules] = field(default_factory=dict)
+    # ref → the names in its .github/workflows directory (every entry, a file of any kind); a ref not here has none
+    workflows_of: dict[str, list[str]] = field(default_factory=dict)
+    # GitHub's message when branch rules, or the workflows directory, cannot be read
+    unreadable_rules: str | None = None
+    unreadable_workflows: str | None = None
+    # branch → GitHub's message when that branch's rules cannot be read
+    unreadable_rules_of: dict[str, str] = field(default_factory=dict)
+    # branch → classic protection's required approving reviews (an admin-level read); a branch not here cannot be read
+    approvals_of: dict[str, int] = field(default_factory=dict)
+    # every protection, workflow and approvals read, as `rules <b>`, `workflows <ref>` or `approvals <b>`
+    drift_reads: list[str] = field(default_factory=list)
 
     def login(self) -> str:
         if self.user is None:
@@ -69,6 +82,26 @@ class FakeGitHub:
         if self.unreadable:
             raise RuntimeError("HTTP 502: the checks could not be read")
         return list(self.checks_of.get(number, []))
+
+    def branch_rules(self, root: Path, branch: str) -> BranchRules:
+        self.drift_reads.append(f"rules {branch}")
+        if self.unreadable or self.unreadable_rules is not None:
+            raise RuntimeError(self.unreadable_rules or "HTTP 502: Bad Gateway")
+        if branch in self.unreadable_rules_of:
+            raise RuntimeError(self.unreadable_rules_of[branch])
+        return self.rules_of.get(branch, BranchRules(True, False, (), 0))
+
+    def classic_approvals(self, root: Path, branch: str) -> int:
+        self.drift_reads.append(f"approvals {branch}")
+        if self.unreadable or branch not in self.approvals_of:
+            raise RuntimeError("HTTP 403: Resource not accessible by integration")
+        return self.approvals_of[branch]
+
+    def workflows(self, root: Path, ref: str) -> Sequence[str]:
+        self.drift_reads.append(f"workflows {ref}")
+        if self.unreadable or self.unreadable_workflows is not None:
+            raise RuntimeError(self.unreadable_workflows or "HTTP 502: Bad Gateway")
+        return [w for w in self.workflows_of.get(ref, []) if w.endswith((".yml", ".yaml"))]
 
     def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
         """GitHub's merge on the bare origin: refused when the branch's head is not `head` (409) or does not merge

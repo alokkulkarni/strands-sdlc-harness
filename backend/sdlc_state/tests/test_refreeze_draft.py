@@ -43,7 +43,8 @@ from test_plan_complete import put_verdict
 DRAFT = "docs/proposals/CHG-0001/supersede-1"
 REF = "https://github.com/o/r/pull/1#pullrequestreview-"
 DOC = "docs/architecture/solution.md"
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 _refs = iter(range(1, 1_000_000))
 
 

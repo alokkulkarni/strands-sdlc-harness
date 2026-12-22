@@ -40,7 +40,8 @@ from test_readiness import verdict
 PLAN = f"{CHG}/plan.json"
 REF = "https://github.com/o/r/pull/1#pullrequestreview-1"
 SQS = "SQS-default-01JB8Z6Q4V9K3M2N7P5R8T0W1X"
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 
 def verify(repo: Path, github: FakeGitHub | None = None, **options: Any) -> list[str]:
@@ -476,12 +477,15 @@ def test_a_three_level_plan_is_verified_by_the_branching_check(change: Callable[
     assert any(f.startswith("branching: ") and "the change branch takes only merges" in f for f in verify(repo))
 
 
-def test_a_post_merge_plan_fails_until_the_post_merge_views_come(change: Callable[..., Path]) -> None:
+# PR 8c replaced this case's D-52 stub with the check itself (test_post_merge.py): a plan merely renamed to a post-merge
+# branch has no merge to stand on, so it fails on its anchor alone (carried D-56, fail closed)
+def test_a_post_merge_plan_without_a_recorded_merge_fails_on_its_anchor(change: Callable[..., Path]) -> None:
     repo = drafted(change)
     edit(repo, lambda p: p.update(branch="docs/CHG-0001-statements"))
     git(repo, "switch", "-q", "-c", "docs/CHG-0001-statements")
     assert verify(repo) == [
-        "post-merge: a merged change's post-merge plan is verified from M04 PR 8, with merge_request (D-52)",
+        "merged: cannot prove CHG-0001's merge: its index entry on harness-state records no merged change PR "
+        "(merge_request records the change PR it merges)",
     ]
 
 

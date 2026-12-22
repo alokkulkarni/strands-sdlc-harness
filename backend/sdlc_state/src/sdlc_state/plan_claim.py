@@ -7,7 +7,8 @@ M13), overlap footprints and the budget refusal (M13), Host mode for the deliver
 repository (M16). In a three-level plan a writer node's claim cuts, pushes and records its phase and node branches
 (`branching.cut_for_claim`, carried D-48); its worktree is the worker's, in its run's own git directory (M07, owner
 2026-12-18). The worker calls these from M07. A claim starts its run's record, and ends an expired claim's; release
-ends it (`run_records`, D-52).
+ends it (`run_records`, D-52). A merged three-level change is claimed no more: it has no post-merge path (owner,
+2026-12-22).
 """
 
 from __future__ import annotations
@@ -18,13 +19,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sdlc_state.branching import branched_node, cut_for_claim, phase_waits
+from sdlc_state.branching import branched_node, cut_for_claim, is_three_level, phase_waits
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import (
     ActivePlan,
     active_plan,
+    change_record,
     instant,
     iso,
     live_until,
@@ -71,6 +73,21 @@ def _run_id(at: datetime) -> str:
         n, r = divmod(n, 36)
         digits = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + digits
     return f"run-{digits or '0'}"
+
+
+def _merged_problem(a: ActivePlan) -> str | None:
+    """Why no node of a three-level change may be claimed once its change PR has merged, or None: it runs nothing
+    after the merge (owner, 2026-12-22). An entry it cannot read is write_plan's to refuse."""
+    if not is_three_level(a.plan):
+        return None
+    state_branch, entry = change_record(a.root, a.change_id)
+    status = (entry or {}).get("status")
+    if status not in ("merged", "ready-for-release", "released"):
+        return None
+    return (
+        f"{a.change_id}'s change PR has merged (features/{a.change_id}.json on {state_branch} says {status}): a "
+        "three-level change runs no node after its merge; its remaining work goes in a new change"
+    )
 
 
 def claim_refusal(
@@ -169,6 +186,9 @@ def claim(
     run = run_id if run_id is not None else _run_id(at)
     check_run_id(run)  # the run's record is named by it
     by_id(first.plan, node_id)
+    merged = _merged_problem(first)
+    if merged:
+        raise RefusedError(merged)
     refused = claim_refusal(first, node_id, run_id=run, executor=executor, now=at)
     if refused:
         raise refused

@@ -26,7 +26,8 @@ from scratch import IDENTITY, git, put, read
 from sdlc_state.errors import UsageError
 from sdlc_state.evidence import evidence_attach
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 CHANGE = "CHG-0001"
 CHG = f".harness/changes/{CHANGE}"

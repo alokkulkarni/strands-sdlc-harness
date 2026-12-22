@@ -51,6 +51,9 @@ from sdlc_state.gate_verify import gate_verify
 from sdlc_state.plan_complete import complete
 from sdlc_state.verdict_shape import verdict_shape
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 SQS = r"SQS-default-[0-9A-HJKMNP-TV-Z]{26}"
 VALIDATE = agent_node("N06-validate", "validator", "6", ["validator"], dependsOn=["N04-spec-freeze"])
 FAILING = {

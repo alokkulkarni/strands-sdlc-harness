@@ -212,6 +212,52 @@ def safe_git_bytes(
     return out
 
 
+def cat_blobs(root: Path | str, specs: Sequence[str], *, limit: int = MAX_SAFE_READ) -> list[bytes | None]:
+    """Each `<rev>:<path>` in `specs` as committed, byte for byte, in one `git cat-file --batch` (no textconv, no
+    filter): None where git has no such object. Raises GitError when a spec names anything but a blob, holds a line
+    break, names a blob over `limit` bytes, or git fails."""
+    if not specs:
+        return []
+    args = ["cat-file", "--batch"]
+    if any("\n" in x or "\r" in x for x in specs):
+        raise GitError(args, "an object name holds a line break")
+    out: list[bytes | None] = []
+    with (
+        tempfile.TemporaryFile() as given,
+        tempfile.TemporaryFile() as err,
+    ):
+        given.write("".join(f"{x}\n" for x in specs).encode("utf-8"))
+        given.seek(0)
+        with subprocess.Popen(  # noqa: S603 - an argument list, never a shell
+            [_GIT, *SAFE_GIT, *args], cwd=root, env=safe_env(), stdin=given, stdout=subprocess.PIPE, stderr=err
+        ) as child:
+            pipe = cast("IO[bytes]", child.stdout)  # stdout=PIPE: always a pipe
+            try:
+                for spec in specs:
+                    head = pipe.readline(4096).decode("utf-8", "replace").rstrip("\n").split(" ")
+                    if head[-1] == "missing":
+                        out.append(None)
+                        continue
+                    if len(head) != 3 or not head[2].isdigit():
+                        raise GitError(args, f"{spec}: {' '.join(head) or 'no answer'}")
+                    if head[1] != "blob":
+                        raise GitError(args, f"{spec} is a {head[1]}, not a blob")
+                    if int(head[2]) > limit:
+                        raise GitError(args, f"{spec} is more than {limit} bytes")
+                    body = pipe.read(int(head[2]) + 1)
+                    if len(body) != int(head[2]) + 1:
+                        raise GitError(args, f"{spec}: git stopped part way through")
+                    out.append(body[:-1])
+            except GitError:
+                child.kill()
+                child.wait()
+                raise
+            if child.wait() != 0:
+                err.seek(0)
+                raise GitError(args, err.read().decode("utf-8", "replace"))
+    return out
+
+
 def safe_git(root: Path | str, args: Sequence[str], *, limit: int = MAX_SAFE_READ) -> str:
     """git with SAFE_GIT and safe_env(); trimmed stdout as text, \r\n and \r read as \n (as a text-mode read does).
     Raises GitError on a non-zero exit, and when git prints more than `limit` bytes."""

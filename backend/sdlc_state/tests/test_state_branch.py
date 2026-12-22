@@ -442,3 +442,29 @@ def test_a_state_write_runs_no_hook_defined_in_the_repository_config(onboarded: 
     assert not marker.exists()
     git(repo, "update-ref", "refs/heads/control", "HEAD")  # positive control: plain git runs a config-defined hook
     assert marker.exists()
+
+
+# the branching check's history read: every version of a file in one git process, each as committed (no textconv, no
+# end-of-line filter a .gitattributes names), None where the commit has no such file, and anything not a blob refused
+def test_cat_blobs_reads_each_version_as_committed_in_one_process(
+    scratch_repo: Callable[..., tuple[Path, Path | None]],
+) -> None:
+    from sdlc_state.git import cat_blobs
+
+    repo, _ = scratch_repo()
+    (repo / ".gitattributes").write_text("*.json text eol=crlf diff=evil\n")
+    (repo / "a.json").write_bytes(b'{"n": 1}\n')
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "one")
+    first = git(repo, "rev-parse", "HEAD")
+    (repo / "a.json").write_bytes(b'{\n  "n": 2, "\xc3\xa9": 1\n}\n')
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "two")
+    assert cat_blobs(repo, [f"{first}:a.json", "HEAD:a.json", f"{first}:gone.json"]) == [
+        b'{"n": 1}\n',
+        b'{\n  "n": 2, "\xc3\xa9": 1\n}\n',
+        None,
+    ]
+    assert cat_blobs(repo, []) == []
+    with pytest.raises(GitError, match="not a blob"):
+        cat_blobs(repo, ["HEAD:"])

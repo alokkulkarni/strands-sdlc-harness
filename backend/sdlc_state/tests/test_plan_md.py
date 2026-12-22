@@ -45,7 +45,8 @@ from sdlc_state.plan_md import (
 )
 from test_plan_claim import CATALOGUE, edit, plan
 
-pytestmark = pytest.mark.usefixtures("no_actor")
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("no_actor", "earlier_model")
 
 CHANGE = "CHG-0001"
 CHG = f".harness/changes/{CHANGE}"

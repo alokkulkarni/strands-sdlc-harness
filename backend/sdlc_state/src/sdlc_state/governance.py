@@ -48,6 +48,8 @@ class Governance:
     shared_agents: tuple[str, ...]
     # the base branch's github.enforcement (D-49): "github" where GitHub enforces reviews, else the harness's fallback
     enforcement: str = "harness-fallback"
+    # the base branch's github.checks (carried D-54): "none" where it declares no PR checks run, else ""
+    checks: str = ""
 
 
 @dataclass(frozen=True)
@@ -213,6 +215,7 @@ def governance(root: Path | str, change_id: str, plan: Mapping[str, Any] | None,
         s.roster,
         s.shared_agents,
         enforcement if isinstance(enforcement, str) else "(unreadable)",
+        "none" if mapping(base_config.get("github")).get("checks") == "none" else "",
     )
 
 

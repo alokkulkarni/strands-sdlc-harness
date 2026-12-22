@@ -31,6 +31,9 @@ from test_merge_request import NODE, NODE_BRANCH, awaiting
 from test_plan_md import extended, planned  # noqa: F401 - the fixtures plan md's cases use
 from test_plan_reopen import done, frozen  # noqa: F401 - the fixture and helper reopen's cases use
 
+# the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
+pytestmark = pytest.mark.usefixtures("earlier_model")
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -523,6 +526,50 @@ def test_gate_verify_names_each_failure_with_exit_1_and_says_ok_when_everything_
     j = sdlc(repo, "gate", "verify", "--json")
     assert (j.json["ok"], j.json["code"]) == (False, 1)
     assert any("N01-clarify.clarified" in f for f in j.json["failures"])
+
+
+# checks-drift-cli.test.ts:104 and :281 (carried D-54): a whole-change verify also compares the config with GitHub;
+# lite's items are warnings (verify passes), regulated's failures, and notes go to --json only; one gate reads nothing
+def test_gate_verify_reports_the_drift_of_a_whole_change_verify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sdlc_state.checks_drift import Drift
+
+    repo = drafted(tmp_path)
+    calls: list[Path] = []
+    found = Drift([], ["github: develop has no branch protection on GitHub: protect it"], ["github: release/* note"])
+
+    def drift(root: Path, github: Any, *, catalogue: Any) -> Drift:
+        calls.append(root)
+        return found
+
+    monkeypatch.setattr("sdlc_cli.cli.verify_drift", drift)
+    ok = sdlc(repo, "gate", "verify")
+    assert (ok.code, ok.out) == (
+        0,
+        "warning: github: develop has no branch protection on GitHub: protect it\ngate verify: ok",
+    ), ok.out
+    assert sdlc(repo, "gate", "verify", "--json").json == {
+        "ok": True,
+        "failures": [],
+        "warnings": found.warnings,
+        "notes": found.notes,
+    }
+    found = Drift(["github: develop has no branch protection on GitHub: protect it"], [], ["github: release/* note"])
+    bad = sdlc(repo, "gate", "verify")
+    assert (bad.code, bad.out) == (1, "✗ github: develop has no branch protection on GitHub: protect it"), bad.out
+    j = sdlc(repo, "gate", "verify", "--json").json
+    assert (j["ok"], j["failures"], j["notes"]) == (False, found.failures, found.notes)
+    # a gate's failure and lite's warnings together: the failures, then the warnings
+    found = Drift([], ["github: develop has no branch protection on GitHub: protect it"], [])
+    clarified(repo, "fail")
+    both = sdlc(repo, "gate", "verify")
+    assert both.code == 1
+    assert both.out.splitlines()[-1] == "warning: github: develop has no branch protection on GitHub: protect it"
+    assert both.out.startswith("✗ N01-clarify.clarified: the verdict is fail")
+    calls.clear()
+    assert sdlc(repo, "gate", "verify", "--gate", "clarified").code == 1
+    assert calls == []
 
 
 # gate-verify-pending (the ok line), gate-integrity.test.ts 473
