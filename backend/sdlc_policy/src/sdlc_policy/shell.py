@@ -16,6 +16,7 @@ from sdlc_policy import paths
 _ENVIRONMENT_PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 MAX_LINE = 16384  # characters: bounds the work, so a decision stays within its budget (refused past it)
 MAX_COMMANDS = 64
+_NETWORK_HOST = re.compile(r"localhost|[0-9]+(\.[0-9]+){3}|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", re.IGNORECASE)
 _PATH_RUN = re.compile(r"[A-Za-z0-9_.+/@-]+")  # the characters a path is read from; the rest separate
 _DISCARD = "/dev/null"  # a redirection there names no file
 _GLOB = "*?["
@@ -225,15 +226,18 @@ def _inner_paths(word: str) -> list[str]:
 
 
 def _web_host(word: str, scheme: re.Match[str] | None, run: re.Match[str]) -> bool:
-    """Whether `run` is the `//host…` of an `http` or `https` URL: the scheme is the whole run before it, one `:`
-    between them, and a host follows the `//`. Any other scheme, `:///` and `-Xlog:gc://` keep the run as a path."""
+    """Whether `run` is the `//host…` of an `http` or `https` URL: the scheme is the whole run before it, starting the
+    word or after `=` or a space (after `:`, `;` or `,` it is an item of a path list, `-cp lib:http://etc/x`), one `:`
+    between them, and the host is `localhost`, an address or a dotted name. Anything else keeps the run as a path:
+    another scheme, `:///`, `-Xlog:gc://`, `-cp http://etc/x`."""
     return (
         scheme is not None
         and scheme.group().lower() in ("http", "https")
+        and (scheme.start() == 0 or word[scheme.start() - 1] in "= ")
         and scheme.end() + 1 == run.start()
         and word[scheme.end()] == ":"
         and run.group().startswith("//")
-        and run.group()[2:3] not in ("", "/")
+        and _NETWORK_HOST.fullmatch(run.group()[2:].partition("/")[0]) is not None
     )
 
 
