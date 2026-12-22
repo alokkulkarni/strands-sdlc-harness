@@ -127,3 +127,23 @@ enumeration of built tools (REQ-POL-001).
   sandbox session); `.claude/settings.json`; the case-fold half (a Linux sandbox).
 - **checkout-scope covers the shell** (SDD §9.3's table), which sdlc-harness's did not: each candidate is followed
   through its links.
+- **deny-default-branch** judges the typed `commit` and `push`. Every shell form (refspecs, tags, `--all`, aliases,
+  `sh -c`, merge, rebase, branch moves) already denies through 5a's `forbid/shell/git commit`/`git push` and
+  default-deny. The rule reads three facts through `State`:
+  - the checked-out branch (detached denies);
+  - the protected and state branches, from `.harness/config.yaml` as committed on the plan's `baseBranch` (origin's
+    ref when there is one) added to the defaults (main, develop, release/*, harness-state). The worktree's copy is
+    never read, so a change cannot unprotect a branch (m16-hooks.test.ts:36). An empty or missing config gives the
+    defaults; one that cannot be parsed denies;
+  - the node, from a plan reader the runtime injects, because the plan lives on the coordination repository's change
+    branch and M06's worker holds it (m20c-hooks.test.ts:185). With no reader, every commit and push denies.
+  Only the running node's own agent, with a live lease, commits or pushes, and only on its node branch
+  (`node.branch`, or `<plan.branch>--<node>`, as sdlc_state names it). This holds at any level, which is the owner's
+  push answer: upstream let no agent push in a three-level change (m20c-hooks.test.ts:241). A typed push may name
+  only that branch.
+- **Recorded for M06** (owner 2026-12-22): the worker stamps the `Harness-Node` trailer and pushes an explicit
+  `refs/heads/<node>` refspec from a scratch git environment (m20c-hooks.test.ts:327; m04d.test.ts:158, :442), so the
+  rule has no trailer check. Node-branch sync (m20c-hooks.test.ts:248) and PR update-branch (:592) stay default-denied.
+- **Not ported from deny-default-branch:** the worktree hand-out and lock rows (m20c-hooks.test.ts:418–543; the worker
+  prepares and locks worktrees, SDD §6.1); the two-level and no-branching models (:194, :304, :362); a person's own
+  session, CI identity and the Copilot payload (m04d.test.ts:182, :343, :382; guards.test.ts:58).
