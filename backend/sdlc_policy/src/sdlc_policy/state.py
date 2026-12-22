@@ -34,6 +34,18 @@ class Spend:
 
 
 class State(Protocol):
+    def statuses(self) -> Mapping[str, str]:
+        """Each plan node's status (node id → status), from the plan the worker holds. Raises when it cannot be read."""
+        ...
+
+    def plan_status(self) -> str:
+        """The plan's own status (`paused-budget` at its squad's budget); empty when the plan names none."""
+        ...
+
+    def verdict_runs(self) -> frozenset[str]:
+        """The runs a verdict of the run's change names, `verdicts/history/` included. Raises when unreadable."""
+        ...
+
     def spend(self) -> Sequence[Spend]:
         """The spend tallies the runtime keeps for the run (SDD §6.7): the run's own from each model call's usage now,
         the plan's in M06. Empty when nothing is recorded. Raises when a tally cannot be read."""

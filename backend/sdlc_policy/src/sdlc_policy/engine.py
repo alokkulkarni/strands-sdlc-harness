@@ -72,6 +72,30 @@ class Deny:
 
 
 @dataclass(frozen=True)
+class Finish:
+    """After the turn: the run may finish."""
+
+
+@dataclass(frozen=True)
+class Resume:
+    """After the turn: a stop rule holds the finish; the plugin re-prompts with the reason (SDD §9.1)."""
+
+    reason: str
+    rule: str
+
+
+@dataclass(frozen=True)
+class Block:
+    """After the turn: the hold outlasted its bound, or the finish could not be judged; the run ends `blocked`."""
+
+    reason: str
+    rule: str
+
+
+RESUME_BOUND = 2  # SDD §9.1: resumes before a held finish ends the run blocked
+
+
+@dataclass(frozen=True)
 class View:
     """A call as the engine read it, for the rules: its shell commands (split once), every path it names, normalised
     against the worktree, and the run's state."""
@@ -84,6 +108,7 @@ class View:
 
 
 Rule = Callable[[Call, Run, View], Deny | None]
+StopRule = Callable[[Run, View], Deny | None]  # a Deny holds the finish
 
 
 class _ArgumentError(ValueError):
@@ -178,11 +203,14 @@ class PolicyEngine:
         *,
         sink: Sink,
         rules: Sequence[Rule] = (),
+        stop_rules: Sequence[StopRule] = (),
+        resume_bound: int = RESUME_BOUND,
         state: Callable[[Run], State] | None = None,
         budget: float = BUDGET_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sink, self._rules, self._budget, self._clock = sink, tuple(rules), budget, clock
+        self._stop_rules, self._resume_bound = tuple(stop_rules), resume_bound
         self._state = state  # the runtime's per-run reader of what the rules read (SDD §9.3)
         self._loaded: _Loaded | None = None
         self._error = "no policy bundle"
@@ -200,6 +228,28 @@ class PolicyEngine:
                 )
             except Exception as error:  # fail closed: every call denies
                 self._error = f"the policy bundle does not load: {type(error).__name__}: {error}"
+
+    def after_turn(self, run: Run, resumes: int) -> Finish | Resume | Block:
+        """Whether the run may finish after its turn, given how often a hold has already resumed it: a stop rule's hold
+        resumes it up to the bound, then blocks; a finish that cannot be judged blocks (fail closed)."""
+        try:
+            loaded = self._loaded
+            if loaded is None:
+                return Block(self._error, "fail-closed")
+            agent = loaded.agents.get(run.agent)
+            if agent is None:
+                return Block(f"{run.agent} is not a harness agent", "fail-closed")
+            state = NO_STATE if self._state is None else self._state(run)
+            view = View((), frozenset(), state, loaded.scopes, agent)
+            for rule in self._stop_rules:
+                hold = rule(run, view)
+                if hold is not None:
+                    if resumes < self._resume_bound:
+                        return Resume(hold.reason, hold.rule)
+                    return Block(f"{hold.reason} (still held after {resumes} resumes)", hold.rule)
+            return Finish()
+        except Exception as error:
+            return Block(f"the finish could not be judged: {type(error).__name__}: {error}", "fail-closed")
 
     def decide(self, call: Call, run: Run) -> Allow | Deny:
         start = self._clock()

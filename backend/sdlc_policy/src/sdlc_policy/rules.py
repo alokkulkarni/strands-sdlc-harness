@@ -11,7 +11,7 @@ from fnmatch import fnmatchcase
 from typing import TypeGuard, cast
 
 from sdlc_policy import paths, secret_shapes
-from sdlc_policy.engine import Call, Deny, Rule, Run, View
+from sdlc_policy.engine import Call, Deny, Rule, Run, StopRule, View
 from sdlc_policy.state import State
 
 _HARNESS = paths.WORKTREE + "/.harness"
@@ -385,3 +385,37 @@ RULES: tuple[Rule, ...] = (
     spec_integrity,
     deny_secrets,
 )
+
+
+# --- stop rules, after the turn (SDD §9.3) ---------------------------------------------------------------------------
+
+_OPEN = frozenset({"running", "awaiting-gates", "failed"})  # dispatched, neither complete nor escalated (`blocked`)
+
+
+def require_verdict(run: Run, view: View) -> Deny | None:
+    """The orchestrator cannot finish with a dispatched node open, unless the plan is at its budget, where nothing can
+    complete (cost-guard)."""
+    if view.agent.get("role") != "orchestrator":
+        return None
+    at_budget = any(s.budget is not None and s.spent >= s.budget for s in view.state.spend())
+    if at_budget or view.state.plan_status() == "paused-budget":
+        return None
+    open_nodes = [f"{node} ({status})" for node, status in sorted(view.state.statuses().items()) if status in _OPEN]
+    if not open_nodes:
+        return None
+    reason = (
+        f"{run.change_id or 'the change'} has dispatched nodes neither complete nor escalated: {', '.join(open_nodes)};"
+        " complete them (node_complete), or report what holds them to a person, before finishing"
+    )
+    return Deny(reason, "require-verdict")
+
+
+def verdict_written(run: Run, view: View) -> Deny | None:
+    """A reviewer cannot finish in a change until a verdict of the change names its run."""
+    if view.agent.get("role") != "reviewer" or not run.change_id or run.run_id in view.state.verdict_runs():
+        return None
+    reason = f"{run.agent} has not recorded its verdict for {run.change_id}: record it with record_verdict, then finish"
+    return Deny(reason, "verdict-written")
+
+
+STOP_RULES: tuple[StopRule, ...] = (require_verdict, verdict_written)

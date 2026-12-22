@@ -8,7 +8,7 @@ import shutil
 import stat
 import subprocess
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -48,13 +48,16 @@ class RepoState:
         plan: Callable[[], Mapping[str, Any] | None] = lambda: None,
         squad: Callable[[], Mapping[str, Any] | None] = lambda: None,
         spend: Callable[[], Sequence[Spend]] = tuple,
+        verdicts: Callable[[], Iterable[str] | None] = lambda: None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """`root` is the run's worktree on the host. `plan` and `squad` read the change's plan and the run's squad file
         as the worker holds them, from the coordination repository (None: it cannot be read, so commits, pushes and
-        scoped MCP calls deny); `spend` gives the runtime's spend tallies."""
+        scoped MCP calls deny); `spend` gives the runtime's spend tallies, and `verdicts` the runs the change's verdicts
+        name."""
         self._root = Path(root)
         self._plan_reader, self._squad_reader, self._spend_reader, self._now = plan, squad, spend, now
+        self._verdicts_reader = verdicts
         self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
 
     def frozen(self) -> dict[str, str]:
@@ -188,6 +191,26 @@ class RepoState:
             {settings["stateBranch"]} if isinstance(settings.get("stateBranch"), str) else set()
         )
         return Branches(tuple(sorted(protected)), tuple(sorted(state)))
+
+    def statuses(self) -> Mapping[str, str]:
+        """`State.statuses`."""
+        return {
+            n["id"]: n["status"]
+            for n in self._plan().get("nodes") or []
+            if isinstance(n, Mapping) and isinstance(n.get("id"), str) and isinstance(n.get("status"), str)
+        }
+
+    def plan_status(self) -> str:
+        """`State.plan_status`."""
+        status = self._plan().get("status")
+        return status if isinstance(status, str) else ""
+
+    def verdict_runs(self) -> frozenset[str]:
+        """`State.verdict_runs`."""
+        runs = self._verdicts_reader()
+        if runs is None:
+            raise ValueError("the change's verdicts cannot be read")
+        return frozenset(runs)
 
     def spend(self) -> Sequence[Spend]:
         """`State.spend`."""
