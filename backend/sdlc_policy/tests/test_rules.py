@@ -518,6 +518,11 @@ def test_values_inside_the_squads_scope_pass(tool: str, arguments: Mapping[str, 
         ("mcp:aws:call_aws", {"accountId": 111111111111.0}),
         ("mcp:atlassian:getJiraIssue", {"projectKey": True}),
         ("mcp:atlassian:getJiraIssue", {"projectKey": None}),
+        # security review: a mapping where a scope value goes is not walked past its key
+        ("mcp:atlassian:createJiraIssue", {"fields": {"project": {"key": "OTHER"}, "summary": "x"}}),
+        ("mcp:atlassian:createJiraIssue", {"fields": {"project": {"key": "ACC"}}}),  # unmappable, so it denies too
+        ("mcp:atlassian:getJiraIssue", {"projectKeys": [{"key": "OTHER"}]}),
+        ("mcp:aws:call_aws", {"account": {"id": "999999999999"}}),
         ("mcp:aws:call_aws", {"cli_command": "aws s3 ls", "accountId": "999999999999"}),
         ("mcp:aws:call_aws", {"cli_command": "aws iam get-role --role-arn arn:aws:iam::999999999999:role/x"}),
         ("mcp:aws:call_aws", {"accountId": "1234"}),  # policy.test.ts:93: not an account id
