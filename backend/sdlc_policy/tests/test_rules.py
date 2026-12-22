@@ -581,3 +581,80 @@ def test_a_tally_that_cannot_be_read_fails_closed(bundle: Bundle) -> None:
     assert rule_of(decide(bundle, FakeState(tallies=None), "write", {"path": "src/A.java"})) == "fail-closed"
     assert decide(bundle, FakeState(tallies=None), "read", {"path": "src/A.java"}) == Allow()
     assert rules.cost_guard in rules.RULES
+
+
+# --- typed arguments: each agent's narrowings of its typed tools, and gate ownership (owner 2026-12-22; REQ-POL-003) --
+
+
+def as_agent(bundle: Bundle, agent: str, tool: str, arguments: Mapping[str, object]) -> Allow | Deny:
+    return decide(bundle, FakeState(), tool, arguments, agent=agent, node_id="")
+
+
+QA, CRITIC, ORCHESTRATOR = "sdlc-quality/backend-qa", "sdlc-core/critic", "sdlc-core/orchestrator"
+
+
+@pytest.mark.parametrize(
+    ("agent", "arguments"),
+    [
+        (QA, {"node": "n1", "gate": "tests-red-first"}),  # allowlist.test.ts:199
+        (CRITIC, {"node": "n2", "gate": "critic-verdict", "input": "{}"}),  # :199, :214
+        (ORCHESTRATOR, {"node": "n0", "gate": "clarified"}),  # :261
+        (ORCHESTRATOR, {"node": "f1", "gate": "spec-approved", "human": True, "ref": "https://x.invalid/r/1"}),
+        (ORCHESTRATOR, {"node": "f1", "gate": "spec-approved", "human": True, "pr": 8}),
+    ],
+)
+def test_an_agent_records_the_gates_it_produces(bundle: Bundle, agent: str, arguments: Mapping[str, object]) -> None:
+    assert as_agent(bundle, agent, "record_gate", arguments) == Allow()
+
+
+@pytest.mark.parametrize(
+    ("agent", "arguments"),
+    [
+        (QA, {"node": "n1", "gate": "critic-verdict"}),  # allowlist.test.ts:237
+        (QA, {"node": "n1", "gate": ["tests-red-first", "critic-verdict"]}),
+        (QA, {"node": "n1", "gate": "tests-red-first", "human": True, "ref": "https://x.invalid"}),
+        (QA, {"node": "n1", "gate": "tests-red-first", "human": "yes"}),
+        (QA, {"node": "n1"}),  # names no gate
+        (CRITIC, {"node": "n2", "gate": "validator"}),  # :214, :237
+        (ORCHESTRATOR, {"node": "n2", "gate": "critic-verdict"}),  # :261
+    ],
+)
+def test_another_agents_gate_a_persons_verdict_or_no_gate_denies(
+    bundle: Bundle, agent: str, arguments: Mapping[str, object]
+) -> None:
+    assert rule_of(as_agent(bundle, agent, "record_gate", arguments)) == "typed-arguments"
+
+
+def test_the_gate_reason_names_the_gate_and_the_agent(bundle: Bundle) -> None:
+    denied = as_agent(bundle, CRITIC, "record_gate", {"node": "n2", "gate": "validator"})
+    assert isinstance(denied, Deny) and "validator" in denied.reason and "critic" in denied.reason
+
+
+@pytest.mark.parametrize(
+    ("agent", "tool", "arguments", "allowed"),
+    [
+        (ORCHESTRATOR, "evidence_attach", {"kind": "test-report", "path": "r.xml"}, True),
+        (ORCHESTRATOR, "evidence_attach", {"kind": "scan-report", "path": "s.sarif"}, True),
+        (ORCHESTRATOR, "evidence_attach", {"kind": "sbom", "path": "s.json"}, False),
+        (ORCHESTRATOR, "evidence_attach", {"path": "s.json"}, False),
+        ("sdlc-platform/mcp-engineer", "evidence_attach", {"kind": "scan-report", "path": "s.sarif"}, False),
+        ("sdlc-backend/java-engineer", "evidence_attach", {"kind": "sbom", "path": "s.json"}, True),
+        ("sdlc-core/security-reviewer", "delivery_verify", {"node": "d1", "build_only": True}, True),
+        ("sdlc-core/security-reviewer", "delivery_verify", {"node": "d1", "build_only": False}, False),
+        ("sdlc-core/security-reviewer", "delivery_verify", {"node": "d1", "build_only": 1}, False),
+        ("sdlc-core/security-reviewer", "delivery_verify", {"node": "d1"}, False),
+        ("sdlc-release/release-manager", "delivery_verify", {"node": "d1"}, True),
+        (ORCHESTRATOR, "rules_register", {"subcommand": "confirm"}, True),
+        (ORCHESTRATOR, "rules_register", {"subcommand": "candidates"}, False),
+        ("sdlc-reverse/rules-extractor", "rules_register", {"subcommand": "validate"}, True),
+        ("sdlc-reverse/rules-extractor", "rules_register", {"subcommand": "confirm"}, False),  # only the orchestrator
+    ],
+)
+def test_typed_tools_take_only_the_arguments_their_agent_is_granted(
+    bundle: Bundle, agent: str, tool: str, arguments: Mapping[str, object], allowed: bool
+) -> None:
+    decision = as_agent(bundle, agent, tool, arguments)
+    if allowed:
+        assert decision == Allow()
+    else:
+        assert rule_of(decision) == "typed-arguments"

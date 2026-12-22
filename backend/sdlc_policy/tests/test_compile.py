@@ -92,8 +92,9 @@ def test_every_policy_has_its_own_id(bundle: Bundle) -> None:
 
 def test_the_manifest_names_every_agent_and_every_mcp_tool(bundle: Bundle) -> None:
     manifest = json.loads(bundle.manifest)
-    assert manifest["agents"]["sdlc-core/critic"] == {"role": "reviewer", "readOnly": True}
-    assert manifest["agents"]["sdlc-backend/java-engineer"] == {"role": "coder", "readOnly": False}
+    critic, java = manifest["agents"]["sdlc-core/critic"], manifest["agents"]["sdlc-backend/java-engineer"]
+    assert (critic["role"], critic["readOnly"]) == ("reviewer", True)
+    assert (java["role"], java["readOnly"]) == ("coder", False)
     assert len(manifest["agents"]) == len(list((REPO / "definitions" / "agents").glob("*/*.md")))
     assert manifest["risk"]["mcp:github:create_issue"] == "write"
     assert manifest["risk"]["mcp:github:get_issue"] == "read"
@@ -104,12 +105,38 @@ def test_the_manifest_reports_what_was_not_compiled(bundle: Bundle) -> None:
     assert "sdlc-core/orchestrator: harness doctor (withdrawn: the worker checks its own health)" in report
     assert any(line.startswith("sdlc-quality/web-qa: docker compose (delivery sandbox (P-06)") for line in report)
     assert any(line.startswith("sdlc-platform/mcp-engineer: harness mcp (no typed tool yet") for line in report)
-    # Cedar reads no arguments (M01 S-07), so a typed-tool entry narrower than its command is reported, not dropped.
-    assert (
-        "sdlc-core/orchestrator: harness evidence attach --kind test-report "
-        "(typed tool evidence_attach: Cedar does not narrow its arguments)"
-    ) in report
+    # A typed-tool entry narrower than its command is the typed-arguments rule's now (5b), so no longer reported.
+    assert not any("does not narrow" in line for line in report)
     assert report == sorted(report)
+
+
+def test_the_manifest_carries_each_agents_typed_argument_narrowings_and_gates(bundle: Bundle) -> None:
+    """Owner 2026-12-22: Cedar reads no arguments (M01 S-07), so the bashAllow entries that narrow a typed tool's
+    command become the arguments the typed-arguments rule allows; an agent's gates are its gates.produces."""
+    agents = json.loads(bundle.manifest)["agents"]
+    orchestrator = agents["sdlc-core/orchestrator"]
+    assert orchestrator["arguments"] == {
+        "evidence_attach": {"kind": ["scan-report", "test-report"]},
+        "rules_register": {"subcommand": ["confirm", "review"]},
+    }
+    assert orchestrator["gates"] == ["clarified"]
+    assert agents["sdlc-core/security-reviewer"]["arguments"] == {"delivery_verify": {"build_only": [True]}}
+    assert agents["sdlc-platform/mcp-engineer"]["arguments"] == {"evidence_attach": {"kind": ["test-report"]}}
+    assert agents["sdlc-reverse/rules-extractor"]["arguments"] == {
+        "rules_register": {"subcommand": ["candidates", "validate"]}
+    }
+    assert agents["sdlc-release/release-manager"]["arguments"] == {}  # delivery verify in full
+    assert agents["sdlc-backend/java-engineer"]["arguments"] == {}
+    assert agents["sdlc-core/validator"]["gates"] == ["citations", "validator"]
+    assert agents["sdlc-backend/java-engineer"]["gates"] == []
+
+
+def test_a_narrowing_the_compiler_cannot_translate_fails_the_compile(tmp_path: Path) -> None:
+    root = inputs(tmp_path)
+    file = root / "definitions" / "agents" / "sdlc-backend" / "java-engineer.md"
+    edit(file, '"harness evidence attach"]', '"harness evidence attach --node n1"]')
+    with pytest.raises(CompileError, match="harness evidence attach --node n1"):
+        compile_bundle(root)
 
 
 def test_write_bundle_writes_the_three_golden_files(tmp_path: Path, bundle: Bundle) -> None:
