@@ -114,6 +114,11 @@ tool name.
 definition) or a single agent to a server, a tool list and environment tiers (never `prod`).
 Tools with risk `destructive` are **never granted in v1**.
 
+A grant may name, in `ask`, the tools whose calls reach policy step 4: a person decides in lite and
+regulated, and in smart the classifier looks first and a person decides what it flags (SDD §9.4, D-59).
+`ask` is a list of the grant's tools, `all` or `none`. Without it, the grant's `write` tools are asked
+and its reads are not. It may name read tools; a name the grant does not give fails validation.
+
 ```text
 client tools for an agent  = grant(role or agent) ∩ agent.mcp/mcpOptional          (generated)
 squad narrowing            = squad.mcpScope over the server's scopeDimensions        (values)
