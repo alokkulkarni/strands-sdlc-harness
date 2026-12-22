@@ -8,10 +8,15 @@ import shutil
 import stat
 import subprocess
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+
+from sdlc_core.load import parse_yaml
 
 from sdlc_policy.paths import WORKTREE
+from sdlc_policy.state import Branches, Node
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
 MAX_TEXT = 8 * 1024 * 1024  # characters a commit may record for deny-secrets to read
@@ -36,8 +41,17 @@ def _json(path: Path) -> object:
 
 
 class RepoState:
-    def __init__(self, root: Path | str) -> None:
+    def __init__(
+        self,
+        root: Path | str,
+        *,
+        plan: Callable[[], Mapping[str, Any] | None] = lambda: None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        """`root` is the run's worktree on the host; `plan` reads the change's plan as the worker holds it (None: it
+        cannot be read, so commits and pushes deny)."""
         self._root = Path(root)
+        self._plan_reader, self._now = plan, now
         self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
 
     def frozen(self) -> dict[str, str]:
@@ -128,6 +142,74 @@ class RepoState:
             raise ValueError(f"the commit records more than {MAX_TEXT} characters: commit fewer files at once")
         self._committed[key] = found
         return found
+
+    def branch(self) -> str | None:
+        """`State.branch`."""
+        try:
+            return self._git("symbolic-ref", "-q", "--short", "HEAD").strip() or None
+        except ValueError:
+            return None
+
+    def _plan(self) -> Mapping[str, Any]:
+        plan = self._plan_reader()
+        if not isinstance(plan, Mapping):
+            raise ValueError("the plan cannot be read, so who may commit here is unknown")
+        return plan
+
+    def branches(self) -> Branches:
+        """`State.branches`: `git` in `.harness/config.yaml` as committed on the plan's base branch (origin's when it
+        has one), added to the defaults; no config there leaves the defaults."""
+        base = self._plan().get("baseBranch")
+        if not isinstance(base, str) or not base:
+            raise ValueError("the plan names no base branch")
+        ref = next((r for r in (f"refs/remotes/origin/{base}", f"refs/heads/{base}") if self._has(r)), None)
+        if ref is None:
+            raise ValueError(f"the base branch {base} is nowhere in this repository, so its config cannot be read")
+        text = self._show(f"{ref}:.harness/config.yaml")
+        try:
+            config = {} if text is None else parse_yaml(text)
+        except Exception:
+            raise ValueError(f".harness/config.yaml on {base} cannot be read") from None
+        settings = config.get("git", {}) if isinstance(config, dict) else None
+        if not isinstance(settings, dict):
+            raise ValueError(f".harness/config.yaml on {base} has no readable git settings")
+        listed = settings.get("protectedBranches") or []
+        if not isinstance(listed, list) or not all(isinstance(b, str) for b in listed):
+            raise ValueError(f"git.protectedBranches on {base} is not a list of branch names")
+        protected = {"main", "develop", "release/*", *listed}
+        if isinstance(settings.get("integrationBranch"), str):
+            protected.add(settings["integrationBranch"])
+        if isinstance(settings.get("releaseBranchPrefix"), str):
+            protected.add(settings["releaseBranchPrefix"] + "*")
+        state = {"harness-state"} | (
+            {settings["stateBranch"]} if isinstance(settings.get("stateBranch"), str) else set()
+        )
+        return Branches(tuple(sorted(protected)), tuple(sorted(state)))
+
+    def node(self, node_id: str) -> Node | None:
+        """`State.node`: its branch is the node's own, or the plan's branch with `--<node>` (three-level branching)."""
+        plan = self._plan()
+        for entry in plan.get("nodes") or []:
+            if isinstance(entry, Mapping) and entry.get("id") == node_id:
+                claim = entry.get("claim")
+                until = claim.get("leaseUntil") if isinstance(claim, Mapping) else None
+                live = isinstance(until, str) and datetime.fromisoformat(until) > self._now()
+                branch = entry.get("branch") or f"{plan['branch']}--{node_id}"
+                return Node(str(entry.get("status")), str(entry.get("agent") or ""), str(branch), live)
+        return None
+
+    def _has(self, ref: str) -> bool:
+        try:
+            self._git("rev-parse", "--verify", "-q", ref)
+        except ValueError:
+            return False
+        return True
+
+    def _show(self, blob: str) -> str | None:
+        """A committed file's text, or None when the commit does not have it."""
+        if not self._has(blob):
+            return None
+        return self._git("cat-file", "blob", blob)
 
     def _refuse_conversions(self, names: Sequence[str]) -> None:
         """Raise for a file git converts on commit (a `filter` or `working-tree-encoding` attribute): what it records

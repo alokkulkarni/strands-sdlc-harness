@@ -7,6 +7,7 @@ resolver applies `..` after the links before it."""
 import posixpath
 import re
 from collections.abc import Callable, Iterable, Mapping
+from fnmatch import fnmatchcase
 from typing import TypeGuard, cast
 
 from sdlc_policy import paths, secret_shapes
@@ -154,4 +155,31 @@ def deny_secrets(call: Call, run: Run, view: View) -> Deny | None:
     return None
 
 
-RULES: tuple[Rule, ...] = (checkout_scope, spec_integrity, deny_secrets)
+def deny_default_branch(call: Call, run: Run, view: View) -> Deny | None:
+    """No commit or push on a protected or state branch; only the running node's own agent commits or pushes, and only
+    on its node branch, at any level (SDD §9.3; owner 2026-12-22). A push names at most its own branch."""
+    if call.tool not in ("commit", "push"):
+        return None
+    verb, head = call.tool, view.state.branch()
+    if head is None:
+        return Deny(f"HEAD is detached: no {verb} without the node's branch checked out", "deny-default-branch")
+    branches = view.state.branches()
+    if head in branches.state or any(fnmatchcase(head, pattern) for pattern in branches.protected):
+        return Deny(f"no {verb} on {head}: it is a protected or state branch", "deny-default-branch")
+    if call.tool == "push" and "branch" in call.arguments and _text(call, "branch") != head:
+        return Deny(f"a push names only its own branch, {head}", "deny-default-branch")
+    if not run.node_id:
+        return Deny(f"only a node's own agent may {verb}; change state goes through sdlc_state", "deny-default-branch")
+    node = view.state.node(run.node_id)
+    if node is None:
+        return Deny(f"{run.node_id} is not in the plan", "deny-default-branch")
+    if node.agent != run.agent:
+        return Deny(f"{run.node_id} is {node.agent}'s node, not {run.agent}'s", "deny-default-branch")
+    if node.status != "running" or not node.live:
+        return Deny(f"{run.node_id} is not running with a live lease ({node.status})", "deny-default-branch")
+    if head != node.branch:
+        return Deny(f"a writer may {verb} only on its node branch, {node.branch}, not {head}", "deny-default-branch")
+    return None
+
+
+RULES: tuple[Rule, ...] = (checkout_scope, deny_default_branch, spec_integrity, deny_secrets)

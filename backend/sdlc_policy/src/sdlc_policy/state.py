@@ -2,10 +2,43 @@
 run's worktree); the protocol grows with the rules that read it. A read that fails raises, and so denies."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import NoReturn, Protocol, cast
 
 
+@dataclass(frozen=True)
+class Branches:
+    """The branches no agent commits or pushes on: protected names or `fnmatch` patterns, and the state branches."""
+
+    protected: tuple[str, ...]
+    state: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Node:
+    """A plan node as the rules read it: its status, its agent, its branch, and whether its claim's lease holds."""
+
+    status: str
+    agent: str
+    branch: str
+    live: bool
+
+
 class State(Protocol):
+    def branch(self) -> str | None:
+        """The branch the worktree has checked out; None for a detached HEAD."""
+        ...
+
+    def branches(self) -> Branches:
+        """The protected and state branches, from the base branch's committed config and the defaults (main, develop,
+        release/*, harness-state); never the worktree's own config. Raises when they cannot be read."""
+        ...
+
+    def node(self, node_id: str) -> Node | None:
+        """The node in the plan the worker holds, or None when the plan has no such node. Raises when the plan cannot
+        be read."""
+        ...
+
     def resolve(self, path: str) -> str | None:
         """A sandbox path as written (`/workspace/…`, not normalised) through its symlinks, applying each `..` after
         the links before it, a dangling link to where it would write: the normalised sandbox path it leads to, or None
