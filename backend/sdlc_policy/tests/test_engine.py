@@ -381,6 +381,7 @@ def test_a_read_only_agent_cannot_write_through_the_shell(engine: PolicyEngine, 
         "git log 2>> err.log",
         "git diff --output=notes.txt",
         "git show --output n",
+        "git diff --outp=notes.txt",
     ):
         decision = denied(engine.decide(shell(command), critic))
         assert decision.rule == "read-only-shell-write", command
@@ -388,3 +389,20 @@ def test_a_read_only_agent_cannot_write_through_the_shell(engine: PolicyEngine, 
     for command in ("git diff 2>&1 | grep x", "git log < refs.txt"):
         assert engine.decide(shell(command), critic) == Allow(), command
     assert engine.decide(shell("mvn test > out.txt"), run("sdlc-backend/java-engineer")) == Allow()
+
+
+def test_a_granted_wrapper_does_not_carry_a_forbidden_command_past_its_forbid(engine: PolicyEngine) -> None:
+    drawio = run("sdlc-design/drawio-architect")  # granted xvfb-run, which runs the program it is given
+    assert engine.decide(shell("xvfb-run drawio --export a.drawio"), drawio) == Allow()
+    for command, rule in (
+        ("xvfb-run git push", "forbid/shell/git push"),
+        ("xvfb-run gh pr list", "forbid/shell/gh"),
+        ("xvfb-run sdlc plan create", "forbid/shell/sdlc plan create"),
+        ("xvfb-run find . -exec x", "forbid/shell/find -exec"),
+    ):
+        assert denied(engine.decide(shell(command), drawio)).rule == rule, command
+
+
+def test_an_attached_option_value_outside_the_worktree_is_denied(engine: PolicyEngine) -> None:
+    decision = denied(engine.decide(shell("grep -f/etc/passwd src"), run("sdlc-backend/java-engineer")))
+    assert decision.rule == "forbid/path/outside-worktree"

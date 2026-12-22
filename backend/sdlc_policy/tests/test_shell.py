@@ -108,3 +108,24 @@ def test_writes_are_the_file_redirection_targets_and_output_values() -> None:
     assert spaced.writes == ("e.txt",)
     (reading,) = split("git log < c.txt")
     assert reading.writes == ()
+
+
+def test_an_attached_short_option_value_may_be_a_path() -> None:
+    (segment,) = split("grep -f/etc/passwd -rn x")
+    assert "/etc/passwd" in segment.paths
+
+
+def test_a_descriptor_must_end_where_the_duplication_ends() -> None:
+    with pytest.raises(UnreadableError) as error:
+        split("ls >&1x")  # bash writes to a file named 1x
+    assert "a redirection it cannot read" in str(error.value)
+    assert [s.words for s in split("ls 2>&1|cat >&2;")] == [("ls",), ("cat",)]
+
+
+def test_an_abbreviated_output_option_is_a_write() -> None:
+    """git takes any unambiguous prefix of a long option, so `--outp` is `--output`."""
+    (attached,) = split("git diff --outp=a.txt")
+    (spaced,) = split("git log --o b.txt")
+    assert (attached.writes, spaced.writes) == (("a.txt",), ("b.txt",))
+    (other,) = split("git log --oneline")
+    assert other.writes == ()
