@@ -10,7 +10,7 @@ import pytest
 from sdlc_policy import rules, shell
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
-from sdlc_policy.engine import Allow, Call, Deny, PolicyEngine, Run, View
+from sdlc_policy.engine import Allow, Block, Call, Deny, Finish, PolicyEngine, Resume, Run, View
 from sdlc_policy.state import Branches, Node, Spend
 
 REPO = Path(__file__).resolve().parents[3]
@@ -38,6 +38,9 @@ class FakeState:
     nodes: Mapping[str, Node] | None = field(default_factory=lambda: {"N01": RUNNING})  # None: the plan is unreadable
     squad_scope: Mapping[str, Mapping[str, Sequence[str]]] | None = field(default_factory=lambda: SQUAD_SCOPE)
     tallies: Sequence[Spend] | None = ()  # None: the tally cannot be read
+    node_statuses: Mapping[str, str] | None = field(default_factory=dict)  # None: the plan cannot be read
+    plan_state: str = "active"
+    verdicts: frozenset[str] | None = frozenset()  # the runs a verdict of the change names; None: unreadable
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
@@ -52,6 +55,19 @@ class FakeState:
 
     def branches(self) -> Branches:
         return Branches(self.protected, self.state_branches)
+
+    def statuses(self) -> Mapping[str, str]:
+        if self.node_statuses is None:
+            raise ValueError("the plan cannot be read")
+        return self.node_statuses
+
+    def plan_status(self) -> str:
+        return self.plan_state
+
+    def verdict_runs(self) -> frozenset[str]:
+        if self.verdicts is None:
+            raise ValueError("the verdicts cannot be read")
+        return self.verdicts
 
     def spend(self) -> Sequence[Spend]:
         if self.tallies is None:
@@ -658,3 +674,84 @@ def test_typed_tools_take_only_the_arguments_their_agent_is_granted(
         assert decision == Allow()
     else:
         assert rule_of(decision) == "typed-arguments"
+
+
+# --- stop rules after the turn: require-verdict and verdict-written (SDD §9.1, §9.3; owner 2026-12-22) -------------
+# The engine answers Finish, Resume(reason) up to its bound (default 2), then Block(reason); 5c's plugin acts on it.
+
+
+def after(bundle: Bundle, state: FakeState, agent: str, resumes: int = 0, **run: str) -> Finish | Resume | Block:
+    engine = PolicyEngine(bundle, sink=MemorySink(), stop_rules=rules.STOP_RULES, state=lambda r: state)
+    return engine.after_turn(replace(JAVA, agent=agent, **run), resumes)
+
+
+@pytest.mark.parametrize("status", ["running", "awaiting-gates", "failed"])
+def test_the_orchestrator_cannot_finish_with_a_dispatched_node_open(bundle: Bundle, status: str) -> None:
+    """m04f.test.ts:47; m04f-review.test.ts:77."""
+    state = FakeState(node_statuses={"N01": "complete", "N02": status})
+    held = after(bundle, state, ORCHESTRATOR)
+    assert isinstance(held, Resume) and held.rule == "require-verdict"
+    assert f"N02 ({status})" in held.reason and "N01" not in held.reason and "node_complete" in held.reason
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [
+        {},  # nothing dispatched
+        {"N01": "complete", "N02": "blocked"},  # escalated
+        {"N01": "awaiting-merge"},  # m20c-hooks.test.ts:657: three-level, awaiting its merge
+        {"N01": "pending", "N02": "ready"},  # not dispatched
+    ],
+)
+def test_the_orchestrator_finishes_when_every_dispatched_node_is_done_or_escalated(
+    bundle: Bundle, statuses: Mapping[str, str]
+) -> None:
+    """m04f.test.ts:59."""
+    assert after(bundle, FakeState(node_statuses=statuses), ORCHESTRATOR) == Finish()
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        FakeState(node_statuses={"N01": "running"}, plan_state="paused-budget"),
+        FakeState(node_statuses={"N01": "running"}, tallies=(Spend("plan", 100.0, 100.0),)),
+    ],
+)
+def test_the_orchestrator_finishes_at_the_budget(bundle: Bundle, state: FakeState) -> None:
+    """m04f-review.test.ts:47: at the budget nothing can complete (cost-guard)."""
+    assert after(bundle, state, ORCHESTRATOR) == Finish()
+
+
+def test_a_reviewer_cannot_finish_until_a_verdict_names_its_run(bundle: Bundle) -> None:
+    """m04f.test.ts:104, :114; m05e.test.ts:167, :220: another run's verdict does not release this one."""
+    for verdicts in (frozenset(), frozenset({"run-2"})):
+        held = after(bundle, FakeState(verdicts=verdicts), CRITIC)
+        assert isinstance(held, Resume) and held.rule == "verdict-written" and "record_verdict" in held.reason
+    assert after(bundle, FakeState(verdicts=frozenset({"run-1"})), CRITIC) == Finish()
+
+
+def test_a_reviewer_outside_a_change_and_an_author_are_never_held(bundle: Bundle) -> None:
+    """m04f-review.test.ts:87; m04f.test.ts:66, :123 (each rule binds its role only)."""
+    assert after(bundle, FakeState(), CRITIC, change_id="") == Finish()
+    open_and_unrecorded = FakeState(node_statuses={"N01": "running"})
+    assert after(bundle, open_and_unrecorded, "sdlc-backend/java-engineer") == Finish()
+
+
+def test_after_the_bound_the_hold_blocks(bundle: Bundle) -> None:
+    """SDD §9.1: resume up to the bound (default 2), then end the run blocked (m04f-review.test.ts:151)."""
+    state = FakeState(node_statuses={"N01": "running"})
+    assert isinstance(after(bundle, state, ORCHESTRATOR, resumes=1), Resume)
+    blocked = after(bundle, state, ORCHESTRATOR, resumes=2)
+    assert isinstance(blocked, Block) and blocked.rule == "require-verdict" and "N01 (running)" in blocked.reason
+    engine = PolicyEngine(bundle, sink=MemorySink(), stop_rules=rules.STOP_RULES, state=lambda r: state, resume_bound=0)
+    assert isinstance(engine.after_turn(replace(JAVA, agent=ORCHESTRATOR), 0), Block)
+
+
+def test_a_stop_that_cannot_be_judged_blocks(bundle: Bundle) -> None:
+    """Fail closed: an unreadable plan or verdict, no bundle, an unknown agent."""
+    for state, agent in ((FakeState(node_statuses=None), ORCHESTRATOR), (FakeState(verdicts=None), CRITIC)):
+        blocked = after(bundle, state, agent)
+        assert isinstance(blocked, Block) and blocked.rule == "fail-closed"
+    assert isinstance(after(bundle, FakeState(), "sdlc-core/nobody"), Block)
+    unloaded = PolicyEngine(None, sink=MemorySink(), stop_rules=rules.STOP_RULES)
+    assert isinstance(unloaded.after_turn(JAVA, 0), Block)

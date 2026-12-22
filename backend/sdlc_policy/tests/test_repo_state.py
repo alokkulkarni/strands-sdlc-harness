@@ -386,3 +386,21 @@ def test_spend_is_what_the_runtime_tallies(repo: Path) -> None:
     assert RepoState(repo).spend() == ()
     tally = (Spend("run", 2.5, 10.0),)
     assert RepoState(repo, spend=lambda: tally).spend() == tally
+
+
+def test_statuses_and_the_plan_status_come_from_the_plan(repo: Path) -> None:
+    """require-verdict reads the plan the worker holds."""
+    state = RepoState(repo, plan=lambda: {"status": "active", "nodes": [{"id": "N01", "status": "running"}, {"id": 3}]})
+    assert state.statuses() == {"N01": "running"}
+    assert state.plan_status() == "active"
+    assert RepoState(repo, plan=lambda: {"nodes": []}).plan_status() == ""
+    with pytest.raises(ValueError, match="plan cannot be read"):
+        RepoState(repo).statuses()
+
+
+def test_verdict_runs_are_what_the_runtime_reads(repo: Path) -> None:
+    """verdict-written: the runs the change's verdicts name, history/ included (m04f-review.test.ts:126), as the worker
+    reads them from the change's state."""
+    assert RepoState(repo, verdicts=lambda: ["run-1", "run-1", "run-2"]).verdict_runs() == {"run-1", "run-2"}
+    with pytest.raises(ValueError, match="verdicts cannot be read"):
+        RepoState(repo).verdict_runs()
