@@ -10,7 +10,7 @@ import pytest
 from sdlc_policy import rules
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
-from sdlc_policy.engine import Allow, Call, Deny, PolicyEngine, Run
+from sdlc_policy.engine import Allow, Call, Deny, PolicyEngine, Run, View
 from sdlc_policy.state import Branches, Node
 
 REPO = Path(__file__).resolve().parents[3]
@@ -329,3 +329,66 @@ def test_a_push_naming_another_branch_denies(bundle: Bundle) -> None:
     assert decide(bundle, FakeState(), "push", {"branch": NODE_BRANCH}) == Allow()
     assert rule_of(decide(bundle, FakeState(), "push", {"branch": "main"})) == "deny-default-branch"
     assert rule_of(decide(bundle, FakeState(), "push", {"branch": 3})) == "fail-closed"
+
+
+# --- deny-agent-approval and deny-direct-merge: GitHub MCP tools by name, on any server (SDD §9.3; D-33) ------------
+# Cedar denies these today (no grant, an unregistered server, or forbid/mcp/destructive); the rules keep a later grant
+# from opening them, so they are tested as functions.
+
+REVIEW_TOOLS = [
+    "pull_request_review_write",
+    "create_pending_pull_request_review",
+    "submit_pending_pull_request_review",
+    "create_and_submit_pull_request_review",
+    "delete_pending_pull_request_review",
+    "create_pull_request_review",
+]
+MERGE_TOOLS = [
+    "merge_pull_request",
+    "create_or_update_file",
+    "delete_file",
+    "push_files",
+    "create_branch",
+    "create_repository_ruleset",
+]
+VIEW = View((), (), FakeState())
+
+
+@pytest.mark.parametrize("server", ["github", "github-enterprise", "gh2"])
+@pytest.mark.parametrize("tool", REVIEW_TOOLS)
+def test_no_agent_writes_a_review_through_any_servers_tool(server: str, tool: str) -> None:
+    """m04c.test.ts:32, :97."""
+    denied = rules.deny_agent_approval(Call(f"mcp:{server}:{tool}", {}), JAVA, VIEW)
+    assert denied is not None and denied.rule == "deny-agent-approval"
+
+
+@pytest.mark.parametrize("server", ["github", "github-enterprise"])
+@pytest.mark.parametrize("tool", MERGE_TOOLS)
+def test_no_agent_merges_or_writes_a_branch_through_any_servers_tool(server: str, tool: str) -> None:
+    """m04c.test.ts:162: merge only through merge_request, which verifies the gates first."""
+    denied = rules.deny_direct_merge(Call(f"mcp:{server}:{tool}", {}), JAVA, VIEW)
+    assert denied is not None and denied.rule == "deny-direct-merge"
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "mcp:github:get_issue",
+        "mcp:github:get_pull_request_reviews",
+        "mcp:github:get_file_contents",
+        "mcp:github:list_branches",
+        "mcp:github:merge_pull_request_status",  # a name that merely starts like one
+        "read",
+        "merge_request",  # the typed merge (gates verified)
+        "pr_comment",
+    ],
+)
+def test_reads_and_the_typed_tools_pass_both_rules(tool: str) -> None:
+    """m04c.test.ts:75, :185."""
+    call = Call(tool, {"path": "src/A.java"})
+    assert rules.deny_agent_approval(call, JAVA, VIEW) is None
+    assert rules.deny_direct_merge(call, JAVA, VIEW) is None
+
+
+def test_both_rules_run_in_the_engine() -> None:
+    assert rules.deny_agent_approval in rules.RULES and rules.deny_direct_merge in rules.RULES
