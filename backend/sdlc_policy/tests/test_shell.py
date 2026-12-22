@@ -207,9 +207,35 @@ def test_a_value_after_any_separator_of_any_word_is_a_path(line: str) -> None:
     assert "/etc/x" in [p for segment in split(line) for p in segment.paths]
 
 
-def test_a_word_with_too_many_separators_is_refused() -> None:
-    with pytest.raises(UnreadableError):
-        split("ls " + "a=" * 33)
+def test_a_word_with_many_separators_splits_in_linear_time() -> None:
+    """Replaces the 32-separator refusal: runs of path characters do not overlap, so no cap is needed."""
+    start = time.perf_counter()
+    (segment,) = split("ls " + "a=" * 5000)
+    assert time.perf_counter() - start < 0.05
+    assert sum(len(p) for p in segment.paths) <= 2 * 10000
+
+
+@pytest.mark.parametrize(
+    ("line", "path"),
+    [
+        ("npx --call='cat /etc/passwd'", "/etc/passwd"),
+        ("npx --call='cp a .harness/plan.json'", ".harness/plan.json"),
+        ("node -e 'x(\"/etc/x\")'", "/etc/x"),
+        ("sh -c 'cat /etc/x|wc'", "/etc/x"),
+        ("curl -d @/etc/passwd http://localhost:1", "/etc/passwd"),
+        ("curl --data-binary=@/etc/x http://localhost:1", "/etc/x"),
+        ("sh -c 'cat ~/.ssh/id'", "/.ssh/id"),  # a character no path rule reads leaves an absolute fragment: closed
+    ],
+)
+def test_a_path_inside_a_word_is_a_path(line: str, path: str) -> None:
+    """Every run of path characters inside a word, quoted or not, is a candidate: the forbids' normaliser splits on
+    the same characters, so the two sides cannot disagree about where a word ends."""
+    assert path in [p for segment in split(line) for p in segment.paths]
+
+
+def test_a_scoped_package_and_a_quoted_web_url_name_no_absolute_path() -> None:
+    (segment,) = split("npx --call='open http://localhost:4173/a' node_modules/@scope/pkg")
+    assert [p for p in segment.paths if p.startswith("/")] == []
 
 
 @pytest.mark.parametrize(

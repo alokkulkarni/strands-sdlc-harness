@@ -582,3 +582,8 @@ def test_a_rule_that_reads_state_the_engine_was_not_given_denies(bundle: Bundle,
     )
     assert decision.rule == "fail-closed"
     assert "no run state" in decision.reason
+
+
+def test_a_path_inside_a_quoted_word_meets_the_path_forbids(engine: PolicyEngine) -> None:
+    react = run("sdlc-web/react-engineer")
+    assert denied(engine.decide(shell("npx --call='cat /etc/passwd'"), react)).rule == "forbid/path/outside-worktree"
