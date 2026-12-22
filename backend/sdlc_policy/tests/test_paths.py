@@ -1,7 +1,8 @@
 """Paths normalised for Cedar (SDD §9.2, M01 S-07): Cedar has no `like` over a set and no string concatenation, so the
 engine gives each request the roots, ancestors and segments of every path, relative paths taken from the worktree."""
 
-from sdlc_policy.paths import WORKTREE, PathFacts, facts
+import pytest
+from sdlc_policy.paths import WORKTREE, PathFacts, PathTooLongError, facts
 
 
 def test_the_worktree_is_the_sandboxs_working_folder() -> None:
@@ -33,3 +34,8 @@ def test_the_worktree_itself_is_inside() -> None:
 
 def test_no_paths_gives_empty_sets() -> None:
     assert facts([]) == PathFacts(frozenset(), frozenset(), frozenset(), frozenset())
+
+
+def test_a_path_past_path_max_is_refused() -> None:
+    with pytest.raises(PathTooLongError):
+        facts(["/".join(["a"] * 2100)])

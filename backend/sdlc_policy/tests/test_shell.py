@@ -5,6 +5,8 @@ shell: expansions, substitutions, globs, `~`, escapes, grouping, background jobs
 environment prefixes. A refused line is denied, so nothing the policy did not see can run.
 """
 
+import time
+
 import pytest
 from sdlc_policy.shell import Segment, UnreadableError, split
 
@@ -161,3 +163,36 @@ def test_a_long_option_value_after_a_colon_is_a_path_and_an_output() -> None:
     (segment,) = split("dotnet build --output:/etc/x")
     assert "/etc/x" in segment.paths
     assert segment.writes == ("/etc/x",)
+
+
+def test_dev_null_is_not_a_file() -> None:
+    """`2>/dev/null` and `> /dev/null` discard output: no path and no write (upstream m16f-hooks 97, 192)."""
+    (segment,) = split("git diff 2>/dev/null > /dev/null")
+    assert (segment.paths, segment.writes) == (("diff",), ())
+
+
+def test_an_attached_value_starts_after_option_letters_only() -> None:
+    """A value starts right after an option letter, so `-ra/workspace/src` names `/workspace/src`, never `/src`; the
+    candidates are linear in the word (upstream m20c-hooks 699)."""
+    (segment,) = split("grep -ra/workspace/src x")
+    assert "/workspace/src" in segment.paths
+    assert "/src" not in segment.paths
+    (segment,) = split("grep -rf.ssh x")
+    assert ".ssh" in segment.paths
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["ls " + "a" * 16384, ";".join(["ls"] * 65), "ls " + "/".join(["a"] * 2100)],
+    ids=["line over 16 KiB", "over 64 commands", "path over 4096 characters"],
+)
+def test_input_past_its_bound_is_refused(line: str) -> None:
+    with pytest.raises(UnreadableError):
+        split(line)
+
+
+def test_a_long_short_option_word_splits_in_linear_time() -> None:
+    start = time.perf_counter()
+    (segment,) = split("ls -d" + "x" * 16000)
+    assert time.perf_counter() - start < 0.05
+    assert len(segment.paths) <= 3

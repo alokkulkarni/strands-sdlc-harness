@@ -7,6 +7,7 @@ that raises, a decision over its time budget. These tests use the bundle compile
 """
 
 import json
+import time
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -465,3 +466,36 @@ def test_a_forbid_that_errors_denies_even_when_a_permit_matched(bundle: Bundle, 
     decision = denied(engine.decide(Call(tool="subagent", arguments={}), run("sdlc-core/critic")))
     assert decision.rule == "fail-closed"
     assert decision.reason.startswith("policy error: ")
+
+
+def test_dev_null_is_neither_outside_the_worktree_nor_a_read_only_write(engine: PolicyEngine) -> None:
+    assert engine.decide(shell("ls src 2>/dev/null"), run("sdlc-core/critic")) == Allow()
+    assert engine.decide(shell("mvn test > /dev/null 2>&1"), run("sdlc-backend/java-engineer")) == Allow()
+
+
+@pytest.mark.parametrize(
+    ("command", "rule"),
+    [
+        ("npx --call='git push origin HEAD:main'", "forbid/shell/git push"),
+        ("npx --call='gh pr merge 1'", "forbid/shell/gh"),
+        ("pnpm exec node_modules/.bin/gh pr list", "forbid/shell/gh"),
+        ("npx --call='sdlc gate record --gate critic-verdict'", "forbid/shell/sdlc gate record"),
+    ],
+)
+def test_a_forbidden_word_glued_after_equals_or_a_slash_is_matched(
+    engine: PolicyEngine, command: str, rule: str
+) -> None:
+    """Upstream allowlist 237, m04b-review1 31: `--call='git push'` reaches git push itself."""
+    assert denied(engine.decide(shell(command), run("sdlc-web/react-engineer"))).rule == rule
+
+
+def test_long_input_is_decided_within_the_budget(bundle: Bundle) -> None:
+    """Upstream checkout-scope 426, m20c-hooks 699: linear work, so a long word or a deep path is decided in time."""
+    engine = PolicyEngine(bundle, sink=MemorySink())
+    critic = run("sdlc-core/critic")
+    assert engine.decide(shell("ls -d" + "x" * 4000), critic) == Allow()
+    start = time.perf_counter()
+    assert denied(engine.decide(shell("ls -d" + "x" * 200_000), critic)).rule == "shell-unreadable"
+    deep = denied(engine.decide(Call(tool="read", arguments={"path": "/".join(["a"] * 50_000)}), critic))
+    assert time.perf_counter() - start < 1.5
+    assert deep.rule == "fail-closed"
