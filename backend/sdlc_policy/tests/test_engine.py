@@ -407,3 +407,8 @@ def test_a_granted_wrapper_does_not_carry_a_forbidden_command_past_its_forbid(en
 def test_an_attached_option_value_outside_the_worktree_is_denied(engine: PolicyEngine) -> None:
     decision = denied(engine.decide(shell("grep -f/etc/passwd src"), run("sdlc-backend/java-engineer")))
     assert decision.rule == "forbid/path/outside-worktree"
+
+
+def test_a_bundled_short_option_value_outside_the_worktree_is_denied(engine: PolicyEngine) -> None:
+    decision = denied(engine.decide(shell("grep -rf/etc/passwd src"), run("sdlc-backend/java-engineer")))
+    assert decision.rule == "forbid/path/outside-worktree"

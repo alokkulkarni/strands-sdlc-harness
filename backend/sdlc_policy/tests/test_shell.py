@@ -129,3 +129,15 @@ def test_an_abbreviated_output_option_is_a_write() -> None:
     assert (attached.writes, spaced.writes) == (("a.txt",), ("b.txt",))
     (other,) = split("git log --oneline")
     assert other.writes == ()
+
+
+def test_every_suffix_of_a_short_option_cluster_may_be_a_path() -> None:
+    (segment,) = split("grep -rf/etc/passwd x")
+    assert "/etc/passwd" in segment.paths
+
+
+@pytest.mark.parametrize("line", ["ls >&1\x0cx", "ls\x0bx", "ls\x00", "ls\u00a0x", "ls\rx"])
+def test_a_character_bash_reads_differently_is_refused(line: str) -> None:
+    """Only space, tab and newline separate words for bash; a form feed, NUL or no-break space is refused."""
+    with pytest.raises(UnreadableError):
+        split(line)
