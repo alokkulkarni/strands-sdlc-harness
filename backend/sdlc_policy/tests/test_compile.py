@@ -220,3 +220,10 @@ def test_the_manifest_names_each_scoped_servers_dimensions(bundle: Bundle) -> No
     assert scopes["atlassian"] == ["projects", "confluenceSpaces"]
     assert (scopes["aws"], scopes["azure"]) == (["accounts"], ["subscriptions"])
     assert "code-intel" not in scopes
+
+
+def test_an_agents_bare_name_names_one_agent() -> None:
+    """plan.json names a node's agent bare (sdlc_state), so deny-default-branch matches the run's agent by it; two
+    plugins with an agent of one name would make a node's agent ambiguous."""
+    bare = [who.rsplit("/", 1)[-1] for who in json.loads(compile_bundle(REPO).manifest)["agents"]]
+    assert len(bare) == len(set(bare))

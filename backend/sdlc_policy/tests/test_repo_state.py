@@ -298,7 +298,7 @@ NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 
 
 def planned(base: str = "main", **node: object) -> Callable[[], Mapping[str, Any] | None]:
-    entry = {"id": "N01-api", "agent": "sdlc-backend/java-engineer", "status": "running", **node}
+    entry = {"id": "N01-api", "agent": "java-engineer", "status": "running", **node}
     entry.setdefault("claim", {"leaseUntil": "2026-12-22T13:00:00Z"})
     return lambda: {"baseBranch": base, "branch": "feature/CHG-0001-x", "nodes": [entry]}
 
@@ -334,7 +334,7 @@ def test_a_live_draft_claim_on_a_re_freeze_branch_is_a_draft(repo: Path) -> None
     claim = {"leaseUntil": "2026-12-22T13:00:00Z"}
     draft = planned(status="complete", branch="feature/CHG-0001-x--N01-api-s2", claim=claim)
     assert RepoState(repo, plan=draft, now=lambda: NOW).node("N01-api") == Node(
-        "complete", "sdlc-backend/java-engineer", "feature/CHG-0001-x--N01-api-s2", live=True, draft=True
+        "complete", "java-engineer", "feature/CHG-0001-x--N01-api-s2", live=True, draft=True
     )
     merged = planned(status="complete", branch="feature/CHG-0001-x--N01-api", claim=claim)
     node = RepoState(repo, plan=merged, now=lambda: NOW).node("N01-api")
@@ -355,10 +355,10 @@ def test_a_base_that_cannot_be_read_raises(repo: Path) -> None:
 def test_node_reads_the_plan_the_runtime_gives(repo: Path) -> None:
     """m20c-hooks.test.ts:209, :296: the plan the worker holds; one it cannot read raises."""
     state = RepoState(repo, plan=planned(), now=lambda: NOW)
-    assert state.node("N01-api") == Node("running", "sdlc-backend/java-engineer", "feature/CHG-0001-x--N01-api", True)
+    assert state.node("N01-api") == Node("running", "java-engineer", "feature/CHG-0001-x--N01-api", True)
     assert state.node("N02-ui") is None
     ended = RepoState(repo, plan=planned(claim={"leaseUntil": "2026-12-22T11:00:00Z"}), now=lambda: NOW)
-    assert ended.node("N01-api") == Node("running", "sdlc-backend/java-engineer", "feature/CHG-0001-x--N01-api", False)
+    assert ended.node("N01-api") == Node("running", "java-engineer", "feature/CHG-0001-x--N01-api", False)
     named = RepoState(repo, plan=planned(branch="feature/own"), now=lambda: NOW)
     assert named.node("N01-api") is not None and named.node("N01-api").branch == "feature/own"  # type: ignore[union-attr]
     with pytest.raises(ValueError, match="plan cannot be read"):

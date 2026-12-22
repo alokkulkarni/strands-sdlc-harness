@@ -21,7 +21,7 @@ SQUAD_SCOPE = {
     "azure": {"subscriptions": ["sub-dev"]},
 }
 NODE_BRANCH = "feature/CHG-0001-x--N01"
-RUNNING = Node("running", "sdlc-backend/java-engineer", NODE_BRANCH, live=True)
+RUNNING = Node("running", "java-engineer", NODE_BRANCH, live=True)  # plan.json names the bare agent (sdlc_state)
 SPEC = "docs/specs/CHG-0001/sdd.md"
 
 
@@ -355,6 +355,8 @@ def test_the_running_nodes_own_agent_commits_and_pushes_its_node_branch(bundle: 
     assert decide(bundle, FakeState(), tool, COMMIT if tool == "commit" else {}) == Allow()
     like_main = FakeState(head="main-fix", nodes={"N01": replace(RUNNING, branch="main-fix")})
     assert decide(bundle, like_main, tool, COMMIT if tool == "commit" else {}) == Allow()
+    qualified = FakeState(nodes={"N01": replace(RUNNING, agent="sdlc-backend/java-engineer")})
+    assert decide(bundle, qualified, tool, COMMIT if tool == "commit" else {}) == Allow()
 
 
 @pytest.mark.parametrize(
@@ -362,7 +364,8 @@ def test_the_running_nodes_own_agent_commits_and_pushes_its_node_branch(bundle: 
     [
         (FakeState(head="feature/CHG-0001-x"), {}),  # m20c-hooks.test.ts:225: the change branch
         (FakeState(head="feature/CHG-0001-x--p2"), {}),  # m20c-hooks.test.ts:777, :923: a phase branch or round
-        (FakeState(nodes={"N01": replace(RUNNING, agent="sdlc-web/react-engineer")}), {}),  # another node's agent
+        (FakeState(nodes={"N01": replace(RUNNING, agent="react-engineer")}), {}),  # another node's agent
+        (FakeState(nodes={"N01": replace(RUNNING, agent="sdlc-web/java-engineer")}), {}),  # another plugin's agent
         (FakeState(nodes={"N01": replace(RUNNING, status="awaiting-merge")}), {}),  # m20c-hooks.test.ts:296
         (FakeState(nodes={"N01": replace(RUNNING, live=False)}), {}),  # a lease that has ended
         (FakeState(nodes={}), {}),  # a node the plan does not have
@@ -516,7 +519,7 @@ def test_a_value_outside_the_squads_scope_or_unmappable_denies(tool: str, argume
 def test_a_live_re_freeze_draft_claim_counts_as_running_for_its_agents_commit(bundle: Bundle) -> None:
     """m20c-hooks.test.ts:731: the spec node stays complete while its draft run holds a live claim on `-s<n>`."""
     draft_branch = "feature/CHG-0001-x--N01-s1"
-    draft = Node("complete", "sdlc-backend/java-engineer", draft_branch, live=True, draft=True)
+    draft = Node("complete", "java-engineer", draft_branch, live=True, draft=True)
     assert decide(bundle, FakeState(head=draft_branch, nodes={"N01": draft}), "commit", COMMIT) == Allow()
     for node in (replace(draft, live=False), replace(draft, draft=False)):
         denied = decide(bundle, FakeState(head=draft_branch, nodes={"N01": node}), "commit", COMMIT)
