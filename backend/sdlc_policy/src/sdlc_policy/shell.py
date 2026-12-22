@@ -135,7 +135,7 @@ def _redirect(line: str, i: int, word: _Word, tokens: list[tuple[str, str]], end
     if c == ">" and rest.startswith(">"):
         operator, j = ">>", j + 1
     if line[j : j + 1] == "&":
-        fd = re.match(r"\d+", line[j + 1 :])
+        fd = re.match(r"\d+(?=[\s;&|<>]|$)", line[j + 1 :])  # `>&1x` writes a file named 1x: not a duplication
         if fd is None:
             raise UnreadableError(f"a redirection it cannot read ({operator}&)")
         return j + 1 + fd.end()
@@ -174,12 +174,16 @@ def split(line: str) -> list[Segment]:
 
 
 def _output_values(arguments: list[str]) -> list[str]:
-    """The files `--output=<file>` and `--output <file>` name (git's diff, log and show write there)."""
+    """The files `--output=<file>` and `--output <file>` name (git's diff, log and show write there), with every
+    prefix of `--output`, because git takes an unambiguous prefix of a long option (`--outp`)."""
     values: list[str] = []
     for i, argument in enumerate(arguments):
-        if argument.startswith("--output="):
-            values.append(argument.removeprefix("--output="))
-        elif argument == "--output" and i + 1 < len(arguments):
+        name, equals, value = argument.removeprefix("--").partition("=")
+        if not argument.startswith("--") or not name or not "output".startswith(name):
+            continue
+        if equals:
+            values.append(value)
+        elif i + 1 < len(arguments):
             values.append(arguments[i + 1])
     return values
 
@@ -189,6 +193,9 @@ def _path_words(arguments: list[str]) -> list[str]:
     for argument in arguments:
         if not argument.startswith("-"):
             paths.append(argument)
-        elif "=" in argument and argument.split("=", 1)[1]:
+            continue
+        if not argument.startswith("--") and len(argument) > 2:  # `-f/etc/passwd`: a value attached to `-f`
+            paths.append(argument[2:])
+        if "=" in argument and argument.split("=", 1)[1]:
             paths.append(argument.split("=", 1)[1])
     return paths

@@ -165,8 +165,9 @@ def test_every_command_of_a_shell_line_must_be_granted(engine: PolicyEngine) -> 
     java = run("sdlc-backend/java-engineer")
     assert engine.decide(shell("mvn test 2>&1 | grep FAIL && git status"), java) == Allow()
     assert denied(engine.decide(shell("git log && git push"), java)).rule == "forbid/shell/git push"
-    for command in ("sh -c 'git push'", "eval git push", "bash", "xargs git push"):
-        assert denied(engine.decide(shell(command), java)).rule == "default-deny", command
+    for command in ("sh -c 'git push'", "eval git push", "xargs git push"):  # the forbid matches at any position
+        assert denied(engine.decide(shell(command), java)).rule == "forbid/shell/git push", command
+    assert denied(engine.decide(shell("bash"), java)).rule == "default-deny"
 
 
 def test_a_shell_line_it_cannot_read_is_denied_before_cedar(engine: PolicyEngine, sink: MemorySink) -> None:

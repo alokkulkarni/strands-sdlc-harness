@@ -116,15 +116,20 @@ def _command(prefix: str) -> str:
     return f"context.command == {_string(prefix)} || context.command like {_like(prefix + ' {}')}"
 
 
-def _word_after(program: str, word: str) -> str:
-    """`word` is one of the words after `program`."""
-    return " || ".join(
-        [
-            f"context.command == {_string(program + ' ' + word)}",
-            f"context.command like {_like(program + ' ' + word + ' {}')}",
-            f"context.command like {_like(program + ' {} ' + word)}",
-            f"context.command like {_like(program + ' {} ' + word + ' {}')}",
-        ]
+def _anywhere(words: str) -> str:
+    """`words` appear, whole, at any position of `context.command`: a forbid a granted wrapper (`xvfb-run git push`)
+    cannot carry a command past. It may deny a command that only mentions the words; that is failing closed."""
+    return (
+        "("
+        + " || ".join(
+            [
+                f"context.command == {_string(words)}",
+                f"context.command like {_like(words + ' {}')}",
+                f"context.command like {_like('{} ' + words)}",
+                f"context.command like {_like('{} ' + words + ' {}')}",
+            ]
+        )
+        + ")"
     )
 
 
@@ -280,14 +285,15 @@ def compile_bundle(root: Path) -> Bundle:
         policies.append(
             (
                 f"forbid/shell/{command}",
-                f'forbid(principal, action == Action::"shell", resource)\n  when {{ {_command(command)} }};',
+                f'forbid(principal, action == Action::"shell", resource)\n  when {{ {_anywhere(command)} }};',
             )
         )
     for flag in FIND_FORBIDDEN:
         policies.append(
             (
                 f"forbid/shell/find {flag}",
-                f'forbid(principal, action == Action::"shell", resource)\n  when {{ {_word_after("find", flag)} }};',
+                'forbid(principal, action == Action::"shell", resource)\n'
+                f"  when {{ {_anywhere('find')} && {_anywhere(flag)} }};",
             )
         )
     names = ", ".join(_string(n) for n in CREDENTIAL_NAMES)

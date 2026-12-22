@@ -409,199 +409,199 @@ permit(principal, action == Action::"shell", resource)
 
 @id("forbid/shell/gh")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "gh" || context.command like "gh *" };
+  when { (context.command == "gh" || context.command like "gh *" || context.command like "* gh" || context.command like "* gh *") };
 
 @id("forbid/shell/git commit")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "git commit" || context.command like "git commit *" };
+  when { (context.command == "git commit" || context.command like "git commit *" || context.command like "* git commit" || context.command like "* git commit *") };
 
 @id("forbid/shell/git push")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "git push" || context.command like "git push *" };
+  when { (context.command == "git push" || context.command like "git push *" || context.command like "* git push" || context.command like "* git push *") };
 
 @id("forbid/shell/sdlc chain stamp")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc chain stamp" || context.command like "sdlc chain stamp *" };
+  when { (context.command == "sdlc chain stamp" || context.command like "sdlc chain stamp *" || context.command like "* sdlc chain stamp" || context.command like "* sdlc chain stamp *") };
 
 @id("forbid/shell/sdlc conformance build")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc conformance build" || context.command like "sdlc conformance build *" };
+  when { (context.command == "sdlc conformance build" || context.command like "sdlc conformance build *" || context.command like "* sdlc conformance build" || context.command like "* sdlc conformance build *") };
 
 @id("forbid/shell/sdlc delivery verify")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc delivery verify" || context.command like "sdlc delivery verify *" };
+  when { (context.command == "sdlc delivery verify" || context.command like "sdlc delivery verify *" || context.command like "* sdlc delivery verify" || context.command like "* sdlc delivery verify *") };
 
 @id("forbid/shell/sdlc docs render")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc docs render" || context.command like "sdlc docs render *" };
+  when { (context.command == "sdlc docs render" || context.command like "sdlc docs render *" || context.command like "* sdlc docs render" || context.command like "* sdlc docs render *") };
 
 @id("forbid/shell/sdlc doctor")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc doctor" || context.command like "sdlc doctor *" };
+  when { (context.command == "sdlc doctor" || context.command like "sdlc doctor *" || context.command like "* sdlc doctor" || context.command like "* sdlc doctor *") };
 
 @id("forbid/shell/sdlc evidence attach")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc evidence attach" || context.command like "sdlc evidence attach *" };
+  when { (context.command == "sdlc evidence attach" || context.command like "sdlc evidence attach *" || context.command like "* sdlc evidence attach" || context.command like "* sdlc evidence attach *") };
 
 @id("forbid/shell/sdlc evidence build")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc evidence build" || context.command like "sdlc evidence build *" };
+  when { (context.command == "sdlc evidence build" || context.command like "sdlc evidence build *" || context.command like "* sdlc evidence build" || context.command like "* sdlc evidence build *") };
 
 @id("forbid/shell/sdlc feature overlaps")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc feature overlaps" || context.command like "sdlc feature overlaps *" };
+  when { (context.command == "sdlc feature overlaps" || context.command like "sdlc feature overlaps *" || context.command like "* sdlc feature overlaps" || context.command like "* sdlc feature overlaps *") };
 
 @id("forbid/shell/sdlc feature start")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc feature start" || context.command like "sdlc feature start *" };
+  when { (context.command == "sdlc feature start" || context.command like "sdlc feature start *" || context.command like "* sdlc feature start" || context.command like "* sdlc feature start *") };
 
 @id("forbid/shell/sdlc feature status")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc feature status" || context.command like "sdlc feature status *" };
+  when { (context.command == "sdlc feature status" || context.command like "sdlc feature status *" || context.command like "* sdlc feature status" || context.command like "* sdlc feature status *") };
 
 @id("forbid/shell/sdlc feature sync")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc feature sync" || context.command like "sdlc feature sync *" };
+  when { (context.command == "sdlc feature sync" || context.command like "sdlc feature sync *" || context.command like "* sdlc feature sync" || context.command like "* sdlc feature sync *") };
 
 @id("forbid/shell/sdlc freeze")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc freeze" || context.command like "sdlc freeze *" };
+  when { (context.command == "sdlc freeze" || context.command like "sdlc freeze *" || context.command like "* sdlc freeze" || context.command like "* sdlc freeze *") };
 
 @id("forbid/shell/sdlc gate record")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc gate record" || context.command like "sdlc gate record *" };
+  when { (context.command == "sdlc gate record" || context.command like "sdlc gate record *" || context.command like "* sdlc gate record" || context.command like "* sdlc gate record *") };
 
 @id("forbid/shell/sdlc gate verify")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc gate verify" || context.command like "sdlc gate verify *" };
+  when { (context.command == "sdlc gate verify" || context.command like "sdlc gate verify *" || context.command like "* sdlc gate verify" || context.command like "* sdlc gate verify *") };
 
 @id("forbid/shell/sdlc mcp")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc mcp" || context.command like "sdlc mcp *" };
+  when { (context.command == "sdlc mcp" || context.command like "sdlc mcp *" || context.command like "* sdlc mcp" || context.command like "* sdlc mcp *") };
 
 @id("forbid/shell/sdlc merge")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc merge" || context.command like "sdlc merge *" };
+  when { (context.command == "sdlc merge" || context.command like "sdlc merge *" || context.command like "* sdlc merge" || context.command like "* sdlc merge *") };
 
 @id("forbid/shell/sdlc plan claim")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan claim" || context.command like "sdlc plan claim *" };
+  when { (context.command == "sdlc plan claim" || context.command like "sdlc plan claim *" || context.command like "* sdlc plan claim" || context.command like "* sdlc plan claim *") };
 
 @id("forbid/shell/sdlc plan complete")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan complete" || context.command like "sdlc plan complete *" };
+  when { (context.command == "sdlc plan complete" || context.command like "sdlc plan complete *" || context.command like "* sdlc plan complete" || context.command like "* sdlc plan complete *") };
 
 @id("forbid/shell/sdlc plan create")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan create" || context.command like "sdlc plan create *" };
+  when { (context.command == "sdlc plan create" || context.command like "sdlc plan create *" || context.command like "* sdlc plan create" || context.command like "* sdlc plan create *") };
 
 @id("forbid/shell/sdlc plan dispatch")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan dispatch" || context.command like "sdlc plan dispatch *" };
+  when { (context.command == "sdlc plan dispatch" || context.command like "sdlc plan dispatch *" || context.command like "* sdlc plan dispatch" || context.command like "* sdlc plan dispatch *") };
 
 @id("forbid/shell/sdlc plan extend")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan extend" || context.command like "sdlc plan extend *" };
+  when { (context.command == "sdlc plan extend" || context.command like "sdlc plan extend *" || context.command like "* sdlc plan extend" || context.command like "* sdlc plan extend *") };
 
 @id("forbid/shell/sdlc plan heartbeat")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan heartbeat" || context.command like "sdlc plan heartbeat *" };
+  when { (context.command == "sdlc plan heartbeat" || context.command like "sdlc plan heartbeat *" || context.command like "* sdlc plan heartbeat" || context.command like "* sdlc plan heartbeat *") };
 
 @id("forbid/shell/sdlc plan md")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan md" || context.command like "sdlc plan md *" };
+  when { (context.command == "sdlc plan md" || context.command like "sdlc plan md *" || context.command like "* sdlc plan md" || context.command like "* sdlc plan md *") };
 
 @id("forbid/shell/sdlc plan next")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan next" || context.command like "sdlc plan next *" };
+  when { (context.command == "sdlc plan next" || context.command like "sdlc plan next *" || context.command like "* sdlc plan next" || context.command like "* sdlc plan next *") };
 
 @id("forbid/shell/sdlc plan release")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan release" || context.command like "sdlc plan release *" };
+  when { (context.command == "sdlc plan release" || context.command like "sdlc plan release *" || context.command like "* sdlc plan release" || context.command like "* sdlc plan release *") };
 
 @id("forbid/shell/sdlc plan reopen")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan reopen" || context.command like "sdlc plan reopen *" };
+  when { (context.command == "sdlc plan reopen" || context.command like "sdlc plan reopen *" || context.command like "* sdlc plan reopen" || context.command like "* sdlc plan reopen *") };
 
 @id("forbid/shell/sdlc plan status")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan status" || context.command like "sdlc plan status *" };
+  when { (context.command == "sdlc plan status" || context.command like "sdlc plan status *" || context.command like "* sdlc plan status" || context.command like "* sdlc plan status *") };
 
 @id("forbid/shell/sdlc plan validate")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan validate" || context.command like "sdlc plan validate *" };
+  when { (context.command == "sdlc plan validate" || context.command like "sdlc plan validate *" || context.command like "* sdlc plan validate" || context.command like "* sdlc plan validate *") };
 
 @id("forbid/shell/sdlc plan worktree")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc plan worktree" || context.command like "sdlc plan worktree *" };
+  when { (context.command == "sdlc plan worktree" || context.command like "sdlc plan worktree *" || context.command like "* sdlc plan worktree" || context.command like "* sdlc plan worktree *") };
 
 @id("forbid/shell/sdlc pr open")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc pr open" || context.command like "sdlc pr open *" };
+  when { (context.command == "sdlc pr open" || context.command like "sdlc pr open *" || context.command like "* sdlc pr open" || context.command like "* sdlc pr open *") };
 
 @id("forbid/shell/sdlc re rules")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc re rules" || context.command like "sdlc re rules *" };
+  when { (context.command == "sdlc re rules" || context.command like "sdlc re rules *" || context.command like "* sdlc re rules" || context.command like "* sdlc re rules *") };
 
 @id("forbid/shell/sdlc release assemble")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc release assemble" || context.command like "sdlc release assemble *" };
+  when { (context.command == "sdlc release assemble" || context.command like "sdlc release assemble *" || context.command like "* sdlc release assemble" || context.command like "* sdlc release assemble *") };
 
 @id("forbid/shell/sdlc release record")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc release record" || context.command like "sdlc release record *" };
+  when { (context.command == "sdlc release record" || context.command like "sdlc release record *" || context.command like "* sdlc release record" || context.command like "* sdlc release record *") };
 
 @id("forbid/shell/sdlc release status")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc release status" || context.command like "sdlc release status *" };
+  when { (context.command == "sdlc release status" || context.command like "sdlc release status *" || context.command like "* sdlc release status" || context.command like "* sdlc release status *") };
 
 @id("forbid/shell/sdlc squad status")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc squad status" || context.command like "sdlc squad status *" };
+  when { (context.command == "sdlc squad status" || context.command like "sdlc squad status *" || context.command like "* sdlc squad status" || context.command like "* sdlc squad status *") };
 
 @id("forbid/shell/sdlc state commit")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc state commit" || context.command like "sdlc state commit *" };
+  when { (context.command == "sdlc state commit" || context.command like "sdlc state commit *" || context.command like "* sdlc state commit" || context.command like "* sdlc state commit *") };
 
 @id("forbid/shell/sdlc trace build")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "sdlc trace build" || context.command like "sdlc trace build *" };
+  when { (context.command == "sdlc trace build" || context.command like "sdlc trace build *" || context.command like "* sdlc trace build" || context.command like "* sdlc trace build *") };
 
 @id("forbid/shell/find -delete")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -delete" || context.command like "find -delete *" || context.command like "find * -delete" || context.command like "find * -delete *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-delete" || context.command like "-delete *" || context.command like "* -delete" || context.command like "* -delete *") };
 
 @id("forbid/shell/find -exec")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -exec" || context.command like "find -exec *" || context.command like "find * -exec" || context.command like "find * -exec *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-exec" || context.command like "-exec *" || context.command like "* -exec" || context.command like "* -exec *") };
 
 @id("forbid/shell/find -execdir")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -execdir" || context.command like "find -execdir *" || context.command like "find * -execdir" || context.command like "find * -execdir *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-execdir" || context.command like "-execdir *" || context.command like "* -execdir" || context.command like "* -execdir *") };
 
 @id("forbid/shell/find -fls")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -fls" || context.command like "find -fls *" || context.command like "find * -fls" || context.command like "find * -fls *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-fls" || context.command like "-fls *" || context.command like "* -fls" || context.command like "* -fls *") };
 
 @id("forbid/shell/find -fprint")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -fprint" || context.command like "find -fprint *" || context.command like "find * -fprint" || context.command like "find * -fprint *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-fprint" || context.command like "-fprint *" || context.command like "* -fprint" || context.command like "* -fprint *") };
 
 @id("forbid/shell/find -fprint0")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -fprint0" || context.command like "find -fprint0 *" || context.command like "find * -fprint0" || context.command like "find * -fprint0 *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-fprint0" || context.command like "-fprint0 *" || context.command like "* -fprint0" || context.command like "* -fprint0 *") };
 
 @id("forbid/shell/find -fprintf")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -fprintf" || context.command like "find -fprintf *" || context.command like "find * -fprintf" || context.command like "find * -fprintf *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-fprintf" || context.command like "-fprintf *" || context.command like "* -fprintf" || context.command like "* -fprintf *") };
 
 @id("forbid/shell/find -ok")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -ok" || context.command like "find -ok *" || context.command like "find * -ok" || context.command like "find * -ok *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-ok" || context.command like "-ok *" || context.command like "* -ok" || context.command like "* -ok *") };
 
 @id("forbid/shell/find -okdir")
 forbid(principal, action == Action::"shell", resource)
-  when { context.command == "find -okdir" || context.command like "find -okdir *" || context.command like "find * -okdir" || context.command like "find * -okdir *" };
+  when { (context.command == "find" || context.command like "find *" || context.command like "* find" || context.command like "* find *") && (context.command == "-okdir" || context.command like "-okdir *" || context.command like "* -okdir" || context.command like "* -okdir *") };
 
 @id("forbid/path/outside-worktree")
 forbid(principal, action in Action::"path-tools", resource)

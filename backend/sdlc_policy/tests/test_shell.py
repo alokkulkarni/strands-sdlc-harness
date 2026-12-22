@@ -36,7 +36,7 @@ def test_quotes_are_removed_and_keep_their_spaces() -> None:
 def test_paths_are_the_arguments_option_values_and_redirect_targets() -> None:
     (segment,) = split("grep -rn --include='*.py' pattern src > out.txt 2>> err.log < in.txt")
     assert segment.words == ("grep", "-rn", "--include=*.py", "pattern", "src")
-    assert segment.paths == ("*.py", "pattern", "src", "out.txt", "err.log", "in.txt")
+    assert segment.paths == ("n", "*.py", "pattern", "src", "out.txt", "err.log", "in.txt")  # `-rn` may hold a path
 
 
 def test_descriptor_duplication_is_read_and_dropped() -> None:
@@ -119,7 +119,7 @@ def test_a_descriptor_must_end_where_the_duplication_ends() -> None:
     with pytest.raises(UnreadableError) as error:
         split("ls >&1x")  # bash writes to a file named 1x
     assert "a redirection it cannot read" in str(error.value)
-    assert [s.words for s in split("ls 2>&1|cat >&2;")] == [("ls",), ("cat",)]
+    assert [s.words for s in split("ls 2>&1|cat >&2")] == [("ls",), ("cat",)]
 
 
 def test_an_abbreviated_output_option_is_a_write() -> None:
