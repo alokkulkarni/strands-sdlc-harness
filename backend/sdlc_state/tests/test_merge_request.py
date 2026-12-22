@@ -286,6 +286,34 @@ def test_a_node_pr_merges_only_from_a_checkout_at_origins_change_branch(
     assert gh.merges == []
 
 
+def test_a_checkout_behind_a_pr_origins_plan_records_is_told_to_pull_not_to_revert(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    behind = (
+        f"PR #1 is recorded on origin's {BRANCH} but not in this checkout, which is behind: git pull --ff-only, then "
+        "run merge_request again"
+    )
+    # pr_open recorded the PR from another checkout: this one does not know it
+    recorded = head(repo)
+    git(repo, "reset", "-q", "--hard", f"{recorded}~1")
+    with pytest.raises(RefusedError) as err:
+        merge(repo, gh, 1)
+    assert str(err.value) == behind
+    git(repo, "reset", "-q", "--hard", recorded)
+    # another checkout merged and recorded it: this one is not told to revert a good merge
+    review(gh, 1, "tl", "APPROVED", node_head)
+    merge(repo, gh, 1)
+    git(repo, "reset", "-q", "--hard", recorded)
+    with pytest.raises(RefusedError) as err:
+        merge(repo, gh, 1)
+    assert str(err.value) == behind
+    git(repo, "merge", "-q", "--ff-only", f"origin/{BRANCH}")
+    assert merge(repo, gh, 1).already
+    assert gh.merges == [1]
+
+
 def test_a_phase_pr_merges_only_from_a_checkout_at_origins_change_branch(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
     tmp_path: Path,
