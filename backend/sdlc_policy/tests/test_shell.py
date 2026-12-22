@@ -193,6 +193,6 @@ def test_input_past_its_bound_is_refused(line: str) -> None:
 
 def test_a_long_short_option_word_splits_in_linear_time() -> None:
     start = time.perf_counter()
-    (segment,) = split("ls -d" + "x" * 16000)
+    (segment,) = split("ls -d" + "x" * 4000)  # under the 4096-character path bound
     assert time.perf_counter() - start < 0.05
     assert len(segment.paths) <= 3

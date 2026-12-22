@@ -12,6 +12,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 WORKTREE = "/workspace"
+MAX_PATH = 4096  # PATH_MAX: a longer path is refused, which also bounds the ancestors' work
+
+
+class PathTooLongError(ValueError):
+    """A path longer than `MAX_PATH`."""
 
 
 @dataclass(frozen=True)
@@ -34,6 +39,10 @@ def _root(path: str) -> str:
 
 
 def facts(paths: Iterable[str]) -> PathFacts:
+    paths = list(paths)
+    for path in paths:
+        if len(path) > MAX_PATH:
+            raise PathTooLongError(f"a path longer than {MAX_PATH} characters")
     normalised = frozenset(_normalise(p) for p in paths)
     ancestors: set[str] = set()
     segments: set[str] = set()

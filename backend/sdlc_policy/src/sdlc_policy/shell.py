@@ -11,7 +11,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from sdlc_policy import paths
+
 _ENVIRONMENT_PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+MAX_LINE = 16384  # characters: bounds the work, so a decision stays within its budget (refused past it)
+MAX_COMMANDS = 64
+_DISCARD = "/dev/null"  # a redirection there names no file
 _GLOB = "*?["
 _GROUPING = "(){}"
 _EXPANSION = "$"
@@ -148,6 +153,8 @@ def _redirect(line: str, i: int, word: _Word, tokens: list[tuple[str, str]], end
 
 def split(line: str) -> list[Segment]:
     """The commands of `line`, in order; raises `UnreadableError` for a form it cannot read."""
+    if len(line) > MAX_LINE:
+        raise UnreadableError(f"a line longer than {MAX_LINE} characters")
     segments: list[Segment] = []
     words: list[str] = []
     targets: list[tuple[str, str]] = []  # (operator, file)
@@ -169,9 +176,14 @@ def split(line: str) -> list[Segment]:
                 raise UnreadableError("an empty command")
             if _ENVIRONMENT_PREFIX.match(words[0]):
                 raise UnreadableError(f"an environment prefix ({words[0].split('=')[0]}=)")
-            files = [file for _, file in targets]
-            writes = _output_values(words[1:]) + [file for operator, file in targets if operator != "<"]
-            segments.append(Segment(tuple(words), tuple(_path_words(words[1:]) + files), tuple(writes)))
+            files = [file for _, file in targets if file != _DISCARD]
+            writes = _output_values(words[1:]) + [f for op, f in targets if op != "<" and f != _DISCARD]
+            found = _path_words(words[1:]) + files
+            if any(len(p) > paths.MAX_PATH for p in found):
+                raise UnreadableError(f"a path longer than {paths.MAX_PATH} characters")
+            segments.append(Segment(tuple(words), tuple(found), tuple(writes)))
+            if len(segments) > MAX_COMMANDS:
+                raise UnreadableError(f"more than {MAX_COMMANDS} commands")
             words, targets = [], []
     return segments
 
@@ -192,14 +204,20 @@ def _output_values(arguments: list[str]) -> list[str]:
 
 
 def _path_words(arguments: list[str]) -> list[str]:
-    paths: list[str] = []
+    found: list[str] = []
     for argument in arguments:
         if not argument.startswith("-"):
-            paths.append(argument)
+            found.append(argument)
             continue
-        if not argument.startswith("--"):  # `-rf/etc/passwd`: any suffix may be a value attached to an option
-            paths.extend(argument[k:] for k in range(2, len(argument)))
+        if not argument.startswith("--") and len(argument) > 2:
+            # A value attached to an option starts right after an option letter: `-f/etc/passwd`, or in a cluster
+            # (`-rf/etc/passwd`, `-rf.ssh`) at the first character that is no letter. Every path rule reads a `/`,
+            # a `..` or a dot-name, which start there, so these two suffixes decide as every suffix would.
+            found.append(argument[2:])
+            first = next((k for k in range(2, len(argument)) if not argument[k].isalnum()), 2)
+            if first > 2:
+                found.append(argument[first:])
         for separator in "=:":  # `--file=x`, and dotnet's `--output:x`
             if argument.partition(separator)[2]:
-                paths.append(argument.partition(separator)[2])
-    return paths
+                found.append(argument.partition(separator)[2])
+    return found

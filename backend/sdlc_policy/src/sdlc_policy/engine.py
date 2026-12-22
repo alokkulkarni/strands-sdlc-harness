@@ -208,7 +208,7 @@ class PolicyEngine:
             contexts = contexts_for(call, run, loaded.risk)
         except shell.UnreadableError as error:
             return Deny(f"the shell line cannot be read: it holds {error}", "shell-unreadable"), "fail-closed", ""
-        except _ArgumentError as error:
+        except (_ArgumentError, paths.PathTooLongError) as error:
             return Deny(str(error), "fail-closed"), "fail-closed", ""
         if call.tool == "shell" and loaded.agents[run.agent]["readOnly"]:  # owner 2026-12-22
             written = [w for s in shell.split(_string(call, "command")) for w in s.writes]
