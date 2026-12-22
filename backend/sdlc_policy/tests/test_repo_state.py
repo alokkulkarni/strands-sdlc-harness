@@ -3,10 +3,14 @@ The freeze cases port sdlc-harness `21adf8c` `packages/hooks-runtime/test` (`fil
 
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 from sdlc_policy.repo_state import RepoState
+
+GIT = shutil.which("git") or "git"
 
 
 def change(
@@ -96,3 +100,53 @@ def test_a_link_loop_cannot_be_resolved(tmp_path: Path) -> None:
     os.symlink("a", tmp_path / "b")
     with pytest.raises(ValueError, match="links too deep"):
         RepoState(tmp_path).resolve("/workspace/a")
+
+
+def test_dotdot_is_applied_after_the_links_before_it(tmp_path: Path) -> None:
+    """Security review of d2f0c5a: lexically `l/../x` is `x`; through the link it is `docs/x`."""
+    (tmp_path / "docs/specs").mkdir(parents=True)
+    os.symlink("docs/specs", tmp_path / "l")
+    assert RepoState(tmp_path).resolve("/workspace/l/../x") == "/workspace/docs/x"
+
+
+def test_an_absolute_link_target_is_walked_not_normalised(tmp_path: Path) -> None:
+    (tmp_path / ".harness/changes/C").mkdir(parents=True)
+    os.symlink(".harness/changes/C", tmp_path / "l")
+    os.symlink("/workspace/l/../C2", tmp_path / "x")
+    assert RepoState(tmp_path).resolve("/workspace/x/plan.json") == "/workspace/.harness/changes/C2/plan.json"
+    os.symlink("/workspace/../etc", tmp_path / "up")
+    assert RepoState(tmp_path).resolve("/workspace/up/passwd") is None
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run([GIT, "-C", str(root), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "t@example.invalid")
+    git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/a.md").write_text("one\n")
+    (tmp_path / "gone.md").write_text("x\n")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "c")
+    return tmp_path
+
+
+def test_committed_names_each_file_a_commit_records_and_the_text_it_adds(repo: Path) -> None:
+    (repo / "docs/a.md").write_text("one\ntwo\n")
+    (repo / "docs/new.md").write_text("fresh\n")
+    (repo / "gone.md").unlink()
+    (repo / ".gitignore").write_text("*.log\n")
+    (repo / "x.log").write_text("ignored\n")
+    state = RepoState(repo)
+    assert state.committed(["."]) == {
+        ".gitignore": "*.log\n",
+        "docs/a.md": "two\n",
+        "docs/new.md": "fresh\n",
+        "gone.md": "",
+    }
+    assert state.committed(["docs"]) == {"docs/a.md": "two\n", "docs/new.md": "fresh\n"}
+    assert state.committed(["src"]) == {}

@@ -1,7 +1,7 @@
 """The stateful rules (SDD §9.3) through the engine, with a fake run state. Each case names the sdlc-harness `21adf8c`
 `packages/hooks-runtime/test` case it ports (`file:line`)."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -21,11 +21,15 @@ class FakeState:
     links: Mapping[str, str | None] = field(default_factory=dict)  # a sandbox path → where it leads (None: outside)
     unreadable: str = ""
     broken_links: bool = False
+    commits: Mapping[str, str] = field(default_factory=dict)  # what a commit records: worktree file → text it adds
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
             raise ValueError("/workspace/a leads through links too deep to follow")
         return self.links.get(path, path)
+
+    def committed(self, paths: Sequence[str]) -> Mapping[str, str]:
+        return self.commits
 
     def frozen(self) -> Mapping[str, str]:
         if self.unreadable:
@@ -149,3 +153,35 @@ def test_a_file_tool_path_that_leads_outside_the_worktree_denies(bundle: Bundle)
 def test_a_path_that_cannot_be_resolved_denies(bundle: Bundle) -> None:
     decision = decide(bundle, FakeState(broken_links=True), "read", {"path": "a"})
     assert rule_of(decision) == "fail-closed"
+
+
+# --- security review of d2f0c5a ---------------------------------------------------------------------------------------
+
+
+def test_a_path_reaches_the_resolver_as_written_so_dotdot_follows_its_links(bundle: Bundle) -> None:
+    """`l/../C2/plan.json` with `l` a link into `.harness/changes/C`: only the resolver knows where `..` lands."""
+    state = FakeState(links={"/workspace/l/../C2/plan.json": "/workspace/.harness/changes/C2/plan.json"})
+    assert rule_of(decide(bundle, state, "write", {"path": "l/../C2/plan.json"})) == "spec-integrity"
+
+
+@pytest.mark.parametrize(
+    "commits",
+    [{SPEC: "x"}, {".harness/changes/CHG-0001/plan.json": "x"}],
+)
+def test_a_commit_is_judged_by_the_files_it_records(bundle: Bundle, commits: Mapping[str, str]) -> None:
+    """A commit of `.` or of a directory records the frozen files and `.harness/` without naming them."""
+    state = FakeState(frozen_files={SPEC: "CHG-0001"}, commits=commits)
+    for paths in (["."], ["docs"]):
+        assert rule_of(decide(bundle, state, "commit", {"paths": paths, "message": "m"})) == "spec-integrity"
+    clean = FakeState(frozen_files={SPEC: "CHG-0001"}, commits={"src/A.java": "x"})
+    assert decide(bundle, clean, "commit", {"paths": ["."], "message": "m"}) == Allow()
+
+
+@pytest.mark.parametrize("path", ["*.md", ":(glob)docs/**", ":/docs", "src/../docs", "docs/[ab].md"])
+def test_a_commit_path_the_rules_cannot_read_literally_denies(bundle: Bundle, path: str) -> None:
+    assert rule_of(decide(bundle, FakeState(), "commit", {"paths": [path], "message": "m"})) == "spec-integrity"
+
+
+def test_a_commit_path_that_leads_outside_the_worktree_denies(bundle: Bundle) -> None:
+    state = FakeState(links={"/workspace/out": None})
+    assert rule_of(decide(bundle, state, "commit", {"paths": ["out/x"], "message": "m"})) == "checkout-scope"
