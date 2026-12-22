@@ -21,7 +21,7 @@ class FakeState:
     links: Mapping[str, str | None] = field(default_factory=dict)  # a sandbox path → where it leads (None: outside)
     unreadable: str = ""
     broken_links: bool = False
-    commits: Mapping[str, str] = field(default_factory=dict)  # what a commit records: worktree file → text it adds
+    commits: Mapping[str, str] | None = None  # what a commit records (file → text it adds); default: the named paths
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
@@ -29,7 +29,7 @@ class FakeState:
         return self.links.get(path, path)
 
     def committed(self, paths: Sequence[str]) -> Mapping[str, str]:
-        return self.commits
+        return {path: "" for path in paths} if self.commits is None else self.commits
 
     def frozen(self) -> Mapping[str, str]:
         if self.unreadable:
