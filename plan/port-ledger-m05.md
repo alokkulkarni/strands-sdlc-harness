@@ -116,8 +116,11 @@ enumeration of built tools (REQ-POL-001).
   5a's general-purpose-runtime item; the sandbox is the control.
 - **spec-integrity and checkout-scope** (5b): paths reach the resolver as written, so `..` applies after links. A
   commit names literal paths only and is judged by the files git would record. Residuals: a shell `cp`/`mv` target
-  is not a known write (the read-only mounts are the control); a file git quotes (a tab or newline in its name)
-  denies the commit; a worktree with no HEAD cannot be read, so its commits deny.
+  is not a known write (the read-only mounts are the control); a worktree git cannot read denies its commits.
+- **A commit's text** (deny-secrets): each changed file's whole new text, read from the worktree, not its diff (§9.3
+  says "staged diff"). Stricter: a secret already in a file stops a commit that touches it. No patch is parsed, so
+  attributes and NUL bytes hide nothing; git runs with no system or global config, hooks off and a minimal
+  environment.
 - **Not ported from spec-integrity** (outside the owner's ".harness/ plus frozen" scope, 2026-12-22): a record-like
   name outside `.harness/` (`verdict.json`, `gate-record.json`, `attestation.json`, m09d-records.test.ts:28): ours
   reads verdicts only from `.harness/`, through typed tools; the person's-own-session override (no person runs a
