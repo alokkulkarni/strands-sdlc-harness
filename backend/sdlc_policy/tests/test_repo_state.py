@@ -173,7 +173,8 @@ def test_attributes_and_nul_bytes_hide_nothing(repo: Path) -> None:
     git(repo, "add", ".gitattributes")
     git(repo, "commit", "-q", "-m", "attributes")
     (repo / "docs/a.md").write_bytes(b"one\x00\nsecret\n")
-    assert RepoState(repo).committed(["docs"]) == {"docs/a.md": "one\x00\nsecret\n"}
+    (text,) = RepoState(repo).committed(["docs"]).values()
+    assert text.startswith("one\x00\nsecret\n")  # then its UTF-16 readings, for the NUL bytes
 
 
 def test_a_commit_past_the_bound_cannot_be_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -5,6 +5,7 @@ import json
 import os
 import posixpath
 import shutil
+import stat
 import subprocess
 from collections import deque
 from collections.abc import Sequence
@@ -120,21 +121,48 @@ class RepoState:
             "--",
             *paths,
         )
-        found = {entry[3:]: self._text(entry[3:]) for entry in status.split("\0") if entry}
+        entries = [(entry[:2], entry[3:]) for entry in status.split("\0") if entry]
+        self._refuse_conversions([name for code, name in entries if "D" not in code])
+        found = {name: "" if "D" in code else self._text(name) for code, name in entries}
         if sum(len(text) for text in found.values()) > MAX_TEXT:
             raise ValueError(f"the commit records more than {MAX_TEXT} characters: commit fewer files at once")
         self._committed[key] = found
         return found
 
+    def _refuse_conversions(self, names: Sequence[str]) -> None:
+        """Raise for a file git converts on commit (a `filter` or `working-tree-encoding` attribute): what it records
+        is not the worktree's text, so it cannot be read here."""
+        if not names:
+            return
+        fields = self._git("check-attr", "-z", "filter", "working-tree-encoding", "--", *names).split("\0")
+        for name, attribute, value in zip(fields[0::3], fields[1::3], fields[2::3], strict=False):
+            if value not in ("unspecified", "unset"):
+                raise ValueError(f"{name} has {attribute}={value}: git converts it on commit, so it cannot be read")
+
     def _text(self, name: str) -> str:
+        """A file's text as the worktree holds it: a link's target; never through a linked directory, never from
+        anything but a regular file (opened without following a link or waiting on a pipe). Text with NUL bytes is
+        read as UTF-16 too."""
+        parts = name.split("/")
+        if any(self._root.joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts))):
+            raise ValueError(f"{name} is reached through a link")
         file = self._root / name
         if file.is_symlink():
             return os.readlink(file)
-        if not file.exists():
-            return ""
-        with file.open("rb") as handle:
-            data = handle.read(MAX_TEXT + 1)
-        return data.decode("utf-8", "replace")
+        try:
+            fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            raise ValueError(f"{name} is not in the worktree, and git does not call it deleted") from None
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError(f"{name} is not a regular file")
+            data = os.read(fd, MAX_TEXT + 1)
+        finally:
+            os.close(fd)
+        text = data.decode("utf-8", "replace")
+        if b"\0" in data:
+            text += "\n" + data.decode("utf-16-le", "replace") + "\n" + data.decode("utf-16-be", "replace")
+        return text
 
     def _git(self, *args: str) -> str:
         """git with nothing from outside the worktree's own repository: no system or global config, hooks off, no
@@ -142,10 +170,10 @@ class RepoState:
         agent writes)."""
         command = [_GIT, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", str(self._root), *args]
         env = {**_ENV, "GIT_CEILING_DIRECTORIES": str(self._root.resolve().parent)}
-        done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=10, env=env)  # noqa: S603
+        done = subprocess.run(command, capture_output=True, check=False, timeout=10, env=env)  # noqa: S603
         if done.returncode != 0:
-            raise ValueError(f"git {args[0]} failed: {done.stderr.strip()[:200]}")
-        return done.stdout
+            raise ValueError(f"git {args[0]} failed: {os.fsdecode(done.stderr).strip()[:200]}")
+        return os.fsdecode(done.stdout)  # bytes as git names files: no newline translation
 
 
 def _sandbox(path: str) -> list[str] | None:
