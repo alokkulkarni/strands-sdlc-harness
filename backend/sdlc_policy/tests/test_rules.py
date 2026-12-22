@@ -7,11 +7,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
-from sdlc_policy import rules
+from sdlc_policy import rules, shell
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import Allow, Call, Deny, PolicyEngine, Run, View
-from sdlc_policy.state import Branches, Node
+from sdlc_policy.state import Branches, Node, Spend
 
 REPO = Path(__file__).resolve().parents[3]
 SQUAD_SCOPE = {
@@ -37,6 +37,7 @@ class FakeState:
     state_branches: tuple[str, ...] = ("harness-state",)
     nodes: Mapping[str, Node] | None = field(default_factory=lambda: {"N01": RUNNING})  # None: the plan is unreadable
     squad_scope: Mapping[str, Mapping[str, Sequence[str]]] | None = field(default_factory=lambda: SQUAD_SCOPE)
+    tallies: Sequence[Spend] | None = ()  # None: the tally cannot be read
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
@@ -51,6 +52,11 @@ class FakeState:
 
     def branches(self) -> Branches:
         return Branches(self.protected, self.state_branches)
+
+    def spend(self) -> Sequence[Spend]:
+        if self.tallies is None:
+            raise ValueError("the spend tally cannot be read")
+        return self.tallies
 
     def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
         if self.squad_scope is None:
@@ -491,3 +497,87 @@ def test_calls_that_are_not_mcp_pass_and_the_rule_runs_in_the_engine() -> None:
     """mcp-allowlist.test.ts:108."""
     assert scoped("read", {"path": "src/A.java", "projectKey": "OTHER"}) is None
     assert rules.mcp_allowlist in rules.RULES
+
+
+# --- cost-guard: at the run or plan budget, only read and state tools (SDD §6.7, §9.3; owner 2026-12-22) ------------
+
+AT_BUDGET = FakeState(tallies=(Spend("run", 10.0, 10.0),))
+
+
+def guarded(tool: str, arguments: Mapping[str, object], state: FakeState = AT_BUDGET) -> Deny | None:
+    call = Call(tool, arguments)
+    segments = tuple(shell.split(str(arguments["command"]))) if tool == "shell" else ()
+    return rules.cost_guard(call, JAVA, View(segments, frozenset(), state))
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("read", {"path": "src/A.java"}),
+        ("retrieve_context", {"text": "x"}),
+        ("search_memory", {"query": "x"}),
+        ("record_verdict", {"verdict": "pass"}),
+        ("record_gate", {}),
+        ("plan_status", {}),
+        ("plan_next", {}),
+        ("evidence_attach", {"kind": "test-report"}),
+        ("shell", {"command": "git status"}),
+        ("shell", {"command": "git log --oneline -3 && git diff HEAD~1"}),
+        ("shell", {"command": "git show HEAD:src/A.java | grep -n x"}),
+        ("shell", {"command": "grep -rn TODO src; find src -name '*.java'; ls -la src"}),
+    ],
+)
+def test_reads_and_state_tools_pass_at_the_budget(tool: str, arguments: Mapping[str, object]) -> None:
+    """m04f.test.ts:138: reads, harness state tools and the owner's shell reads; upstream denied even git status."""
+    assert guarded(tool, arguments) is None
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("write", {"path": "src/A.java", "content": "x"}),
+        ("edit", {"path": "src/A.java"}),
+        ("commit", {"paths": ["src/A.java"], "message": "x"}),
+        ("push", {}),
+        ("web_fetch", {"url": "https://example.com"}),
+        ("subagent", {}),
+        ("programmatic_tool_caller", {}),
+        ("mcp:code-intel:search_symbols", {}),
+        ("shell", {"command": "mvn test"}),
+        ("shell", {"command": "git status && mvn test"}),
+        ("shell", {"command": "git log > out.txt"}),
+        ("shell", {"command": "git"}),
+        ("shell", {"command": "git checkout x"}),
+    ],
+)
+def test_everything_else_denies_at_the_budget(tool: str, arguments: Mapping[str, object]) -> None:
+    """m04f.test.ts:138; m05e.test.ts:138, worktree-sessions.test.ts:143 (every run of the change binds)."""
+    denied = guarded(tool, arguments)
+    assert denied is not None and denied.rule == "cost-guard"
+    assert "budget" in denied.reason and "record" in denied.reason
+
+
+@pytest.mark.parametrize(
+    "tallies",
+    [
+        (),  # nothing recorded: nothing denies (owner 2026-12-22)
+        (Spend("run", 9.99, 10.0),),
+        (Spend("run", 50.0, None),),  # no budget
+        (Spend("run", 1.0, 10.0), Spend("plan", 99.0, 100.0)),
+    ],
+)
+def test_under_the_budget_or_without_one_nothing_denies(tallies: Sequence[Spend]) -> None:
+    """m04f.test.ts:159."""
+    assert guarded("write", {"path": "src/A.java"}, FakeState(tallies=tallies)) is None
+
+
+def test_the_plan_budget_binds_too() -> None:
+    state = FakeState(tallies=(Spend("run", 1.0, 10.0), Spend("plan", 100.0, 100.0)))
+    denied = guarded("write", {"path": "src/A.java"}, state)
+    assert denied is not None and "plan" in denied.reason
+
+
+def test_a_tally_that_cannot_be_read_fails_closed(bundle: Bundle) -> None:
+    assert rule_of(decide(bundle, FakeState(tallies=None), "write", {"path": "src/A.java"})) == "fail-closed"
+    assert decide(bundle, FakeState(tallies=None), "read", {"path": "src/A.java"}) == Allow()
+    assert rules.cost_guard in rules.RULES

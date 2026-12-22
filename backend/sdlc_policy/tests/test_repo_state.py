@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from sdlc_policy.repo_state import RepoState
-from sdlc_policy.state import Branches, Node
+from sdlc_policy.state import Branches, Node, Spend
 
 GIT = shutil.which("git") or "git"
 
@@ -379,3 +379,10 @@ def test_a_squad_that_cannot_be_read_raises(repo: Path, squad: Mapping[str, Any]
         RepoState(repo, squad=lambda: squad).scope()
     with pytest.raises(ValueError, match="squad"):
         RepoState(repo).scope()
+
+
+def test_spend_is_what_the_runtime_tallies(repo: Path) -> None:
+    """The run's tally from the plugin now; the plan's spend joins in M06 (owner 2026-12-22)."""
+    assert RepoState(repo).spend() == ()
+    tally = (Spend("run", 2.5, 10.0),)
+    assert RepoState(repo, spend=lambda: tally).spend() == tally
