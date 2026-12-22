@@ -55,6 +55,7 @@ def test_a_freeze_binds_until_its_plan_is_complete_or_abandoned_and_binds_files_
 
 def test_no_changes_or_no_freeze_freeze_nothing(tmp_path: Path) -> None:
     """edges.test.ts:82; a record with no files freezes nothing."""
+    (tmp_path / ".harness" / "changes").mkdir(parents=True)
     assert records(tmp_path).frozen() == {}
     change(tmp_path, "CHG-0001")
     change(tmp_path, "CHG-0002", {})
@@ -89,9 +90,11 @@ def test_freezes_come_from_the_change_records_the_runtime_gives_never_the_worktr
 
 
 def test_with_no_change_records_what_is_frozen_is_unknown(tmp_path: Path) -> None:
+    """Security review: a records directory that is not there is no proof that nothing is frozen."""
     change(tmp_path, "CHG-0001", {"docs/specs/CHG-0001/sdd.md": "h"})
-    with pytest.raises(ValueError, match="change records cannot be read"):
-        RepoState(tmp_path).frozen()
+    for reader in (lambda: None, lambda: tmp_path / "coordination" / ".harness" / "changes"):
+        with pytest.raises(ValueError, match="change records cannot be read"):
+            RepoState(tmp_path, changes=reader).frozen()
 
 
 # --- resolve ---------------------------------------------------------------------------------------------------------
@@ -532,6 +535,7 @@ def test_a_real_commit_of_twenty_files_is_decided_within_its_budget(repo: Path) 
     assert MAX_TEXT == 1024 * 1024
     node = "feature/CHG-0001-x--N01-api"
     git(repo, "checkout", "-q", "-b", node)
+    (repo / ".harness" / "changes").mkdir(parents=True)  # the change records: none frozen
     paths = [f"docs/f{n}.md" for n in range(20)]
     for path in paths:
         (repo / path).write_text("a line of prose in a document\n" * 900)
