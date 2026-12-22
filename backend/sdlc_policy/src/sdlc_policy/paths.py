@@ -8,10 +8,12 @@ cannot be resolved here, so the path rules are a first line: the read-only mount
 """
 
 import posixpath
+import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 WORKTREE = "/workspace"
+GIT = shutil.which("git") or "git"  # the host's git, which RepoState runs
 MAX_PATH = 4096  # PATH_MAX: a longer path is refused, which also bounds the ancestors' work
 
 

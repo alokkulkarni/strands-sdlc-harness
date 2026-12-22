@@ -5,7 +5,6 @@ import json
 import os
 import posixpath
 import re
-import shutil
 import stat
 import subprocess
 from collections import deque
@@ -16,12 +15,11 @@ from typing import Any
 
 from sdlc_core.load import parse_yaml
 
-from sdlc_policy.paths import WORKTREE
+from sdlc_policy.paths import GIT, WORKTREE
 from sdlc_policy.state import Branches, Node, Spend
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
 MAX_TEXT = 8 * 1024 * 1024  # bytes a commit may record for deny-secrets to read
-_GIT = shutil.which("git") or "git"
 _ENV = {
     "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
     "HOME": os.devnull,
@@ -299,7 +297,7 @@ class RepoState:
         """git with nothing from outside the worktree's own repository: no system or global config, hooks off, no
         discovery above the worktree, a minimal environment (the repository's config is the harness's clone, which no
         agent writes)."""
-        command = [_GIT, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", str(self._root), *args]
+        command = [GIT, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", str(self._root), *args]
         env = {**_ENV, "GIT_CEILING_DIRECTORIES": str(self._root.resolve().parent)}
         done = subprocess.run(command, capture_output=True, check=False, timeout=10, env=env)  # noqa: S603
         if done.returncode != 0:
