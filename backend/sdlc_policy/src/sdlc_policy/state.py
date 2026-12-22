@@ -1,14 +1,21 @@
 """What a stateful rule reads about its run (SDD §9.3). The runtime injects one reader per run (`RepoState` reads the
 run's worktree); the protocol grows with the rules that read it. A read that fails raises, and so denies."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import NoReturn, Protocol, cast
 
 
 class State(Protocol):
     def resolve(self, path: str) -> str | None:
-        """A normalised sandbox path (`/workspace/…`) through its symlinks, a dangling one to where it would write:
-        the sandbox path it leads to, or None when it leads outside the worktree. Raises when it cannot follow it."""
+        """A sandbox path as written (`/workspace/…`, not normalised) through its symlinks, applying each `..` after
+        the links before it, a dangling link to where it would write: the normalised sandbox path it leads to, or None
+        when it leads outside the worktree. Raises when it cannot follow it."""
+        ...
+
+    def committed(self, paths: Sequence[str]) -> Mapping[str, str]:
+        """Each worktree-relative file a commit of these literal worktree-relative paths records (changed, added,
+        deleted or untracked and not ignored), with the text it adds: its diff's added lines against HEAD, an untracked
+        file's text, a link's target; nothing for a deletion. Raises when it cannot tell."""
         ...
 
     def frozen(self) -> Mapping[str, str]:

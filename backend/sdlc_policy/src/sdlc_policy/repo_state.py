@@ -4,12 +4,18 @@
 import json
 import os
 import posixpath
+import shutil
+import subprocess
 from collections import deque
+from collections.abc import Sequence
 from pathlib import Path
 
 from sdlc_policy.paths import WORKTREE
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
+MAX_ADDED = 8 * 1024 * 1024  # characters a commit may add for deny-secrets to read
+_GIT = shutil.which("git") or "git"
+_LITERAL = {"GIT_LITERAL_PATHSPECS": "1", "GIT_OPTIONAL_LOCKS": "0"}
 _MISSING = object()
 
 
@@ -53,18 +59,17 @@ class RepoState:
         return found
 
     def resolve(self, path: str) -> str | None:
-        """`State.resolve`, component by component: a link's absolute target is read in the sandbox, so `/workspace/x`
-        is the worktree's `x` and any other is outside; `..` above the worktree is outside."""
-        path = posixpath.normpath(path)
-        if path != WORKTREE and not path.startswith(WORKTREE + "/"):
+        """`State.resolve`, component by component and never normalised first: each `..` applies to what the links
+        before it reached; a link's absolute target is read in the sandbox (`/workspace/x` is the worktree's `x`, any
+        other is outside); `..` above the worktree is outside."""
+        rest = _sandbox(path)
+        if rest is None:
             return None
-        pending = deque(path[len(WORKTREE) :].split("/"))
+        pending = deque(rest)
         done: list[str] = []
         links = 0
         while pending:
             name = pending.popleft()
-            if name in ("", "."):
-                continue
             if name == "..":
                 if not done:
                     return None
@@ -79,9 +84,65 @@ class RepoState:
                 raise ValueError(f"{path} leads through links too deep to follow: name the file itself")
             target = os.readlink(host)
             if target.startswith("/"):
-                target = posixpath.normpath(target)
-                if target != WORKTREE and not target.startswith(WORKTREE + "/"):
+                inner = _sandbox(target)
+                if inner is None:
                     return None
-                done, target = [], target[len(WORKTREE) :]
-            pending.extendleft(reversed(target.split("/")))
+                done, parts = [], inner
+            else:
+                parts = [part for part in target.split("/") if part not in ("", ".")]
+            pending.extendleft(reversed(parts))
         return posixpath.join(WORKTREE, *done)
+
+    def committed(self, paths: Sequence[str]) -> dict[str, str]:
+        """`State.committed`, from `git status` and `git diff HEAD` with literal pathspecs, and with nothing a
+        repository's config could run (no external diff, textconv or fsmonitor). An untracked link adds its target,
+        never what it points at: this runs on the host."""
+        status = self._git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", *paths)
+        found: dict[str, str] = {}
+        tracked: list[str] = []
+        for entry in filter(None, status.split("\0")):
+            code, name = entry[:2], entry[3:]
+            if code == "??":
+                found[name] = self._untracked(name)
+            else:
+                found[name] = ""
+                tracked.append(name)
+        if tracked:
+            diff = self._git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "HEAD", "--", *tracked)
+            current = ""
+            for line in diff.splitlines(keepends=True):
+                if line.startswith("+++ "):
+                    header = line[4:].rstrip("\n")
+                    if header.startswith('"'):
+                        raise ValueError(f"git quotes the file name {header}: the commit cannot be read")
+                    current = header[2:] if header.startswith("b/") else ""
+                elif line.startswith("+") and current in found:
+                    found[current] += line[1:]
+        if sum(len(text) for text in found.values()) > MAX_ADDED:
+            raise ValueError(f"the commit adds more than {MAX_ADDED} characters: commit fewer files at once")
+        return found
+
+    def _untracked(self, name: str) -> str:
+        file = self._root / name
+        if file.is_symlink():
+            return os.readlink(file)
+        with file.open("rb") as handle:
+            data = handle.read(MAX_ADDED + 1)
+        return data.decode("utf-8", "replace")
+
+    def _git(self, *args: str) -> str:
+        command = [_GIT, "-c", "core.quotePath=false", "-c", "core.fsmonitor=false", "-C", str(self._root), *args]
+        done = subprocess.run(  # noqa: S603  (fixed arguments; paths after --, literal)
+            command, capture_output=True, text=True, check=False, timeout=10, env={**os.environ, **_LITERAL}
+        )
+        if done.returncode != 0:
+            raise ValueError(f"git {args[0]} failed: {done.stderr.strip()[:200]}")
+        return done.stdout
+
+
+def _sandbox(path: str) -> list[str] | None:
+    """The components after `/workspace` of an absolute sandbox path, as written (`..` kept), or None for any other."""
+    parts = [part for part in path.split("/") if part not in ("", ".")]
+    if not path.startswith("/") or not parts or parts[0] != WORKTREE.strip("/"):
+        return None
+    return parts[1:]

@@ -1,24 +1,44 @@
 """The stateful rules (SDD §9.3; ADR-0005), run in this order after Cedar allows a call. Each takes the call, its run
-and the engine's `View`, and returns a deny or None; one that raises denies (fail closed)."""
+and the engine's `View`, and returns a deny or None; one that raises denies (fail closed).
+
+Cedar judges paths normalised. The rules that follow links take each path as written, joined to the worktree, so the
+resolver applies `..` after the links before it."""
 
 import posixpath
-from collections.abc import Iterable
-from typing import TypeGuard
+import re
+from collections.abc import Callable, Iterable, Mapping
+from typing import TypeGuard, cast
 
 from sdlc_policy import paths
 from sdlc_policy.engine import Call, Deny, Rule, Run, View
+from sdlc_policy.state import State
 
-_FILE_TOOLS = ("read", "write", "edit")  # the built-in tools that name one path
 _HARNESS = paths.WORKTREE + "/.harness"
+_GLOB = re.compile(r"[*?\[\]\\]")
 
 
-def _places(view: View, path: str) -> list[str | None]:
-    """Where a path leads, through its links (`State.resolve`), and where it sits: its directory resolved, then its
-    name (a link judged where it points and where it sits; sdlc-harness spec-integrity)."""
-    places = [view.state.resolve(path)]
-    if path != paths.WORKTREE:
-        parent = view.state.resolve(posixpath.dirname(path))
-        places.append(None if parent is None else posixpath.join(parent, posixpath.basename(path)))
+def _raw(path: str) -> str:
+    return path if path.startswith("/") else f"{paths.WORKTREE}/{path}"
+
+
+def _named(call: Call, view: View) -> list[str]:
+    """The paths a call names, as written: a file tool's path, a commit's paths, a shell line's path candidates."""
+    if call.tool in ("read", "write", "edit"):
+        return [cast(str, call.arguments["path"])]
+    if call.tool == "commit":
+        return list(cast(list[str], call.arguments["paths"]))
+    return [p for segment in view.segments for p in segment.paths]
+
+
+def _places(state: State, raw: str) -> list[str | None]:
+    """Where a path leads, through its links, and where it sits: its directory resolved, then its name (a link is
+    judged where it points and where it sits; sdlc-harness spec-integrity)."""
+    raw = _raw(raw)
+    places = [state.resolve(raw)]
+    head, name = posixpath.split(raw.rstrip("/"))
+    if head not in ("", "/") and name not in ("", ".", ".."):
+        parent = state.resolve(head)
+        places.append(None if parent is None else posixpath.join(parent, name))
     return places
 
 
@@ -27,48 +47,73 @@ def _inside(place: str | None) -> TypeGuard[str]:
 
 
 def checkout_scope(call: Call, run: Run, view: View) -> Deny | None:
-    """A file tool's path that leads outside the worktree through a link denies (Cedar judges the path as written).
-    The shell is Cedar's and the sandbox's (sdlc-harness checkout-scope does not judge Bash either)."""
-    if call.tool not in _FILE_TOOLS:
+    """A path that leads outside the worktree through a link denies (Cedar judges it as written): the file tools',
+    a commit's and the shell's (SDD §9.3)."""
+    if call.tool not in ("read", "write", "edit", "commit", "shell"):
         return None
-    for path in sorted(view.paths):
-        if not all(_inside(place) for place in _places(view, path)):
+    for path in _named(call, view):
+        if not all(_inside(place) for place in _places(view.state, path)):
             return Deny(f"{path} leads outside the worktree through a link", "checkout-scope")
     return None
 
 
-def _written(call: Call, view: View) -> Iterable[str]:
-    """The sandbox paths a call writes: a write or edit's path, a commit's paths, a shell line's known targets
-    (redirects and output options; a `cp` target is not known)."""
-    if call.tool in ("write", "edit", "commit"):
-        return sorted(view.paths)
-    if call.tool == "shell":
-        return sorted(paths.facts(w for segment in view.segments for w in segment.writes).paths)
-    return ()
+def _judge(relative: str, frozen: Callable[[], Mapping[str, str]]) -> Deny | None:
+    if relative == ".harness" or relative.startswith(".harness/"):
+        return Deny(f"{relative} is under .harness/, which only the harness writes", "spec-integrity")
+    change = frozen().get(relative)
+    if change is None:
+        return None
+    reason = (
+        f"{relative} is frozen by {change}'s spec: agents never edit it; write the new version under "
+        f"docs/proposals/{change}/supersede-<n>/ for a re-freeze"
+    )
+    return Deny(reason, "spec-integrity")
+
+
+def _commit_files(call: Call, view: View) -> Iterable[str] | Deny:
+    """The files a commit records (`State.committed`), or a deny for a path that is not literal: a glob, pathspec
+    magic (`:(glob)`, `:/`) or a `..`, which git and the rules could read differently."""
+    named: list[str] = []
+    for path in cast(list[str], call.arguments["paths"]):
+        if path.startswith(":") or _GLOB.search(path) or ".." in path.split("/"):
+            return Deny(
+                f"the commit path {path} is not a literal path (a glob, pathspec magic or ..)", "spec-integrity"
+            )
+        relative = path[len(paths.WORKTREE) :].lstrip("/") if _inside(path) else path
+        named.append(posixpath.normpath(relative or "."))
+    return sorted(view.state.committed(named))
 
 
 def spec_integrity(call: Call, run: Run, view: View) -> Deny | None:
-    """No agent writes under `.harness/` (sdlc_state's alone, D-39), nor a file frozen by an open change, on any branch
-    (owner 2026-12-22). Reads are not judged; a freeze record that cannot be read stops every write."""
-    frozen = None
-    for target in _written(call, view):
-        for place in _places(view, target):
-            if not _inside(place):
-                continue  # outside the worktree: Cedar or checkout-scope denies it
-            relative = place[len(paths.WORKTREE) + 1 :]
-            if place == _HARNESS or place.startswith(_HARNESS + "/"):
-                return Deny(
-                    f"{relative or '.harness'} is under .harness/, which only the harness writes", "spec-integrity"
-                )
-            if frozen is None:
-                frozen = view.state.frozen()
-            change = frozen.get(relative)
-            if change is not None:
-                reason = (
-                    f"{relative} is frozen by {change}'s spec: agents never edit it; write the new version under "
-                    f"docs/proposals/{change}/supersede-<n>/ for a re-freeze"
-                )
-                return Deny(reason, "spec-integrity")
+    """No agent writes under `.harness/` (sdlc_state's alone, D-39), nor a file frozen by a change whose plan is open,
+    on any branch (owner 2026-12-22). A write is a write's or edit's path and a shell line's known targets (redirects,
+    output options; a `cp` target is not known), each through its links; a commit is the files it records. Reads are
+    not judged; a freeze record that cannot be read stops every write."""
+    read: list[Mapping[str, str]] = []
+
+    def frozen() -> Mapping[str, str]:
+        if not read:
+            read.append(view.state.frozen())
+        return read[0]
+
+    if call.tool == "commit":
+        files = _commit_files(call, view)
+        if isinstance(files, Deny):
+            return files
+        written = [f"{paths.WORKTREE}/{f}" for f in files]
+        places = [posixpath.normpath(w) for w in written]  # git records a link itself, never through it
+    elif call.tool in ("write", "edit"):
+        places = [p for p in _places(view.state, cast(str, call.arguments["path"])) if _inside(p)]
+    elif call.tool == "shell":
+        places = [p for s in view.segments for w in s.writes for p in _places(view.state, w) if _inside(p)]
+    else:
+        return None
+    for place in places:
+        denial = _judge(place[len(paths.WORKTREE) + 1 :] if place != paths.WORKTREE else "", frozen)
+        if denial is not None:
+            return denial
+    if places:
+        frozen()  # an unreadable freeze record stops every write
     return None
 
 
