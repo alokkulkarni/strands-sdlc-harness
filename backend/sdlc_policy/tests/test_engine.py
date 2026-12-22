@@ -392,7 +392,7 @@ def test_a_read_only_agent_cannot_write_through_the_shell(engine: PolicyEngine, 
 
 
 def test_a_granted_wrapper_does_not_carry_a_forbidden_command_past_its_forbid(engine: PolicyEngine) -> None:
-    drawio = run("sdlc-design/drawio-architect")  # granted xvfb-run, which runs the program it is given
+    drawio = run("sdlc-design/drawio-architect")  # granted `xvfb-run drawio` only (owner 2026-12-22)
     assert engine.decide(shell("xvfb-run drawio --export a.drawio"), drawio) == Allow()
     for command, rule in (
         ("xvfb-run git push", "forbid/shell/git push"),
@@ -441,3 +441,11 @@ def test_git_global_options_do_not_carry_a_forbidden_command(engine: PolicyEngin
     """SDD §9.2: forbids no grant overrides; `git -C . push` splits the words `git push` but still pushes."""
     drawio = run("sdlc-design/drawio-architect")
     assert denied(engine.decide(shell(command), drawio)).rule.startswith("forbid/shell/git ")
+
+
+def test_xvfb_run_is_granted_for_drawio_only(engine: PolicyEngine) -> None:
+    """Owner 2026-12-22: drawio-architect's `xvfb-run` grant is narrowed to `xvfb-run drawio`."""
+    drawio = run("sdlc-design/drawio-architect")
+    assert engine.decide(shell("xvfb-run drawio -x -f png -o a.png a.drawio"), drawio) == Allow()
+    for command in ("xvfb-run node -e x", "xvfb-run python3 a.py", "xvfb-run"):
+        assert denied(engine.decide(shell(command), drawio)).rule == "default-deny", command
