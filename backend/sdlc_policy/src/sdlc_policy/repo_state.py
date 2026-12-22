@@ -30,6 +30,7 @@ _ENV = {
     "GIT_OPTIONAL_LOCKS": "0",
 }
 _MISSING = object()
+_GITHUB_REPO = re.compile(r"github\.com[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$")  # https:// and git@ URLs
 _REFREEZE = re.compile(r"-s[1-9][0-9]*$")  # a re-freeze draft branch, as sdlc_state.branching names it
 
 
@@ -47,17 +48,18 @@ class RepoState:
         *,
         plan: Callable[[], Mapping[str, Any] | None] = lambda: None,
         squad: Callable[[], Mapping[str, Any] | None] = lambda: None,
+        platform: Callable[[], Mapping[str, Any] | None] = lambda: None,
         spend: Callable[[], Sequence[Spend]] = tuple,
         verdicts: Callable[[], Iterable[str] | None] = lambda: None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """`root` is the run's worktree on the host. `plan` and `squad` read the change's plan and the run's squad file
         as the worker holds them, from the coordination repository (None: it cannot be read, so commits, pushes and
-        scoped MCP calls deny); `spend` gives the runtime's spend tallies, and `verdicts` the runs the change's verdicts
-        name."""
+        scoped MCP calls deny); `platform` reads the squad's platform.yaml, which gives its repositories' owners;
+        `spend` gives the runtime's spend tallies, and `verdicts` the runs the change's verdicts name."""
         self._root = Path(root)
         self._plan_reader, self._squad_reader, self._spend_reader, self._now = plan, squad, spend, now
-        self._verdicts_reader = verdicts
+        self._verdicts_reader, self._platform_reader = verdicts, platform
         self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
 
     def frozen(self) -> dict[str, str]:
@@ -232,7 +234,33 @@ class RepoState:
             for dims in scope.values()
         ):
             raise ValueError("the squad's mcpScope is not server → dimension → values")
-        return scope
+        if not any("repos" in dims for dims in scope.values()):
+            return scope
+        owners = self._repo_owners()
+        return {
+            server: {dim: [owners(v) for v in vs] if dim == "repos" else vs for dim, vs in dims.items()}
+            for server, dims in scope.items()
+        }
+
+    def _repo_owners(self) -> Callable[[str], str]:
+        """owner/repo for each of the platform's repositories, by the name a squad gives it (owner 2026-12-22)."""
+        platform = self._platform_reader()
+        repos = platform.get("repos") if isinstance(platform, Mapping) else None
+        if not isinstance(repos, list):
+            raise ValueError("the platform file cannot be read, so the squad's repos have no owner")
+        qualified: dict[str, str] = {}
+        for entry in repos:
+            url = entry.get("url") if isinstance(entry, Mapping) else None
+            found = _GITHUB_REPO.search(url) if isinstance(url, str) else None
+            if found and isinstance(entry, Mapping) and isinstance(entry.get("name"), str):
+                qualified[entry["name"]] = f"{found.group(1)}/{found.group(2)}"
+
+        def owner(name: str) -> str:
+            if name not in qualified:
+                raise ValueError(f"the platform file names no owner for the squad's repo {name}")
+            return qualified[name]
+
+        return owner
 
     def node(self, node_id: str) -> Node | None:
         """`State.node`: its branch is the node's own, or the plan's branch with `--<node>` (three-level branching)."""

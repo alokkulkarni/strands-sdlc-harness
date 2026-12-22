@@ -256,12 +256,29 @@ def _scope_values(dimension: str, value: object, key: str = "", depth: int = 0) 
         yield key, None
     elif isinstance(value, Mapping):
         for k, v in value.items():
-            yield from _scope_values(dimension, v, str(k), depth + 1)
+            if dimension == "repos" and k in _SCOPE_KEYS["repos"]:
+                yield str(k), _repository(value.get("owner"), v)  # judged with its owner (security review)
+            else:
+                yield from _scope_values(dimension, v, str(k), depth + 1)
     elif isinstance(value, list | tuple):
         for v in value:
             yield from _scope_values(dimension, v, key, depth + 1)
     elif isinstance(value, str | int) and not isinstance(value, bool):
         yield from _leaf(dimension, key, str(value))
+    elif key in _SCOPE_KEYS[dimension] or (dimension == "projects" and key in _ISSUE_KEYS):
+        yield key, None  # a float, a bool or null where a scope value goes (critic F-6)
+
+
+def _repository(owner: object, repo: object) -> str | None:
+    """`owner/repo` as a GitHub call names it, by `owner` and `repo` or by `repo` alone as owner/repo; None when the
+    owner is missing, is no string, or disagrees with the one `repo` gives."""
+    if not isinstance(repo, str) or repo.count("/") > 1:
+        return None
+    given, _, name = repo.rpartition("/")
+    if given and isinstance(owner, str) and owner.upper() != given.upper():
+        return None
+    owner = given or owner
+    return f"{owner}/{name}" if isinstance(owner, str) and owner and name else None
 
 
 def _leaf(dimension: str, key: str, text: str) -> Iterator[tuple[str, str | None]]:
@@ -275,8 +292,6 @@ def _leaf(dimension: str, key: str, text: str) -> Iterator[tuple[str, str | None
             yield key, text if _ACCOUNT.fullmatch(text) else None
         elif dimension in ("projects", "confluenceSpaces"):
             yield key, text if _KEY.fullmatch(text) else None
-        elif dimension == "repos":
-            yield key, text.rsplit("/", 1)[-1] or None
         else:
             yield key, text or None
 
