@@ -147,3 +147,23 @@ enumeration of built tools (REQ-POL-001).
 - **Not ported from deny-default-branch:** the worktree hand-out and lock rows (m20c-hooks.test.ts:418–543; the worker
   prepares and locks worktrees, SDD §6.1); the two-level and no-branching models (:194, :304, :362); a person's own
   session, CI identity and the Copilot payload (m04d.test.ts:182, :343, :382; guards.test.ts:58).
+- **deny-direct-merge and deny-agent-approval** name the GitHub MCP merge, file- and branch-write, ruleset and review
+  tools on any server (upstream's lists), so a later grant cannot open them. Their shell forms (`gh pr merge`,
+  `gh pr review`, `gh api`) meet `forbid/shell/gh` first. Upstream judged `update_pull_request_branch` (D-48); here it
+  is in no registry and stays denied (M06, above).
+- **MCP registry status is honoured** (owner 2026-12-22): the compiler grants only an `approved` server's tools.
+  Every server is `proposed` today, so every MCP call denies until an approver moves one (REQ-MCP-006). This closes the
+  under-deny at c3b-run-grants.test.ts:190.
+- **mcp-allowlist** reads the scope values a call names, per server's `scopeDimensions` (carried in the manifest), and
+  keeps them within the run's squad's `mcpScope`. The squad file comes from a reader the runtime injects, from the
+  coordination repository (SDD §6: "the coordination repository's squad file"), so a change cannot widen it
+  (mcp-allowlist.test.ts:200). Upstream's keys are kept: issue keys give their project and an ARN anywhere gives its
+  account, while free text (JQL, CQL) and ids that need a lookup are residuals. One change: upstream stopped reading
+  past depth 8, and here that denies. A squad file that cannot be read denies scoped servers only.
+- **Open (asked in the PR): MCP environment tiers.** 5a moved environments to this rule, but no fact names the tier a
+  call reaches. A grant's `environments` never include `prod` (the access schema's enum), and an unknown tier has
+  no check here.
+- **Not ported from mcp-allowlist:** Claude and Copilot tool-name forms, the person's own session and the remote
+  platform pointer (refs/harness/platform, HARNESS_SQUAD, platform.yaml; m16-hooks.test.ts:193–300,
+  c3b-run-grants.test.ts:259–463). Here a run carries its squad and grants compile from this repository's
+  governance/.
