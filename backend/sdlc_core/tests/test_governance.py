@@ -198,6 +198,20 @@ def test_an_all_read_grants_ask_names_only_the_servers_read_tools() -> None:
     assert [(i.rule, i.path) for i in issues] == [("ask-not-granted", f"/grants/{index}/ask")]
 
 
+def test_an_ask_naming_a_tool_the_server_has_but_the_grant_does_not_give_fails() -> None:
+    """Critic (spec review): the server's own tools, outside the grant, are not the grant's to ask about."""
+    access = copy.deepcopy(ACCESS)
+    release = next(g for g in access["grants"] if g.get("role") == "release" and g["server"] == "github")
+    assert "create_issue" not in release["tools"]
+    release["ask"] = ["create_issue"]
+    assert access_rules(access) == ["ask-not-granted"]
+    reads = copy.deepcopy(ACCESS)
+    reads["grants"].append(grant(server="github", tools="all-read", ask=["get_issue"]))
+    assert access_rules(reads) == []
+    reads["grants"][-1]["ask"] = ["get_issue", "create_issue"]  # a write: no all-read grant gives it
+    assert access_rules(reads) == ["ask-not-granted"]
+
+
 @pytest.mark.parametrize("ask", [[], "some", [1], ["create_issue", None]])
 def test_an_ask_that_is_no_list_of_names_all_or_none_fails_its_schema(ask: object) -> None:
     access = copy.deepcopy(ACCESS)
