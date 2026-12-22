@@ -6,7 +6,7 @@ environment prefixes. A refused line is denied, so nothing the policy did not se
 """
 
 import pytest
-from sdlc_policy.shell import Segment, Unreadable, split
+from sdlc_policy.shell import Segment, UnreadableError, split
 
 
 def words(line: str) -> list[tuple[str, ...]]:
@@ -84,7 +84,7 @@ def test_descriptor_duplication_is_read_and_dropped() -> None:
     ],
 )
 def test_a_form_it_cannot_read_is_refused(line: str, why: str) -> None:
-    with pytest.raises(Unreadable) as error:
+    with pytest.raises(UnreadableError) as error:
         split(line)
     assert why in str(error.value)
 

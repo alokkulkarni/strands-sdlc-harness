@@ -1,0 +1,179 @@
+"""A shell line split into the commands the policy decides one by one (SDD §9.2; owner 2026-12-22).
+
+`split` reads plain chaining (`;`, `&&`, `||`, `|`, newlines), single and double quotes, and file redirections. It
+refuses, with `UnreadableError`, every form whose meaning depends on running a shell: expansions and substitutions,
+globs, `~`, backslash escapes, grouping, background jobs, here-documents, comments and environment prefixes. A refused
+line is denied, so a command the policy did not read never runs. What a granted command itself runs (`sh -c`, `eval`,
+`xargs`) needs its own grant, which no agent has.
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+
+_ENVIRONMENT_PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_GLOB = "*?["
+_GROUPING = "(){}"
+_EXPANSION = "$"
+
+
+class UnreadableError(ValueError):
+    """A shell line the policy cannot read without running it."""
+
+
+@dataclass(frozen=True)
+class Segment:
+    """One command of a shell line: its words, quotes removed, and the words that may name files (arguments that are
+    not options, the values of `--option=value`, and redirection targets), for the path rules."""
+
+    words: tuple[str, ...]
+    paths: tuple[str, ...]
+
+
+@dataclass
+class _Word:
+    text: str = ""
+    started: bool = False
+    quoted: bool = False
+
+
+def _tokens(line: str) -> list[tuple[str, str]]:
+    """The line as ("word", text), ("op", separator) and ("redirect", operator) tokens."""
+    tokens: list[tuple[str, str]] = []
+    word = _Word()
+
+    def end() -> None:
+        nonlocal word
+        if word.started:
+            tokens.append(("word", word.text))
+        word = _Word()
+
+    i, n = 0, len(line)
+    while i < n:
+        c = line[i]
+        nxt = line[i + 1] if i + 1 < n else ""
+        if c == "'":
+            close = line.find("'", i + 1)
+            if close < 0:
+                raise UnreadableError("an unterminated quote")
+            word.text += line[i + 1 : close]
+            word.started = word.quoted = True
+            i = close + 1
+            continue
+        if c == '"':
+            close = line.find('"', i + 1)
+            if close < 0:
+                raise UnreadableError("an unterminated quote")
+            inside = line[i + 1 : close]
+            for bad, why in (("$", "an expansion"), ("`", "a backtick"), ("\\", "a backslash escape")):
+                if bad in inside:
+                    raise UnreadableError(f"{why} inside double quotes")
+            word.text += inside
+            word.started = word.quoted = True
+            i = close + 1
+            continue
+        if c in " \t":
+            end()
+        elif c in ";\n":
+            end()
+            tokens.append(("op", ";"))
+        elif c == "&":
+            if nxt != "&":
+                raise UnreadableError("a background job (&)")
+            end()
+            tokens.append(("op", "&&"))
+            i += 1
+        elif c == "|":
+            end()
+            if nxt == "&":
+                raise UnreadableError("a background job (|&)")
+            tokens.append(("op", "||" if nxt == "|" else "|"))
+            i += 1 if nxt == "|" else 0
+        elif c in "<>":
+            i = _redirect(line, i, word, tokens, end)
+            continue
+        elif c in _EXPANSION:
+            raise UnreadableError("an expansion ($)")
+        elif c == "`":
+            raise UnreadableError("a backtick substitution")
+        elif c == "\\":
+            raise UnreadableError("a backslash escape")
+        elif c in _GROUPING:
+            raise UnreadableError(f"grouping or expansion ({c})")
+        elif c in _GLOB:
+            raise UnreadableError(f"a glob ({c})")
+        elif c == "~" and not word.started:
+            raise UnreadableError("a home directory (~)")
+        elif c == "#" and not word.started:
+            raise UnreadableError("a comment (#)")
+        else:
+            word.text += c
+            word.started = True
+        i += 1
+    end()
+    return tokens
+
+
+def _redirect(line: str, i: int, word: _Word, tokens: list[tuple[str, str]], end: Callable[[], None]) -> int:
+    """Reads a redirection at `line[i]`; returns the index after it. A file target becomes a "redirect" token; a
+    descriptor duplication (`2>&1`, `>&2`) is read and dropped."""
+    c = line[i]
+    digits = word.started and not word.quoted and word.text.isdigit()
+    if digits:  # `2>`: the word so far is the descriptor, not an argument
+        word.text, word.started = "", False
+    else:
+        end()
+    rest = line[i + 1 :]
+    if c == "<" and rest.startswith("<"):
+        raise UnreadableError("a here-document (<<)")
+    if (c == ">" and rest.startswith("|")) or (c == "<" and rest.startswith(">")):
+        raise UnreadableError(f"a redirection it cannot read ({c}{rest[:1]})")
+    operator = c
+    j = i + 1
+    if c == ">" and rest.startswith(">"):
+        operator, j = ">>", j + 1
+    if line[j : j + 1] == "&":
+        fd = re.match(r"\d+", line[j + 1 :])
+        if fd is None:
+            raise UnreadableError(f"a redirection it cannot read ({operator}&)")
+        return j + 1 + fd.end()
+    tokens.append(("redirect", operator))
+    return j
+
+
+def split(line: str) -> list[Segment]:
+    """The commands of `line`, in order; raises `UnreadableError` for a form it cannot read."""
+    segments: list[Segment] = []
+    words: list[str] = []
+    targets: list[str] = []
+    tokens = _tokens(line)
+    expecting_target = False
+    for kind, text in [*tokens, ("op", "end")]:
+        if expecting_target and kind != "word":
+            raise UnreadableError("a redirection without a target")
+        if kind == "word":
+            if expecting_target:
+                targets.append(text)
+                expecting_target = False
+            else:
+                words.append(text)
+        elif kind == "redirect":
+            expecting_target = True
+        else:
+            if not words:
+                raise UnreadableError("an empty command")
+            if _ENVIRONMENT_PREFIX.match(words[0]):
+                raise UnreadableError(f"an environment prefix ({words[0].split('=')[0]}=)")
+            segments.append(Segment(tuple(words), tuple(_path_words(words[1:]) + targets)))
+            words, targets = [], []
+    return segments
+
+
+def _path_words(arguments: list[str]) -> list[str]:
+    paths: list[str] = []
+    for argument in arguments:
+        if not argument.startswith("-"):
+            paths.append(argument)
+        elif "=" in argument and argument.split("=", 1)[1]:
+            paths.append(argument.split("=", 1)[1])
+    return paths

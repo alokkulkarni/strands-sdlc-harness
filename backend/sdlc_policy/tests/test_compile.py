@@ -140,10 +140,7 @@ def test_an_access_grant_naming_a_tool_the_registry_lacks_fails_the_compile(tmp_
     edit(root / "governance/mcp-access.yaml", "tools: [get_issue, search_issues,", "tools: [get_issue, no_such_tool,")
     with pytest.raises(CompileError) as error:
         compile_bundle(root)
-    assert (
-        str(error.value)
-        == "governance/mcp-access.yaml: github has no tool no_such_tool in governance/mcp-registry.yaml"
-    )
+    assert str(error.value) == "governance/mcp-access.yaml: github has no tool no_such_tool"
 
 
 def test_an_agent_naming_a_server_the_registry_lacks_fails_the_compile(tmp_path: Path) -> None:
@@ -151,7 +148,7 @@ def test_an_agent_naming_a_server_the_registry_lacks_fails_the_compile(tmp_path:
     edit(root / "definitions/agents/sdlc-core/critic.md", "mcp: [code-intel]", "mcp: [code-intel, no-such-server]")
     with pytest.raises(CompileError) as error:
         compile_bundle(root)
-    assert str(error.value) == "sdlc-core/critic: MCP server no-such-server is not in governance/mcp-registry.yaml"
+    assert str(error.value) == "governance/mcp-access.yaml: critic lists unregistered MCP server no-such-server"
 
 
 def test_an_invalid_definition_fails_the_compile(tmp_path: Path) -> None:

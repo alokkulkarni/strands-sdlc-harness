@@ -1,0 +1,251 @@
+"""The policy engine (SDD §9.1, §9.2, §9.5; REQ-POL-001, -002, -006, -007; ADR-0005). Strands-free.
+
+`decide(call, run)` runs the steps in order and writes exactly one decision record per call:
+
+1. **Fail closed.** No bundle, a bundle that does not load, an unknown agent, arguments it cannot read, a shell line
+   it cannot read: deny.
+2. **Cedar.** One request per command of a shell line, each carrying every context key (a `forbid` that reads a
+   missing key is skipped silently, M01 S-07); the bundle and schema are parsed once, the principal once per run.
+   A Cedar error denies, even when a permit matched.
+3. **Stateful rules** (SDD §9.3; 5b adds them), only for calls Cedar allowed: a rule's deny is final.
+
+Any exception denies; so does a decision over its time budget (50 ms, owner 2026-12-22) and a sink that cannot take
+the record. Step 4 (a person, or the smart profile's classifier) is 5c.
+"""
+
+import hashlib
+import json
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+import cedarpy
+
+from sdlc_policy import paths, shell
+from sdlc_policy.audit import DecisionRecord, Sink
+from sdlc_policy.compile import Bundle
+
+BUDGET_SECONDS = 0.050
+CONTEXT_KEYS = ("command", "paths", "pathRoots", "pathAncestors", "pathSegments", "branch", "risk", "destination")
+Step = Literal["fail-closed", "cedar", "rules"]
+_PATH_ARGUMENT = ("read", "write", "edit")  # the built-in file tools take one absolute `path`
+
+
+@dataclass(frozen=True)
+class Run:
+    """The run a call belongs to: its id, agent (`<plugin>/<agent>`), squad, profile and branch."""
+
+    run_id: str
+    agent: str
+    squad: str
+    profile: str
+    branch: str
+    trace_id: str = ""
+
+
+@dataclass(frozen=True)
+class Call:
+    """A tool call: the tool's name (`mcp:<server>:<tool>` for MCP) and its arguments."""
+
+    tool: str
+    arguments: Mapping[str, object]
+    span_id: str = ""
+
+
+@dataclass(frozen=True)
+class Allow:
+    pass
+
+
+@dataclass(frozen=True)
+class Deny:
+    reason: str
+    rule: str
+
+
+Rule = Callable[[Call, Run], Deny | None]
+
+
+class _ArgumentError(ValueError):
+    """Arguments the engine cannot turn into a request."""
+
+
+def _string(call: Call, name: str) -> str:
+    value = call.arguments.get(name)
+    if not isinstance(value, str):
+        raise _ArgumentError(f"{call.tool} needs a string {name}")
+    return value
+
+
+def _context(run: Run, command: str, path_words: Sequence[str], risk: str, destination: str) -> dict[str, object]:
+    found = paths.facts(path_words)
+    return {
+        "command": command,
+        "paths": sorted(found.paths),
+        "pathRoots": sorted(found.roots),
+        "pathAncestors": sorted(found.ancestors),
+        "pathSegments": sorted(found.segments),
+        "branch": run.branch,
+        "risk": risk,
+        "destination": destination,
+    }
+
+
+def contexts_for(call: Call, run: Run, risk: Mapping[str, str]) -> list[dict[str, object]]:
+    """The Cedar contexts of a call: one per command of a shell line, one for any other tool, each with every key.
+    Raises `shell.UnreadableError` for a shell line it cannot read and `_ArgumentError` for arguments it cannot read."""
+    if call.tool == "shell":
+        return [_context(run, " ".join(s.words), s.paths, "", "") for s in shell.split(_string(call, "command"))]
+    path_words: list[str] = []
+    destination = ""
+    if call.tool in _PATH_ARGUMENT:
+        path_words = [_string(call, "path")]
+    elif call.tool == "commit":
+        named = call.arguments.get("paths", [])
+        if not isinstance(named, list) or not all(isinstance(p, str) for p in named):
+            raise _ArgumentError("commit needs a list of string paths")
+        path_words = named
+    elif call.tool == "web_fetch":
+        destination = urlsplit(_string(call, "url")).hostname or ""
+    return [_context(run, "", path_words, risk.get(call.tool, ""), destination)]
+
+
+def _forbid_ids(result: cedarpy.AuthzResult) -> list[str]:
+    """The `@id`s of the forbid policies behind a deny, sorted; empty for a default deny (no permit matched)."""
+    annotations = result.diagnostics.id_annotations_by_reason
+    return sorted(annotations.get(reason, reason) for reason in result.diagnostics.reasons)
+
+
+def _verdict(result: cedarpy.AuthzResult, subject: str, agent: str) -> Deny | None:
+    """What one Cedar answer means: None when the request is allowed, else the deny, with rule "fail-closed" when
+    Cedar reported an error, the forbid ids, or "default-deny" when nothing granted the request."""
+    if result.diagnostics.errors:  # before `allowed`: an erroring forbid is skipped while a permit matches (M01 S-07)
+        return Deny("policy error: " + "; ".join(result.diagnostics.errors), "fail-closed")
+    if result.allowed:
+        return None
+    forbids = _forbid_ids(result)
+    if forbids:
+        return Deny(f"{subject} is forbidden ({', '.join(forbids)})", ", ".join(forbids))
+    return Deny(f"{agent} has no grant for {subject}", "default-deny")
+
+
+def _subject(call: Call, context: Mapping[str, object]) -> str:
+    return f"shell `{context['command']}`" if call.tool == "shell" else call.tool
+
+
+@dataclass(frozen=True)
+class _Loaded:
+    bundle_hash: str
+    policies: cedarpy.PolicySet
+    schema: cedarpy.Schema
+    agents: Mapping[str, Mapping[str, Any]]
+    risk: Mapping[str, str]
+
+
+class PolicyEngine:
+    """Decides tool calls with one bundle; parsed once, the principal once per run."""
+
+    def __init__(
+        self,
+        bundle: Bundle | None,
+        *,
+        sink: Sink,
+        rules: Sequence[Rule] = (),
+        budget: float = BUDGET_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._sink, self._rules, self._budget, self._clock = sink, tuple(rules), budget, clock
+        self._loaded: _Loaded | None = None
+        self._error = "no policy bundle"
+        self._entities: dict[Run, cedarpy.Entities] = {}
+        if bundle is not None:
+            try:
+                manifest = json.loads(bundle.manifest)
+                self._loaded = _Loaded(
+                    bundle.hash,
+                    cedarpy.PolicySet.from_str(bundle.policies),
+                    cedarpy.Schema.from_json_str(bundle.schema),
+                    manifest["agents"],
+                    manifest["risk"],
+                )
+            except Exception as error:  # fail closed: every call denies
+                self._error = f"the policy bundle does not load: {type(error).__name__}: {error}"
+
+    def decide(self, call: Call, run: Run) -> Allow | Deny:
+        start = self._clock()
+        try:
+            decision, step = self._decide(call, run)
+        except Exception as error:  # fail closed (REQ-POL-006)
+            decision, step = Deny(f"policy error: {type(error).__name__}: {error}", "fail-closed"), "fail-closed"
+        elapsed = self._clock() - start
+        if isinstance(decision, Allow) and elapsed > self._budget:
+            took, budget = round(elapsed * 1000), round(self._budget * 1000)
+            decision, step = (
+                Deny(f"the decision took {took} ms, over its {budget} ms budget", "fail-closed"),
+                "fail-closed",
+            )
+        try:
+            self._sink.write(self._record(call, run, decision, step))
+        except Exception as error:  # an unaudited allow is not an allow (REQ-POL-007)
+            return Deny(f"the decision could not be audited: {type(error).__name__}: {error}", "fail-closed")
+        return decision
+
+    def _decide(self, call: Call, run: Run) -> tuple[Allow | Deny, Step]:
+        loaded = self._loaded
+        if loaded is None:
+            return Deny(self._error, "fail-closed"), "fail-closed"
+        if run.agent not in loaded.agents:
+            return Deny(f"unknown agent {run.agent}", "fail-closed"), "fail-closed"
+        try:
+            contexts = contexts_for(call, run, loaded.risk)
+        except shell.UnreadableError as error:
+            return Deny(f"the shell line cannot be read: it holds {error}", "shell-unreadable"), "fail-closed"
+        except _ArgumentError as error:
+            return Deny(str(error), "fail-closed"), "fail-closed"
+        principal = {"type": "Agent", "id": run.agent}
+        entities = self._entities_for(run, loaded)
+        for context in contexts:
+            request = {
+                "principal": principal,
+                "action": {"type": "Action", "id": call.tool},
+                "resource": {"type": "Resource", "id": "call"},
+                "context": context,
+            }
+            result = cedarpy.is_authorized(request, loaded.policies, entities, schema=loaded.schema)
+            denial = _verdict(result, _subject(call, context), run.agent)
+            if denial is not None:
+                return denial, "fail-closed" if denial.rule == "fail-closed" else "cedar"
+        for rule in self._rules:
+            denial = rule(call, run)
+            if denial is not None:
+                return denial, "rules"
+        return Allow(), "cedar"
+
+    def _entities_for(self, run: Run, loaded: _Loaded) -> cedarpy.Entities:
+        entities = self._entities.get(run)
+        if entities is None:
+            agent = loaded.agents[run.agent]
+            attrs = {"squad": run.squad, "role": agent["role"], "profile": run.profile, "readOnly": agent["readOnly"]}
+            document = [{"uid": {"type": "Agent", "id": run.agent}, "attrs": attrs, "parents": []}]
+            entities = cedarpy.Entities.from_json_str(json.dumps(document), schema=loaded.schema)
+            self._entities[run] = entities
+        return entities
+
+    def _record(self, call: Call, run: Run, decision: Allow | Deny, step: Step) -> DecisionRecord:
+        arguments = json.dumps(call.arguments, sort_keys=True, separators=(",", ":"), default=repr)
+        denied = isinstance(decision, Deny)
+        return DecisionRecord(
+            run_id=run.run_id,
+            agent=run.agent,
+            tool=call.tool,
+            decision="deny" if denied else "allow",
+            step=step,
+            rule=decision.rule if isinstance(decision, Deny) else "",
+            reason=decision.reason if isinstance(decision, Deny) else "",
+            arguments_sha256=hashlib.sha256(arguments.encode("utf-8")).hexdigest(),
+            bundle_hash=self._loaded.bundle_hash if self._loaded else "",
+            trace_id=run.trace_id,
+            span_id=call.span_id,
+        )

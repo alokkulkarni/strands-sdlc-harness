@@ -66,7 +66,8 @@ def denied(decision: Allow | Deny) -> Deny:
 def test_every_agent_gets_the_harness_defaults_and_not_web_search(engine: PolicyEngine, bundle: Bundle) -> None:
     for agent in agents(bundle):
         for tool in DEFAULTS:
-            assert engine.decide(Call(tool=tool, arguments={}), run(agent)) == Allow(), (agent, tool)
+            arguments = {"url": "https://example.com/"} if tool == "web_fetch" else {}
+            assert engine.decide(Call(tool=tool, arguments=arguments), run(agent)) == Allow(), (agent, tool)
         assert isinstance(engine.decide(Call(tool="web_search", arguments={}), run(agent)), Deny)
 
 
