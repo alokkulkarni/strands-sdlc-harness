@@ -86,7 +86,9 @@ Open, for 5b or the owner:
   M05 closes.
 - The time budget is measured after the decision returns: an allow over its budget denies, but a hung rule is not
   interrupted. Bounded in 5b: git reads have their own 2 s budget (above), and each git call is stopped after 10 s. A commit
-  makes a handful of git calls, so a hung one can hold the decision past 2 s before it returns and denies.
+  makes a handful of git calls, so a hung one can hold the decision past 2 s before it returns and denies. The
+  injected readers (plan, squad, platform, change records) have no bound here; M06's worker supplies them from what
+  it already holds.
 - `forbid/path/outside-worktree` covers reads as well as writes, so `read /tmp/x` and `grep /api/v1 src` (a pattern
   starting with `/` reads as a path) deny. That fails closed; 5b's `checkout-scope` parity cases should not add it
   again.
@@ -117,13 +119,21 @@ enumeration of built tools (REQ-POL-001).
   quoted `~/x` leaves an absolute fragment and denies `outside-worktree`.
 - **Not closed by parsing**: code a runtime builds at run time (`node -e "'/et'+'c'"`) belongs with 5a's
   general-purpose-runtime item; the sandbox is the control.
-- **Runner forms are forbidden by name** (owner 2026-12-22; `npm` added after the 5b security review): after any JavaScript runner (`bunx`, `node`, `npm`,
-  `npx`, `pnpm`, `yarn`; a test holds every runner a definition grants to that list), `sdlc` and `harness` deny, and
-  so do the package names `sdlc-harness` and `harness-sdlc` (`@sdlc-harness/cli` normalises to them) and the binary name `git-push`, wherever they
-  appear. The normalised second request is lowercased, so case hides none of them.
+- **Runner forms are forbidden by name** (owner 2026-12-22; widened by the 5b security and critic reviews): after
+  any granted program that can run another named in its arguments, `sdlc` and `harness` deny. The runners are the
+  JavaScript ones (`bunx`, `node`, `npm`, `npx`, `pnpm`, `yarn`), the JVM build tools (`gradle`, `gradlew`, `java`,
+  `mvn`, `mvnw`: `mvn exec:exec -Dexec.executable=sdlc`), and `dart`, `docker`, `dotnet`, `flutter`, `swift`, `xcrun`
+  and `xvfb-run`. A compiler test holds every granted command to the runners or to a named list of non-runners
+  (scanners, `adb`, `drawio`, `git`, `gh`, `pod`, `maestro`, `xcodebuild`), so a new grant must be placed. The
+  package names `sdlc-harness` and `harness-sdlc` (`@sdlc-harness/cli` normalises to them) and the binary name
+  `git-push` deny wherever they appear. The normalised second request is lowercased, so case hides none of them, and
+  a test holds every shell forbid lower case. `git-push` closes one name, not the operation (`pnpm exec git send-pack`
+  is allowed): the read-only `.git` and a sandbox with no credentials are the controls, as for any program a build
+  runs.
 - **Accepted false denies** from the runner forbids and the lowercasing: `npm test -- harness`,
-  `pnpm --filter harness test`, `grep -r git-push src`, a path holding `/sdlc-harness/`, and any forbidden word in
-  another case (`grep GH src` meets `forbid/shell/gh`). Each fails closed.
+  `pnpm --filter harness test`, `npx vitest run test/harness/a.test.ts`, `pnpm test src/sdlc/x.test.ts`,
+  `mvn test -pl harness`, `grep -r git-push src`, a path holding `/sdlc-harness/`, and any forbidden word in another
+  case (`grep GH src` meets `forbid/shell/gh`). Each fails closed.
 - **spec-integrity and checkout-scope** (5b): paths reach the resolver as written, so `..` applies after links. A
   commit names literal paths only and is judged by the files git would record. Residuals: a shell `cp`/`mv` target
   is not a known write (the read-only mounts are the control); a worktree git cannot read denies its commits.
@@ -188,7 +198,10 @@ enumeration of built tools (REQ-POL-001).
   - **Repositories are judged as owner/repo** (owner 2026-12-22): the squad names its repositories bare, so a
     platform reader the runtime injects qualifies each through `platform.yaml`'s repository URLs, and the rule compares
     the call's `owner` and `repo`. A missing, non-string or conflicting owner denies, and so does a repo with more
-    than one `/`. A scope with no repositories never reads the platform; one the platform cannot qualify denies.
+    than one `/`. A scope with no repositories never reads the platform. When the squad scopes repositories, a
+    platform file that cannot be read, a repository it does not list, a URL that is not github.com's (GitHub
+    Enterprise, `ssh://…:22/`), or one name listed with two repositories makes the scope unreadable, which denies
+    every scoped server's calls, Atlassian and cloud ones included.
   - **A mapping under a scope key denies** (5b security review), so a scope value cannot hide one level down. A
     known false deny: Jira's `fields.project.key` names its project in a mapping.
 - **Open (asked in the PR): MCP environment tiers.** 5a moved environments to this rule, but no fact names the tier a
