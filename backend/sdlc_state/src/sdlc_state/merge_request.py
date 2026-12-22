@@ -636,14 +636,18 @@ def _recover(
         recorded = not is_three_level(a.plan) or (a.plan.get("pr") or {}).get("number") == n
         if info.head_sha != head or not recorded or a.plan.get("status") != "complete":
             raise RefusedError(outside)
-        # recorded already (the index entry says merged; a post-merge PR, the entry names it): nothing is recorded, so a
-        # re-run from any checkout says so
+        # recorded already (the index entry names this PR's merge): nothing is recorded, so a re-run from any checkout
+        # says so; an entry that records another PR's merge is never overwritten
         e = change_record(a.root, a.change_id)[1] or {}
-        links = e.get("links")
+        found = e.get("links")
+        links: dict[str, Any] = found if isinstance(found, dict) else {}
         if is_post_merge(a.plan):
-            merged = isinstance(links, dict) and links.get(POST_MERGE_PR) == str(n)
+            merged = links.get(POST_MERGE_PR) == str(n)
         else:
-            merged = e.get("status") == "merged"
+            recorded_pr = links.get(MERGED_PR)
+            if e.get("status") == "merged" and recorded_pr not in (None, str(n)):
+                raise RefusedError(f"{outside} ({a.change_id}'s index entry records PR #{recorded_pr}'s merge)")
+            merged = e.get("status") == "merged" and recorded_pr == str(n)
         problems, none = ([], False) if merged else _recovered_change_problems(a, n, head, gov, catalogue, github)
         if problems:
             raise RefusedError(f"{outside} (its verify does not hold: {'; '.join(problems)})")
@@ -757,14 +761,17 @@ def _record(
     change's index entry merged (on the state branch: the change branch is gone, so its plan is not written; its record
     of the merge stays, so a re-run finds it and says the change merged)."""
     if level.level == "change":
-        state_branch = change_record(a.root, a.change_id)[0]
+        state_branch, current = change_record(a.root, a.change_id)
+        # the post-merge PR records its merge on an entry a release may have moved past merged, and keeps its status
+        later = (current or {}).get("status") if is_post_merge(a.plan) else None
+        status = later if later in ("ready-for-release", "released") else "merged"
         try:
             extra = {"checks": "none-configured"} if none else None
             # carried D-56: the merge's anchor, which the move to the post-merge branch proves again from GitHub
             links = (
                 {POST_MERGE_PR: str(n)} if is_post_merge(a.plan) else {MERGED_PR: str(n), MERGE_COMMIT: merge_commit}
             )
-            changed = set_feature_status(a.root, state_branch, a.change_id, "merged", extra, links)
+            changed = set_feature_status(a.root, state_branch, a.change_id, status, extra, links)
         except Exception as err:  # merged on GitHub whatever the state branch says: a re-run writes it
             first = str(err).split("\n", 1)[0]
             return LevelMerge(
