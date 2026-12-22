@@ -392,6 +392,7 @@ def test_a_read_only_agent_cannot_write_through_the_shell(engine: PolicyEngine, 
 
 
 def test_a_granted_wrapper_does_not_carry_a_forbidden_command_past_its_forbid(engine: PolicyEngine) -> None:
+    """In the wrapper's plain argv; what a shell it runs expands is the sandbox's (ledger, general-purpose runtimes)."""
     drawio = run("sdlc-design/drawio-architect")  # granted `xvfb-run drawio` only (owner 2026-12-22)
     assert engine.decide(shell("xvfb-run drawio --export a.drawio"), drawio) == Allow()
     for command, rule in (

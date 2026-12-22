@@ -51,6 +51,7 @@ def test_the_golden_bundle_is_what_the_definitions_compile_to(bundle: Bundle) ->
 
 
 def test_the_bundle_is_deterministic_and_holds_no_local_path(bundle: Bundle) -> None:
+    """Within one process; the golden files, compiled in every test run under its own hash seed, check across them."""
     again = compile_bundle(REPO)
     assert (again.policies, again.schema, again.manifest, again.hash) == (
         bundle.policies,
