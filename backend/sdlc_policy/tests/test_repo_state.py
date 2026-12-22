@@ -316,3 +316,39 @@ def test_node_reads_the_plan_the_runtime_gives(repo: Path) -> None:
     assert named.node("N01-api") is not None and named.node("N01-api").branch == "feature/own"  # type: ignore[union-attr]
     with pytest.raises(ValueError, match="plan cannot be read"):
         RepoState(repo).node("N01-api")
+
+
+@pytest.mark.parametrize(
+    ("config", "match"),
+    [
+        ("git: [a]\n", "no readable git settings"),
+        ("git:\n  protectedBranches: trunk\n", "not a list of branch names"),
+        ("git:\n  protectedBranches: [3]\n", "not a list of branch names"),
+    ],
+)
+def test_git_settings_of_the_wrong_shape_raise(repo: Path, config: str, match: str) -> None:
+    (repo / ".harness").mkdir()
+    (repo / ".harness/config.yaml").write_text(config)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "config")
+    with pytest.raises(ValueError, match=match):
+        RepoState(repo, plan=planned()).branches()
+
+
+@pytest.mark.parametrize("config", ["", "# nothing yet\n", "git:\n"])
+def test_an_empty_config_or_git_section_leaves_the_defaults(repo: Path, config: str) -> None:
+    (repo / ".harness").mkdir()
+    (repo / ".harness/config.yaml").write_text(config)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "config")
+    assert RepoState(repo, plan=planned()).branches() == Branches(("develop", "main", "release/*"), ("harness-state",))
+
+
+def test_the_release_prefix_is_protected_and_a_plan_without_a_base_raises(repo: Path) -> None:
+    (repo / ".harness").mkdir()
+    (repo / ".harness/config.yaml").write_text("git:\n  releaseBranchPrefix: rel-\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "config")
+    assert "rel-*" in RepoState(repo, plan=planned()).branches().protected
+    with pytest.raises(ValueError, match="names no base branch"):
+        RepoState(repo, plan=lambda: {"nodes": []}).branches()
