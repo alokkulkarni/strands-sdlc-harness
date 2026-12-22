@@ -227,3 +227,18 @@ def test_an_agents_bare_name_names_one_agent() -> None:
     plugins with an agent of one name would make a node's agent ambiguous."""
     bare = [who.rsplit("/", 1)[-1] for who in json.loads(compile_bundle(REPO).manifest)["agents"]]
     assert len(bare) == len(set(bare))
+
+
+def test_every_javascript_runner_an_agent_is_granted_is_a_forbidden_runner() -> None:
+    """Security review: a granted runner the harness CLI forbids do not name would carry the CLI past them."""
+    from sdlc_policy.compile import RUNNERS
+
+    known = {"bun", "bunx", "deno", "node", "npm", "npx", "pnpm", "yarn"}
+    allowed = "".join(
+        line
+        for p in (REPO / "definitions/agents").glob("*/*.md")
+        for line in p.read_text().splitlines()
+        if line.startswith("bashAllow:")
+    )
+    granted = {word for word in known if f'"{word} ' in allowed}
+    assert granted and granted <= set(RUNNERS)

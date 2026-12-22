@@ -242,6 +242,9 @@ def test_every_command_of_a_shell_line_must_be_granted(engine: PolicyEngine) -> 
         ("sdlc-web/react-engineer", "pnpm dlx harness plan status"),
         ("sdlc-web/react-engineer", "yarn sdlc merge"),
         ("sdlc-web/react-engineer", "bunx harness merge"),
+        ("sdlc-web/react-engineer", "npm exec harness merge"),  # security review: npm is a runner too
+        ("sdlc-web/react-engineer", "npm x -- harness gate record"),
+        ("sdlc-web/react-engineer", "npm exec sdlc intent accept intent/x.md --pr 3"),
     ],
 )
 def test_the_harness_cli_behind_a_runner_is_forbidden(engine: PolicyEngine, agent: str, command: str) -> None:
