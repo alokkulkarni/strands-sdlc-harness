@@ -1,0 +1,371 @@
+"""The policy engine's core (SDD §9.1, §9.2, §9.5; REQ-POL-001, -002, -006, -007; ADR-0005).
+
+`decide(call, run)` runs the steps in order: fail closed, Cedar (one request per command of a shell line), the stateful
+rules (5b adds them), and writes exactly one decision record per call. Anything it cannot decide denies: no bundle, a
+bundle that does not parse, a Cedar error, a missing context key, an unknown agent or tool, a rule that raises, a sink
+that raises, a decision over its time budget. These tests use the bundle compiled from this repository.
+"""
+
+import json
+from collections.abc import Iterator, Mapping
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from sdlc_policy.audit import DecisionRecord, MemorySink
+from sdlc_policy.compile import Bundle, compile_bundle
+from sdlc_policy.engine import BUDGET_SECONDS, CONTEXT_KEYS, Allow, Call, Deny, PolicyEngine, Run, contexts_for
+
+REPO = Path(__file__).resolve().parents[3]
+DEFAULTS = (
+    "subagent",
+    "programmatic_tool_caller",
+    "manage_background_task",
+    "web_fetch",
+    "retrieve_context",
+    "search_memory",
+)
+
+
+@pytest.fixture(scope="module")
+def bundle() -> Bundle:
+    return compile_bundle(REPO)
+
+
+@pytest.fixture
+def sink() -> MemorySink:
+    return MemorySink()
+
+
+@pytest.fixture
+def engine(bundle: Bundle, sink: MemorySink) -> PolicyEngine:
+    return PolicyEngine(bundle, sink=sink)
+
+
+def run(agent: str, **changes: str) -> Run:
+    return replace(Run(run_id="run-1", agent=agent, squad="core", profile="lite", branch="feature/M05-x"), **changes)
+
+
+def shell(command: str) -> Call:
+    return Call(tool="shell", arguments={"command": command})
+
+
+def agents(bundle: Bundle) -> Mapping[str, Mapping[str, object]]:
+    manifest: Mapping[str, Mapping[str, Mapping[str, object]]] = json.loads(bundle.manifest)
+    return manifest["agents"]
+
+
+def denied(decision: Allow | Deny) -> Deny:
+    assert isinstance(decision, Deny), decision
+    return decision
+
+
+# --- static permissions -------------------------------------------------------------------------------------------
+
+
+def test_every_agent_gets_the_harness_defaults_and_not_web_search(engine: PolicyEngine, bundle: Bundle) -> None:
+    for agent in agents(bundle):
+        for tool in DEFAULTS:
+            assert engine.decide(Call(tool=tool, arguments={}), run(agent)) == Allow(), (agent, tool)
+        assert isinstance(engine.decide(Call(tool="web_search", arguments={}), run(agent)), Deny)
+
+
+def test_only_read_only_agents_lose_write_and_edit(engine: PolicyEngine, bundle: Bundle) -> None:
+    for agent, facts in agents(bundle).items():
+        assert engine.decide(Call(tool="read", arguments={"path": "/workspace/src/a.py"}), run(agent)) == Allow()
+        for tool in ("write", "edit"):
+            decision = engine.decide(Call(tool=tool, arguments={"path": "/workspace/src/a.py"}), run(agent))
+            assert isinstance(decision, Deny) is bool(facts["readOnly"]), (agent, tool, decision)
+
+
+def test_every_agent_may_search_with_grep_find_and_ls(engine: PolicyEngine, bundle: Bundle) -> None:
+    for agent in agents(bundle):
+        for command in ("grep -rn TODO src", "find . -name '*.py'", "ls -la src", "ls"):
+            assert engine.decide(shell(command), run(agent)) == Allow(), (agent, command)
+
+
+@pytest.mark.parametrize(
+    "flag", ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"]
+)
+def test_find_may_not_run_write_or_delete(engine: PolicyEngine, flag: str) -> None:
+    decision = denied(engine.decide(shell(f"find . -name x {flag} y"), run("sdlc-core/spec-author")))
+    assert decision.rule == f"forbid/shell/find {flag}"
+
+
+def test_a_reviewer_runs_its_own_read_only_git_commands(engine: PolicyEngine) -> None:
+    critic = run("sdlc-core/critic")
+    for command in ("git diff main...HEAD", "git log --oneline", "git show HEAD", "sdlc docs diagram export --check"):
+        assert engine.decide(shell(command), critic) == Allow(), command
+    for command in ("git status", "git push", "sdlc docs diagram export", "git log && git push"):
+        assert isinstance(engine.decide(shell(command), critic), Deny), command
+
+
+def test_a_writer_reads_git_and_commits_only_through_the_typed_tools(engine: PolicyEngine) -> None:
+    java = run("sdlc-backend/java-engineer")
+    for command in ("mvn test", "./gradlew build", "git status", "git diff", "git log", "git show HEAD"):
+        assert engine.decide(shell(command), java) == Allow(), command
+    assert denied(engine.decide(shell("git commit -m x"), java)).rule == "forbid/shell/git commit"
+    assert denied(engine.decide(shell("git push origin HEAD"), java)).rule == "forbid/shell/git push"
+    assert denied(engine.decide(shell("gh pr list"), java)).rule == "forbid/shell/gh"
+    assert denied(engine.decide(shell("git checkout main"), java)).rule == "default-deny"
+    for tool in ("commit", "push", "plan_status", "evidence_attach"):
+        assert engine.decide(Call(tool=tool, arguments={}), java) == Allow(), tool
+
+
+def test_state_changing_sdlc_commands_are_typed_tools_never_shell(engine: PolicyEngine) -> None:
+    okf = run("sdlc-docs/okf-documenter")
+    assert engine.decide(shell("sdlc docs build"), okf) == Allow()
+    assert denied(engine.decide(shell("sdlc docs render"), okf)).rule == "forbid/shell/sdlc docs render"
+    orchestrator = run("sdlc-core/orchestrator")
+    assert engine.decide(Call(tool="plan_create", arguments={}), orchestrator) == Allow()
+    assert denied(engine.decide(shell("sdlc plan create"), orchestrator)).rule == "forbid/shell/sdlc plan create"
+
+
+def test_an_agent_without_a_grant_is_denied(engine: PolicyEngine) -> None:
+    author = run("sdlc-core/spec-author")
+    for call in (
+        Call(tool="pr_open", arguments={}),
+        Call(tool="mcp:github:get_issue", arguments={}),
+        shell("mvn test"),
+    ):
+        assert denied(engine.decide(call, author)).rule == "default-deny", call
+
+
+def test_mcp_tools_follow_the_access_grants(engine: PolicyEngine) -> None:
+    orchestrator = run("sdlc-core/orchestrator")
+    assert engine.decide(Call(tool="mcp:github:create_issue", arguments={}), orchestrator) == Allow()
+    assert (
+        engine.decide(Call(tool="mcp:code-intel:search_symbols", arguments={}), run("sdlc-backend/java-engineer"))
+        == Allow()
+    )
+    merge = denied(engine.decide(Call(tool="mcp:github:merge_pull_request", arguments={}), orchestrator))
+    assert merge.rule == "forbid/mcp/destructive"
+    assert isinstance(engine.decide(Call(tool="mcp:github:no_such_tool", arguments={}), orchestrator), Deny)
+
+
+def test_paths_outside_the_worktree_or_on_credentials_are_denied(engine: PolicyEngine) -> None:
+    java = run("sdlc-backend/java-engineer")
+
+    def path(tool: str, value: str) -> Allow | Deny:
+        return engine.decide(Call(tool=tool, arguments={"path": value}), java)
+
+    assert denied(path("read", "/etc/passwd")).rule == "forbid/path/outside-worktree"
+    assert denied(path("edit", "src/../../etc/hosts")).rule == "forbid/path/outside-worktree"
+    assert denied(path("read", "/workspace/.ssh/id_rsa")).rule == "forbid/path/credential-names"
+    assert denied(path("write", "/workspace/.git/config")).rule == "forbid/path/git-dir"
+    assert path("read", "/workspace/.git/HEAD") == Allow()
+    assert path("write", "src/Main.java") == Allow()
+    assert denied(engine.decide(shell("grep root /etc/passwd"), java)).rule == "forbid/path/outside-worktree"
+    assert denied(engine.decide(shell("mvn test > ../out.txt"), java)).rule == "forbid/path/outside-worktree"
+    assert denied(engine.decide(shell("ls .git"), java)).rule == "forbid/path/git-dir"
+
+
+def test_every_command_of_a_shell_line_must_be_granted(engine: PolicyEngine) -> None:
+    java = run("sdlc-backend/java-engineer")
+    assert engine.decide(shell("mvn test 2>&1 | grep FAIL && git status"), java) == Allow()
+    assert denied(engine.decide(shell("git log && git push"), java)).rule == "forbid/shell/git push"
+    for command in ("sh -c 'git push'", "eval git push", "bash", "xargs git push"):
+        assert denied(engine.decide(shell(command), java)).rule == "default-deny", command
+
+
+def test_a_shell_line_it_cannot_read_is_denied_before_cedar(engine: PolicyEngine, sink: MemorySink) -> None:
+    decision = denied(engine.decide(shell("git log $(git push)"), run("sdlc-backend/java-engineer")))
+    assert decision.rule == "shell-unreadable"
+    assert "an expansion" in decision.reason
+    assert sink.records[-1].step == "fail-closed"
+
+
+# --- the request ---------------------------------------------------------------------------------------------------
+
+
+def test_the_context_keys_are_the_schemas(bundle: Bundle) -> None:
+    schema = json.loads(bundle.schema)
+    assert set(schema[""]["commonTypes"]["Context"]["attributes"]) == set(CONTEXT_KEYS)
+    assert set(CONTEXT_KEYS) == {
+        "command",
+        "paths",
+        "pathRoots",
+        "pathAncestors",
+        "pathSegments",
+        "branch",
+        "risk",
+        "destination",
+    }
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        Call(tool="read", arguments={"path": "src/a.py"}),
+        Call(tool="write", arguments={"path": "/workspace/a", "content": "x"}),
+        Call(tool="shell", arguments={"command": "ls src | grep a"}),
+        Call(tool="mcp:github:get_issue", arguments={"issue_number": 3}),
+        Call(tool="web_fetch", arguments={"url": "https://example.com/a?token=x"}),
+        Call(tool="commit", arguments={"paths": ["src/a.py"]}),
+        Call(tool="subagent", arguments={}),
+    ],
+)
+def test_every_request_carries_every_context_key(call: Call) -> None:
+    contexts = contexts_for(call, run("sdlc-core/orchestrator"), {"mcp:github:get_issue": "read"})
+    assert contexts
+    for context in contexts:
+        assert set(context) == set(CONTEXT_KEYS)
+
+
+def test_the_context_holds_the_facts_the_policies_read() -> None:
+    risk = {"mcp:github:get_issue": "read"}
+    orchestrator = run("sdlc-core/orchestrator")
+    (mcp,) = contexts_for(Call(tool="mcp:github:get_issue", arguments={}), orchestrator, risk)
+    assert (mcp["risk"], mcp["branch"], mcp["command"], mcp["paths"]) == ("read", "feature/M05-x", "", [])
+    (web,) = contexts_for(
+        Call(tool="web_fetch", arguments={"url": "https://example.com:8443/a?token=x"}), orchestrator, risk
+    )
+    assert web["destination"] == "example.com"
+    first, second = contexts_for(shell("grep -r x src | ls /etc"), orchestrator, risk)
+    assert (first["command"], first["pathRoots"]) == ("grep -r x src", ["/workspace"])
+    assert (second["command"], second["pathRoots"]) == ("ls /etc", ["/etc"])
+    (commit,) = contexts_for(Call(tool="commit", arguments={"paths": ["a", "/workspace/b"]}), orchestrator, risk)
+    assert commit["paths"] == ["/workspace/a", "/workspace/b"]
+
+
+# --- fail closed (REQ-POL-006) -------------------------------------------------------------------------------------
+
+
+def test_no_bundle_denies_every_call(sink: MemorySink) -> None:
+    decision = denied(
+        PolicyEngine(None, sink=sink).decide(Call(tool="read", arguments={"path": "a"}), run("sdlc-core/critic"))
+    )
+    assert (decision.rule, decision.reason) == ("fail-closed", "no policy bundle")
+    assert [r.step for r in sink.records] == ["fail-closed"]
+
+
+def test_a_bundle_that_does_not_parse_denies_every_call(bundle: Bundle, sink: MemorySink) -> None:
+    broken = PolicyEngine(Bundle("permit(", bundle.schema, bundle.manifest), sink=sink)
+    decision = denied(broken.decide(Call(tool="subagent", arguments={}), run("sdlc-core/critic")))
+    assert decision.rule == "fail-closed"
+    assert decision.reason.startswith("the policy bundle does not load: ")
+
+
+def test_a_context_key_the_engine_does_not_fill_denies(bundle: Bundle, sink: MemorySink) -> None:
+    schema = json.loads(bundle.schema)
+    schema[""]["commonTypes"]["Context"]["attributes"]["extra"] = {"type": "String"}
+    engine = PolicyEngine(Bundle(bundle.policies, json.dumps(schema), bundle.manifest), sink=sink)
+    decision = denied(engine.decide(Call(tool="subagent", arguments={}), run("sdlc-core/critic")))
+    assert decision.rule == "fail-closed"
+    assert "extra" in decision.reason
+
+
+def test_an_unknown_agent_or_tool_denies(engine: PolicyEngine) -> None:
+    assert denied(engine.decide(Call(tool="subagent", arguments={}), run("sdlc-core/nobody"))).rule == "fail-closed"
+    assert denied(engine.decide(Call(tool="no_such_tool", arguments={}), run("sdlc-core/critic"))).rule == "fail-closed"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        Call(tool="read", arguments={}),
+        Call(tool="read", arguments={"path": 3}),
+        Call(tool="shell", arguments={}),
+        Call(tool="commit", arguments={"paths": "a"}),
+        Call(tool="web_fetch", arguments={"url": 3}),
+    ],
+)
+def test_arguments_it_cannot_read_deny(engine: PolicyEngine, call: Call) -> None:
+    assert denied(engine.decide(call, run("sdlc-core/orchestrator"))).rule == "fail-closed"
+
+
+def clock(*readings: float) -> Iterator[float]:
+    yield from readings
+
+
+def test_a_decision_over_its_time_budget_denies(bundle: Bundle, sink: MemorySink) -> None:
+    assert BUDGET_SECONDS == 0.050
+    slow = clock(10.0, 10.051)
+    decision = denied(
+        PolicyEngine(bundle, sink=sink, clock=lambda: next(slow)).decide(
+            Call(tool="subagent", arguments={}), run("sdlc-core/critic")
+        )
+    )
+    assert (decision.rule, decision.reason) == ("fail-closed", "the decision took 51 ms, over its 50 ms budget")
+    quick = clock(10.0, 10.049)
+    assert (
+        PolicyEngine(bundle, sink=sink, clock=lambda: next(quick)).decide(
+            Call(tool="subagent", arguments={}), run("sdlc-core/critic")
+        )
+        == Allow()
+    )
+
+
+def test_rules_run_after_cedar_and_their_deny_is_final(bundle: Bundle, sink: MemorySink) -> None:
+    seen: list[str] = []
+
+    def spec_integrity(call: Call, r: Run) -> Deny | None:
+        seen.append(call.tool)
+        return Deny("spec.md is frozen", "spec-integrity") if call.tool == "write" else None
+
+    engine = PolicyEngine(bundle, sink=sink, rules=(spec_integrity,))
+    critic, java = run("sdlc-core/critic"), run("sdlc-backend/java-engineer")
+    assert (
+        denied(engine.decide(Call(tool="write", arguments={"path": "a"}), critic)).rule
+        == "forbid/read-only/file-writes"
+    )
+    assert seen == []  # a Cedar deny never reaches the rules
+    assert engine.decide(Call(tool="write", arguments={"path": "a"}), java) == Deny(
+        "spec.md is frozen", "spec-integrity"
+    )
+    assert engine.decide(Call(tool="read", arguments={"path": "a"}), java) == Allow()
+    assert seen == ["write", "read"]
+    assert [r.step for r in sink.records] == ["cedar", "rules", "cedar"]
+
+
+def test_a_rule_that_raises_denies(bundle: Bundle, sink: MemorySink) -> None:
+    def broken(call: Call, r: Run) -> Deny | None:
+        raise RuntimeError("plan.json unreadable")
+
+    decision = denied(
+        PolicyEngine(bundle, sink=sink, rules=(broken,)).decide(
+            Call(tool="subagent", arguments={}), run("sdlc-core/critic")
+        )
+    )
+    assert (decision.rule, decision.reason) == ("fail-closed", "policy error: RuntimeError: plan.json unreadable")
+
+
+def test_a_sink_that_raises_denies(bundle: Bundle) -> None:
+    class Broken:
+        def write(self, record: DecisionRecord) -> None:
+            raise OSError("disk full")
+
+    decision = denied(
+        PolicyEngine(bundle, sink=Broken()).decide(Call(tool="subagent", arguments={}), run("sdlc-core/critic"))
+    )
+    assert (decision.rule, decision.reason) == ("fail-closed", "the decision could not be audited: OSError: disk full")
+
+
+# --- audit (REQ-POL-007, SDD §9.5) ---------------------------------------------------------------------------------
+
+
+def test_one_record_per_call_with_hashes_not_content(engine: PolicyEngine, sink: MemorySink, bundle: Bundle) -> None:
+    marker = "content-that-must-not-be-audited"
+    java = run("sdlc-backend/java-engineer", trace_id="trace-9")
+    engine.decide(Call(tool="write", arguments={"path": "a", "content": marker}, span_id="span-1"), java)
+    engine.decide(shell("mvn test && git push"), java)
+    engine.decide(Call(tool="subagent", arguments={}), run("sdlc-core/nobody"))
+    assert len(sink.records) == 3
+    first, second, third = sink.records
+    assert first == DecisionRecord(
+        run_id="run-1",
+        agent="sdlc-backend/java-engineer",
+        tool="write",
+        decision="allow",
+        step="cedar",
+        rule="",
+        reason="",
+        arguments_sha256=first.arguments_sha256,
+        bundle_hash=bundle.hash,
+        trace_id="trace-9",
+        span_id="span-1",
+    )
+    assert len(first.arguments_sha256) == 64
+    assert marker not in repr(sink.records)
+    assert (second.decision, second.rule) == ("deny", "forbid/shell/git push")
+    assert (third.decision, third.step) == ("deny", "fail-closed")

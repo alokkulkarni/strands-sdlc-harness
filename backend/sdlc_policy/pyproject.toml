@@ -3,7 +3,10 @@ name = "sdlc-policy"
 version = "0.0.0"
 description = "Policy engine, Cedar bundle compiler, ported rules. Never imports strands."
 requires-python = "==3.12.*"
-dependencies = []
+dependencies = [
+    "cedarpy==4.12.2",  # Cedar evaluation for the static permissions (SDD §9.2, ADR-0005; the M01 S-07 pin)
+    "sdlc-core",  # the definitions and governance loaders the compiler reads
+]
 
 [build-system]
 requires = ["hatchling==1.33.0"]

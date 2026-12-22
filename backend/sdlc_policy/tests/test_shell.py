@@ -1,0 +1,101 @@
+"""The shell splitter (SDD §9.2, owner 2026-12-22): one Cedar request per command of a shell line.
+
+It splits plain chaining (`;`, `&&`, `||`, `|`, newlines) and refuses every form it cannot read without running a
+shell: expansions, substitutions, globs, `~`, escapes, grouping, background jobs, here-documents, comments and
+environment prefixes. A refused line is denied, so nothing the policy did not see can run.
+"""
+
+import pytest
+from sdlc_policy.shell import Segment, Unreadable, split
+
+
+def words(line: str) -> list[tuple[str, ...]]:
+    return [segment.words for segment in split(line)]
+
+
+def test_a_plain_command_is_one_segment() -> None:
+    assert split("git log --oneline -5") == [Segment(words=("git", "log", "--oneline", "-5"), paths=("log",))]
+
+
+def test_chaining_splits_into_one_segment_per_command() -> None:
+    assert words("git log && git push; ls | grep x || pwd\nnpm test") == [
+        ("git", "log"),
+        ("git", "push"),
+        ("ls",),
+        ("grep", "x"),
+        ("pwd",),
+        ("npm", "test"),
+    ]
+
+
+def test_quotes_are_removed_and_keep_their_spaces() -> None:
+    assert words("""grep -rn 'a b' "c d" src""") == [("grep", "-rn", "a b", "c d", "src")]
+    assert words("find . -name '*.py' -o -name '$x'") == [("find", ".", "-name", "*.py", "-o", "-name", "$x")]
+
+
+def test_paths_are_the_arguments_option_values_and_redirect_targets() -> None:
+    (segment,) = split("grep -rn --include='*.py' pattern src > out.txt 2>> err.log < in.txt")
+    assert segment.words == ("grep", "-rn", "--include=*.py", "pattern", "src")
+    assert segment.paths == ("*.py", "pattern", "src", "out.txt", "err.log", "in.txt")
+
+
+def test_descriptor_duplication_is_read_and_dropped() -> None:
+    (segment,) = split("mvn test 2>&1 >&2")
+    assert segment.words == ("mvn", "test")
+    assert segment.paths == ("test",)
+
+
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [
+        ("git log $(git push)", "an expansion"),
+        ("git log `git push`", "a backtick"),
+        ("ls $HOME", "an expansion"),
+        ('ls "${HOME}"', "an expansion"),
+        ('grep "`x`" f', "a backtick"),
+        ("ls ~/.ssh", "a home directory"),
+        ("ls *.py", "a glob"),
+        ("ls src/?", "a glob"),
+        ("ls [ab]", "a glob"),
+        ("ls a\\ b", "a backslash"),
+        ('grep "a\\"b" f', "a backslash"),
+        ("(cd x; ls)", "grouping"),
+        ("{ ls; }", "grouping"),
+        ("ls {a,b}", "grouping"),
+        ("ls <(git push)", "grouping"),
+        ("sleep 9 & git push", "a background job"),
+        ("ls |& cat", "a background job"),
+        ("cat <<EOF", "a here-document"),
+        ("cat <<< x", "a here-document"),
+        ("ls >| f", "a redirection it cannot read"),
+        ("ls <> f", "a redirection it cannot read"),
+        ("ls &> f", "a background job"),
+        ("ls >&-", "a redirection it cannot read"),
+        ("ls > ", "a redirection without a target"),
+        ("ls > ; ls", "a redirection without a target"),
+        ("ls # git push", "a comment"),
+        ("GIT_DIR=x git log", "an environment prefix"),
+        ("ls 'open", "an unterminated quote"),
+        ('ls "open', "an unterminated quote"),
+        ("", "an empty command"),
+        ("ls ;; ls", "an empty command"),
+        ("ls &&", "an empty command"),
+        ("| ls", "an empty command"),
+    ],
+)
+def test_a_form_it_cannot_read_is_refused(line: str, why: str) -> None:
+    with pytest.raises(Unreadable) as error:
+        split(line)
+    assert why in str(error.value)
+
+
+def test_single_quotes_keep_what_would_expand() -> None:
+    assert words("grep '$(x) `y` ~ * \\ # {a}' f") == [("grep", "$(x) `y` ~ * \\ # {a}", "f")]
+
+
+def test_a_hash_or_tilde_inside_a_word_is_literal() -> None:
+    assert words("grep a#b c~d") == [("grep", "a#b", "c~d")]
+
+
+def test_an_equals_sign_after_the_command_is_an_argument() -> None:
+    assert words("mvn -Dx=1 test") == [("mvn", "-Dx=1", "test")]
