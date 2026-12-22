@@ -188,3 +188,13 @@ enumeration of built tools (REQ-POL-001).
   record_gate take sdlc_state's library names (`kind`, `gate`, `human`).
 - **Not ported from the gate-record rows:** the flag orders, `--json` and the printf pipe forms, which became one typed
   call. The package-runner forms (`npx @sdlc-harness/cli gate record`) stay with the general-purpose-runtime item.
+- **Stop rules** (owner 2026-12-22: in 5b, as engine checks; 5c wires the plugin's re-prompt).
+  `PolicyEngine.after_turn(run, resumes)` answers Finish, or Resume(reason) while the hold has resumed the run fewer
+  times than the bound (default 2, SDD §9.1), else Block(reason). A finish it cannot judge blocks, which replaces
+  upstream's `stop_hook_active` (m04f-review.test.ts:151).
+  - **require-verdict** holds the orchestrator while a plan node is `running`, `awaiting-gates` or `failed`, as upstream
+    did. `awaiting-merge` passes (m20c-hooks.test.ts:657), and so does a plan at its budget or `paused-budget`.
+  - **verdict-written** holds a reviewer in a change until a verdict of the change names its run. The runs come from a
+    reader the runtime injects, `verdicts/history/` included (m04f-review.test.ts:126).
+  Not ported: the Claude and Copilot Stop/SubagentStop event pairs and launch modes (m04f.test.ts:66, :123;
+  m04f-review.test.ts:98), which have no counterpart in one Strands event.
