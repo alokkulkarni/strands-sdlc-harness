@@ -11,8 +11,11 @@ from sdlc_policy import rules
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import Allow, Call, Deny, PolicyEngine, Run
+from sdlc_policy.state import Branches, Node
 
 REPO = Path(__file__).resolve().parents[3]
+NODE_BRANCH = "feature/CHG-0001-x--N01"
+RUNNING = Node("running", "sdlc-backend/java-engineer", NODE_BRANCH, live=True)
 SPEC = "docs/specs/CHG-0001/sdd.md"
 
 
@@ -23,6 +26,10 @@ class FakeState:
     unreadable: str = ""
     broken_links: bool = False
     commits: Mapping[str, str] | None = None  # what a commit records (file → text it adds); default: the named paths
+    head: str | None = NODE_BRANCH
+    protected: tuple[str, ...] = ("main", "develop", "release/*")
+    state_branches: tuple[str, ...] = ("harness-state",)
+    nodes: Mapping[str, Node] | None = field(default_factory=lambda: {"N01": RUNNING})  # None: the plan is unreadable
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
@@ -31,6 +38,17 @@ class FakeState:
 
     def committed(self, paths: Sequence[str]) -> Mapping[str, str]:
         return {path: "" for path in paths} if self.commits is None else self.commits
+
+    def branch(self) -> str | None:
+        return self.head
+
+    def branches(self) -> Branches:
+        return Branches(self.protected, self.state_branches)
+
+    def node(self, node_id: str) -> Node | None:
+        if self.nodes is None:
+            raise ValueError("the plan cannot be read")
+        return self.nodes.get(node_id)
 
     def frozen(self) -> Mapping[str, str]:
         if self.unreadable:
@@ -56,7 +74,7 @@ def rule_of(decision: Allow | Deny) -> str:
 
 
 FROZEN = FakeState(frozen_files={SPEC: "CHG-0001"})
-JAVA = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", "feature/CHG-0001-x/N01", "", "CHG-0001", "N01")
+JAVA = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", NODE_BRANCH, "", "CHG-0001", "N01")
 SECRET = "".join(["sk-ant-", "api03-", "Xq7Lm2Pz9Rt4Vb8Nc1Kd6Hf3Jg5Ws0Ye"])  # built, so no key-shaped literal
 
 
@@ -249,3 +267,65 @@ def test_a_memory_write_fails_closed_without_a_bundle_or_for_an_unknown_agent(bu
     unknown = replace(JAVA, agent="sdlc-core/not-an-agent")
     assert rule_of(PolicyEngine(bundle, sink=MemorySink()).decide_memory_write("x", unknown)) == "fail-closed"
     assert rule_of(PolicyEngine(None, sink=MemorySink()).decide_memory_write("x", JAVA)) == "fail-closed"
+
+
+# --- deny-default-branch (SDD §9.3: no commit or push on protected or state branches; a writer commits only on its
+# node branch; owner 2026-12-22: it may push its own node branch at any level) --------------------------------------
+
+COMMIT = {"paths": ["src/A.java"], "message": "feat: a"}
+
+
+@pytest.mark.parametrize("tool", ["commit", "push"])
+@pytest.mark.parametrize("head", ["main", "develop", "release/1.2", "harness-state"])
+def test_no_commit_or_push_on_a_protected_or_state_branch(bundle: Bundle, tool: str, head: str) -> None:
+    """guards.test.ts:16, m04d.test.ts:116, scan.test.ts:187, ddb-spawns.test.ts:64, round9.test.ts:126."""
+    arguments = COMMIT if tool == "commit" else {}
+    assert rule_of(decide(bundle, FakeState(head=head), tool, arguments)) == "deny-default-branch"
+
+
+def test_the_configured_protected_and_state_branches_are_protected(bundle: Bundle) -> None:
+    """guards.test.ts:47, m16-hooks.test.ts:36, :55."""
+    state = FakeState(protected=("main", "trunk", "hotfix/*"), state_branches=("harness-state", "team-state"))
+    for head in ("trunk", "hotfix/x", "team-state"):
+        assert rule_of(decide(bundle, replace(state, head=head), "commit", COMMIT)) == "deny-default-branch"
+
+
+@pytest.mark.parametrize("tool", ["commit", "push"])
+def test_the_running_nodes_own_agent_commits_and_pushes_its_node_branch(bundle: Bundle, tool: str) -> None:
+    """m20c-hooks.test.ts:218, segments.test.ts:24, :45, ddb-spawns.test.ts:73; review.test.ts:61 (a branch named
+    like a protected one is not protected); m20c-hooks.test.ts:241 is the owner's push answer."""
+    assert decide(bundle, FakeState(), tool, COMMIT if tool == "commit" else {}) == Allow()
+    like_main = FakeState(head="main-fix", nodes={"N01": replace(RUNNING, branch="main-fix")})
+    assert decide(bundle, like_main, tool, COMMIT if tool == "commit" else {}) == Allow()
+
+
+@pytest.mark.parametrize(
+    ("state", "run"),
+    [
+        (FakeState(head="feature/CHG-0001-x"), {}),  # m20c-hooks.test.ts:225: the change branch
+        (FakeState(head="feature/CHG-0001-x--p2"), {}),  # m20c-hooks.test.ts:777, :923: a phase branch or round
+        (FakeState(nodes={"N01": replace(RUNNING, agent="sdlc-web/react-engineer")}), {}),  # another node's agent
+        (FakeState(nodes={"N01": replace(RUNNING, status="awaiting-merge")}), {}),  # m20c-hooks.test.ts:296
+        (FakeState(nodes={"N01": replace(RUNNING, live=False)}), {}),  # a lease that has ended
+        (FakeState(nodes={}), {}),  # a node the plan does not have
+        (FakeState(), {"node_id": ""}),  # no node: the orchestrator's state goes through sdlc_state
+        (FakeState(head=None), {}),  # a detached HEAD
+    ],
+)
+def test_a_commit_anywhere_but_the_running_nodes_branch_by_its_agent_denies(
+    bundle: Bundle, state: FakeState, run: dict[str, str]
+) -> None:
+    assert rule_of(decide(bundle, state, "commit", COMMIT, **run)) == "deny-default-branch"
+    assert rule_of(decide(bundle, state, "push", {}, **run)) == "deny-default-branch"
+
+
+def test_an_unreadable_plan_denies_a_commit(bundle: Bundle) -> None:
+    """m20c-hooks.test.ts:209."""
+    assert rule_of(decide(bundle, FakeState(nodes=None), "commit", COMMIT)) == "fail-closed"
+
+
+def test_a_push_naming_another_branch_denies(bundle: Bundle) -> None:
+    """round5.test.ts:83: a refspec is judged by its destination; the typed push names at most its own branch."""
+    assert decide(bundle, FakeState(), "push", {"branch": NODE_BRANCH}) == Allow()
+    assert rule_of(decide(bundle, FakeState(), "push", {"branch": "main"})) == "deny-default-branch"
+    assert rule_of(decide(bundle, FakeState(), "push", {"branch": 3})) == "fail-closed"

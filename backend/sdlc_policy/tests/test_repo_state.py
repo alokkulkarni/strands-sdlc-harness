@@ -5,10 +5,14 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sdlc_policy.repo_state import RepoState
+from sdlc_policy.state import Branches, Node
 
 GIT = shutil.which("git") or "git"
 
@@ -251,3 +255,64 @@ def test_a_file_git_converts_on_commit_cannot_be_read(repo: Path) -> None:
 def test_text_with_nul_bytes_is_read_as_utf16_too(repo: Path) -> None:
     (repo / "u.bin").write_bytes("token here\n".encode("utf-16-le"))
     assert "token here" in RepoState(repo).committed(["u.bin"])["u.bin"]
+
+
+# --- branches and the node (deny-default-branch) -------------------------------------------------------------------
+
+NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+
+
+def planned(base: str = "main", **node: object) -> Callable[[], Mapping[str, Any] | None]:
+    entry = {"id": "N01-api", "agent": "sdlc-backend/java-engineer", "status": "running", **node}
+    entry.setdefault("claim", {"leaseUntil": "2026-12-22T13:00:00Z"})
+    return lambda: {"baseBranch": base, "branch": "feature/CHG-0001-x", "nodes": [entry]}
+
+
+def test_branch_is_the_checked_out_branch_or_none_when_detached(repo: Path) -> None:
+    assert RepoState(repo).branch() == "main"
+    git(repo, "checkout", "-q", "--detach")
+    assert RepoState(repo).branch() is None
+
+
+def test_with_no_config_on_the_base_the_defaults_are_protected(repo: Path) -> None:
+    """round9.test.ts:126."""
+    assert RepoState(repo, plan=planned()).branches() == Branches(("develop", "main", "release/*"), ("harness-state",))
+
+
+def test_the_base_branchs_committed_config_adds_to_the_defaults_and_the_worktree_cannot_shrink_it(repo: Path) -> None:
+    """guards.test.ts:47, m16-hooks.test.ts:36, round6.test.ts:71, round7.test.ts:87."""
+    (repo / ".harness").mkdir()
+    config = "git:\n  protectedBranches: [trunk, 'hotfix/*']\n  stateBranch: team-state\n  integrationBranch: dev\n"
+    (repo / ".harness/config.yaml").write_text(config)
+    git(repo, "add", ".harness/config.yaml")
+    git(repo, "commit", "-q", "-m", "config")
+    git(repo, "checkout", "-q", "-b", "feature/CHG-0001-x--N01-api")
+    (repo / ".harness/config.yaml").write_text("git:\n  protectedBranches: []\n  stateBranch: other\n")
+    git(repo, "commit", "-q", "-am", "shrink")
+    assert RepoState(repo, plan=planned()).branches() == Branches(
+        ("dev", "develop", "hotfix/*", "main", "release/*", "trunk"), ("harness-state", "team-state")
+    )
+
+
+def test_a_base_that_cannot_be_read_raises(repo: Path) -> None:
+    with pytest.raises(ValueError, match="base branch nowhere"):
+        RepoState(repo, plan=planned(base="nowhere")).branches()
+    (repo / ".harness").mkdir()
+    (repo / ".harness/config.yaml").write_text("git: [unclosed\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "broken")
+    with pytest.raises(ValueError, match=r"config\.yaml on main"):
+        RepoState(repo, plan=planned()).branches()
+
+
+def test_node_reads_the_plan_the_runtime_gives(repo: Path) -> None:
+    """m20c-hooks.test.ts:209, :296: the plan the worker holds; one it cannot read raises."""
+    state = RepoState(repo, plan=planned(), now=lambda: NOW)
+    assert state.node("N01-api") == Node("running", "sdlc-backend/java-engineer", "feature/CHG-0001-x--N01-api", True)
+    assert state.node("N02-ui") is None
+    ended = RepoState(repo, plan=planned(claim={"leaseUntil": "2026-12-22T11:00:00Z"}), now=lambda: NOW)
+    assert ended.node("N01-api") == Node("running", "sdlc-backend/java-engineer", "feature/CHG-0001-x--N01-api", False)
+    named = RepoState(repo, plan=planned(branch="feature/own"), now=lambda: NOW)
+    assert named.node("N01-api") is not None and named.node("N01-api").branch == "feature/own"  # type: ignore[union-attr]
+    with pytest.raises(ValueError, match="plan cannot be read"):
+        RepoState(repo).node("N01-api")
