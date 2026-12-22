@@ -210,3 +210,23 @@ def test_a_value_after_any_separator_of_any_word_is_a_path(line: str) -> None:
 def test_a_word_with_too_many_separators_is_refused() -> None:
     with pytest.raises(UnreadableError):
         split("ls " + "a=" * 33)
+
+
+@pytest.mark.parametrize(
+    ("line", "path"),
+    [
+        ("cat file:///etc/passwd", "///etc/passwd"),
+        ("dotnet build --output://etc/x", "//etc/x"),
+        ("java -Xlog:gc://etc/x -jar a.jar", "//etc/x"),
+        ("curl ftp://etc/x", "//etc/x"),
+        ("curl http:///etc/x", "///etc/x"),
+    ],
+)
+def test_only_a_web_urls_host_is_not_a_path(line: str, path: str) -> None:
+    """`http(s)://host` names a host; any other `://`, and `:` followed by `///`, still names a path."""
+    assert path in [p for segment in split(line) for p in segment.paths]
+
+
+def test_a_web_urls_host_is_not_a_path() -> None:
+    (segment,) = split("sdlc re ui capture --base=http://localhost:4173 --url HTTPS://example.com/a")
+    assert not [p for p in segment.paths if p.startswith("//")]
