@@ -98,8 +98,13 @@ def bundle() -> Bundle:
 def decide(bundle: Bundle, state: FakeState, tool: str, arguments: Mapping[str, object], **run: str) -> Allow | Deny:
     engine = PolicyEngine(bundle, sink=MemorySink(), rules=rules.RULES, state=lambda r: state)
     if tool in ("write", "edit"):
-        arguments = {"content": "x = 1\n", **arguments}
+        arguments = {**written(tool, "x = 1\n"), **arguments}
     return engine.decide(Call(tool, arguments), replace(JAVA, **run))
+
+
+def written(tool: str, text: str) -> dict[str, str]:
+    """The text a file tool writes, as Strands' vended tools take it: write's `content`, edit's `new_str`."""
+    return {"content": text} if tool == "write" else {"old_str": "x", "new_str": text}
 
 
 def rule_of(decision: Allow | Deny) -> str:
@@ -249,10 +254,23 @@ def test_a_commit_path_that_leads_outside_the_worktree_denies(bundle: Bundle) ->
 @pytest.mark.parametrize("tool", ["write", "edit"])
 def test_written_content_holding_a_secret_denies_never_quoting_it(bundle: Bundle, tool: str) -> None:
     """guards.test.ts:102, bedrock-keys.test.ts:31, segments.test.ts:171, secmed.test.ts:94."""
-    decision = decide(bundle, FakeState(), tool, {"path": ".env", "content": f"ANTHROPIC_API_KEY={SECRET}\n"})
+    decision = decide(bundle, FakeState(), tool, {"path": ".env", **written(tool, f"ANTHROPIC_API_KEY={SECRET}\n")})
     assert rule_of(decision) == "deny-secrets"
     assert isinstance(decision, Deny) and SECRET not in decision.reason and "an Anthropic API key" in decision.reason
-    assert decide(bundle, FakeState(), tool, {"path": "a.py", "content": "k = os.environ['API_KEY']\n"}) == Allow()
+    assert (
+        decide(bundle, FakeState(), tool, {"path": "a.py", **written(tool, "k = os.environ['API_KEY']\n")}) == Allow()
+    )
+
+
+def test_an_edit_is_read_by_the_text_it_puts_in(bundle: Bundle) -> None:
+    """checkout-scope.test.ts:72 (an ordinary edit passes): Strands' edit takes path, old_str and new_str; the secret
+    would be in new_str. Text the edit leaves in the file is the commit's to scan (whole text, above)."""
+    plain = {"path": "/workspace/src/a.ts", "old_str": "a", "new_str": "b"}
+    assert decide(bundle, FakeState(), "edit", plain) == Allow()
+    removing = {"path": "src/a.ts", "old_str": f"k = '{SECRET}'", "new_str": "k = env('K')"}
+    assert decide(bundle, FakeState(), "edit", removing) == Allow()
+    assert rule_of(decide(bundle, FakeState(), "edit", {**plain, "new_str": SECRET})) == "deny-secrets"
+    assert rule_of(decide(bundle, FakeState(), "edit", {"path": "src/a.ts", "old_str": "a"})) == "fail-closed"
 
 
 @pytest.mark.parametrize("content", [None, 3, ["x"]])
