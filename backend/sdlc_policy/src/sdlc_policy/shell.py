@@ -211,8 +211,20 @@ def _after_separators(word: str) -> list[str]:
     at = [i for i, c in enumerate(word) if c in _VALUE_SEPARATORS]
     if len(at) > MAX_SEPARATORS:
         raise UnreadableError(f"a word with more than {MAX_SEPARATORS} separators")
-    # `scheme://host`: what follows the scheme's `:` is a URL's host, not the file `//host`
-    return [word[i + 1 :] for i in at if word[i + 1 :] and not (word[i] == ":" and word[i + 1 : i + 3] == "//")]
+    return [word[i + 1 :] for i in at if word[i + 1 :] and not _web_host(word, i)]
+
+
+def _web_host(word: str, colon: int) -> bool:
+    """Whether `word[colon]` ends an `http` or `https` scheme, at the word's start or after a separator, and a host
+    follows: `--base=http://localhost:4173` names a host, not the file `//localhost:4173`. Any other scheme, `:///`
+    and option names such as `-Xlog:gc://` keep the value as a path."""
+    if word[colon] != ":" or not word.startswith("//", colon + 1) or word[colon + 3 : colon + 4] in ("", "/"):
+        return False
+    for scheme in ("http", "https"):
+        start = colon - len(scheme)
+        if start >= 0 and word[start:colon].lower() == scheme and (start == 0 or word[start - 1] in "=;,@"):
+            return True
+    return False
 
 
 def _path_words(arguments: list[str]) -> list[str]:
