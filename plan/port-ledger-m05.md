@@ -40,6 +40,10 @@ Found and handled:
   principal has no entity. The engine allows only when there is no error, and always passes the schema, which
   refuses a request missing a context key (`test_a_context_key_the_engine_does_not_fill_denies`).
 - The compiler reuses `sdlc_core`'s agent and `mcp-access` validation, so its errors read as theirs.
+- From the commit security reviews: the shell forbids match at any word position, so a granted wrapper
+  (`xvfb-run git push`) cannot carry a forbidden command past them; an attached short-option value
+  (`-f/etc/passwd`) is a path; `>&1x` is refused (bash writes a file `1x`); every prefix of `--output` is a write
+  (git takes abbreviated long options).
 
 Open, for 5b or the owner:
 
@@ -54,5 +58,8 @@ Open, for 5b or the owner:
 - `harness mcp` (mcp-engineer) maps to `mcp_*` registry tools that do not exist yet (carried REQ-MCP-006).
 - Scanner report flags (semgrep, trivy, syft and gitleaks options that name an output file) are not among the
   read-only shell writes; the read-only worktree mount (SDD §6.2) stops them.
+- **General-purpose runtimes** granted by the carried definitions (`node`, `npx`, `xvfb-run`, `dotnet`, build tools)
+  can run anything their arguments say (`node -e "…"`); Cedar grants the program, not what it runs. The sandbox
+  (no credentials, read-only git directory, the egress proxy) is the control there, as in sdlc-harness.
 - `destination` is filled for `web_fetch` but no policy reads it: no governance file lists per-agent destinations,
   and the egress proxy enforces the web route (SDD §9.6).
