@@ -1586,6 +1586,11 @@ Departures in PR 8c, for the owner to accept (stricter, renamed or deferred):
   verdict file must hold its own node and gate.
 - The branching downgrade reads every version of `plan.json` reachable from the head as its blob, in one
   `cat-file --batch`. The change branch's history is rewritable by a force-push the harness never makes.
+- A recovered change PR (found merged with merge_request's own record) now has its gates, nodes, phases, squad edits
+  and checks read again at its head before it is recorded. PR 8b's section says its whole-change verify was not re-run;
+  8c changed that, and a recovery whose entry records another PR's merge is refused.
+- An entry a release moved past `merged` keeps its status when the post-merge PR's merge is recorded. A change PR
+  recovered against such an entry would still be written `merged`; M10 and M13, which write those statuses, settle it.
 - On `docs/<change>`, gate verify skips conformance-accepted and evidence-complete, as upstream's gates.ts does under
   its post-merge scope, and intent-accepted too (its check is M13's): the merge proved them for the merged change.
 - The branching downgrade reads a plan `pr` (the change PR, a three-level field in SH-02's plan) as a three-level
