@@ -103,7 +103,10 @@ enumeration of built tools (REQ-POL-001).
   candidate, so `--call='cat /etc/passwd'` and `node -e 'x("/etc/x")'` meet the path forbids. An option also keeps its
   whole value after the first `=` or `:`. Every character that ends a run also ends a word for the forbids' second
   request. Runs do not overlap, so the work is linear without a cap.
-- **URLs**: only the `//host` after a whole `http:` or `https:` run is not a path. Other schemes
+- **URLs**: only the `//host` of an `http:` or `https:` URL is not a path. The scheme must start the word or follow
+  `=` or a space; after `:`, `;` or `,` it is an item of a path list (`java -cp lib:http://etc/x`). The host must be
+  `localhost`, an address or a dotted name. Residual: a path list that starts with such a URL
+  (`-cp http://example.com/x`) leaves `/example.com/x` unread; no such top-level directory exists in the sandbox. Other schemes
   (`jdbc:postgresql://host/db`, `ftp://`, `file:///`) read as paths outside the worktree and deny. Failing closed is
   accepted.
 - **Accepted false denies** from the above: a character no path rule reads splits a run, so `grep '^/api'` or a
