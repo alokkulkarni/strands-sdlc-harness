@@ -34,7 +34,7 @@ from sdlc_state.post_merge_rules import after_merge, docs_branch_of
 from sdlc_state.state import Write, write_state
 from test_branches import origin_of
 from test_freeze import head
-from test_merge_change import BRANCH, PR, approved, entry, merge, moved, pushed, readied
+from test_merge_change import BRANCH, PR, approved, entry, merge, merged_outside, moved, pushed, readied
 from test_plan_claim import CATALOGUE, edit, plan, take
 
 # the earlier model (one change branch and PR) its cases test: plan_fixtures.earlier_model
@@ -564,3 +564,39 @@ def test_a_plan_write_on_the_base_after_the_move_names_the_post_merge_branch(cha
         f"plan writes for CHG-0001 happen only on {DOCS}, its post-merge branch since the change merged (you are on "
         "develop)"
     )
+
+
+# critic round 1 of 8c: a recovered change PR whose index entry records another PR's merge is never recorded, and its
+# verify is never skipped on the word of that entry
+def test_a_recovered_change_pr_whose_entry_records_another_prs_merge_is_never_recorded(
+    change: Callable[..., Path],
+) -> None:
+    repo, gh, tip = readied(change)
+    approved(gh, "tl", tip)
+    merged_outside(repo, gh, tip)
+
+    def other(e: dict[str, Any]) -> None:
+        e["status"] = "merged"
+        e.setdefault("links", {})["merged-pr"] = "5"
+
+    edit_entry(repo, other)
+    with pytest.raises(RefusedError) as err:
+        merge(repo, gh)
+    assert "PR #7 was merged outside merge_request" in str(err.value)
+    assert entry(repo)["links"]["merged-pr"] == "5"
+
+
+# critic round 1 of 8c: the post-merge PR's merge records its PR on an entry past merged and keeps its status
+def test_a_post_merge_prs_merge_keeps_an_entry_past_merged(change: Callable[..., Path]) -> None:
+    repo, gh, _ = on_docs(change)
+    ran_release(repo)
+    docs_pr(repo, gh)
+    with pytest.raises(RefusedError):
+        merge_docs(repo, gh)  # marks the plan complete and stops
+    marked = head(repo)
+    gh.prs = [replace(p, head_sha=marked) if p.number == DOCS_PR else p for p in gh.prs]
+    approve_docs(gh, marked)
+    edit_entry(repo, lambda e: e.update(status="released"))
+    assert not merge_docs(repo, gh).already
+    e = entry(repo)
+    assert (e["status"], e["links"]["post-merge-pr"]) == ("released", "8")
