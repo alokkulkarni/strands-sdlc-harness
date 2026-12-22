@@ -16,8 +16,7 @@ from sdlc_policy import paths
 _ENVIRONMENT_PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 MAX_LINE = 16384  # characters: bounds the work, so a decision stays within its budget (refused past it)
 MAX_COMMANDS = 64
-MAX_SEPARATORS = 32  # in one word, so the values after them stay linear
-_VALUE_SEPARATORS = "=:;,@"
+_PATH_RUN = re.compile(r"[A-Za-z0-9_.+/@-]+")  # the characters a path is read from; the rest separate
 _DISCARD = "/dev/null"  # a redirection there names no file
 _GLOB = "*?["
 _GROUPING = "(){}"
@@ -205,26 +204,37 @@ def _output_values(arguments: list[str]) -> list[str]:
     return values
 
 
-def _after_separators(word: str) -> list[str]:
-    """What follows each `=`, `:`, `;`, `,` or `@` of a word, where a program may read a value: `--file=x`, dotnet's
-    `--output:x`, `-Xlog:gc:/etc/x`, `-flp:v=d;logfile=/etc/x`. More than `MAX_SEPARATORS` is refused."""
-    at = [i for i, c in enumerate(word) if c in _VALUE_SEPARATORS]
-    if len(at) > MAX_SEPARATORS:
-        raise UnreadableError(f"a word with more than {MAX_SEPARATORS} separators")
-    return [word[i + 1 :] for i in at if word[i + 1 :] and not _web_host(word, i)]
+def _inner_paths(word: str) -> list[str]:
+    """Every maximal run of path characters inside a word, and each piece of a run after an `@`: `--file=x`,
+    `-Xlog:gc:/etc/x`, `--call='cat /etc/passwd'`, `curl -d @/etc/x`. Every character that ends a run also ends a word
+    for the forbids' second request (it splits on these and on `/`, `+`, `@`), so a path cannot hide where a word
+    the forbids read does not end. A character no path rule
+    reads (`~`, `$`, `:`) splits too, which leaves an absolute fragment: that fails closed. Runs do not overlap, so
+    the work is linear. The host after an `http(s):` run (`http://localhost:4173`) names no file and is skipped."""
+    found: list[str] = []
+    previous: re.Match[str] | None = None
+    for match in _PATH_RUN.finditer(word):
+        run = match.group()
+        if not _web_host(word, previous, match):
+            # the whole word is already a candidate (or an option); an option's own name (`--file` of `--file=x`) is not
+            if run != word and not (match.start() == 0 and run.startswith("-")):
+                found.append(run)
+            found.extend(piece for piece in run.split("@")[1:] if piece)
+        previous = match
+    return found
 
 
-def _web_host(word: str, colon: int) -> bool:
-    """Whether `word[colon]` ends an `http` or `https` scheme, at the word's start or after a separator, and a host
-    follows: `--base=http://localhost:4173` names a host, not the file `//localhost:4173`. Any other scheme, `:///`
-    and option names such as `-Xlog:gc://` keep the value as a path."""
-    if word[colon] != ":" or not word.startswith("//", colon + 1) or word[colon + 3 : colon + 4] in ("", "/"):
-        return False
-    for scheme in ("http", "https"):
-        start = colon - len(scheme)
-        if start >= 0 and word[start:colon].lower() == scheme and (start == 0 or word[start - 1] in "=;,@"):
-            return True
-    return False
+def _web_host(word: str, scheme: re.Match[str] | None, run: re.Match[str]) -> bool:
+    """Whether `run` is the `//host…` of an `http` or `https` URL: the scheme is the whole run before it, one `:`
+    between them, and a host follows the `//`. Any other scheme, `:///` and `-Xlog:gc://` keep the run as a path."""
+    return (
+        scheme is not None
+        and scheme.group().lower() in ("http", "https")
+        and scheme.end() + 1 == run.start()
+        and word[scheme.end()] == ":"
+        and run.group().startswith("//")
+        and run.group()[2:3] not in ("", "/")
+    )
 
 
 def _path_words(arguments: list[str]) -> list[str]:
@@ -232,7 +242,7 @@ def _path_words(arguments: list[str]) -> list[str]:
     for argument in arguments:
         if not argument.startswith("-"):
             found.append(argument)
-            found.extend(_after_separators(argument))  # `DESTDIR=/etc/x`
+            found.extend(_inner_paths(argument))  # `DESTDIR=/etc/x`
             continue
         if not argument.startswith("--") and len(argument) > 2:
             # A value attached to an option starts right after an option letter: `-f/etc/passwd`, or in a cluster
@@ -242,5 +252,8 @@ def _path_words(arguments: list[str]) -> list[str]:
             first = next((k for k in range(2, len(argument)) if not argument[k].isalnum()), 2)
             if first > 2:
                 found.append(argument[first:])
-        found.extend(_after_separators(argument))
+        value = re.split("[=:]", argument, maxsplit=1)[1:]  # whole, for exact-path rules: `--file='docs/my spec.md'`
+        if value and value[0]:
+            found.append(value[0])
+        found.extend(_inner_paths(argument))
     return found

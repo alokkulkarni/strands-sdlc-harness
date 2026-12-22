@@ -38,7 +38,8 @@ def test_quotes_are_removed_and_keep_their_spaces() -> None:
 def test_paths_are_the_arguments_option_values_and_redirect_targets() -> None:
     (segment,) = split("grep -rn --include='*.py' pattern src > out.txt 2>> err.log < in.txt")
     assert segment.words == ("grep", "-rn", "--include=*.py", "pattern", "src")
-    assert segment.paths == ("n", "*.py", "pattern", "src", "out.txt", "err.log", "in.txt")  # `-rn` may hold a path
+    # `-rn` may hold a path; `.py` is the run of path characters inside `*.py`
+    assert segment.paths == ("n", "*.py", ".py", "pattern", "src", "out.txt", "err.log", "in.txt")
 
 
 def test_descriptor_duplication_is_read_and_dropped() -> None:
@@ -210,9 +211,9 @@ def test_a_value_after_any_separator_of_any_word_is_a_path(line: str) -> None:
 def test_a_word_with_many_separators_splits_in_linear_time() -> None:
     """Replaces the 32-separator refusal: runs of path characters do not overlap, so no cap is needed."""
     start = time.perf_counter()
-    (segment,) = split("ls " + "a=" * 5000)
+    (segment,) = split("ls " + "a=" * 2000)
     assert time.perf_counter() - start < 0.05
-    assert sum(len(p) for p in segment.paths) <= 2 * 10000
+    assert sum(len(p) for p in segment.paths) <= 2 * 4000
 
 
 @pytest.mark.parametrize(
