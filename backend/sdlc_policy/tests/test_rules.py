@@ -686,6 +686,7 @@ QA, CRITIC, ORCHESTRATOR = "sdlc-quality/backend-qa", "sdlc-core/critic", "sdlc-
     ],
 )
 def test_an_agent_records_the_gates_it_produces(bundle: Bundle, agent: str, arguments: Mapping[str, object]) -> None:
+    """allowlist.test.ts:199, :214, :261: the critic's own gate; the orchestrator's clarified and a person's verdict."""
     assert as_agent(bundle, agent, "record_gate", arguments) == Allow()
 
 

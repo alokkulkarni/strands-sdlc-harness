@@ -1,7 +1,7 @@
 """Parity with sdlc-harness 21adf8c's policy hooks (SDD §9.3; plan/port-ledger-m05.md, PR 5b).
 
 `data/parity/inventory.jsonl` lists every upstream hook case, one row per `it(...)`, with its class:
-  a: ported as a unit test here, so a test or the ledger cites it (`file.test.ts:<line>`);
+  a: ported as a unit test here, so a test cites it (`file.test.ts:<line>`);
   b: replayed: its calls are in `data/parity/calls.jsonl`;
   c: carried to 5c or M06, so the ledger cites it;
   d: no counterpart here, and the row's note says why;
@@ -137,9 +137,9 @@ def test_every_upstream_case_has_its_disposition() -> None:
     for row in INVENTORY:
         case = (row["file"], row["line"])
         place = {
-            "a": case in tests | ledger,
+            "a": case in tests,
             "b": f"{row['file']}:{row['line']}" in replayed,
-            "c": case in ledger | tests,
+            "c": case in ledger,
             "d": bool(row["note"].strip()),
             "e": bool(row["note"].strip()),
         }[row["class"]]
