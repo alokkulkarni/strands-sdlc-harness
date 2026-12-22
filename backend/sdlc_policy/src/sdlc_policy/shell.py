@@ -41,6 +41,9 @@ class _Word:
 
 def _tokens(line: str) -> list[tuple[str, str]]:
     """The line as ("word", text), ("op", separator) and ("redirect", operator) tokens."""
+    for c in line:  # bash separates words only by space, tab and newline: any other unprintable character is refused
+        if not c.isprintable() and c not in "\t\n":
+            raise UnreadableError(f"a character it cannot read ({c!r})")
     tokens: list[tuple[str, str]] = []
     word = _Word()
 
@@ -135,7 +138,7 @@ def _redirect(line: str, i: int, word: _Word, tokens: list[tuple[str, str]], end
     if c == ">" and rest.startswith(">"):
         operator, j = ">>", j + 1
     if line[j : j + 1] == "&":
-        fd = re.match(r"\d+(?=[\s;&|<>]|$)", line[j + 1 :])  # `>&1x` writes a file named 1x: not a duplication
+        fd = re.match(r"\d+(?=[ \t\n;&|<>]|$)", line[j + 1 :])  # `>&1x` writes a file named 1x: not a duplication
         if fd is None:
             raise UnreadableError(f"a redirection it cannot read ({operator}&)")
         return j + 1 + fd.end()
@@ -194,8 +197,8 @@ def _path_words(arguments: list[str]) -> list[str]:
         if not argument.startswith("-"):
             paths.append(argument)
             continue
-        if not argument.startswith("--") and len(argument) > 2:  # `-f/etc/passwd`: a value attached to `-f`
-            paths.append(argument[2:])
+        if not argument.startswith("--"):  # `-rf/etc/passwd`: any suffix may be a value attached to an option
+            paths.extend(argument[k:] for k in range(2, len(argument)))
         if "=" in argument and argument.split("=", 1)[1]:
             paths.append(argument.split("=", 1)[1])
     return paths
