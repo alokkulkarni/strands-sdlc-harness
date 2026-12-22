@@ -296,6 +296,8 @@ def _merge(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> Level
             f"PR #{n}'s head {_short(head)} is not origin's {info.head} ({_short(tip)}): run merge_request again once "
             "GitHub has the push"
         )
+    if level.level != "change":  # the change PR's checkout is checked against its head
+        _at_origin(a)
     problems = _level_problems(a, level, head, gov, catalogue, github, pr=n)
     if problems:
         raise RefusedError(f"PR #{n} does not merge yet: {'; '.join(problems)}", {"failures": problems})
@@ -353,6 +355,25 @@ def _ready_checkout(a: ActivePlan, what: str = "merge_request") -> None:
     if git(a.root, ["status", "--porcelain"]) != "":
         raise RefusedError(
             "the checkout has uncommitted changes: commit or stash them; merge_request verifies only committed work"
+        )
+
+
+def _at_origin(a: ActivePlan) -> None:
+    """A node or phase PR's verify reads the plan from this checkout, so it is origin's change branch: neither behind a
+    push from another checkout (a reopen it would miss) nor ahead of it with work not pushed. A PR found merged is
+    recovered without it: origin's change branch is ahead once a phase PR merged."""
+    branch = a.plan["branch"]
+    if not git_ok(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"]):
+        raise RefusedError(
+            f"cannot fetch {branch} from origin: a node or phase PR merges from a checkout at origin's change branch; "
+            "run merge_request again once origin has it"
+        )
+    local = git(a.root, ["rev-parse", "HEAD"])
+    theirs = git(a.root, ["rev-parse", f"refs/remotes/origin/{branch}"])
+    if local != theirs:
+        raise RefusedError(
+            f"the checkout's {branch} ({_short(local)}) is not origin's ({_short(theirs)}): bring it to origin's (git "
+            "pull --ff-only, or reconcile it with origin), then run merge_request again"
         )
 
 
