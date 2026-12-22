@@ -273,7 +273,7 @@ def _scope_values(dimension: str, value: object, key: str = "", depth: int = 0) 
 def _repository(owner: object, repo: object) -> str | None:
     """`owner/repo` as a GitHub call names it, by `owner` and `repo` or by `repo` alone as owner/repo; None when the
     owner is missing, is no string, or disagrees with the one `repo` gives."""
-    if not isinstance(repo, str) or repo.count("/") > 1:
+    if not isinstance(repo, str) or repo.count("/") > 1 or not isinstance(owner, str | None):
         return None
     given, _, name = repo.rpartition("/")
     if given and isinstance(owner, str) and owner.upper() != given.upper():

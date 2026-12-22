@@ -387,6 +387,102 @@ forbid(principal, action == Action::"shell", resource)
 forbid(principal, action == Action::"shell", resource)
   when { (context.command == "yarn" || context.command like "yarn *" || context.command like "* yarn" || context.command like "* yarn *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
 
+@id("forbid/shell/gradle harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "gradle" || context.command like "gradle *" || context.command like "* gradle" || context.command like "* gradle *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/gradle sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "gradle" || context.command like "gradle *" || context.command like "* gradle" || context.command like "* gradle *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/gradlew harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "gradlew" || context.command like "gradlew *" || context.command like "* gradlew" || context.command like "* gradlew *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/gradlew sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "gradlew" || context.command like "gradlew *" || context.command like "* gradlew" || context.command like "* gradlew *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/java harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "java" || context.command like "java *" || context.command like "* java" || context.command like "* java *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/java sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "java" || context.command like "java *" || context.command like "* java" || context.command like "* java *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/mvn harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "mvn" || context.command like "mvn *" || context.command like "* mvn" || context.command like "* mvn *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/mvn sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "mvn" || context.command like "mvn *" || context.command like "* mvn" || context.command like "* mvn *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/mvnw harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "mvnw" || context.command like "mvnw *" || context.command like "* mvnw" || context.command like "* mvnw *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/mvnw sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "mvnw" || context.command like "mvnw *" || context.command like "* mvnw" || context.command like "* mvnw *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/dart harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "dart" || context.command like "dart *" || context.command like "* dart" || context.command like "* dart *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/dart sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "dart" || context.command like "dart *" || context.command like "* dart" || context.command like "* dart *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/docker harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "docker" || context.command like "docker *" || context.command like "* docker" || context.command like "* docker *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/docker sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "docker" || context.command like "docker *" || context.command like "* docker" || context.command like "* docker *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/dotnet harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "dotnet" || context.command like "dotnet *" || context.command like "* dotnet" || context.command like "* dotnet *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/dotnet sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "dotnet" || context.command like "dotnet *" || context.command like "* dotnet" || context.command like "* dotnet *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/flutter harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "flutter" || context.command like "flutter *" || context.command like "* flutter" || context.command like "* flutter *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/flutter sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "flutter" || context.command like "flutter *" || context.command like "* flutter" || context.command like "* flutter *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/swift harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "swift" || context.command like "swift *" || context.command like "* swift" || context.command like "* swift *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/swift sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "swift" || context.command like "swift *" || context.command like "* swift" || context.command like "* swift *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/xcrun harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "xcrun" || context.command like "xcrun *" || context.command like "* xcrun" || context.command like "* xcrun *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/xcrun sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "xcrun" || context.command like "xcrun *" || context.command like "* xcrun" || context.command like "* xcrun *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
+@id("forbid/shell/xvfb-run harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "xvfb-run" || context.command like "xvfb-run *" || context.command like "* xvfb-run" || context.command like "* xvfb-run *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/xvfb-run sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "xvfb-run" || context.command like "xvfb-run *" || context.command like "* xvfb-run" || context.command like "* xvfb-run *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
 @id("forbid/shell/git-push")
 forbid(principal, action == Action::"shell", resource)
   when { (context.command == "git-push" || context.command like "git-push *" || context.command like "* git-push" || context.command like "* git-push *") };

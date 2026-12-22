@@ -67,8 +67,14 @@ SEARCH_COMMANDS = ("find", "grep", "ls")  # Grep and Glob as read-only shell com
 FIND_FORBIDDEN = ("-delete", "-exec", "-execdir", "-fls", "-fprint", "-fprint0", "-fprintf", "-ok", "-okdir")
 GIT_READS = ("git diff", "git log", "git show", "git status")  # SDD §6: the read-only git directory's reads
 SHELL_FORBIDDEN = ("gh", "git commit", "git push")  # SDD §9.2
-# The harness's CLI behind a runner, its package's path pieces, and git-push (owner 2026-12-22, validator M1).
-RUNNERS = ("bunx", "node", "npm", "npx", "pnpm", "yarn")  # every JavaScript runner an agent is granted is one
+# The harness's CLI behind a runner, its package's path pieces, and git-push (owner 2026-12-22, validator M1). A runner
+# is a granted program that can run another named in its arguments (`mvn exec:exec -Dexec.executable=…`, `npx …`);
+# the compiler test holds every granted command to this list or to its named non-runners.
+RUNNERS = (
+    *("bunx", "node", "npm", "npx", "pnpm", "yarn"),
+    *("gradle", "gradlew", "java", "mvn", "mvnw"),
+    *("dart", "docker", "dotnet", "flutter", "swift", "xcrun", "xvfb-run"),
+)
 RUNNER_FORBIDDEN = (
     *(f"{runner} {cli}" for runner in RUNNERS for cli in ("harness", "sdlc")),
     "git-push",
@@ -262,6 +268,12 @@ def _agents(root: Path) -> list[LoadedAgent]:
     except (OSError, DataError) as error:
         raise CompileError(f"definitions/agents: {error}") from error
     ids = [a.id for a in agents]
+    owners: dict[str, str] = {}
+    for agent in sorted(agents, key=lambda a: (a.plugin, a.id)):
+        # plan.json names a node's agent bare, so one bare name must name one agent (deny-default-branch)
+        first = owners.setdefault(agent.id, f"{agent.plugin}/{agent.id}")
+        if first != f"{agent.plugin}/{agent.id}":
+            raise CompileError(f"{first} and {agent.plugin}/{agent.id} share the name {agent.id}")
     for agent in agents:
         result = validate_agent(agent, known_agents=ids)
         if not result.ok:

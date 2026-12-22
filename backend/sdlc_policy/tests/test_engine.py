@@ -496,7 +496,7 @@ def test_a_granted_wrapper_does_not_carry_a_forbidden_command_past_its_forbid(en
     for command, rule in (
         ("xvfb-run git push", "forbid/shell/git push"),
         ("xvfb-run gh pr list", "forbid/shell/gh"),
-        ("xvfb-run sdlc plan create", "forbid/shell/sdlc plan create"),
+        ("xvfb-run sdlc plan create", "forbid/shell/sdlc plan create, forbid/shell/xvfb-run sdlc"),
         ("xvfb-run find . -exec x", "forbid/shell/find -exec"),
     ):
         assert denied(engine.decide(shell(command), drawio)).rule == rule, command

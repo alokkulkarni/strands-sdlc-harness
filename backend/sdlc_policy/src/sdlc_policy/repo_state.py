@@ -30,7 +30,7 @@ _ENV = {
     "GIT_OPTIONAL_LOCKS": "0",
 }
 _MISSING = object()
-_GITHUB_REPO = re.compile(r"github\.com[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$")  # https:// and git@ URLs
+_GITHUB_REPO = re.compile(r"(?:^|[/@])github\.com[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$")  # https:// and git@ URLs
 _REFREEZE = re.compile(r"-s[1-9][0-9]*$")  # a re-freeze draft branch, as sdlc_state.branching names it
 
 
@@ -254,17 +254,20 @@ class RepoState:
         repos = platform.get("repos") if isinstance(platform, Mapping) else None
         if not isinstance(repos, list):
             raise ValueError("the platform file cannot be read, so the squad's repos have no owner")
-        qualified: dict[str, str] = {}
+        qualified: dict[str, str | None] = {}
         for entry in repos:
             url = entry.get("url") if isinstance(entry, Mapping) else None
             found = _GITHUB_REPO.search(url) if isinstance(url, str) else None
             if found and isinstance(entry, Mapping) and isinstance(entry.get("name"), str):
-                qualified[entry["name"]] = f"{found.group(1)}/{found.group(2)}"
+                full = f"{found.group(1)}/{found.group(2)}"
+                # one name giving two repositories names neither (critic, 5b review)
+                qualified[entry["name"]] = full if qualified.get(entry["name"], full) == full else None
 
         def owner(name: str) -> str:
-            if name not in qualified:
-                raise ValueError(f"the platform file names no owner for the squad's repo {name}")
-            return qualified[name]
+            full = qualified.get(name)
+            if full is None:
+                raise ValueError(f"the platform file names no one owner for the squad's repo {name}")
+            return full
 
         return owner
 
