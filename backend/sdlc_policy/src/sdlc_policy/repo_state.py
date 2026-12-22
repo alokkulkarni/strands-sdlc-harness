@@ -49,24 +49,30 @@ class RepoState:
         plan: Callable[[], Mapping[str, Any] | None] = lambda: None,
         squad: Callable[[], Mapping[str, Any] | None] = lambda: None,
         platform: Callable[[], Mapping[str, Any] | None] = lambda: None,
+        changes: Callable[[], Path | None] = lambda: None,
         spend: Callable[[], Sequence[Spend]] = tuple,
         verdicts: Callable[[], Iterable[str] | None] = lambda: None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
-        """`root` is the run's worktree on the host. `plan` and `squad` read the change's plan and the run's squad file
-        as the worker holds them, from the coordination repository (None: it cannot be read, so commits, pushes and
-        scoped MCP calls deny); `platform` reads the squad's platform.yaml, which gives its repositories' owners;
-        `spend` gives the runtime's spend tallies, and `verdicts` the runs the change's verdicts name."""
+        """`root` is the run's worktree on the host. The readers give what the worker holds from the coordination
+        repository; None means it cannot be read, and what needs it denies:
+        - `plan`, the change's plan (commits and pushes); `squad`, the run's squad file (scoped MCP calls);
+        - `platform`, the squad's platform.yaml, which gives its repositories' owners;
+        - `changes`, the change records' `.harness/changes` (what is frozen: every write and commit);
+        - `spend`, the runtime's spend tallies; `verdicts`, the runs the change's verdicts name."""
         self._root = Path(root)
         self._plan_reader, self._squad_reader, self._spend_reader, self._now = plan, squad, spend, now
-        self._verdicts_reader, self._platform_reader = verdicts, platform
+        self._verdicts_reader, self._platform_reader, self._changes_reader = verdicts, platform, changes
         self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
 
     def frozen(self) -> dict[str, str]:
-        """sdlc-harness spec-integrity's reading of `.harness/changes/*/spec-freeze.json`: a record binds its `files`
-        (never its `inputs`) while its change's plan is neither complete nor abandoned; a plan it cannot read leaves
-        the record binding; a record it cannot read raises."""
-        changes = self._root / ".harness" / "changes"
+        """sdlc-harness spec-integrity's reading of `.harness/changes/*/spec-freeze.json`, from the change records the
+        runtime gives, never the worktree's (critic F-4): a record binds its `files` (never its `inputs`) while its
+        change's plan is neither complete nor abandoned; a plan it cannot read leaves the record binding; a record it
+        cannot read raises."""
+        changes = self._changes_reader()
+        if changes is None:
+            raise ValueError("the change records cannot be read, so what is frozen is unknown")
         found: dict[str, str] = {}
         for folder in sorted(changes.iterdir()) if changes.is_dir() else ():
             try:
