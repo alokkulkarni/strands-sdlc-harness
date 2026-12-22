@@ -28,6 +28,11 @@ Owner decisions (2026-12-22), where the spec is silent:
 - **MCP environments** are checked by 5b's `mcp-allowlist`, not Cedar: no `environment` context key, no re-freeze.
 - **drawio-architect's `xvfb-run`** is narrowed to `xvfb-run drawio` in its definition (`xvfb-run` runs the
   program it is given).
+- **Read-only agents' typed writes follow the command map** (the critic found the two frozen documents disagree).
+  SDD §6.2 says `readOnly` "writes to the change only through `record_verdict`"; the command map grants
+  critic `record_gate`, validator `record_gate`, `conformance_build` and `trace_build`, and security-reviewer
+  `record_gate`, `evidence_attach` and `delivery_verify`. The bundle follows the command map; the conflict stays
+  recorded here until a re-freeze settles one of the two.
 - **Read-only shell writes** (from the security review): a read-only agent's shell line that writes a file (`>`,
   `>>`, `--output`) is denied by the engine before Cedar, rule `read-only-shell-write`.
 
