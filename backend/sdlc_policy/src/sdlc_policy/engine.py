@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 import cedarpy
 
-from sdlc_policy import paths, shell
+from sdlc_policy import paths, secret_shapes, shell
 from sdlc_policy.audit import DecisionRecord, Sink
 from sdlc_policy.compile import Bundle
 from sdlc_policy.state import NO_STATE, State
@@ -217,6 +217,37 @@ class PolicyEngine:
         try:
             self._sink.write(self._record(call, run, decision, step, grants))
         except Exception as error:  # an unaudited allow is not an allow (REQ-POL-007)
+            return Deny(f"the decision could not be audited: {type(error).__name__}: {error}", "fail-closed")
+        return decision
+
+    def decide_memory_write(self, entry: str, run: Run) -> Allow | Deny:
+        """A long-term memory entry the harness's extractor would store for `run`'s agent (SDD §8: there is no write
+        tool, so our store asks here). Only deny-secrets judges it; a deny drops the entry. Its record keeps the
+        entry's SHA-256, never its content, so each entry traces to the run that wrote it."""
+        decision: Allow | Deny
+        step: Step = "rules"
+        if self._loaded is None:
+            decision, step = Deny(self._error, "fail-closed"), "fail-closed"
+        elif run.agent not in self._loaded.agents:
+            decision, step = Deny(f"unknown agent {run.agent}", "fail-closed"), "fail-closed"
+        else:
+            kind = secret_shapes.find(entry)
+            decision = Allow() if kind is None else Deny(f"the memory entry looks like it holds {kind}", "deny-secrets")
+        record = DecisionRecord(
+            run_id=run.run_id,
+            agent=run.agent,
+            tool="memory_write",
+            decision="deny" if isinstance(decision, Deny) else "allow",
+            step=step,
+            rule=decision.rule if isinstance(decision, Deny) else "",
+            arguments_sha256=hashlib.sha256(entry.encode("utf-8")).hexdigest(),
+            bundle_hash=self._loaded.bundle_hash if self._loaded else "",
+            trace_id=run.trace_id,
+            span_id="",
+        )
+        try:
+            self._sink.write(record)
+        except Exception as error:  # an unaudited write is not stored (REQ-POL-007)
             return Deny(f"the decision could not be audited: {type(error).__name__}: {error}", "fail-closed")
         return decision
 

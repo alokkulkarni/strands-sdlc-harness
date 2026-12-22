@@ -37,6 +37,7 @@ def _json(path: Path) -> object:
 class RepoState:
     def __init__(self, root: Path | str) -> None:
         self._root = Path(root)
+        self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
 
     def frozen(self) -> dict[str, str]:
         """sdlc-harness spec-integrity's reading of `.harness/changes/*/spec-freeze.json`: a record binds its `files`
@@ -105,7 +106,10 @@ class RepoState:
         """`State.committed`: the files from `git status` (literal pathspecs, submodules ignored), each with its whole
         text read from the worktree, never a patch parsed, so attributes, NUL bytes and headers hide nothing. A link
         records its target, never what it points at: this runs on the host. A file gone from the worktree adds
-        nothing."""
+        nothing. Read once per paths for this reader's decision."""
+        key = tuple(paths)
+        if key in self._committed:
+            return self._committed[key]
         status = self._git(
             "status",
             "--porcelain=v1",
@@ -119,6 +123,7 @@ class RepoState:
         found = {entry[3:]: self._text(entry[3:]) for entry in status.split("\0") if entry}
         if sum(len(text) for text in found.values()) > MAX_TEXT:
             raise ValueError(f"the commit records more than {MAX_TEXT} characters: commit fewer files at once")
+        self._committed[key] = found
         return found
 
     def _text(self, name: str) -> str:

@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import TypeGuard, cast
 
-from sdlc_policy import paths
+from sdlc_policy import paths, secret_shapes
 from sdlc_policy.engine import Call, Deny, Rule, Run, View
 from sdlc_policy.state import State
 
@@ -70,9 +70,9 @@ def _judge(relative: str, frozen: Callable[[], Mapping[str, str]]) -> Deny | Non
     return Deny(reason, "spec-integrity")
 
 
-def _commit_files(call: Call, view: View) -> Iterable[str] | Deny:
-    """The files a commit records (`State.committed`), or a deny for a path that is not literal: a glob, pathspec
-    magic (`:(glob)`, `:/`) or a `..`, which git and the rules could read differently."""
+def _commit_files(call: Call, view: View) -> list[str] | Deny:
+    """A commit's paths relative to the worktree, for `State.committed`, or a deny for a path that is not literal: a
+    glob, pathspec magic (`:(glob)`, `:/`) or a `..`, which git and the rules could read differently."""
     named: list[str] = []
     for path in cast(list[str], call.arguments["paths"]):
         if path.startswith(":") or _GLOB.search(path) or ".." in path.split("/"):
@@ -81,7 +81,7 @@ def _commit_files(call: Call, view: View) -> Iterable[str] | Deny:
             )
         relative = path[len(paths.WORKTREE) :].lstrip("/") if _inside(path) else path
         named.append(posixpath.normpath(relative or "."))
-    return sorted(view.state.committed(named))
+    return named
 
 
 def spec_integrity(call: Call, run: Run, view: View) -> Deny | None:
@@ -97,10 +97,10 @@ def spec_integrity(call: Call, run: Run, view: View) -> Deny | None:
         return read[0]
 
     if call.tool == "commit":
-        files = _commit_files(call, view)
-        if isinstance(files, Deny):
-            return files
-        written = [f"{paths.WORKTREE}/{f}" for f in files]
+        named = _commit_files(call, view)
+        if isinstance(named, Deny):
+            return named
+        written = [f"{paths.WORKTREE}/{f}" for f in sorted(view.state.committed(named))]
         places = [posixpath.normpath(w) for w in written]  # git records a link itself, never through it
     elif call.tool in ("write", "edit"):
         places = [p for p in _places(view.state, cast(str, call.arguments["path"])) if _inside(p)]
@@ -117,4 +117,41 @@ def spec_integrity(call: Call, run: Run, view: View) -> Deny | None:
     return None
 
 
-RULES: tuple[Rule, ...] = (checkout_scope, spec_integrity)
+def _text(call: Call, name: str) -> str:
+    value = call.arguments.get(name)
+    if not isinstance(value, str):
+        raise ValueError(f"{call.tool} needs a string {name}")  # an adapter that names it otherwise skips no scan
+    return value
+
+
+def _scanned(call: Call, view: View) -> Iterable[tuple[str, str]]:
+    """What deny-secrets reads, with where it would go: a write's or edit's content, a commit's message and the files
+    it records, a web call's URL or query (SDD §9.3)."""
+    if call.tool in ("write", "edit"):
+        yield cast(str, call.arguments["path"]), _text(call, "content")
+    elif call.tool == "commit":
+        if "message" in call.arguments:
+            yield "the commit message", _text(call, "message")
+        named = _commit_files(call, view)
+        if not isinstance(named, Deny):  # spec-integrity, before it, denied the path
+            yield from view.state.committed(named).items()
+    elif call.tool == "web_fetch":
+        yield "the URL", _text(call, "url")
+    elif call.tool == "web_search":
+        yield "the query", _text(call, "query")
+
+
+def deny_secrets(call: Call, run: Run, view: View) -> Deny | None:
+    """No secret shape (`secret_shapes`) in what a call writes or sends; the reason names the kind, never the match."""
+    for where, text in _scanned(call, view):
+        kind = secret_shapes.find(text)
+        if kind is not None:
+            reason = (
+                f"{where} would contain what looks like {kind}: keep secrets out of the repo "
+                "(use .env.example placeholders and a secret store)"
+            )
+            return Deny(reason, "deny-secrets")
+    return None
+
+
+RULES: tuple[Rule, ...] = (checkout_scope, spec_integrity, deny_secrets)
