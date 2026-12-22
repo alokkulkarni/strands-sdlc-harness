@@ -20,7 +20,7 @@ from sdlc_policy.paths import WORKTREE
 from sdlc_policy.state import Branches, Node, Spend
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
-MAX_TEXT = 8 * 1024 * 1024  # characters a commit may record for deny-secrets to read
+MAX_TEXT = 8 * 1024 * 1024  # bytes a commit may record for deny-secrets to read
 _GIT = shutil.which("git") or "git"
 _ENV = {
     "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -145,9 +145,10 @@ class RepoState:
         )
         entries = [(entry[:2], entry[3:]) for entry in status.split("\0") if entry]
         self._refuse_conversions([name for code, name in entries if "D" not in code])
-        found = {name: "" if "D" in code else self._text(name) for code, name in entries}
-        if sum(len(text) for text in found.values()) > MAX_TEXT:
-            raise ValueError(f"the commit records more than {MAX_TEXT} characters: commit fewer files at once")
+        data = {name: b"" if "D" in code else self._bytes(name) for code, name in entries}
+        if sum(len(raw) for raw in data.values()) > MAX_TEXT:
+            raise ValueError(f"the commit records more than {MAX_TEXT} bytes: commit fewer files at once")
+        found = {name: _decoded(raw) for name, raw in data.items()}
         self._committed[key] = found
         return found
 
@@ -269,16 +270,16 @@ class RepoState:
             if value not in ("unspecified", "unset"):
                 raise ValueError(f"{name} has {attribute}={value}: git converts it on commit, so it cannot be read")
 
-    def _text(self, name: str) -> str:
-        """A file's text as the worktree holds it: a link's target; never through a linked directory, never from
-        anything but a regular file (opened without following a link or waiting on a pipe). Text with NUL bytes is
-        read as UTF-16 too."""
+    def _bytes(self, name: str) -> bytes:
+        """A file's bytes as the worktree holds it, read to its end or one byte past MAX_TEXT, so neither a short
+        read nor a multibyte character hides a tail: a link's target; never through a linked directory, never from
+        anything but a regular file (opened without following a link or waiting on a pipe)."""
         parts = name.split("/")
         if any(self._root.joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts))):
             raise ValueError(f"{name} is reached through a link")
         file = self._root / name
         if file.is_symlink():
-            return os.readlink(file)
+            return os.fsencode(os.readlink(file))
         try:
             fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
@@ -286,13 +287,13 @@ class RepoState:
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ValueError(f"{name} is not a regular file")
-            data = os.read(fd, MAX_TEXT + 1)
+            chunks, size = [], 0
+            while size <= MAX_TEXT and (chunk := os.read(fd, MAX_TEXT + 1 - size)):
+                chunks.append(chunk)
+                size += len(chunk)
         finally:
             os.close(fd)
-        text = data.decode("utf-8", "replace")
-        if b"\0" in data:
-            text += "\n" + data.decode("utf-16-le", "replace") + "\n" + data.decode("utf-16-be", "replace")
-        return text
+        return b"".join(chunks)
 
     def _git(self, *args: str) -> str:
         """git with nothing from outside the worktree's own repository: no system or global config, hooks off, no
@@ -312,3 +313,11 @@ def _sandbox(path: str) -> list[str] | None:
     if not path.startswith("/") or not parts or parts[0] != WORKTREE.strip("/"):
         return None
     return parts[1:]
+
+
+def _decoded(data: bytes) -> str:
+    """The text deny-secrets scans: UTF-8, and UTF-16 both ways too when the bytes hold a NUL."""
+    text = data.decode("utf-8", "replace")
+    if b"\0" in data:
+        text += "\n" + data.decode("utf-16-le", "replace") + "\n" + data.decode("utf-16-be", "replace")
+    return text
