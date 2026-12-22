@@ -19,7 +19,7 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 import cedarpy
@@ -27,17 +27,19 @@ import cedarpy
 from sdlc_policy import paths, shell
 from sdlc_policy.audit import DecisionRecord, Sink
 from sdlc_policy.compile import Bundle
+from sdlc_policy.state import NO_STATE, State
 
 BUDGET_SECONDS = 0.050
 CONTEXT_KEYS = ("command", "paths", "pathRoots", "pathAncestors", "pathSegments", "branch", "risk", "destination")
 Step = Literal["fail-closed", "cedar", "rules"]
-_PATH_ARGUMENT = ("read", "write", "edit")
-_SEPARATORS = re.compile(r"[^A-Za-z0-9_.-]+")  # the built-in file tools take one absolute `path`
+_PATH_ARGUMENT = ("read", "write", "edit")  # the built-in file tools take one absolute `path`
+_SEPARATORS = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
 @dataclass(frozen=True)
 class Run:
-    """The run a call belongs to: its id, agent (`<plugin>/<agent>`), squad, profile and branch."""
+    """The run a call belongs to: its id, agent (`<plugin>/<agent>`), squad, profile and branch, and the change and
+    node `init_agent` bound it to (SDD §9.1; empty for a run outside a change)."""
 
     run_id: str
     agent: str
@@ -45,6 +47,8 @@ class Run:
     profile: str
     branch: str
     trace_id: str = ""
+    change_id: str = ""
+    node_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -67,7 +71,17 @@ class Deny:
     rule: str
 
 
-Rule = Callable[[Call, Run], Deny | None]
+@dataclass(frozen=True)
+class View:
+    """A call as the engine read it, for the rules: its shell commands (split once), every path it names, normalised
+    against the worktree, and the run's state."""
+
+    segments: tuple[shell.Segment, ...]
+    paths: frozenset[str]
+    state: State
+
+
+Rule = Callable[[Call, Run, View], Deny | None]
 
 
 class _ArgumentError(ValueError):
@@ -95,11 +109,16 @@ def _context(run: Run, command: str, path_words: Sequence[str], risk: str, desti
     }
 
 
-def contexts_for(call: Call, run: Run, risk: Mapping[str, str]) -> list[dict[str, object]]:
-    """The Cedar contexts of a call: one per command of a shell line, one for any other tool, each with every key.
-    Raises `shell.UnreadableError` for a shell line it cannot read and `_ArgumentError` for arguments it cannot read."""
+def contexts_for(
+    call: Call, run: Run, risk: Mapping[str, str], segments: Sequence[shell.Segment] | None = None
+) -> list[dict[str, object]]:
+    """The Cedar contexts of a call: one per command of a shell line (its `segments`, split here when not given), one
+    for any other tool, each with every key. Raises `shell.UnreadableError` for a shell line it cannot read and
+    `_ArgumentError` for arguments it cannot read."""
     if call.tool == "shell":
-        return [_context(run, " ".join(s.words), s.paths, "", "") for s in shell.split(_string(call, "command"))]
+        if segments is None:
+            segments = shell.split(_string(call, "command"))
+        return [_context(run, " ".join(s.words), s.paths, "", "") for s in segments]
     path_words: list[str] = []
     destination = ""
     if call.tool in _PATH_ARGUMENT:
@@ -156,10 +175,12 @@ class PolicyEngine:
         *,
         sink: Sink,
         rules: Sequence[Rule] = (),
+        state: Callable[[Run], State] | None = None,
         budget: float = BUDGET_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sink, self._rules, self._budget, self._clock = sink, tuple(rules), budget, clock
+        self._state = state  # the runtime's per-run reader of what the rules read (SDD §9.3)
         self._loaded: _Loaded | None = None
         self._error = "no policy bundle"
         self._entities: dict[Run, cedarpy.Entities] = {}
@@ -207,13 +228,14 @@ class PolicyEngine:
         if run.agent not in loaded.agents:
             return Deny(f"unknown agent {run.agent}", "fail-closed"), "fail-closed", ""
         try:
-            contexts = contexts_for(call, run, loaded.risk)
+            segments = tuple(shell.split(_string(call, "command"))) if call.tool == "shell" else ()
+            contexts = contexts_for(call, run, loaded.risk, segments)
         except shell.UnreadableError as error:
             return Deny(f"the shell line cannot be read: it holds {error}", "shell-unreadable"), "fail-closed", ""
         except (_ArgumentError, paths.PathTooLongError) as error:
             return Deny(str(error), "fail-closed"), "fail-closed", ""
         if call.tool == "shell" and loaded.agents[run.agent]["readOnly"]:  # owner 2026-12-22
-            written = [w for s in shell.split(_string(call, "command")) for w in s.writes]
+            written = [w for s in segments for w in s.writes]
             if written:
                 reason = f"{run.agent} is read-only and the shell line writes {', '.join(written)}"
                 return Deny(reason, "read-only-shell-write"), "fail-closed", ""
@@ -236,8 +258,12 @@ class PolicyEngine:
                 if denial is not None:
                     return denial, "fail-closed" if denial.rule == "fail-closed" else "cedar", ""
             grants.update(_policy_ids(result))
+        if not self._rules:
+            return Allow(), "cedar", ", ".join(sorted(grants))
+        named = frozenset(p for context in contexts for p in cast(list[str], context["paths"]))
+        view = View(segments, named, NO_STATE if self._state is None else self._state(run))
         for rule in self._rules:
-            denial = rule(call, run)
+            denial = rule(call, run, view)
             if denial is not None:
                 return denial, "rules", ""
         return Allow(), "cedar", ", ".join(sorted(grants))
