@@ -304,7 +304,42 @@ def mcp_allowlist(call: Call, run: Run, view: View) -> Deny | None:
     return None
 
 
+# At the budget (owner 2026-12-22): reads, the Strands context tools, and the typed sdlc state tools, so the agent can
+# record where it stopped; the shell only for these reads.
+_AT_BUDGET = frozenset({"read", "retrieve_context", "search_memory", "evidence_attach"})
+_STATE_PREFIXES = ("record_", "plan_")
+_SHELL_READS = frozenset({"grep", "find", "ls"})
+_GIT_READS = frozenset({"status", "diff", "log", "show"})
+
+
+def _reads_only(view: View) -> bool:
+    return bool(view.segments) and all(
+        not segment.writes
+        and (
+            segment.words[0] in _SHELL_READS
+            or (segment.words[0] == "git" and len(segment.words) > 1 and segment.words[1] in _GIT_READS)
+        )
+        for segment in view.segments
+    )
+
+
+def cost_guard(call: Call, run: Run, view: View) -> Deny | None:
+    """At the run or plan budget, only read and state tools (SDD §6.7). With nothing recorded, nothing denies."""
+    if call.tool in _AT_BUDGET or call.tool.startswith(_STATE_PREFIXES):
+        return None
+    spent = [s for s in view.state.spend() if s.budget is not None and s.spent >= s.budget]
+    if not spent or (call.tool == "shell" and _reads_only(view)):
+        return None
+    first = spent[0]
+    reason = (
+        f"the {first.what} is at its budget (${first.spent:.2f} of ${first.budget:.2f}): only reads and state tools "
+        "remain; record where you stopped and finish"
+    )
+    return Deny(reason, "cost-guard")
+
+
 RULES: tuple[Rule, ...] = (
+    cost_guard,
     mcp_allowlist,
     checkout_scope,
     deny_default_branch,

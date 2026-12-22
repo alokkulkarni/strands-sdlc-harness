@@ -16,7 +16,7 @@ from typing import Any
 from sdlc_core.load import parse_yaml
 
 from sdlc_policy.paths import WORKTREE
-from sdlc_policy.state import Branches, Node
+from sdlc_policy.state import Branches, Node, Spend
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
 MAX_TEXT = 8 * 1024 * 1024  # characters a commit may record for deny-secrets to read
@@ -47,13 +47,14 @@ class RepoState:
         *,
         plan: Callable[[], Mapping[str, Any] | None] = lambda: None,
         squad: Callable[[], Mapping[str, Any] | None] = lambda: None,
+        spend: Callable[[], Sequence[Spend]] = tuple,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """`root` is the run's worktree on the host. `plan` and `squad` read the change's plan and the run's squad file
         as the worker holds them, from the coordination repository (None: it cannot be read, so commits, pushes and
-        scoped MCP calls deny)."""
+        scoped MCP calls deny); `spend` gives the runtime's spend tallies."""
         self._root = Path(root)
-        self._plan_reader, self._squad_reader, self._now = plan, squad, now
+        self._plan_reader, self._squad_reader, self._spend_reader, self._now = plan, squad, spend, now
         self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
 
     def frozen(self) -> dict[str, str]:
@@ -187,6 +188,10 @@ class RepoState:
             {settings["stateBranch"]} if isinstance(settings.get("stateBranch"), str) else set()
         )
         return Branches(tuple(sorted(protected)), tuple(sorted(state)))
+
+    def spend(self) -> Sequence[Spend]:
+        """`State.spend`."""
+        return tuple(self._spend_reader())
 
     def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
         """`State.scope`."""

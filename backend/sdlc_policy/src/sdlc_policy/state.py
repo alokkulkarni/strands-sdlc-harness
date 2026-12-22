@@ -24,7 +24,21 @@ class Node:
     live: bool
 
 
+@dataclass(frozen=True)
+class Spend:
+    """One spend tally in USD and the budget it counts against (None: no budget): the run's, later the plan's."""
+
+    what: str
+    spent: float
+    budget: float | None
+
+
 class State(Protocol):
+    def spend(self) -> Sequence[Spend]:
+        """The spend tallies the runtime keeps for the run (SDD §6.7): the run's own from each model call's usage now,
+        the plan's in M06. Empty when nothing is recorded. Raises when a tally cannot be read."""
+        ...
+
     def branch(self) -> str | None:
         """The branch the worktree has checked out; None for a detached HEAD."""
         ...
