@@ -182,4 +182,59 @@ def deny_default_branch(call: Call, run: Run, view: View) -> Deny | None:
     return None
 
 
-RULES: tuple[Rule, ...] = (checkout_scope, deny_default_branch, spec_integrity, deny_secrets)
+# GitHub MCP tools matched by name on any server, so a later grant cannot open them (sdlc-harness 21adf8c, re-confirmed
+# there in M15). Their shell forms (`gh pr review`, `gh pr merge`, `gh api`) meet forbid/shell/gh first.
+_REVIEW_TOOLS = frozenset(
+    {
+        "pull_request_review_write",
+        "create_pending_pull_request_review",
+        "submit_pending_pull_request_review",
+        "create_and_submit_pull_request_review",
+        "delete_pending_pull_request_review",
+        "create_pull_request_review",
+    }
+)
+_MERGE_TOOLS = frozenset(
+    {
+        "merge_pull_request",
+        "create_or_update_file",
+        "delete_file",
+        "push_files",
+        "create_branch",
+        "create_repository_ruleset",
+    }
+)
+
+
+def _mcp_tool(call: Call) -> str | None:
+    """An MCP call's tool name, whatever its server: `mcp:<server>:<tool>`."""
+    return call.tool.rsplit(":", 1)[-1] if call.tool.startswith("mcp:") else None
+
+
+def deny_agent_approval(call: Call, run: Run, view: View) -> Deny | None:
+    """No agent writes a pull-request review: approvals stay people's own GitHub reviews (SDD §9.3; D-33)."""
+    tool = _mcp_tool(call)
+    if tool in _REVIEW_TOOLS:
+        return Deny(f"{tool} writes a pull-request review: approvals stay people's own reviews", "deny-agent-approval")
+    return None
+
+
+def deny_direct_merge(call: Call, run: Run, view: View) -> Deny | None:
+    """No merge, file or branch write, or ruleset outside merge_request, which verifies the gates (SDD §9.3)."""
+    tool = _mcp_tool(call)
+    if tool in _MERGE_TOOLS:
+        reason = (
+            f"{tool} merges, writes to a branch or sets its rules: merge with merge_request, which verifies the gates"
+        )
+        return Deny(reason, "deny-direct-merge")
+    return None
+
+
+RULES: tuple[Rule, ...] = (
+    checkout_scope,
+    deny_default_branch,
+    deny_direct_merge,
+    deny_agent_approval,
+    spec_integrity,
+    deny_secrets,
+)

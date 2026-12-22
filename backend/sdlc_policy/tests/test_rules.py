@@ -351,7 +351,7 @@ MERGE_TOOLS = [
     "create_branch",
     "create_repository_ruleset",
 ]
-VIEW = View((), (), FakeState())
+VIEW = View((), frozenset(), FakeState())
 
 
 @pytest.mark.parametrize("server", ["github", "github-enterprise", "gh2"])
