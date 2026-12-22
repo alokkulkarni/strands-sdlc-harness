@@ -1215,7 +1215,7 @@ Other upstream files with three-level cases, by file (each later PR adds its row
 | `pr-levels-edges.test.ts` | 413 and 536 ported (7a); 74 (outputs left uncommitted in the node worktree) M07, complete reading the node branch being rows 781 and 1398's; 34 (`pr open`) M06 (`pr_open`); 97, 307 (reviews and gates on node and phase PRs) ported in 7c; 116 (`pr open --node` rendering the architecture from a node worktree) M06 (`pr_open`) and M07, with the render's run; 234, 403 (the `branching` check) ported in 7c; 141, 175, 208, 349, 374, 449 (merge_request, `gate verify --phase`) ported in PR 8b; 254 (a node merged into an unmerged phase is not read as reopened) ported in PR 8c; 470 (a re-freeze amending the architecture: its critic's review of the draft head) its head half ported in 7c, its verify half in 8b, its merge refusal in PR 8c, its `--refreeze` step ported (branches 965) |
 | `pr-levels.test.ts` | 394 (the `branching` check) ported in 7c; 418 (`gate verify --node` of a node commit without its trailer) ported in PR 8b, as 413's half; 479 (the re-freeze's approval on the p2-spec-s1 PR) its approval half ported in 7c, its node PR's merge in 8b, its freeze half in PR 8c, its `--refreeze` step ported (branches 965); 345 (a reopen opens a change marked complete) ported in 7b, its merge half in 8b; the merges at each level and waiting PRs ported in PR 8b (its section below), `pr open` M06 |
 | `delivery-three-level.test.ts`, `delivery-levels.test.ts` | 82 (a writer node on worktree in phase 5) and 90 (a claim before plan md refused) ported through delivery-node 361/368 and the claim's plan-file refusal; the delivery node's three-level plan ported (delivery-node 361, 368); its checks, report and delivery-valid M10; delivery-levels 124's and delivery-three-level 169's `--conflict` reopen of a build node on an open p5-build with no PR ported in 7b (`test_conflict_cuts_…[no-pr-yet]`), their delivery node going back to pending M10; `pr open` M06 |
-| `three-level-flows.test.ts`, `three-level-after-merge.test.ts` | PR 8c's section: flow 84 ported; 97 and 285, and three-level-after-merge beyond its waiting half, the owner's question there |
+| `three-level-flows.test.ts`, `three-level-after-merge.test.ts` | PR 8c's section: flow 84 ported; 97 deferred to M13 and 285 to M07 (owner, 2026-12-22); three-level-after-merge's waiting half ported, and its claim refused once merged |
 | `three-level-jira.test.ts` | M13 (Jira) |
 | `three-level-stamp.test.ts`, `worktree-sessions.test.ts` | M07 (node worktrees); gate record's session records are `test_gate_sessions.py`'s |
 | `cloud-node.test.ts`, `dispatch-three-level.test.ts` | not carried: the Copilot surfaces are withdrawn (D-01) |
@@ -1510,7 +1510,7 @@ Departures:
 Deferred to PR 8c, with the exit fixture: three-level-flows 84 (a change PR into a release branch), 97 (the regulated
 flow: pr-approval from the change PR, a stale approval, the merge) and 285; pr-levels-edges 254 and 470's merge
 refusal; pr-levels 479's freeze half. Commit 28254e1's message claims flows 84 and 97 ported: it is corrected here.
-PR 8c ported all but flows 97 and 285 (its section).
+PR 8c ported all but flows 97 and 285, which the owner deferred to M13 and M07 (2026-12-22; its section).
 
 Progress (PR 8b): `merge_request` for node → phase, phase → change and change → base; `merge_base`; `gate verify
 --node`/`--phase`; the GitHub interface's merge and checks; `plan status`'s waiting PRs. Left for PR 8c: the
@@ -1563,13 +1563,13 @@ in every profile); carried D-54 ported here; the branching downgrade read from t
 | post-merge 666 | ported in two halves, with 486 and 333 |
 | post-merge 720 | not carried: merge_request records the PR it merges by number; no PR is found again by branch (no change here merged before D-56) |
 | post-merge 737, 752 | not carried: no `doctor` here; `run` is M06's |
-| post-merge 764 | not carried: `is_post_merge` excludes a three-level plan, so there is no case to read (owner question below) |
+| post-merge 764 | not carried: `is_post_merge` excludes a three-level plan, so there is no case to read (owner, 2026-12-22: a merged three-level change's nodes are not claimed; below) |
 | post-merge 844 | not carried: gate record's `--gate` note on a claimed docs node |
 | plan-create 506 | ported (`test_a_greenfield_plan_is_three_level_by_default`) |
 | three-level-flows 84 | ported (`test_a_change_pr_into_a_release_branch_merges_there_squashed`) |
-| three-level-flows 97 | owner question: the regulated flow needs audit-store shipping (M13) and `pr_ready` marking the change PR (M06) |
-| three-level-flows 285 | owner question: the docs node's root files need node worktrees (M07) and the `docs-valid` re-check (not placed, D-52) |
-| three-level-after-merge 12 | its waiting half ported (the exit fixture); the rest is the owner question below |
+| three-level-flows 97 | M13 (owner, 2026-12-22): the regulated flow needs audit-store shipping (M13) and `pr_ready` marking the change PR (M06) |
+| three-level-flows 285 | M07 (owner, 2026-12-22): the docs node's root files need node worktrees (M07) and the `docs-valid` re-check (not placed, D-52; the case waits for both) |
+| three-level-after-merge 12 | its waiting half ported (the exit fixture); its release node is not claimed after the merge (owner, 2026-12-22, below) |
 | pr-levels-edges 254 | ported (`test_a_node_merged_into_a_phase_not_yet_merged_is_not_read_as_reopened`) |
 | pr-levels-edges 470 | its merge refusal ported (`test_a_refreeze_draft_amending_the_architecture_merges_only_after_its_critics_review_of_the_draft_head`) |
 | pr-levels 479 | its freeze half ported (`test_a_refreeze_merges_through_its_s1_prs_and_supersede_applies_the_draft`) |
@@ -1597,11 +1597,12 @@ Departures in PR 8c, for the owner to accept (stricter, renamed or deferred):
   trace. M06's `pr_open` must not record a two-level change's PR there.
 - The cases that test the earlier model's mechanics pin it (`plan_fixtures.earlier_model`, as upstream's
   `earlier-model.ts`).
-- Owner question: a three-level change has no post-merge path (upstream M20e, SH-02 §6 "Nodes after the merge (D-56;
-  a change of the earlier model)"). After its change PR merges, its release-manager node stays unrun. `plan status`
-  reads `complete`, `plan next` lists the node, and `claim` takes it on the deleted change branch. The checkout
-  stays on that branch (upstream switches to the base).
+- A three-level change has no post-merge path (upstream M20e, SH-02 §6 "Nodes after the merge (D-56; a change of the
+  earlier model)"). Owner, 2026-12-22: once its index entry says merged (or ready-for-release, released), `claim`
+  refuses every node of it, its release-manager node included, before the node's own checks (the exit fixture).
+  `plan status` still reads `complete` and `plan next` still lists the node; the checkout stays on the deleted
+  change branch (upstream switches to the base).
 
 Progress (PR 8c): the two-level change PR's merge; carried D-54's comparison of the config with GitHub, in gate verify
 and before a regulated merge; carried D-56's post-merge branch (the move, the anchor, gate verify there, its PR's
-merge); a greenfield plan three-level by default; the M04 exit fixture.
+merge); a greenfield plan three-level by default; the M04 exit fixture; no claim of a merged three-level change's nodes.
