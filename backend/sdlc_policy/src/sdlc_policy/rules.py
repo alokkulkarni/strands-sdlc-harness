@@ -126,10 +126,10 @@ def _text(call: Call, name: str) -> str:
 
 
 def _scanned(call: Call, view: View) -> Iterable[tuple[str, str]]:
-    """What deny-secrets reads, with where it would go: a write's or edit's content, a commit's message and the files
+    """What deny-secrets reads, with where it would go: what a write or edit puts in, a commit's message and the files
     it records, a web call's URL or query (SDD §9.3)."""
-    if call.tool in ("write", "edit"):
-        yield cast(str, call.arguments["path"]), _text(call, "content")
+    if call.tool in ("write", "edit"):  # Strands' vended tools: write's content, edit's new_str
+        yield cast(str, call.arguments["path"]), _text(call, "content" if call.tool == "write" else "new_str")
     elif call.tool == "commit":
         if "message" in call.arguments:
             yield "the commit message", _text(call, "message")
