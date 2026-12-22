@@ -230,7 +230,7 @@ def test_an_agents_bare_name_names_one_agent() -> None:
 
 
 def test_every_javascript_runner_an_agent_is_granted_is_a_forbidden_runner() -> None:
-    """Security review: a granted runner the harness CLI forbids do not name would carry the CLI past them."""
+    """Security review: a granted runner that the runner forbids leave out would carry the harness CLI past them."""
     known = {"bun", "bunx", "deno", "node", "npm", "npx", "pnpm", "yarn"}
     allowed = "".join(
         line

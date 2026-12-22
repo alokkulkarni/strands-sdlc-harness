@@ -26,8 +26,8 @@ Owner decisions (2026-12-22), where the spec is silent:
 - **`retrieve_context` and `search_memory`**, Strands defaults that §9.2's default list does not name, are granted.
 - **Time budget** (REQ-POL-006 names none): 50 ms for steps 1–3, an engine parameter. 5b review (owner
   2026-12-22): a `commit` or `push`, whose rules read git, gets 2 s of its own (`git_budget`); every other decision
-  keeps 50 ms. A commit's text is capped at 1 MiB in all, so a write of more than about 500 KB still meets the 50 ms
-  budget and denies.
+  keeps 50 ms. A commit's text is capped at 1 MiB in all. A write's secret scan runs inside the 50 ms budget, so a
+  write of several hundred KB can run past it and deny (failing closed; no test pins the size).
 - **MCP environments** are checked by 5b's `mcp-allowlist`, not Cedar: no `environment` context key, no re-freeze.
 - **drawio-architect's `xvfb-run`** is narrowed to `xvfb-run drawio` in its definition (`xvfb-run` runs the
   program it is given).
@@ -85,7 +85,8 @@ Open, for 5b or the owner:
   `governance/`; 5a compiles the worktree, credential and `.git` path forbids only. The owner rules on both before
   M05 closes.
 - The time budget is measured after the decision returns: an allow over its budget denies, but a hung rule is not
-  interrupted. Closed in 5b: git reads have their own 2 s budget (above), and each git call is stopped after 10 s, so a hung git denies.
+  interrupted. Bounded in 5b: git reads have their own 2 s budget (above), and each git call is stopped after 10 s. A commit
+  makes a handful of git calls, so a hung one can hold the decision past 2 s before it returns and denies.
 - `forbid/path/outside-worktree` covers reads as well as writes, so `read /tmp/x` and `grep /api/v1 src` (a pattern
   starting with `/` reads as a path) deny. That fails closed; 5b's `checkout-scope` parity cases should not add it
   again.
@@ -116,10 +117,13 @@ enumeration of built tools (REQ-POL-001).
   quoted `~/x` leaves an absolute fragment and denies `outside-worktree`.
 - **Not closed by parsing**: code a runtime builds at run time (`node -e "'/et'+'c'"`) belongs with 5a's
   general-purpose-runtime item; the sandbox is the control.
-- **Runner forms are forbidden by name** (owner 2026-12-22): after any JavaScript runner (`bunx`, `node`, `npm`,
+- **Runner forms are forbidden by name** (owner 2026-12-22; `npm` added after the 5b security review): after any JavaScript runner (`bunx`, `node`, `npm`,
   `npx`, `pnpm`, `yarn`; a test holds every runner a definition grants to that list), `sdlc` and `harness` deny, and
   so do the package names `sdlc-harness` and `harness-sdlc` (`@sdlc-harness/cli` normalises to them) and the binary name `git-push`, wherever they
   appear. The normalised second request is lowercased, so case hides none of them.
+- **Accepted false denies** from the runner forbids and the lowercasing: `npm test -- harness`,
+  `pnpm --filter harness test`, `grep -r git-push src`, a path holding `/sdlc-harness/`, and any forbidden word in
+  another case (`grep GH src` meets `forbid/shell/gh`). Each fails closed.
 - **spec-integrity and checkout-scope** (5b): paths reach the resolver as written, so `..` applies after links. A
   commit names literal paths only and is judged by the files git would record. Residuals: a shell `cp`/`mv` target
   is not a known write (the read-only mounts are the control); a worktree git cannot read denies its commits.
@@ -179,7 +183,8 @@ enumeration of built tools (REQ-POL-001).
   coordination repository (SDD §6: "the coordination repository's squad file"), so a change cannot widen it
   (mcp-allowlist.test.ts:200). Upstream's keys are kept: issue keys give their project and an ARN anywhere gives its
   account, while free text (JQL, CQL) and ids that need a lookup are residuals. One change: upstream stopped reading
-  past depth 8, and here that denies. A squad file that cannot be read denies scoped servers only.
+  past depth 8, and here that denies. A squad file that cannot be read denies scoped servers only. Its size and
+  read time are the worker's (the reader is M06's); the decision keeps its 50 ms budget (c3b-run-grants.test.ts:432).
   - **Repositories are judged as owner/repo** (owner 2026-12-22): the squad names its repositories bare, so a
     platform reader the runtime injects qualifies each through `platform.yaml`'s repository URLs, and the rule compares
     the call's `owner` and `repo`. A missing, non-string or conflicting owner denies, and so does a repo with more
