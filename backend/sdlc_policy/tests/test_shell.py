@@ -196,3 +196,17 @@ def test_a_long_short_option_word_splits_in_linear_time() -> None:
     (segment,) = split("ls -d" + "x" * 4000)  # under the 4096-character path bound
     assert time.perf_counter() - start < 0.05
     assert len(segment.paths) <= 3
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["java -Xlog:gc:/etc/x -jar a.jar", "msbuild '-flp:v=d;logfile=/etc/x'", "make DESTDIR=/etc/x install"],
+)
+def test_a_value_after_any_separator_of_any_word_is_a_path(line: str) -> None:
+    """The value can follow a later `=`, `:`, `;`, `,` or `@`, in an option or not (`DESTDIR=/etc/x`)."""
+    assert "/etc/x" in [p for segment in split(line) for p in segment.paths]
+
+
+def test_a_word_with_too_many_separators_is_refused() -> None:
+    with pytest.raises(UnreadableError):
+        split("ls " + "a=" * 33)

@@ -499,3 +499,29 @@ def test_long_input_is_decided_within_the_budget(bundle: Bundle) -> None:
     deep = denied(engine.decide(Call(tool="read", arguments={"path": "/".join(["a"] * 50_000)}), critic))
     assert time.perf_counter() - start < 1.5
     assert deep.rule == "fail-closed"
+
+
+@pytest.mark.parametrize(
+    ("command", "rule"),
+    [
+        ("npx --call='x;git push'", "forbid/shell/git push"),
+        ("npx --call='(gh pr merge 1)'", "forbid/shell/gh"),
+        ("npx --call='x|git push origin'", "forbid/shell/git push"),
+        ("npx --call='x\tgit\tcommit'", "forbid/shell/git commit"),
+        ('npx --call="x && sdlc merge"', "forbid/shell/sdlc merge"),
+    ],
+)
+def test_a_forbid_matches_its_words_at_every_separator(engine: PolicyEngine, command: str, rule: str) -> None:
+    """A shell that a granted wrapper starts reads `;`, `|`, `(` and tabs inside the quoted value as separators."""
+    assert rule in denied(engine.decide(shell(command), run("sdlc-web/react-engineer"))).rule
+
+
+@pytest.mark.parametrize(
+    ("agent", "command"),
+    [
+        ("sdlc-backend/java-engineer", "mvn -Dlog=a:/etc/x test"),
+        ("sdlc-backend/dotnet-engineer", "dotnet build '-flp:v=d;logfile=/etc/x'"),
+    ],
+)
+def test_a_value_after_a_later_separator_meets_the_path_forbids(engine: PolicyEngine, agent: str, command: str) -> None:
+    assert denied(engine.decide(shell(command), run(agent))).rule == "forbid/path/outside-worktree"
