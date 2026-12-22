@@ -114,3 +114,13 @@ enumeration of built tools (REQ-POL-001).
 - **Not closed by parsing**: code a runtime builds at run time (`node -e "'/et'+'c'"`) and runner forms that name a
   package (`npx -y @sdlc-harness/cli merge`, `npx file:./node_modules/@sdlc-harness/cli merge`). These belong with
   5a's general-purpose-runtime item; the sandbox is the control.
+- **spec-integrity and checkout-scope** (5b): paths reach the resolver as written, so `..` applies after links. A
+  commit names literal paths only and is judged by the files git would record. Residuals: a shell `cp`/`mv` target
+  is not a known write (the read-only mounts are the control); a file git quotes (a tab or newline in its name)
+  denies the commit; a worktree with no HEAD cannot be read, so its commits deny.
+- **Not ported from spec-integrity** (outside the owner's ".harness/ plus frozen" scope, 2026-12-22): a record-like
+  name outside `.harness/` (`verdict.json`, `gate-record.json`, `attestation.json`, m09d-records.test.ts:28): ours
+  reads verdicts only from `.harness/`, through typed tools; the person's-own-session override (no person runs a
+  sandbox session); `.claude/settings.json`; the case-fold half (a Linux sandbox).
+- **checkout-scope covers the shell** (SDD §9.3's table), which sdlc-harness's did not: each candidate is followed
+  through its links.
