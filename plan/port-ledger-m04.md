@@ -1547,7 +1547,7 @@ in every profile); carried D-54 ported here; the branching downgrade read from t
 | merge-pending 160, 212 | their phase-7 halves ported; their phase-8 halves not carried (phase 8 runs before verify in every plan laid out here, D-56) |
 | checks-drift 77, 85, 111, 119, 143 | ported: `test_checks_configured_tells_configured_none_and_unknown_apart` and the workflow count (`test_merge_checks.py`), the reads (`test_gh.py`) |
 | checks-drift 153, 166, 183, 398, 409 | not carried: auto-merge's checks (REQ-GOV-005) |
-| checks-drift 218, 235, 250, 269, 285, 294, 315, 378, 389, 437 | ported (`test_checks_drift.py`, cited by the line of the assertion) |
+| checks-drift 218, 235, 250, 269, 285, 294, 315, 378, 389, 437 | ported (`test_checks_drift.py`, by line) |
 | checks-drift 365 | ported (`test_gh.py`: a plan without rulesets has no rules) |
 | checks-drift 425 | ported in 218's case; the fix names the harness's harness-gates.yml template, since `sdlc init` writes no workflows |
 | checks-drift-cli 104, 131, 168, 281 | ported (`test_checks_drift.py`, `test_cli.py`) |

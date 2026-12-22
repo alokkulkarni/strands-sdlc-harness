@@ -5,7 +5,7 @@ against `github.checks`. Each mismatch comes with its fix; a read that fails is 
 
 Ported from sdlc-harness `21adf8c` `packages/cli/test/checks-drift.test.ts` (`githubDrift`) and
 `checks-drift-cli.test.ts` (`verifyDrift`). Not carried: the auto-merge cases (`autoMergeProblem`, :166, :183, :398,
-:409, and the auto-merge items of :238 and :282; no auto-merge, frozen REQ-GOV-005). Departure: the fixes name the
+:409, and the auto-merge items of :218 and :269; no auto-merge, frozen REQ-GOV-005). Departure: the fixes name the
 harness's harness-gates.yml template and the protection call itself, as `sdlc init` writes no workflows and no
 branch protection file. Each case names its upstream test by line.
 """
@@ -66,7 +66,7 @@ def drift(gh: FakeGitHub, conf: dict[str, Any], tmp_path: Path) -> DriftItems:
     return drift_items(tmp_path, gh, SLUG, conf, regulated=CATALOGUE.is_regulated(conf["profile"]))
 
 
-# checks-drift.test.ts:238: enforcement github with no protection and no checks, each with its fix
+# checks-drift.test.ts:218: enforcement github with no protection and no checks, each with its fix
 def test_the_owners_repository_names_each_mismatch_with_its_fix(tmp_path: Path) -> None:
     d = drift(owners(), config(), tmp_path)
     assert d.problems == [
@@ -93,14 +93,14 @@ def test_the_owners_repository_names_each_mismatch_with_its_fix(tmp_path: Path) 
     assert d.notes == ["release/* is a pattern: not checked (its branches are not read)"]
 
 
-# checks-drift.test.ts:258
+# checks-drift.test.ts:235
 def test_a_protected_base_with_its_required_check_and_a_workflow_has_nothing_to_report(tmp_path: Path) -> None:
     assert drift(matches(), config(), tmp_path) == DriftItems(
         [], [], ["release/* is a pattern: not checked (its branches are not read)"]
     )
 
 
-# checks-drift.test.ts:274: protection that requires no status check; a branch not on GitHub is a note
+# checks-drift.test.ts:250: protection that requires no status check; a branch not on GitHub is a note
 def test_protection_without_a_required_check_and_a_branch_not_on_github(tmp_path: Path) -> None:
     gh = FakeGitHub(
         rules_of={"develop": BranchRules(True, True, (), 0), "main": BranchRules(False, False, (), 0)},
@@ -114,7 +114,7 @@ def test_protection_without_a_required_check_and_a_branch_not_on_github(tmp_path
     assert "main is not on GitHub: not checked" in d.notes
 
 
-# checks-drift.test.ts:292: github.checks: none against a workflow GitHub has; declared and true is no item
+# checks-drift.test.ts:269: github.checks: none against a workflow GitHub has; declared and true is no item
 def test_github_checks_none_against_a_workflow_on_the_integration_branch(tmp_path: Path) -> None:
     gh = owners()
     gh.workflows_of["develop"] = GATES
@@ -127,14 +127,14 @@ def test_github_checks_none_against_a_workflow_on_the_integration_branch(tmp_pat
     assert not any("no CI checks" in p or "github.checks" in p for p in ok.problems)
 
 
-# checks-drift.test.ts:307: the fallback claims no protection, so only the checks are compared
+# checks-drift.test.ts:285: the fallback claims no protection, so only the checks are compared
 def test_the_fallback_compares_only_the_checks(tmp_path: Path) -> None:
     conf = config(enforcement="harness-fallback", capabilities={"branchProtection": False})
     d = drift(owners(), conf, tmp_path)
     assert [p.split(" (", 1)[0] for p in d.problems] == ["acme/shop has no CI checks"]
 
 
-# checks-drift.test.ts:316: a read that fails is unknown, never a match
+# checks-drift.test.ts:294: a read that fails is unknown, never a match
 def test_a_read_that_fails_is_unknown_never_a_match(tmp_path: Path) -> None:
     gh = owners()
     gh.unreadable_rules_of["develop"] = "HTTP 403: Resource not accessible by integration"
@@ -149,7 +149,7 @@ def test_a_read_that_fails_is_unknown_never_a_match(tmp_path: Path) -> None:
     assert not any("develop" in p for p in d.problems)
 
 
-# checks-drift.test.ts:337: regulated: required approvals where readable (a ruleset, or classic protection with admin
+# checks-drift.test.ts:315: regulated: required approvals where readable (a ruleset, or classic protection with admin
 # access), else a note; lite never reads them
 def test_regulated_reads_required_approvals_and_an_unreadable_count_is_a_note(tmp_path: Path) -> None:
     gh = matches()
@@ -174,7 +174,7 @@ def test_regulated_reads_required_approvals_and_an_unreadable_count_is_a_note(tm
     assert not any(r.startswith("approvals") for r in lite.drift_reads)
 
 
-# checks-drift.test.ts:397 (review round 1): a base GitHub says is not there is unknown, never none
+# checks-drift.test.ts:378 (review round 1): a base GitHub says is not there is unknown, never none
 def test_an_integration_branch_not_on_github_is_unknown_once(tmp_path: Path) -> None:
     gh = owners()
     gh.rules_of["develop"] = BranchRules(False, False, (), 0)
@@ -182,7 +182,7 @@ def test_an_integration_branch_not_on_github_is_unknown_once(tmp_path: Path) -> 
     assert d.unknown == ["develop is not on GitHub (the integration branch): unknown, never a match"]
 
 
-# checks-drift.test.ts:410 (review round 1): the integration branch is compared whatever git.protectedBranches says
+# checks-drift.test.ts:389 (review round 1): the integration branch is compared whatever git.protectedBranches says
 def test_the_integration_branch_is_compared_even_when_protected_branches_leaves_it_out(tmp_path: Path) -> None:
     conf = config()
     conf["git"]["protectedBranches"] = ["main"]
@@ -194,7 +194,7 @@ def test_the_integration_branch_is_compared_even_when_protected_branches_leaves_
     assert d.notes == []
 
 
-# checks-drift.test.ts:447 (DEV-292): each config fix names the integration branch and says how the change reaches it
+# checks-drift.test.ts:437 (DEV-292): each config fix names the integration branch and says how the change reaches it
 def test_each_config_fix_names_the_integration_branch(tmp_path: Path) -> None:
     gh = FakeGitHub(rules_of={"trunk": UNPROTECTED, "main": UNPROTECTED})
     conf = config()

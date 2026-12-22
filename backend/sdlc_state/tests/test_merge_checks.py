@@ -332,8 +332,8 @@ def test_regulated_merges_once_github_enforces_what_the_config_says(
     assert (r.level, gh.merges) == ("change", [PR])
 
 
-# merge.test.ts:817 (D-54 (4)): regulated, the approval must cover the marked head; the refusal says a new review is
-# needed, an approval of the earlier head is refused, and a new one merges
+# merge.test.ts:817 (carried D-54 (4)): regulated, the approval must cover the marked head; the refusal says a new
+# review is needed, an approval of the earlier head is refused, and a new one merges
 def test_regulated_the_approval_must_cover_the_marked_head(
     regulated_change: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
