@@ -141,3 +141,16 @@ def test_a_character_bash_reads_differently_is_refused(line: str) -> None:
     """Only space, tab and newline separate words for bash; a form feed, NUL or no-break space is refused."""
     with pytest.raises(UnreadableError):
         split(line)
+
+
+@pytest.mark.parametrize("line", ["git diff x=~", "ls a=b:~/y", "grep --file=~/x src"])
+def test_a_tilde_bash_expands_after_an_equals_or_colon_is_refused(line: str) -> None:
+    """bash expands `~` after the `=` or `:` of an assignment-shaped word (`x=~` reads as `x=$HOME`)."""
+    with pytest.raises(UnreadableError):
+        split(line)
+
+
+def test_a_trailing_separator_is_refused() -> None:
+    """`git status;` is valid bash, but a separator must join two commands here: refusing it fails closed."""
+    with pytest.raises(UnreadableError):
+        split("git status;")
