@@ -150,3 +150,29 @@ def test_committed_names_each_file_a_commit_records_and_the_text_it_adds(repo: P
     }
     assert state.committed(["docs"]) == {"docs/a.md": "two\n", "docs/new.md": "fresh\n"}
     assert state.committed(["src"]) == {}
+
+
+def test_an_untracked_link_adds_its_target_never_what_it_points_at(repo: Path) -> None:
+    os.symlink("/etc/hosts", repo / "hosts")
+    assert RepoState(repo).committed(["hosts"]) == {"hosts": "/etc/hosts"}
+
+
+def test_a_name_git_quotes_cannot_be_read(repo: Path) -> None:
+    (repo / "docs/a\tb.md").write_text("x\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "c")
+    (repo / "docs/a\tb.md").write_text("y\n")
+    with pytest.raises(ValueError, match="git quotes the file name"):
+        RepoState(repo).committed(["docs"])
+
+
+def test_a_commit_past_the_bound_cannot_be_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sdlc_policy.repo_state.MAX_ADDED", 4)
+    (repo / "docs/a.md").write_text("one\ntwo three\n")
+    with pytest.raises(ValueError, match="adds more than 4 characters"):
+        RepoState(repo).committed(["docs"])
+
+
+def test_outside_a_repository_git_fails_and_so_raises(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="git status failed"):
+        RepoState(tmp_path / "none").committed(["."])
