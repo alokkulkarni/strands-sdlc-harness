@@ -40,10 +40,15 @@ Found and handled:
   principal has no entity. The engine allows only when there is no error, and always passes the schema, which
   refuses a request missing a context key (`test_a_context_key_the_engine_does_not_fill_denies`).
 - The compiler reuses `sdlc_core`'s agent and `mcp-access` validation, so its errors read as theirs.
-- From the commit security reviews: the shell forbids match at any word position, so a granted wrapper
-  (`xvfb-run git push`) cannot carry a forbidden command past them; an attached short-option value
-  (`-f/etc/passwd`) is a path; `>&1x` is refused (bash writes a file `1x`); every prefix of `--output` is a write
-  (git takes abbreviated long options).
+- From the commit security reviews: a shell forbid matches when each of its words appears anywhere in the command,
+  so neither a granted wrapper (`xvfb-run git push`) nor git's global options (`git -C . push`) carry a forbidden
+  command past it (it may deny a command that only mentions the words, such as `git log --grep push`); every suffix
+  of a short-option word is a path (`-rf/etc/passwd`); `>&1x` is refused (bash writes a file `1x`); every prefix of
+  `--output` is a write (git takes abbreviated long options); an unprintable character other than tab and newline,
+  and an unquoted `~` after `=` or `:`, make a line unreadable; a trailing `;` is refused.
+- From the validator: a decision record keeps no reason text, which quotes the call (SDD §9.5, carried SH-10
+  §9.4); the deny's reason goes to the agent only. An allow's record names the sorted grants behind it
+  (REQ-POL-007).
 
 Open, for 5b or the owner:
 
@@ -63,3 +68,12 @@ Open, for 5b or the owner:
   (no credentials, read-only git directory, the egress proxy) is the control there, as in sdlc-harness.
 - `destination` is filled for `web_fetch` but no policy reads it: no governance file lists per-agent destinations,
   and the egress proxy enforces the web route (SDD §9.6).
+- **REQ-POL-002's per-agent writable paths and network destinations** have no source in `definitions/` or
+  `governance/`; 5a compiles the worktree, credential and `.git` path forbids only. The owner rules on both before
+  M05 closes.
+- The time budget is measured after the decision returns: an allow over 50 ms denies, but a hung rule is not
+  interrupted. 5b's rules that read git or plan state need a bound of their own.
+
+Left for M06 (REQ-POL-001, -007, REQ-QA-002, REQ-AGT-003): the hash chain and `sdlc audit verify`, the bundle hash
+in the run record, and a golden file for each built agent configuration. 5c adds the Strands plugin and its
+enumeration of built tools (REQ-POL-001).
