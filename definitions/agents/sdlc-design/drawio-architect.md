@@ -6,7 +6,7 @@ description: The solution architect. Writes and amends docs/architecture/solutio
 role: designer
 model: harness/designer
 tools: [Read, Grep, Glob, Write, Edit, Bash]
-bashAllow: ["harness docs diagram", "drawio ", "xvfb-run "]
+bashAllow: ["harness docs diagram", "drawio ", "xvfb-run drawio "]
 mcp: [code-intel]
 skills: [solution-architecture, drawio-c4, drawio-export]
 isolation: none

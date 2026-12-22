@@ -103,7 +103,7 @@ permit(principal == Agent::"sdlc-core/validator", action in [Action::"mcp:atlass
 permit(principal == Agent::"sdlc-design/drawio-architect", action == Action::"shell", resource)
   when { (context.command == "drawio" || context.command like "drawio *")
   || (context.command == "sdlc docs diagram" || context.command like "sdlc docs diagram *")
-  || (context.command == "xvfb-run" || context.command like "xvfb-run *") };
+  || (context.command == "xvfb-run drawio" || context.command like "xvfb-run drawio *") };
 
 @id("grant/sdlc-design/drawio-architect/mcp")
 permit(principal == Agent::"sdlc-design/drawio-architect", action in [Action::"mcp:code-intel:callees", Action::"mcp:code-intel:callers", Action::"mcp:code-intel:cite", Action::"mcp:code-intel:data_access", Action::"mcp:code-intel:dependencies", Action::"mcp:code-intel:dependents", Action::"mcp:code-intel:endpoints", Action::"mcp:code-intel:get_symbol", Action::"mcp:code-intel:hotspots", Action::"mcp:code-intel:remote_calls", Action::"mcp:code-intel:rule", Action::"mcp:code-intel:rules", Action::"mcp:code-intel:screen", Action::"mcp:code-intel:screens", Action::"mcp:code-intel:search_symbols"], resource);
