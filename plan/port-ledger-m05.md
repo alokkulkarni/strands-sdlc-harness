@@ -175,3 +175,16 @@ enumeration of built tools (REQ-POL-001).
   stopped.
 - **Recorded for M06:** a plan `paused-budget` for its squad's budget denies with the run's own spend under budget
   (m04f-review.test.ts:56); this needs plan.json's spend and status, which the worker holds.
+- **typed-arguments** (owner 2026-12-22; REQ-POL-003): Cedar reads no arguments (M01 S-07), so the compiler turns each
+  `bashAllow` entry that narrows a typed tool's command into the arguments the tool may take, in the manifest. An
+  entry it cannot translate fails the compile. The rule holds each agent to them:
+  - evidence_attach's `kind`: the orchestrator test-report and scan-report, mcp-engineer test-report;
+  - delivery_verify's `build_only`: the security-reviewer only `True`;
+  - rules_register's `subcommand`: the orchestrator review and confirm, the rules-extractor candidates and validate.
+    Only the orchestrator confirms.
+  An agent records only the gates in its `gates.produces`, and only the orchestrator records a person's verdict
+  (`human`), as upstream did (allowlist.test.ts:199–261). **Contract for M10 and M11:** `delivery_verify` takes
+  `build_only: bool` and `rules_register` takes `subcommand: str`, the CLI's option names. evidence_attach and
+  record_gate take sdlc_state's library names (`kind`, `gate`, `human`).
+- **Not ported from the gate-record rows:** the flag orders, `--json` and the printf pipe forms, which became one typed
+  call. The package-runner forms (`npx @sdlc-harness/cli gate record`) stay with the general-purpose-runtime item.
