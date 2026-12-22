@@ -112,8 +112,9 @@ def contexts_for(call: Call, run: Run, risk: Mapping[str, str]) -> list[dict[str
     return [_context(run, "", path_words, risk.get(call.tool, ""), destination)]
 
 
-def _forbid_ids(result: cedarpy.AuthzResult) -> list[str]:
-    """The `@id`s of the forbid policies behind a deny, sorted; empty for a default deny (no permit matched)."""
+def _policy_ids(result: cedarpy.AuthzResult) -> list[str]:
+    """The `@id`s of the policies that decided: the permits behind an allow, the forbids behind a deny (none for a
+    default deny), sorted."""
     annotations = result.diagnostics.id_annotations_by_reason
     return sorted(annotations.get(reason, reason) for reason in result.diagnostics.reasons)
 
@@ -125,7 +126,7 @@ def _verdict(result: cedarpy.AuthzResult, subject: str, agent: str) -> Deny | No
         return Deny("policy error: " + "; ".join(result.diagnostics.errors), "fail-closed")
     if result.allowed:
         return None
-    forbids = _forbid_ids(result)
+    forbids = _policy_ids(result)
     if forbids:
         return Deny(f"{subject} is forbidden ({', '.join(forbids)})", ", ".join(forbids))
     return Deny(f"{agent} has no grant for {subject}", "default-deny")
@@ -176,9 +177,13 @@ class PolicyEngine:
     def decide(self, call: Call, run: Run) -> Allow | Deny:
         start = self._clock()
         try:
-            decision, step = self._decide(call, run)
+            decision, step, grants = self._decide(call, run)
         except Exception as error:  # fail closed (REQ-POL-006)
-            decision, step = Deny(f"policy error: {type(error).__name__}: {error}", "fail-closed"), "fail-closed"
+            decision, step, grants = (
+                Deny(f"policy error: {type(error).__name__}: {error}", "fail-closed"),
+                "fail-closed",
+                "",
+            )
         elapsed = self._clock() - start
         if isinstance(decision, Allow) and elapsed > self._budget:
             took, budget = round(elapsed * 1000), round(self._budget * 1000)
@@ -187,30 +192,32 @@ class PolicyEngine:
                 "fail-closed",
             )
         try:
-            self._sink.write(self._record(call, run, decision, step))
+            self._sink.write(self._record(call, run, decision, step, grants))
         except Exception as error:  # an unaudited allow is not an allow (REQ-POL-007)
             return Deny(f"the decision could not be audited: {type(error).__name__}: {error}", "fail-closed")
         return decision
 
-    def _decide(self, call: Call, run: Run) -> tuple[Allow | Deny, Step]:
+    def _decide(self, call: Call, run: Run) -> tuple[Allow | Deny, Step, str]:
+        """The decision, the step that made it and, for an allow, the grants behind it (for the record only)."""
         loaded = self._loaded
         if loaded is None:
-            return Deny(self._error, "fail-closed"), "fail-closed"
+            return Deny(self._error, "fail-closed"), "fail-closed", ""
         if run.agent not in loaded.agents:
-            return Deny(f"unknown agent {run.agent}", "fail-closed"), "fail-closed"
+            return Deny(f"unknown agent {run.agent}", "fail-closed"), "fail-closed", ""
         try:
             contexts = contexts_for(call, run, loaded.risk)
         except shell.UnreadableError as error:
-            return Deny(f"the shell line cannot be read: it holds {error}", "shell-unreadable"), "fail-closed"
+            return Deny(f"the shell line cannot be read: it holds {error}", "shell-unreadable"), "fail-closed", ""
         except _ArgumentError as error:
-            return Deny(str(error), "fail-closed"), "fail-closed"
+            return Deny(str(error), "fail-closed"), "fail-closed", ""
         if call.tool == "shell" and loaded.agents[run.agent]["readOnly"]:  # owner 2026-12-22
             written = [w for s in shell.split(_string(call, "command")) for w in s.writes]
             if written:
                 reason = f"{run.agent} is read-only and the shell line writes {', '.join(written)}"
-                return Deny(reason, "read-only-shell-write"), "fail-closed"
+                return Deny(reason, "read-only-shell-write"), "fail-closed", ""
         principal = {"type": "Agent", "id": run.agent}
         entities = self._entities_for(run, loaded)
+        grants: set[str] = set()
         for context in contexts:
             request = {
                 "principal": principal,
@@ -221,12 +228,13 @@ class PolicyEngine:
             result = cedarpy.is_authorized(request, loaded.policies, entities, schema=loaded.schema)
             denial = _verdict(result, _subject(call, context), run.agent)
             if denial is not None:
-                return denial, "fail-closed" if denial.rule == "fail-closed" else "cedar"
+                return denial, "fail-closed" if denial.rule == "fail-closed" else "cedar", ""
+            grants.update(_policy_ids(result))
         for rule in self._rules:
             denial = rule(call, run)
             if denial is not None:
-                return denial, "rules"
-        return Allow(), "cedar"
+                return denial, "rules", ""
+        return Allow(), "cedar", ", ".join(sorted(grants))
 
     def _entities_for(self, run: Run, loaded: _Loaded) -> cedarpy.Entities:
         entities = self._entities.get(run)
@@ -238,7 +246,8 @@ class PolicyEngine:
             self._entities[run] = entities
         return entities
 
-    def _record(self, call: Call, run: Run, decision: Allow | Deny, step: Step) -> DecisionRecord:
+    def _record(self, call: Call, run: Run, decision: Allow | Deny, step: Step, grants: str) -> DecisionRecord:
+        """Hashes and pointers, never content (SDD §9.5): the deny's reason, which quotes the call, stays out."""
         arguments = json.dumps(call.arguments, sort_keys=True, separators=(",", ":"), default=repr)
         denied = isinstance(decision, Deny)
         return DecisionRecord(
@@ -247,8 +256,7 @@ class PolicyEngine:
             tool=call.tool,
             decision="deny" if denied else "allow",
             step=step,
-            rule=decision.rule if isinstance(decision, Deny) else "",
-            reason=decision.reason if isinstance(decision, Deny) else "",
+            rule=decision.rule if isinstance(decision, Deny) else grants,
             arguments_sha256=hashlib.sha256(arguments.encode("utf-8")).hexdigest(),
             bundle_hash=self._loaded.bundle_hash if self._loaded else "",
             trace_id=run.trace_id,

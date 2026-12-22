@@ -113,6 +113,7 @@
    "role": "coder"
   }
  },
+ "generated": "by sdlc_policy.compile with bundle.cedar and schema.json; do not edit (SDD \u00a79.2, ADR-0008)",
  "report": [
   "sdlc-core/orchestrator: gh auth status (withdrawn: no credential in the sandbox)",
   "sdlc-core/orchestrator: harness doctor (withdrawn: the worker checks its own health)",

@@ -107,7 +107,7 @@ def _tokens(line: str) -> list[tuple[str, str]]:
             raise UnreadableError(f"grouping or expansion ({c})")
         elif c in _GLOB:
             raise UnreadableError(f"a glob ({c})")
-        elif c == "~" and not word.started:
+        elif c == "~" and (not word.started or word.text[-1:] in ("=", ":")):  # bash expands `x=~` and `a=b:~` too
             raise UnreadableError("a home directory (~)")
         elif c == "#" and not word.started:
             raise UnreadableError("a comment (#)")

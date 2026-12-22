@@ -15,8 +15,7 @@ class DecisionRecord:
     tool: str
     decision: Literal["allow", "deny"]
     step: Literal["fail-closed", "cedar", "rules"]
-    rule: str  # the forbid ids, the rule's name, "default-deny" or "fail-closed"; empty for an allow
-    reason: str
+    rule: str  # the grants behind an allow; for a deny the forbids, the rule's name, "default-deny" or "fail-closed"
     arguments_sha256: str
     bundle_hash: str  # empty when there is no bundle
     trace_id: str
