@@ -1620,11 +1620,13 @@ Left as they are (review minors):
 
 - The window is narrowed, not closed: a reopen pushed between this check and the merge's record is overwritten by
   the record (`write_plan` fast-forwards first). Closing it needs a lease on the change branch (M13's locks).
-- A checkout behind origin still meets refusals that come before this check: a PR another checkout merged and
-  recorded reads as "merged outside merge_request" here, and a PR `pr_open` recorded only on origin as "no node, phase
-  or change PR". Both refuse; neither merges. Reading origin's plan first would refuse every phase PR's recovery.
+- Fixed after review: a checkout behind origin was told that a PR another checkout merged and recorded was "merged
+  outside merge_request" (to revert a good merge), and that a PR `pr_open` recorded only on origin was "no node, phase
+  or change PR". Now, where origin's plan records the PR's merge, or a PR this checkout's plan does not know, it is
+  told it is behind and to pull. A recovery's merge is not on origin's plan yet, so recovery is unchanged.
 
 | Case | Where |
 |---|---|
 | a node PR from a checkout ahead of, then behind, origin's change branch, then one origin no longer has | `test_a_node_pr_merges_only_from_a_checkout_at_origins_change_branch` |
 | a phase PR from a checkout ahead of origin's change branch | `test_a_phase_pr_merges_only_from_a_checkout_at_origins_change_branch` |
+| a checkout behind a PR origin's plan records, unmerged and merged | `test_a_checkout_behind_a_pr_origins_plan_records_is_told_to_pull_not_to_revert` |
