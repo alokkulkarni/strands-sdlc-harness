@@ -1586,6 +1586,10 @@ Departures in PR 8c, for the owner to accept (stricter, renamed or deferred):
   verdict file must hold its own node and gate.
 - The branching downgrade reads every version of `plan.json` reachable from the head as its blob, in one
   `cat-file --batch`. The change branch's history is rewritable by a force-push the harness never makes.
+- On `docs/<change>`, gate verify skips conformance-accepted and evidence-complete, as upstream's gates.ts does under
+  its post-merge scope, and intent-accepted too (its check is M13's): the merge proved them for the merged change.
+- The branching downgrade reads a plan `pr` (the change PR, a three-level field in SH-02's plan) as a three-level
+  trace. M06's `pr_open` must not record a two-level change's PR there.
 - The cases that test the earlier model's mechanics pin it (`plan_fixtures.earlier_model`, as upstream's
   `earlier-model.ts`).
 - Owner question: a three-level change has no post-merge path (upstream M20e, SH-02 §6 "Nodes after the merge (D-56;
