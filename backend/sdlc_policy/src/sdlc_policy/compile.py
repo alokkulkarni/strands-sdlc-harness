@@ -280,7 +280,8 @@ def compile_bundle(root: Path) -> Bundle:
     tools: dict[str, dict[str, str]] = {
         server: {t["name"]: t["risk"] for t in entry["tools"]} for server, entry in registry["servers"].items()
     }
-    # Only an approved server's tools are granted (REQ-MCP-006; owner 2026-12-22): a proposed entry is not yet reviewed.
+    # Only an approved server's tools are granted (REQ-MCP-001 status, REQ-SEC-005; owner 2026-12-22): a proposed
+    # entry is not yet reviewed.
     approved = {server: names for server, names in tools.items() if registry["servers"][server]["status"] == "approved"}
     rows = _command_map(root)
 

@@ -149,7 +149,7 @@ def test_an_agent_without_a_grant_is_denied(engine: PolicyEngine) -> None:
 
 
 def approved_bundle(root: Path) -> Bundle:
-    """This repository's bundle with every registry server approved, as a platform approver would (REQ-MCP-006)."""
+    """This repository's bundle with every registry server approved, as a platform approver would (REQ-MCP-001)."""
     shutil.copytree(REPO / "definitions" / "agents", root / "definitions" / "agents")
     (root / "governance").mkdir()
     shutil.copy(REPO / "governance" / "mcp-access.yaml", root / "governance" / "mcp-access.yaml")
@@ -179,7 +179,7 @@ def approved(tmp_path_factory: pytest.TempPathFactory) -> Bundle:
 
 
 def test_no_mcp_tool_is_granted_while_every_server_is_proposed(engine: PolicyEngine) -> None:
-    """Owner 2026-12-22: the registry's status is honoured now (REQ-MCP-006)."""
+    """Owner 2026-12-22: the registry's status is honoured now (REQ-MCP-001)."""
     orchestrator = run("sdlc-core/orchestrator")
     for tool in ("mcp:github:create_issue", "mcp:github:get_issue", "mcp:code-intel:search_symbols"):
         assert denied(engine.decide(Call(tool=tool, arguments={}), orchestrator)).rule == "default-deny", tool

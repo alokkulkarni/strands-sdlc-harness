@@ -202,7 +202,7 @@ APPROVED_GITHUB = (
 
 
 def test_only_an_approved_servers_tools_are_granted(tmp_path: Path, bundle: Bundle) -> None:
-    """REQ-MCP-006, owner 2026-12-22: every server is `proposed` today, so no agent is granted an MCP tool
+    """REQ-MCP-001 status, owner 2026-12-22: every server is `proposed` today, so no agent is granted an MCP tool
     (c3b-run-grants.test.ts:190)."""
     assert '/mcp")' not in bundle.policies
     root = inputs(tmp_path)

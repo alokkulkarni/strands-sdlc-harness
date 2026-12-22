@@ -172,7 +172,7 @@ enumeration of built tools (REQ-POL-001).
   `gh pr review`, `gh api`) meet `forbid/shell/gh` first. Upstream judged `update_pull_request_branch` (D-48); here it
   is in no registry and stays denied (M06, above).
 - **MCP registry status is honoured** (owner 2026-12-22): the compiler grants only an `approved` server's tools.
-  Every server is `proposed` today, so every MCP call denies until an approver moves one (REQ-MCP-006). This closes the
+  Every server is `proposed` today, so every MCP call denies until an approver moves one (REQ-MCP-001's status; REQ-SEC-005). This closes the
   under-deny at c3b-run-grants.test.ts:190.
 - **mcp-allowlist** reads the scope values a call names, per server's `scopeDimensions` (carried in the manifest), and
   keeps them within the run's squad's `mcpScope`. The squad file comes from a reader the runtime injects, from the
