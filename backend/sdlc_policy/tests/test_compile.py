@@ -12,7 +12,7 @@ from pathlib import Path
 
 import cedarpy
 import pytest
-from sdlc_policy.compile import Bundle, CompileError, compile_bundle, main, write_bundle
+from sdlc_policy.compile import RUNNERS, Bundle, CompileError, compile_bundle, main, write_bundle
 
 REPO = Path(__file__).resolve().parents[3]
 GOLDEN = Path(__file__).parent / "data" / "golden"
@@ -231,8 +231,6 @@ def test_an_agents_bare_name_names_one_agent() -> None:
 
 def test_every_javascript_runner_an_agent_is_granted_is_a_forbidden_runner() -> None:
     """Security review: a granted runner the harness CLI forbids do not name would carry the CLI past them."""
-    from sdlc_policy.compile import RUNNERS
-
     known = {"bun", "bunx", "deno", "node", "npm", "npx", "pnpm", "yarn"}
     allowed = "".join(
         line

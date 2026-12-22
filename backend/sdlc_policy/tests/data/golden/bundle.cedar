@@ -355,6 +355,14 @@ forbid(principal, action == Action::"shell", resource)
 forbid(principal, action == Action::"shell", resource)
   when { (context.command == "node" || context.command like "node *" || context.command like "* node" || context.command like "* node *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
 
+@id("forbid/shell/npm harness")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "npm" || context.command like "npm *" || context.command like "* npm" || context.command like "* npm *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };
+
+@id("forbid/shell/npm sdlc")
+forbid(principal, action == Action::"shell", resource)
+  when { (context.command == "npm" || context.command like "npm *" || context.command like "* npm" || context.command like "* npm *") && (context.command == "sdlc" || context.command like "sdlc *" || context.command like "* sdlc" || context.command like "* sdlc *") };
+
 @id("forbid/shell/npx harness")
 forbid(principal, action == Action::"shell", resource)
   when { (context.command == "npx" || context.command like "npx *" || context.command like "* npx" || context.command like "* npx *") && (context.command == "harness" || context.command like "harness *" || context.command like "* harness" || context.command like "* harness *") };

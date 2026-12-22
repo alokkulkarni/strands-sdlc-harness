@@ -68,8 +68,9 @@ FIND_FORBIDDEN = ("-delete", "-exec", "-execdir", "-fls", "-fprint", "-fprint0",
 GIT_READS = ("git diff", "git log", "git show", "git status")  # SDD §6: the read-only git directory's reads
 SHELL_FORBIDDEN = ("gh", "git commit", "git push")  # SDD §9.2
 # The harness's CLI behind a runner, its package's path pieces, and git-push (owner 2026-12-22, validator M1).
+RUNNERS = ("bunx", "node", "npm", "npx", "pnpm", "yarn")  # every JavaScript runner an agent is granted is one
 RUNNER_FORBIDDEN = (
-    *(f"{runner} {cli}" for runner in ("bunx", "node", "npx", "pnpm", "yarn") for cli in ("harness", "sdlc")),
+    *(f"{runner} {cli}" for runner in RUNNERS for cli in ("harness", "sdlc")),
     "git-push",
     "harness-sdlc",
     "sdlc-harness",
