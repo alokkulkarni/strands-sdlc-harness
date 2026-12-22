@@ -204,7 +204,8 @@ def test_a_link_is_judged_where_it_points_and_where_it_sits(bundle: Bundle) -> N
 
 
 def test_a_file_tool_path_that_leads_outside_the_worktree_denies(bundle: Bundle) -> None:
-    """checkout-scope: m04c-review1.test.ts:152 (a link outside the checkout is judged by the file it points at)."""
+    """checkout-scope: m04c-review1.test.ts:152 (a link outside the checkout is judged by the file it points at);
+    checkout-scope.test.ts:152 (a link to a file or a directory outside)."""
     outside = FakeState(links={"/workspace/docs/out.md": None, "/workspace/up": None})
     assert rule_of(decide(bundle, outside, "read", {"path": "docs/out.md"})) == "checkout-scope"
     assert rule_of(decide(bundle, outside, "write", {"path": "up/x"})) == "checkout-scope"
@@ -347,7 +348,8 @@ def test_the_configured_protected_and_state_branches_are_protected(bundle: Bundl
 @pytest.mark.parametrize("tool", ["commit", "push"])
 def test_the_running_nodes_own_agent_commits_and_pushes_its_node_branch(bundle: Bundle, tool: str) -> None:
     """m20c-hooks.test.ts:218, segments.test.ts:24, :45, ddb-spawns.test.ts:73; review.test.ts:61 (a branch named
-    like a protected one is not protected); m20c-hooks.test.ts:241 is the owner's push answer."""
+    like a protected one is not protected); m20c-hooks.test.ts:241 is the owner's push answer. segments.test.ts:55, :77:
+    the typed push and commit act on the worktree's branch, with no substitution or directory to follow."""
     assert decide(bundle, FakeState(), tool, COMMIT if tool == "commit" else {}) == Allow()
     like_main = FakeState(head="main-fix", nodes={"N01": replace(RUNNING, branch="main-fix")})
     assert decide(bundle, like_main, tool, COMMIT if tool == "commit" else {}) == Allow()
@@ -507,6 +509,25 @@ def test_a_value_outside_the_squads_scope_or_unmappable_denies(tool: str, argume
     """mcp-allowlist.test.ts:167; c3b-run-grants.test.ts:472; past the depth bound denies (upstream stopped reading)."""
     denied = scoped(tool, arguments)
     assert denied is not None and denied.rule == "mcp-allowlist" and "scope" in denied.reason
+
+
+def test_a_live_re_freeze_draft_claim_counts_as_running_for_its_agents_commit(bundle: Bundle) -> None:
+    """m20c-hooks.test.ts:731: the spec node stays complete while its draft run holds a live claim on `-s<n>`."""
+    draft_branch = "feature/CHG-0001-x--N01-s1"
+    draft = Node("complete", "sdlc-backend/java-engineer", draft_branch, live=True, draft=True)
+    assert decide(bundle, FakeState(head=draft_branch, nodes={"N01": draft}), "commit", COMMIT) == Allow()
+    for node in (replace(draft, live=False), replace(draft, draft=False)):
+        denied = decide(bundle, FakeState(head=draft_branch, nodes={"N01": node}), "commit", COMMIT)
+        assert rule_of(denied) == "deny-default-branch"
+
+
+def test_a_commit_message_and_pr_text_are_data(bundle: Bundle) -> None:
+    """segments.test.ts:67 (a message saying push or main), :33 (PR text saying merge is no merge)."""
+    message = {"paths": ["src/A.java"], "message": "fix: 'git push origin main' && gh pr merge"}
+    assert decide(bundle, FakeState(), "commit", message) == Allow()
+    for tool in ("pr_open", "pr_comment", "pr_edit"):
+        call = Call(tool, {"title": "merge main", "body": "gh pr merge --admin; approve"})
+        assert rules.deny_direct_merge(call, JAVA, VIEW) is None and rules.deny_agent_approval(call, JAVA, VIEW) is None
 
 
 def test_an_unreadable_squad_denies_scoped_servers_only() -> None:

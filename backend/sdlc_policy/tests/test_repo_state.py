@@ -294,6 +294,18 @@ def test_the_base_branchs_committed_config_adds_to_the_defaults_and_the_worktree
     )
 
 
+def test_a_live_draft_claim_on_a_re_freeze_branch_is_a_draft(repo: Path) -> None:
+    """m20c-hooks.test.ts:731: plan reopen --refreeze leaves the spec node complete, its claim live on `-s<n>`."""
+    claim = {"leaseUntil": "2026-12-22T13:00:00Z"}
+    draft = planned(status="complete", branch="feature/CHG-0001-x--N01-api-s2", claim=claim)
+    assert RepoState(repo, plan=draft, now=lambda: NOW).node("N01-api") == Node(
+        "complete", "sdlc-backend/java-engineer", "feature/CHG-0001-x--N01-api-s2", live=True, draft=True
+    )
+    merged = planned(status="complete", branch="feature/CHG-0001-x--N01-api", claim=claim)
+    node = RepoState(repo, plan=merged, now=lambda: NOW).node("N01-api")
+    assert node is not None and not node.draft
+
+
 def test_a_base_that_cannot_be_read_raises(repo: Path) -> None:
     with pytest.raises(ValueError, match="base branch nowhere"):
         RepoState(repo, plan=planned(base="nowhere")).branches()
@@ -358,7 +370,8 @@ def test_the_release_prefix_is_protected_and_a_plan_without_a_base_raises(repo: 
 
 
 def test_scope_is_the_squads_mcp_scope_from_the_reader_the_runtime_gives(repo: Path) -> None:
-    """m16-hooks.test.ts:153, :276: the run's squad file of record, as the worker holds it; none narrows nothing."""
+    """m16-hooks.test.ts:153, :276: the run's squad file of record, as the worker holds it; none narrows nothing.
+    m04b-review1.test.ts:107, :114: never read from the change's branch, tags or replace objects."""
     scope = {"atlassian": {"projects": ["ACC"]}}
     assert RepoState(repo, squad=lambda: {"id": "cards", "mcpScope": scope}).scope() == scope
     assert RepoState(repo, squad=lambda: {"id": "cards"}).scope() == {}
