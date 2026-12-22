@@ -11,11 +11,23 @@ import time
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 from sdlc_policy.audit import DecisionRecord, MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
-from sdlc_policy.engine import BUDGET_SECONDS, CONTEXT_KEYS, Allow, Call, Deny, PolicyEngine, Run, contexts_for
+from sdlc_policy.engine import (
+    BUDGET_SECONDS,
+    CONTEXT_KEYS,
+    Allow,
+    Call,
+    Deny,
+    PolicyEngine,
+    Run,
+    View,
+    contexts_for,
+)
+from sdlc_policy.state import State
 
 REPO = Path(__file__).resolve().parents[3]
 DEFAULTS = (
@@ -302,7 +314,7 @@ def test_a_decision_over_its_time_budget_denies(bundle: Bundle, sink: MemorySink
 def test_rules_run_after_cedar_and_their_deny_is_final(bundle: Bundle, sink: MemorySink) -> None:
     seen: list[str] = []
 
-    def spec_integrity(call: Call, r: Run) -> Deny | None:
+    def spec_integrity(call: Call, r: Run, view: View) -> Deny | None:
         seen.append(call.tool)
         return Deny("spec.md is frozen", "spec-integrity") if call.tool == "write" else None
 
@@ -322,7 +334,7 @@ def test_rules_run_after_cedar_and_their_deny_is_final(bundle: Bundle, sink: Mem
 
 
 def test_a_rule_that_raises_denies(bundle: Bundle, sink: MemorySink) -> None:
-    def broken(call: Call, r: Run) -> Deny | None:
+    def broken(call: Call, r: Run, view: View) -> Deny | None:
         raise RuntimeError("plan.json unreadable")
 
     decision = denied(
@@ -531,3 +543,42 @@ def test_a_url_is_not_a_path_after_its_scheme(engine: PolicyEngine) -> None:
     """Upstream reverse-agents 134: `http://localhost:4173` names a host, not the file `//localhost:4173`."""
     ui = run("sdlc-reverse/ui-reverse-engineer")
     assert engine.decide(shell("sdlc re ui capture --base http://localhost:4173 --param id=1"), ui) == Allow()
+
+
+def test_a_rule_sees_the_calls_commands_paths_and_the_runs_state(bundle: Bundle, sink: MemorySink) -> None:
+    """SDD §9.1: `init_agent` binds the run's change and node; a rule reads the call as the engine split it, once."""
+    seen: list[tuple[object, ...]] = []
+
+    def look(call: Call, r: Run, view: View) -> Deny | None:
+        seen.append((r.change_id, r.node_id, tuple(s.words for s in view.segments), view.paths, view.state))
+        return None
+
+    marker = cast(State, object())
+    engine = PolicyEngine(bundle, sink=sink, rules=(look,), state=lambda r: marker)
+    java = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", "feature/CHG-0001-x/N01", "", "CHG-0001", "N01")
+    assert engine.decide(shell("mvn test && git status src"), java) == Allow()
+    assert engine.decide(Call(tool="write", arguments={"path": "src/a.py"}), java) == Allow()
+    assert seen == [
+        (
+            "CHG-0001",
+            "N01",
+            (("mvn", "test"), ("git", "status", "src")),
+            frozenset({"/workspace/test", "/workspace/status", "/workspace/src"}),
+            marker,
+        ),
+        ("CHG-0001", "N01", (), frozenset({"/workspace/src/a.py"}), marker),
+    ]
+
+
+def test_a_rule_that_reads_state_the_engine_was_not_given_denies(bundle: Bundle, sink: MemorySink) -> None:
+    def needs_state(call: Call, r: Run, view: View) -> Deny | None:
+        view.state.frozen_paths()
+        return None
+
+    decision = denied(
+        PolicyEngine(bundle, sink=sink, rules=(needs_state,)).decide(
+            Call(tool="subagent", arguments={}), run("sdlc-core/critic")
+        )
+    )
+    assert decision.rule == "fail-closed"
+    assert "no run state" in decision.reason
