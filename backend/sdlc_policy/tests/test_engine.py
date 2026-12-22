@@ -525,3 +525,9 @@ def test_a_forbid_matches_its_words_at_every_separator(engine: PolicyEngine, com
 )
 def test_a_value_after_a_later_separator_meets_the_path_forbids(engine: PolicyEngine, agent: str, command: str) -> None:
     assert denied(engine.decide(shell(command), run(agent))).rule == "forbid/path/outside-worktree"
+
+
+def test_a_url_is_not_a_path_after_its_scheme(engine: PolicyEngine) -> None:
+    """Upstream reverse-agents 134: `http://localhost:4173` names a host, not the file `//localhost:4173`."""
+    ui = run("sdlc-reverse/ui-reverse-engineer")
+    assert engine.decide(shell("sdlc re ui capture --base http://localhost:4173 --param id=1"), ui) == Allow()
