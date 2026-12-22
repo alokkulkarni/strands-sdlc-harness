@@ -36,11 +36,17 @@ def change(
 # --- frozen files ---------------------------------------------------------------------------------------------------
 
 
+def records(root: Path) -> RepoState:
+    """A RepoState whose change records are the ones `change` writes under `root` (critic F-4: the worker gives the
+    coordination repository's records, never the worktree's)."""
+    return RepoState(root, changes=lambda: root / ".harness" / "changes")
+
+
 def test_a_freeze_binds_until_its_plan_is_complete_or_abandoned_and_binds_files_never_inputs(tmp_path: Path) -> None:
     """m04c.test.ts:245."""
     for n, status in enumerate(["active", "draft", "blocked", "complete", "abandoned"]):
         change(tmp_path, f"CHG-000{n}", {f"docs/specs/CHG-000{n}/sdd.md": "h"}, status)
-    assert RepoState(tmp_path).frozen() == {
+    assert records(tmp_path).frozen() == {
         "docs/specs/CHG-0000/sdd.md": "CHG-0000",
         "docs/specs/CHG-0001/sdd.md": "CHG-0001",
         "docs/specs/CHG-0002/sdd.md": "CHG-0002",
@@ -49,10 +55,10 @@ def test_a_freeze_binds_until_its_plan_is_complete_or_abandoned_and_binds_files_
 
 def test_no_changes_or_no_freeze_freeze_nothing(tmp_path: Path) -> None:
     """edges.test.ts:82; a record with no files freezes nothing."""
-    assert RepoState(tmp_path).frozen() == {}
+    assert records(tmp_path).frozen() == {}
     change(tmp_path, "CHG-0001")
     change(tmp_path, "CHG-0002", {})
-    assert RepoState(tmp_path).frozen() == {}
+    assert records(tmp_path).frozen() == {}
 
 
 @pytest.mark.parametrize("plan", ["null", "{", "[]"])
@@ -60,7 +66,7 @@ def test_an_unreadable_plan_leaves_its_freeze_binding(tmp_path: Path, plan: str)
     """m04c-review1.test.ts:175 (m1), m04c.test.ts:255; review.test.ts:144 (another change's broken plan binds only
     its own files)."""
     change(tmp_path, "CHG-0001", {"docs/specs/CHG-0001/sdd.md": "h"}, plan=plan)
-    assert RepoState(tmp_path).frozen() == {"docs/specs/CHG-0001/sdd.md": "CHG-0001"}
+    assert records(tmp_path).frozen() == {"docs/specs/CHG-0001/sdd.md": "CHG-0001"}
 
 
 @pytest.mark.parametrize("record", ['{"files": ["a"]}', '{"files": null}', "{", "[]"])
@@ -69,6 +75,22 @@ def test_an_unreadable_freeze_record_raises(tmp_path: Path, record: str) -> None
     change(tmp_path, "CHG-0001")
     (tmp_path / ".harness/changes/CHG-0001/spec-freeze.json").write_text(record)
     with pytest.raises(ValueError, match=r"CHG-0001's spec-freeze\.json cannot be read"):
+        records(tmp_path).frozen()
+
+
+def test_freezes_come_from_the_change_records_the_runtime_gives_never_the_worktree(tmp_path: Path) -> None:
+    """Critic F-4 (owner 2026-12-22): a node branch cut before a freeze landed has no record of it; the coordination
+    repository's change branch does. A worktree's own record is not read."""
+    worktree, coordination = tmp_path / "wt", tmp_path / "coordination"
+    change(coordination, "CHG-0001", {"docs/specs/CHG-0001/sdd.md": "h"})
+    change(worktree, "CHG-0002", {"docs/specs/CHG-0002/sdd.md": "h"})
+    state = RepoState(worktree, changes=lambda: coordination / ".harness" / "changes")
+    assert state.frozen() == {"docs/specs/CHG-0001/sdd.md": "CHG-0001"}
+
+
+def test_with_no_change_records_what_is_frozen_is_unknown(tmp_path: Path) -> None:
+    change(tmp_path, "CHG-0001", {"docs/specs/CHG-0001/sdd.md": "h"})
+    with pytest.raises(ValueError, match="change records cannot be read"):
         RepoState(tmp_path).frozen()
 
 
@@ -513,7 +535,7 @@ def test_a_real_commit_of_twenty_files_is_decided_within_its_budget(repo: Path) 
     paths = [f"docs/f{n}.md" for n in range(20)]
     for path in paths:
         (repo / path).write_text("a line of prose in a document\n" * 900)
-    state = RepoState(repo, plan=planned(), now=lambda: NOW)
+    state = RepoState(repo, plan=planned(), changes=lambda: repo / ".harness" / "changes", now=lambda: NOW)
     engine = PolicyEngine(compile_bundle(REPO), sink=MemorySink(), rules=rules.RULES, state=lambda run: state)
     java = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", node, "", "CHG-0001", "N01-api")
     assert engine.decide(Call("commit", {"paths": paths, "message": "docs"}), java) == Allow()
