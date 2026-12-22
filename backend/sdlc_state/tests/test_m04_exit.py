@@ -16,6 +16,7 @@ import pytest
 from scratch import git
 from sdlc_state.errors import RefusedError
 from sdlc_state.github import Check
+from sdlc_state.plan_dag import plan_status
 from test_branches import BRANCH, origin_of, plan, three  # noqa: F401 - the fixture, as pytest finds it
 from test_merge_request import feature_status, merge, ready_change, review
 
@@ -62,3 +63,6 @@ def test_the_m04_exit_a_default_greenfield_change_merges_level_by_level_only_wit
     assert len(git(origin_of(repo), "rev-list", "--parents", "-n", "1", develop).split()) == 2
     assert git(origin_of(repo), "branch", "--list", BRANCH) == ""
     assert feature_status(repo) == "merged"
+    # three-level-after-merge.test.ts:12, its waiting half: a merged change waits on no person (its merged header and
+    # its release node after the merge: no post-merge path for a three-level change yet, M20e)
+    assert plan_status(repo).waiting == []
