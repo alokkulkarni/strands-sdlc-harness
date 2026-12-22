@@ -4,7 +4,9 @@ phase PRs and its change PR merge through merge_request only after their gates a
 their head, never the requester's, the change PR squashed into the base once its checks are green.
 
 The change uses only the gates M04 ports (D-52): phases 0-2 (clarify, requirements, the spec and its freeze), as 8b's
-`ready_change` drives them, here unpinned (no `earlier_model`), so plan create's default decides the model.
+`ready_change` drives them, here unpinned (no `earlier_model`), so plan create's default decides the model. The node
+and phase PRs merge in `ready_change`, each after a listed approver's review of its head; their refusals of the
+requester and of an earlier head are `test_merge_request.py`'s cases. Here the change PR's refusals are exercised.
 """
 
 from __future__ import annotations
