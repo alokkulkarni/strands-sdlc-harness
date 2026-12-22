@@ -24,7 +24,10 @@ Owner decisions (2026-12-22), where the spec is silent:
   `find` and `ls`; find's `-exec`, `-execdir`, `-ok`, `-okdir`, `-delete`, `-fprint`, `-fprint0`, `-fprintf` and
   `-fls` are forbidden; no `rg` (its `--pre` runs a program).
 - **`retrieve_context` and `search_memory`**, Strands defaults that §9.2's default list does not name, are granted.
-- **Time budget** (REQ-POL-006 names none): 50 ms for steps 1–3, an engine parameter.
+- **Time budget** (REQ-POL-006 names none): 50 ms for steps 1–3, an engine parameter. 5b review (owner
+  2026-12-22): a `commit` or `push`, whose rules read git, gets 2 s of its own (`git_budget`); every other decision
+  keeps 50 ms. A commit's text is capped at 1 MiB in all, so a write of more than about 500 KB still meets the 50 ms
+  budget and denies.
 - **MCP environments** are checked by 5b's `mcp-allowlist`, not Cedar: no `environment` context key, no re-freeze.
 - **drawio-architect's `xvfb-run`** is narrowed to `xvfb-run drawio` in its definition (`xvfb-run` runs the
   program it is given).
@@ -81,8 +84,8 @@ Open, for 5b or the owner:
 - **REQ-POL-002's per-agent writable paths and network destinations** have no source in `definitions/` or
   `governance/`; 5a compiles the worktree, credential and `.git` path forbids only. The owner rules on both before
   M05 closes.
-- The time budget is measured after the decision returns: an allow over 50 ms denies, but a hung rule is not
-  interrupted. 5b's rules that read git or plan state need a bound of their own.
+- The time budget is measured after the decision returns: an allow over its budget denies, but a hung rule is not
+  interrupted. Closed in 5b: git reads have their own 2 s budget (above), and each git call is stopped after 10 s, so a hung git denies.
 - `forbid/path/outside-worktree` covers reads as well as writes, so `read /tmp/x` and `grep /api/v1 src` (a pattern
   starting with `/` reads as a path) deny. That fails closed; 5b's `checkout-scope` parity cases should not add it
   again.
@@ -111,16 +114,23 @@ enumeration of built tools (REQ-POL-001).
   accepted.
 - **Accepted false denies** from the above: a character no path rule reads splits a run, so `grep '^/api'` or a
   quoted `~/x` leaves an absolute fragment and denies `outside-worktree`.
-- **Not closed by parsing**: code a runtime builds at run time (`node -e "'/et'+'c'"`) and runner forms that name a
-  package (`npx -y @sdlc-harness/cli merge`, `npx file:./node_modules/@sdlc-harness/cli merge`). These belong with
-  5a's general-purpose-runtime item; the sandbox is the control.
+- **Not closed by parsing**: code a runtime builds at run time (`node -e "'/et'+'c'"`) belongs with 5a's
+  general-purpose-runtime item; the sandbox is the control.
+- **Runner forms are forbidden by name** (owner 2026-12-22): after any JavaScript runner (`bunx`, `node`, `npm`,
+  `npx`, `pnpm`, `yarn`; a test holds every runner a definition grants to that list), `sdlc` and `harness` deny, and
+  so do the package names `sdlc-harness` and `harness-sdlc` (`@sdlc-harness/cli` normalises to them) and the binary name `git-push`, wherever they
+  appear. The normalised second request is lowercased, so case hides none of them.
 - **spec-integrity and checkout-scope** (5b): paths reach the resolver as written, so `..` applies after links. A
   commit names literal paths only and is judged by the files git would record. Residuals: a shell `cp`/`mv` target
   is not a known write (the read-only mounts are the control); a worktree git cannot read denies its commits.
 - **A commit's text** (deny-secrets): each changed file's whole new text, read from the worktree, not its diff (§9.3
   says "staged diff"). Stricter: a secret already in a file stops a commit that touches it. No patch is parsed, so
   attributes and NUL bytes hide nothing; git runs with no system or global config, hooks off and a minimal
-  environment.
+  environment. Each file is read whole up to the room left under 1 MiB for the commit; past that the commit denies,
+  and the files after it are never opened. UTF-16 text (a NUL among the bytes) is read in both byte orders as well.
+- **Which files are frozen** comes from a change-records reader the runtime injects (owner 2026-12-22, like the plan),
+  never from the worktree, so a change cannot unfreeze its own files. With no reader, or with a records directory that
+  is missing, every write and commit denies.
 - **Not ported from spec-integrity** (outside the owner's ".harness/ plus frozen" scope, 2026-12-22): a record-like
   name outside `.harness/` (`verdict.json`, `gate-record.json`, `attestation.json`, m09d-records.test.ts:28): ours
   reads verdicts only from `.harness/`, through typed tools; the person's-own-session override (m04d.test.ts:78: no
@@ -143,7 +153,9 @@ enumeration of built tools (REQ-POL-001).
   Only the running node's own agent, with a live lease, commits or pushes, and only on its node branch
   (`node.branch`, or `<plan.branch>--<node>`, as sdlc_state names it). This holds at any level, which is the owner's
   push answer: upstream let no agent push in a three-level change (m20c-hooks.test.ts:241). A typed push may name
-  only that branch.
+  only that branch. The typed push's contract for M06 is `push{branch}`; a commit's is `commit{paths,message}`.
+- **Agent names:** plan.json names a node's agent bare (`java-engineer`), while a run carries `plugin/agent`, so the
+  rule accepts either. The compiler test holds bare names unique across plugins.
 - **A re-freeze draft** counts as running (m20c-hooks.test.ts:731): `plan reopen --refreeze` leaves the spec node
   complete while its draft run holds a live claim on a `-s<n>` branch, and that node's agent may commit and push there,
   as upstream's `runningNode` reads it. The live lease is needed either way.
@@ -168,6 +180,12 @@ enumeration of built tools (REQ-POL-001).
   (mcp-allowlist.test.ts:200). Upstream's keys are kept: issue keys give their project and an ARN anywhere gives its
   account, while free text (JQL, CQL) and ids that need a lookup are residuals. One change: upstream stopped reading
   past depth 8, and here that denies. A squad file that cannot be read denies scoped servers only.
+  - **Repositories are judged as owner/repo** (owner 2026-12-22): the squad names its repositories bare, so a
+    platform reader the runtime injects qualifies each through `platform.yaml`'s repository URLs, and the rule compares
+    the call's `owner` and `repo`. A missing, non-string or conflicting owner denies, and so does a repo with more
+    than one `/`. A scope with no repositories never reads the platform; one the platform cannot qualify denies.
+  - **A mapping under a scope key denies** (5b security review), so a scope value cannot hide one level down. A
+    known false deny: Jira's `fields.project.key` names its project in a mapping.
 - **Open (asked in the PR): MCP environment tiers.** 5a moved environments to this rule, but no fact names the tier a
   call reaches. A grant's `environments` never include `prod` (the access schema's enum), and an unknown tier has
   no check here.
@@ -178,7 +196,8 @@ enumeration of built tools (REQ-POL-001).
 - **cost-guard** reads the spend tallies the runtime injects through `State.spend` (owner 2026-12-22): the run's own,
   kept by the plugin from each model call's usage (5c), and the plan's in M06. Nothing recorded denies nothing. At a
   tally's budget only reads and state tools pass: read, retrieve_context, search_memory, record_*, plan_* and
-  evidence_attach. The shell passes only when every command is grep, find, ls or git status/diff/log/show with no
+  evidence_attach. Any tally at its budget, the run's own included, lets the orchestrator finish (require-verdict,
+  below, does not hold it). The shell passes only when every command is grep, find, ls or git status/diff/log/show with no
   redirect, whereas upstream denied even `git status` (m04f.test.ts:138). The deny tells the agent to record where it
   stopped.
 - **Recorded for M06:** a plan `paused-budget` for its squad's budget denies with the run's own spend under budget
@@ -195,7 +214,7 @@ enumeration of built tools (REQ-POL-001).
   `build_only: bool` and `rules_register` takes `subcommand: str`, the CLI's option names. evidence_attach and
   record_gate take sdlc_state's library names (`kind`, `gate`, `human`).
 - **Not ported from the gate-record rows:** the flag orders, `--json` and the printf pipe forms, which became one typed
-  call. The package-runner forms (`npx @sdlc-harness/cli gate record`) stay with the general-purpose-runtime item.
+  call. The package-runner forms (`npx @sdlc-harness/cli gate record`) deny by name (above).
 - **Stop rules** (owner 2026-12-22: in 5b, as engine checks; 5c wires the plugin's re-prompt).
   `PolicyEngine.after_turn(run, resumes)` answers Finish, or Resume(reason) while the hold has resumed the run fewer
   times than the bound (default 2, SDD §9.1), else Block(reason). A finish it cannot judge blocks, which replaces
@@ -218,8 +237,11 @@ enumeration of built tools (REQ-POL-001).
   - the stop rules' timing in the plugin (5c): process.test.ts:63.
   - **Reversed on purpose:** upstream never denied when a record could not be written; here a sink that fails
     denies, because an unaudited allow is no allow (m04e.test.ts:219; m04e-review.test.ts:186; m07e.test.ts:452).
+  - **For 5c:** `after_turn` writes no audit record yet (REQ-POL-007 covers stop decisions); the plugin's re-prompt
+    writes it. `PolicyEngine(rules=())` runs no stateful rule, so 5c's wiring must pass `rules.RULES` and
+    `rules.STOP_RULES`.
 - **Parity** (`backend/sdlc_policy/tests/test_parity.py`): `data/parity/inventory.jsonl` gives each of upstream's 630
-  hook cases its class: 105 ported as unit tests, 257 replayed, 49 carried (above), 132 with no counterpart and 87
+  hook cases its class: 106 ported as unit tests, 257 replayed, 42 carried (above), 138 with no counterpart and 87
   that map to a module's own tests, each with its note. The 257 replayed cases make 1428 calls, each recorded with
   upstream's answer and ours through `rules.RULES` and a clean state (the run on its running node's branch, nothing
   frozen or spent, every server `proposed`). Upstream's feature-branch records stand for our node branch; the three
@@ -228,9 +250,12 @@ enumeration of built tools (REQ-POL-001).
 
   | upstream | ours | calls | what |
   | --- | --- | ---: | --- |
-  | deny | deny | 1027 | |
+  | deny | deny | 1036 | |
   | allow | allow | 160 | |
   | allow | deny | 231 | stricter: default-deny 110 (forms in no grant), shell-unreadable 50, the typed tools' shell forms (`forbid/shell/gh` 32, `git push` 10, `git commit` 5, `sdlc …` 11), paths outside the worktree or in `.git` 11, MCP tools in no registry 2 (each counted by its first forbid) |
-  | deny | allow | 10 | known gaps: 9 runner forms that name a package (the general-purpose-runtime item; the sandbox holds no GitHub credentials) and `.claude/settings.json` (not ported) |
+  | deny | allow | 1 | known gap: `.claude/settings.json` (not ported) |
 
-  The test holds the last row to exactly those ten.
+  The test holds the last row to exactly that one. Each ported case names the test that covers it, and each carried
+  case is cited here. Most calls are decided by Cedar and the splitter, not the stateful rules: default-deny 468,
+  forbids 386, shell-unreadable 358, allowed by a grant 161, fail-closed 22, read-only-shell-write 21, typed-arguments 9,
+  deny-default-branch 3.
