@@ -99,3 +99,12 @@ def test_a_hash_or_tilde_inside_a_word_is_literal() -> None:
 
 def test_an_equals_sign_after_the_command_is_an_argument() -> None:
     assert words("mvn -Dx=1 test") == [("mvn", "-Dx=1", "test")]
+
+
+def test_writes_are_the_file_redirection_targets_and_output_values() -> None:
+    (segment,) = split("git diff --output=d.txt > a.txt 2>> b.log < c.txt 2>&1")
+    assert segment.writes == ("d.txt", "a.txt", "b.log")
+    (spaced,) = split("git diff --output e.txt HEAD")
+    assert spaced.writes == ("e.txt",)
+    (reading,) = split("git log < c.txt")
+    assert reading.writes == ()

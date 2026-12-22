@@ -370,3 +370,21 @@ def test_one_record_per_call_with_hashes_not_content(engine: PolicyEngine, sink:
     assert marker not in repr(sink.records)
     assert (second.decision, second.rule) == ("deny", "forbid/shell/git push")
     assert (third.decision, third.step) == ("deny", "fail-closed")
+
+
+def test_a_read_only_agent_cannot_write_through_the_shell(engine: PolicyEngine, sink: MemorySink) -> None:
+    """Owner 2026-12-22: read-only covers the shell's file writes too, not only `write` and `edit` (the read-only
+    worktree mount, SDD §6.2, is the second line)."""
+    critic = run("sdlc-core/critic")
+    for command in (
+        "git diff > notes.txt",
+        "git log 2>> err.log",
+        "git diff --output=notes.txt",
+        "git show --output n",
+    ):
+        decision = denied(engine.decide(shell(command), critic))
+        assert decision.rule == "read-only-shell-write", command
+        assert sink.records[-1].step == "fail-closed"
+    for command in ("git diff 2>&1 | grep x", "git log < refs.txt"):
+        assert engine.decide(shell(command), critic) == Allow(), command
+    assert engine.decide(shell("mvn test > out.txt"), run("sdlc-backend/java-engineer")) == Allow()
