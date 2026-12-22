@@ -1,12 +1,19 @@
-"""What a stateful rule reads about its run (SDD §9.3). The runtime injects one reader per run; sdlc_state's adapter
-reads the repository. The protocol grows with the rules that read it."""
+"""What a stateful rule reads about its run (SDD §9.3). The runtime injects one reader per run (`RepoState` reads the
+run's worktree); the protocol grows with the rules that read it. A read that fails raises, and so denies."""
 
+from collections.abc import Mapping
 from typing import NoReturn, Protocol, cast
 
 
 class State(Protocol):
-    def frozen_paths(self) -> frozenset[str]:
-        """The worktree paths frozen by the change's open spec records."""
+    def resolve(self, path: str) -> str | None:
+        """A normalised sandbox path (`/workspace/…`) through its symlinks, a dangling one to where it would write:
+        the sandbox path it leads to, or None when it leads outside the worktree. Raises when it cannot follow it."""
+        ...
+
+    def frozen(self) -> Mapping[str, str]:
+        """Each worktree-relative file frozen by a change whose plan is neither complete nor abandoned, with that
+        change's id. Raises when a freeze record cannot be read."""
         ...
 
 
