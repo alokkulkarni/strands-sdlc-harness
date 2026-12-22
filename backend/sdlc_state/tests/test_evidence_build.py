@@ -86,6 +86,17 @@ def test_records_a_lite_bypass_mode_as_model_access_and_the_default_none(
     assert pack(repo)["modelAccess"] == access
 
 
+# checks-drift-cli.test.ts:360 (DEV-264, carried D-54): a config that declares github.checks: none records
+# none-configured, and one that does not records no checks
+def test_records_checks_none_configured_only_where_the_config_declares_it(change: Callable[..., Path]) -> None:
+    repo = frozen(change)
+    built(repo)
+    assert "checks" not in pack(repo)
+    config(repo, "github:\n  owner: o\n  enforcement: github\n  checks: none\n")
+    built(repo)
+    assert pack(repo)["checks"] == "none-configured"
+
+
 # evidence.test.ts:118
 def test_before_the_pr_schema_valid_with_the_freeze_plan_verdicts_approvals_and_versions(
     change: Callable[..., Path],
