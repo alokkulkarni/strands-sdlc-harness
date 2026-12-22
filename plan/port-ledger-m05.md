@@ -167,3 +167,11 @@ enumeration of built tools (REQ-POL-001).
   platform pointer (refs/harness/platform, HARNESS_SQUAD, platform.yaml; m16-hooks.test.ts:193–300,
   c3b-run-grants.test.ts:259–463). Here a run carries its squad and grants compile from this repository's
   governance/.
+- **cost-guard** reads the spend tallies the runtime injects through `State.spend` (owner 2026-12-22): the run's own,
+  kept by the plugin from each model call's usage (5c), and the plan's in M06. Nothing recorded denies nothing. At a
+  tally's budget only reads and state tools pass: read, retrieve_context, search_memory, record_*, plan_* and
+  evidence_attach. The shell passes only when every command is grep, find, ls or git status/diff/log/show with no
+  redirect, whereas upstream denied even `git status` (m04f.test.ts:138). The deny tells the agent to record where it
+  stopped.
+- **Recorded for M06:** a plan `paused-budget` for its squad's budget denies with the run's own spend under budget
+  (m04f-review.test.ts:56); this needs plan.json's spend and status, which the worker holds.
