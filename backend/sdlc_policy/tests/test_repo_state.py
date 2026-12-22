@@ -199,6 +199,23 @@ def test_a_file_past_the_bound_in_bytes_denies_however_few_characters_it_decodes
         RepoState(repo).committed(["docs"])
 
 
+def test_a_commit_reads_no_more_than_the_bound_across_its_files(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Security review: the bound is a running total, so the reader stops one byte past it, before the next file."""
+    monkeypatch.setattr("sdlc_policy.repo_state.MAX_TEXT", 64)
+    for name in ("a", "b", "c"):
+        (repo / f"docs/{name}.md").write_text("x" * 50)
+    real, opened = os.open, []
+
+    def tracked(path: Any, flags: int, *rest: Any) -> int:
+        opened.append(Path(path).name)
+        return real(path, flags, *rest)
+
+    monkeypatch.setattr("sdlc_policy.repo_state.os.open", tracked)
+    with pytest.raises(ValueError, match="records more than 64 bytes"):
+        RepoState(repo).committed(["docs"])
+    assert [name for name in opened if name.endswith(".md")] == ["a.md", "b.md"]
+
+
 def test_a_file_is_read_whole_however_short_each_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     read = os.read
     monkeypatch.setattr("sdlc_policy.repo_state.os.read", lambda fd, n: read(fd, min(n, 3)))
