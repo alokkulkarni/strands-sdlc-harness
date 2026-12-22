@@ -186,3 +186,67 @@ def test_a_commit_past_the_bound_cannot_be_read(repo: Path, monkeypatch: pytest.
 def test_outside_a_repository_git_fails_and_so_raises(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="git status failed"):
         RepoState(tmp_path / "none").committed(["."])
+
+
+# --- security review of 6beb26e ---------------------------------------------------------------------------------------
+
+
+def test_a_name_with_a_carriage_return_is_read_as_git_names_it(repo: Path) -> None:
+    (repo / "docs/a\rb.md").write_text("x\n")
+    assert RepoState(repo).committed(["docs"]) == {"docs/a\rb.md": "x\n"}
+
+
+def test_a_replaced_directory_is_its_link_and_its_deleted_files_never_read_through_it(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "a.md").write_text("host file\n")
+    (repo / "docs/a.md").unlink()
+    (repo / "docs").rmdir()
+    os.symlink(outside, repo / "docs")
+    assert RepoState(repo).committed(["."]) == {"docs/a.md": "", "docs": str(outside)}
+
+
+def fake_status(monkeypatch: pytest.MonkeyPatch, entries: str) -> None:
+    real = RepoState._git
+
+    def git(self: RepoState, *args: str) -> str:
+        return entries if args[0] == "status" else real(self, *args)
+
+    monkeypatch.setattr(RepoState, "_git", git)
+
+
+def test_an_entry_that_is_not_deleted_and_not_there_raises(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_status(monkeypatch, "?? docs/gone.md\0")
+    with pytest.raises(ValueError, match=r"docs/gone\.md is not in the worktree"):
+        RepoState(repo).committed(["docs"])
+
+
+def test_an_entry_under_a_linked_directory_raises(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "f.md").write_text("host file\n")
+    os.symlink(outside, repo / "link")
+    fake_status(monkeypatch, "?? link/f.md\0")
+    with pytest.raises(ValueError, match="through a link"):
+        RepoState(repo).committed(["link"])
+
+
+def test_an_entry_that_is_not_a_regular_file_raises(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    os.mkfifo(repo / "pipe")
+    fake_status(monkeypatch, "?? pipe\0")
+    with pytest.raises(ValueError, match="not a regular file"):
+        RepoState(repo).committed(["pipe"])
+
+
+def test_a_file_git_converts_on_commit_cannot_be_read(repo: Path) -> None:
+    (repo / ".gitattributes").write_text("*.txt working-tree-encoding=UTF-16\n")
+    (repo / "a.txt").write_bytes("hello\n".encode("utf-16"))
+    with pytest.raises(ValueError, match="working-tree-encoding"):
+        RepoState(repo).committed(["a.txt"])
+
+
+def test_text_with_nul_bytes_is_read_as_utf16_too(repo: Path) -> None:
+    (repo / "u.bin").write_bytes("token here\n".encode("utf-16-le"))
+    assert "token here" in RepoState(repo).committed(["u.bin"])["u.bin"]
