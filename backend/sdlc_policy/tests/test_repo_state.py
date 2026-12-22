@@ -11,8 +11,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sdlc_policy.repo_state import RepoState
+from sdlc_policy import rules
+from sdlc_policy.audit import MemorySink
+from sdlc_policy.compile import compile_bundle
+from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
+from sdlc_policy.repo_state import MAX_TEXT, RepoState
 from sdlc_policy.state import Branches, Node, Spend
+
+REPO = Path(__file__).resolve().parents[3]
 
 GIT = shutil.which("git") or "git"
 
@@ -496,3 +502,18 @@ def test_verdict_runs_are_what_the_runtime_reads(repo: Path) -> None:
     assert RepoState(repo, verdicts=lambda: ["run-1", "run-1", "run-2"]).verdict_runs() == {"run-1", "run-2"}
     with pytest.raises(ValueError, match="verdicts cannot be read"):
         RepoState(repo).verdict_runs()
+
+
+def test_a_real_commit_of_twenty_files_is_decided_within_its_budget(repo: Path) -> None:
+    """Critic F-2: about 550 KB over 20 files, through the engine, RepoState and every rule (85 ms here, so the 50 ms
+    budget denied it); the bound on what a commit records fits the 2 s budget (owner 2026-12-22)."""
+    assert MAX_TEXT == 1024 * 1024
+    node = "feature/CHG-0001-x--N01-api"
+    git(repo, "checkout", "-q", "-b", node)
+    paths = [f"docs/f{n}.md" for n in range(20)]
+    for path in paths:
+        (repo / path).write_text("a line of prose in a document\n" * 900)
+    state = RepoState(repo, plan=planned(), now=lambda: NOW)
+    engine = PolicyEngine(compile_bundle(REPO), sink=MemorySink(), rules=rules.RULES, state=lambda run: state)
+    java = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", node, "", "CHG-0001", "N01-api")
+    assert engine.decide(Call("commit", {"paths": paths, "message": "docs"}), java) == Allow()

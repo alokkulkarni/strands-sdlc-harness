@@ -21,6 +21,7 @@ from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import (
     BUDGET_SECONDS,
     CONTEXT_KEYS,
+    GIT_BUDGET_SECONDS,
     Allow,
     Call,
     Deny,
@@ -331,6 +332,21 @@ def test_arguments_it_cannot_read_deny(engine: PolicyEngine, call: Call) -> None
 
 def clock(*readings: float) -> Iterator[float]:
     yield from readings
+
+
+def test_a_commit_or_push_has_its_own_budget_for_its_git_reads(bundle: Bundle, sink: MemorySink) -> None:
+    """Critic F-2 (owner 2026-12-22): a decision that reads the worktree's git has 2 s; every other keeps 50 ms."""
+    assert GIT_BUDGET_SECONDS == 2.0
+    java = run("sdlc-backend/java-engineer")
+    for call in (Call("commit", {"paths": ["src/A.java"], "message": "m"}), Call("push", {})):
+        within = clock(10.0, 11.999)
+        assert PolicyEngine(bundle, sink=sink, clock=lambda c=within: next(c)).decide(call, java) == Allow()
+        over = clock(10.0, 12.001)
+        decision = denied(PolicyEngine(bundle, sink=sink, clock=lambda c=over: next(c)).decide(call, java))
+        assert decision.reason == "the decision took 2001 ms, over its 2000 ms budget"
+    slow = clock(10.0, 10.051)
+    write = Call("write", {"path": "src/A.java", "content": "x"})
+    assert denied(PolicyEngine(bundle, sink=sink, clock=lambda: next(slow)).decide(write, java)).rule == "fail-closed"
 
 
 def test_a_decision_over_its_time_budget_denies(bundle: Bundle, sink: MemorySink) -> None:
