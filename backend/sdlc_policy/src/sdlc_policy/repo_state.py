@@ -4,6 +4,7 @@
 import json
 import os
 import posixpath
+import re
 import shutil
 import stat
 import subprocess
@@ -31,6 +32,7 @@ _ENV = {
     "GIT_OPTIONAL_LOCKS": "0",
 }
 _MISSING = object()
+_REFREEZE = re.compile(r"-s[1-9][0-9]*$")  # a re-freeze draft branch, as sdlc_state.branching names it
 
 
 def _json(path: Path) -> object:
@@ -238,8 +240,10 @@ class RepoState:
                 claim = entry.get("claim")
                 until = claim.get("leaseUntil") if isinstance(claim, Mapping) else None
                 live = isinstance(until, str) and datetime.fromisoformat(until) > self._now()
-                branch = entry.get("branch") or f"{plan['branch']}--{node_id}"
-                return Node(str(entry.get("status")), str(entry.get("agent") or ""), str(branch), live)
+                branch = str(entry.get("branch") or f"{plan['branch']}--{node_id}")
+                status = str(entry.get("status"))
+                draft = status == "complete" and live and _REFREEZE.search(branch) is not None
+                return Node(status, str(entry.get("agent") or ""), branch, live, draft)
         return None
 
     def _has(self, ref: str) -> bool:

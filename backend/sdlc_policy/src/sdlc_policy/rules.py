@@ -175,7 +175,7 @@ def deny_default_branch(call: Call, run: Run, view: View) -> Deny | None:
         return Deny(f"{run.node_id} is not in the plan", "deny-default-branch")
     if node.agent != run.agent:
         return Deny(f"{run.node_id} is {node.agent}'s node, not {run.agent}'s", "deny-default-branch")
-    if node.status != "running" or not node.live:
+    if not node.live or not (node.status == "running" or node.draft):
         return Deny(f"{run.node_id} is not running with a live lease ({node.status})", "deny-default-branch")
     if head != node.branch:
         return Deny(f"a writer may {verb} only on its node branch, {node.branch}, not {head}", "deny-default-branch")

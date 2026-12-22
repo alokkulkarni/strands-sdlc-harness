@@ -16,12 +16,14 @@ class Branches:
 
 @dataclass(frozen=True)
 class Node:
-    """A plan node as the rules read it: its status, its agent, its branch, and whether its claim's lease holds."""
+    """A plan node as the rules read it: its status, its agent, its branch, and whether its claim's lease holds.
+    `draft`: a complete spec node whose re-freeze draft run holds a live claim on its `-s<n>` branch."""
 
     status: str
     agent: str
     branch: str
     live: bool
+    draft: bool = False
 
 
 @dataclass(frozen=True)
