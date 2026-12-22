@@ -19,7 +19,7 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import cedarpy
@@ -99,11 +99,9 @@ RESUME_BOUND = 2  # SDD §9.1: resumes before a held finish ends the run blocked
 
 @dataclass(frozen=True)
 class View:
-    """A call as the engine read it, for the rules: its shell commands (split once), every path it names, normalised
-    against the worktree, and the run's state."""
+    """A call as the engine read it, for the rules: its shell commands (split once) and the run's state."""
 
     segments: tuple[shell.Segment, ...]
-    paths: frozenset[str]
     state: State
     scopes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # each scoped MCP server's dimensions
     agent: Mapping[str, Any] = field(default_factory=dict)  # the calling agent's manifest entry
@@ -243,7 +241,7 @@ class PolicyEngine:
             if agent is None:
                 return Block(f"{run.agent} is not a harness agent", "fail-closed")
             state = NO_STATE if self._state is None else self._state(run)
-            view = View((), frozenset(), state, loaded.scopes, agent)
+            view = View((), state, loaded.scopes, agent)
             for rule in self._stop_rules:
                 hold = rule(run, view)
                 if hold is not None:
@@ -349,9 +347,8 @@ class PolicyEngine:
             grants.update(_policy_ids(result))
         if not self._rules:
             return Allow(), "cedar", ", ".join(sorted(grants))
-        named = frozenset(p for context in contexts for p in cast(list[str], context["paths"]))
         state = NO_STATE if self._state is None else self._state(run)
-        view = View(segments, named, state, loaded.scopes, loaded.agents[run.agent])
+        view = View(segments, state, loaded.scopes, loaded.agents[run.agent])
         for rule in self._rules:
             denial = rule(call, run, view)
             if denial is not None:

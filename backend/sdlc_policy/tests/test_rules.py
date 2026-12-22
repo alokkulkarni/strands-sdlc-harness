@@ -412,7 +412,7 @@ MERGE_TOOLS = [
     "create_branch",
     "create_repository_ruleset",
 ]
-VIEW = View((), frozenset(), FakeState())
+VIEW = View((), FakeState())
 
 
 @pytest.mark.parametrize("server", ["github", "github-enterprise", "gh2"])
@@ -467,7 +467,7 @@ SCOPES = {
 
 
 def scoped(tool: str, arguments: Mapping[str, object], state: FakeState | None = None) -> Deny | None:
-    view = View((), frozenset(), FakeState() if state is None else state, SCOPES)
+    view = View((), FakeState() if state is None else state, SCOPES)
     return rules.mcp_allowlist(Call(tool, arguments), JAVA, view)
 
 
@@ -589,7 +589,7 @@ AT_BUDGET = FakeState(tallies=(Spend("run", 10.0, 10.0),))
 def guarded(tool: str, arguments: Mapping[str, object], state: FakeState = AT_BUDGET) -> Deny | None:
     call = Call(tool, arguments)
     segments = tuple(shell.split(str(arguments["command"]))) if tool == "shell" else ()
-    return rules.cost_guard(call, JAVA, View(segments, frozenset(), state))
+    return rules.cost_guard(call, JAVA, View(segments, state))
 
 
 @pytest.mark.parametrize(

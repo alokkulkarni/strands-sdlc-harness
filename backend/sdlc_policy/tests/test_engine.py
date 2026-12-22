@@ -630,12 +630,12 @@ def test_a_url_is_not_a_path_after_its_scheme(engine: PolicyEngine) -> None:
     assert engine.decide(shell("sdlc re ui capture --base http://localhost:4173 --param id=1"), ui) == Allow()
 
 
-def test_a_rule_sees_the_calls_commands_paths_and_the_runs_state(bundle: Bundle, sink: MemorySink) -> None:
+def test_a_rule_sees_the_calls_commands_and_the_runs_state(bundle: Bundle, sink: MemorySink) -> None:
     """SDD §9.1: `init_agent` binds the run's change and node; a rule reads the call as the engine split it, once."""
     seen: list[tuple[object, ...]] = []
 
     def look(call: Call, r: Run, view: View) -> Deny | None:
-        seen.append((r.change_id, r.node_id, tuple(s.words for s in view.segments), view.paths, view.state))
+        seen.append((r.change_id, r.node_id, tuple(s.words for s in view.segments), view.state))
         return None
 
     marker = cast(State, object())
@@ -648,10 +648,9 @@ def test_a_rule_sees_the_calls_commands_paths_and_the_runs_state(bundle: Bundle,
             "CHG-0001",
             "N01",
             (("mvn", "test"), ("git", "status", "src")),
-            frozenset({"/workspace/test", "/workspace/status", "/workspace/src"}),
             marker,
         ),
-        ("CHG-0001", "N01", (), frozenset({"/workspace/src/a.py"}), marker),
+        ("CHG-0001", "N01", (), marker),
     ]
 
 
