@@ -449,3 +449,18 @@ def test_xvfb_run_is_granted_for_drawio_only(engine: PolicyEngine) -> None:
     assert engine.decide(shell("xvfb-run drawio -x -f png -o a.png a.drawio"), drawio) == Allow()
     for command in ("xvfb-run node -e x", "xvfb-run python3 a.py", "xvfb-run"):
         assert denied(engine.decide(shell(command), drawio)).rule == "default-deny", command
+
+
+def test_a_dotnet_colon_value_meets_the_path_forbids(engine: PolicyEngine) -> None:
+    dotnet = run("sdlc-backend/dotnet-engineer")
+    assert denied(engine.decide(shell("dotnet build --output:.git/hooks"), dotnet)).rule == "forbid/path/git-dir"
+    assert denied(engine.decide(shell("dotnet build --output:/etc/x"), dotnet)).rule == "forbid/path/outside-worktree"
+
+
+def test_a_forbid_that_errors_denies_even_when_a_permit_matched(bundle: Bundle, sink: MemorySink) -> None:
+    """M01 S-07: cedarpy answers Allow when a permit matches and a forbid errors; the engine reads the error first."""
+    erroring = '@id("forbid/overflows")\nforbid(principal, action, resource) when { 1 + 9223372036854775807 > 0 };\n'
+    engine = PolicyEngine(replace(bundle, policies=bundle.policies + erroring), sink=sink)
+    decision = denied(engine.decide(Call(tool="subagent", arguments={}), run("sdlc-core/critic")))
+    assert decision.rule == "fail-closed"
+    assert decision.reason.startswith("policy error: ")

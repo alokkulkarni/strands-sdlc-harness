@@ -154,3 +154,10 @@ def test_a_trailing_separator_is_refused() -> None:
     """`git status;` is valid bash, but a separator must join two commands here: refusing it fails closed."""
     with pytest.raises(UnreadableError):
         split("git status;")
+
+
+def test_a_long_option_value_after_a_colon_is_a_path_and_an_output() -> None:
+    """The dotnet CLI takes `--name:value` as well as `--name=value` and `--name value`."""
+    (segment,) = split("dotnet build --output:/etc/x")
+    assert "/etc/x" in segment.paths
+    assert segment.writes == ("/etc/x",)
