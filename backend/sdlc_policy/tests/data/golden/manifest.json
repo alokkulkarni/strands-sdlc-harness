@@ -1,114 +1,226 @@
 {
  "agents": {
   "sdlc-backend/dotnet-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "coder"
   },
   "sdlc-backend/java-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "coder"
   },
   "sdlc-core/critic": {
+   "arguments": {},
+   "gates": [
+    "critic-verdict"
+   ],
    "readOnly": true,
    "role": "reviewer"
   },
   "sdlc-core/orchestrator": {
+   "arguments": {
+    "evidence_attach": {
+     "kind": [
+      "scan-report",
+      "test-report"
+     ]
+    },
+    "rules_register": {
+     "subcommand": [
+      "confirm",
+      "review"
+     ]
+    }
+   },
+   "gates": [
+    "clarified"
+   ],
    "readOnly": false,
    "role": "orchestrator"
   },
   "sdlc-core/requirements-analyst": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "analyst"
   },
   "sdlc-core/security-reviewer": {
+   "arguments": {
+    "delivery_verify": {
+     "build_only": [
+      true
+     ]
+    }
+   },
+   "gates": [
+    "security"
+   ],
    "readOnly": true,
    "role": "reviewer"
   },
   "sdlc-core/spec-author": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "author"
   },
   "sdlc-core/validator": {
+   "arguments": {},
+   "gates": [
+    "citations",
+    "validator"
+   ],
    "readOnly": true,
    "role": "reviewer"
   },
   "sdlc-design/drawio-architect": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "designer"
   },
   "sdlc-design/ux-designer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "designer"
   },
   "sdlc-docs/okf-documenter": {
+   "arguments": {},
+   "gates": [
+    "docs-valid"
+   ],
    "readOnly": false,
    "role": "documenter"
   },
   "sdlc-mobile/flutter-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "coder"
   },
   "sdlc-mobile/kotlin-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "coder"
   },
   "sdlc-mobile/react-native-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "coder"
   },
   "sdlc-mobile/swift-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "coder"
   },
   "sdlc-modernise/characterisation-tester": {
+   "arguments": {},
+   "gates": [
+    "characterisation-green",
+    "equivalence"
+   ],
    "readOnly": false,
    "role": "tester"
   },
   "sdlc-modernise/migration-planner": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "author"
   },
   "sdlc-modernise/upgrade-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "coder"
   },
   "sdlc-platform/mcp-engineer": {
+   "arguments": {
+    "evidence_attach": {
+     "kind": [
+      "test-report"
+     ]
+    }
+   },
+   "gates": [
+    "tests-red-first"
+   ],
    "readOnly": false,
    "role": "coder"
   },
   "sdlc-quality/backend-qa": {
+   "arguments": {},
+   "gates": [
+    "tests-red-first"
+   ],
    "readOnly": false,
    "role": "tester"
   },
   "sdlc-quality/mobile-qa": {
+   "arguments": {},
+   "gates": [
+    "tests-red-first"
+   ],
    "readOnly": false,
    "role": "tester"
   },
   "sdlc-quality/web-qa": {
+   "arguments": {},
+   "gates": [
+    "tests-red-first"
+   ],
    "readOnly": false,
    "role": "tester"
   },
   "sdlc-release/release-manager": {
+   "arguments": {},
+   "gates": [
+    "delivery-valid"
+   ],
    "readOnly": false,
    "role": "release"
   },
   "sdlc-reverse/dependency-analyst": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "mapper"
   },
   "sdlc-reverse/repo-cartographer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "mapper"
   },
   "sdlc-reverse/rules-extractor": {
+   "arguments": {
+    "rules_register": {
+     "subcommand": [
+      "candidates",
+      "validate"
+     ]
+    }
+   },
+   "gates": [],
    "readOnly": false,
    "role": "mapper"
   },
   "sdlc-reverse/ui-reverse-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "designer"
   },
   "sdlc-web/react-engineer": {
+   "arguments": {},
+   "gates": [],
    "readOnly": false,
    "role": "coder"
   }
@@ -117,23 +229,15 @@
  "report": [
   "sdlc-core/orchestrator: gh auth status (withdrawn: no credential in the sandbox)",
   "sdlc-core/orchestrator: harness doctor (withdrawn: the worker checks its own health)",
-  "sdlc-core/orchestrator: harness evidence attach --kind scan-report (typed tool evidence_attach: Cedar does not narrow its arguments)",
-  "sdlc-core/orchestrator: harness evidence attach --kind test-report (typed tool evidence_attach: Cedar does not narrow its arguments)",
   "sdlc-core/orchestrator: harness plan claim (withdrawn: the worker claims the node (SDD \u00a76.1))",
   "sdlc-core/orchestrator: harness plan heartbeat (withdrawn: the worker renews the lease)",
   "sdlc-core/orchestrator: harness plan release (withdrawn: the worker releases the lease)",
   "sdlc-core/orchestrator: harness plan worktree (withdrawn: the worker prepares the worktree)",
-  "sdlc-core/orchestrator: harness re rules confirm (typed tool rules_register: Cedar does not narrow its arguments)",
-  "sdlc-core/orchestrator: harness re rules review (typed tool rules_register: Cedar does not narrow its arguments)",
   "sdlc-core/orchestrator: harness state commit (withdrawn: the state library commits; the worker pushes)",
-  "sdlc-core/security-reviewer: harness delivery verify --build-only (typed tool delivery_verify: Cedar does not narrow its arguments)",
   "sdlc-platform/mcp-engineer: docker build (delivery sandbox (P-06): container work runs in the delivery sandbox; no Docker socket in the run sandbox)",
-  "sdlc-platform/mcp-engineer: harness evidence attach --kind test-report (typed tool evidence_attach: Cedar does not narrow its arguments)",
   "sdlc-platform/mcp-engineer: harness mcp (no typed tool yet: `mcp_*` registry tools (platform-admin approval on GitHub))",
   "sdlc-quality/backend-qa: docker compose (delivery sandbox (P-06): container work runs in the delivery sandbox; no Docker socket in the run sandbox)",
-  "sdlc-quality/web-qa: docker compose (delivery sandbox (P-06): container work runs in the delivery sandbox; no Docker socket in the run sandbox)",
-  "sdlc-reverse/rules-extractor: harness re rules candidates (typed tool rules_register: Cedar does not narrow its arguments)",
-  "sdlc-reverse/rules-extractor: harness re rules validate (typed tool rules_register: Cedar does not narrow its arguments)"
+  "sdlc-quality/web-qa: docker compose (delivery sandbox (P-06): container work runs in the delivery sandbox; no Docker socket in the run sandbox)"
  ],
  "risk": {
   "mcp:atlassian:addCommentToJiraIssue": "write",

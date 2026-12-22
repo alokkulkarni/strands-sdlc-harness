@@ -80,6 +80,7 @@ class View:
     paths: frozenset[str]
     state: State
     scopes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # each scoped MCP server's dimensions
+    agent: Mapping[str, Any] = field(default_factory=dict)  # the calling agent's manifest entry
 
 
 Rule = Callable[[Call, Run, View], Deny | None]
@@ -295,7 +296,8 @@ class PolicyEngine:
         if not self._rules:
             return Allow(), "cedar", ", ".join(sorted(grants))
         named = frozenset(p for context in contexts for p in cast(list[str], context["paths"]))
-        view = View(segments, named, NO_STATE if self._state is None else self._state(run), loaded.scopes)
+        state = NO_STATE if self._state is None else self._state(run)
+        view = View(segments, named, state, loaded.scopes, loaded.agents[run.agent])
         for rule in self._rules:
             denial = rule(call, run, view)
             if denial is not None:

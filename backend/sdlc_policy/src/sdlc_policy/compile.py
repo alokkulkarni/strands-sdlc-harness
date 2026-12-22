@@ -25,7 +25,7 @@ import json
 import re
 import sys
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -170,6 +170,32 @@ class _Grants:
     shell: set[str]
     typed: set[str]
     mcp: set[str]
+    narrowed: dict[str, dict[str, set[str | bool]]] = field(default_factory=dict)  # tool → argument → values
+    whole: set[str] = field(default_factory=set)  # typed tools granted with no narrowing
+
+
+# A bashAllow entry narrower than its typed tool's command, as the argument the typed tool takes (owner 2026-12-22):
+# sdlc_state's library names for evidence_attach; delivery_verify (M10) and rules_register (M11) must take these.
+_NARROWINGS: tuple[tuple[str, str, str], ...] = (
+    ("harness evidence attach --kind ", "evidence_attach", "kind"),
+    ("harness delivery verify --build-only", "delivery_verify", "build_only"),
+    ("harness re rules ", "rules_register", "subcommand"),
+)
+
+
+_VALUE_WORD = re.compile(r"[a-z][a-z0-9-]*")
+
+
+def _narrowing(who: str, text: str) -> tuple[str, str, str | bool]:
+    """The (tool, argument, value) a narrowing entry grants: a flag (`--build-only`) is the value True, and a prefix
+    ending in a space takes one value word (`--kind test-report`, `rules confirm`)."""
+    for prefix, tool, argument in _NARROWINGS:
+        if not prefix.endswith(" ") and text == prefix:
+            return tool, argument, True
+        value = text.removeprefix(prefix)
+        if prefix.endswith(" ") and value != text and _VALUE_WORD.fullmatch(value):
+            return tool, argument, value
+    raise CompileError(f"{who}: bashAllow entry {text!r} narrows a typed tool in a way the compiler cannot translate")
 
 
 def _bash_grants(rows: Mapping[str, _Row], who: str, entries: Sequence[str], report: list[str]) -> _Grants:
@@ -189,8 +215,11 @@ def _bash_grants(rows: Mapping[str, _Row], who: str, entries: Sequence[str], rep
                 report.append(f"{who}: {text} ({why}: {row.here})")
                 continue
             grants.typed.update(names)
-            if text != command:
-                report.append(f"{who}: {text} (typed tool {', '.join(names)}: Cedar does not narrow its arguments)")
+            if text == command:
+                grants.whole.update(names)
+            else:  # Cedar reads no arguments (M01 S-07): the typed-arguments rule narrows them
+                tool, argument, value = _narrowing(who, text)
+                grants.narrowed.setdefault(tool, {}).setdefault(argument, set()).add(value)
         else:  # sandbox shell, read-only git, macOS SSH sandbox
             grants.shell.add("sdlc " + text.removeprefix("harness ") if text.startswith("harness ") else text)
     return grants
@@ -257,8 +286,17 @@ def compile_bundle(root: Path) -> Bundle:
 
     for agent in sorted(agents, key=lambda a: (a.plugin, a.id)):
         who = f"{agent.plugin}/{agent.id}"
-        manifest_agents[who] = {"role": agent.definition["role"], "readOnly": bool(agent.definition.get("readOnly"))}
         grants = _bash_grants(rows, who, agent.definition.get("bashAllow") or [], report)
+        manifest_agents[who] = {
+            "role": agent.definition["role"],
+            "readOnly": bool(agent.definition.get("readOnly")),
+            "arguments": {
+                tool: {argument: sorted(values, key=str) for argument, values in by_argument.items()}
+                for tool, by_argument in grants.narrowed.items()
+                if tool not in grants.whole
+            },
+            "gates": sorted((agent.definition.get("gates") or {}).get("produces") or []),
+        }
         grants.mcp = _mcp_grants(agent, access["grants"], approved)
         principal = f"principal == Agent::{_string(who)}"
         if grants.typed:

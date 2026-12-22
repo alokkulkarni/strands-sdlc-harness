@@ -338,7 +338,44 @@ def cost_guard(call: Call, run: Run, view: View) -> Deny | None:
     return Deny(reason, "cost-guard")
 
 
+_GATE_TOOLS = ("record_gate", "record_verdict")
+
+
+def _granted(value: object, allowed: Iterable[object]) -> bool:
+    """Equal and of the same type, so 1 is not True."""
+    return any(type(value) is type(a) and value == a for a in allowed)
+
+
+def typed_arguments(call: Call, run: Run, view: View) -> Deny | None:
+    """A typed tool takes only the arguments its agent's definition grants (the manifest's narrowings: evidence_attach's
+    kind, delivery_verify's build_only, rules_register's subcommand), and an agent records only the gates it produces;
+    a person's verdict is the orchestrator's alone (REQ-POL-003; owner 2026-12-22)."""
+    for argument, allowed in (view.agent.get("arguments") or {}).get(call.tool, {}).items():
+        if not _granted(call.arguments.get(argument), allowed):
+            listed = ", ".join(str(a) for a in allowed)
+            return Deny(f"{run.agent} may call {call.tool} only with {argument} {listed}", "typed-arguments")
+    if call.tool not in _GATE_TOOLS:
+        return None
+    gate, human = call.arguments.get("gate"), call.arguments.get("human", False)
+    if not isinstance(gate, str) or not gate:
+        return Deny(f"{call.tool} names no gate", "typed-arguments")
+    if not isinstance(human, bool):
+        return Deny(f"{call.tool}'s human is not true or false", "typed-arguments")
+    if human:
+        if view.agent.get("role") == "orchestrator":
+            return None
+        return Deny("only the orchestrator records a person's verdict, read from their review", "typed-arguments")
+    gates = view.agent.get("gates") or []
+    if gate not in gates:
+        produced = ", ".join(gates) or "none"
+        return Deny(
+            f"{gate} is not one of {run.agent}'s gates ({produced}): an agent records only its own", "typed-arguments"
+        )
+    return None
+
+
 RULES: tuple[Rule, ...] = (
+    typed_arguments,
     cost_guard,
     mcp_allowlist,
     checkout_scope,
