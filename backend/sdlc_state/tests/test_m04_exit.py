@@ -18,8 +18,8 @@ import pytest
 from scratch import git
 from sdlc_state.errors import RefusedError
 from sdlc_state.github import Check
-from sdlc_state.plan_dag import plan_status
-from test_branches import BRANCH, origin_of, plan, three  # noqa: F401 - the fixture, as pytest finds it
+from sdlc_state.plan_dag import active_plan, plan_status
+from test_branches import BRANCH, origin_of, plan, take, three  # noqa: F401 - the fixture, as pytest finds it
 from test_merge_request import feature_status, merge, ready_change, review
 
 pytestmark = pytest.mark.usefixtures("no_actor")
@@ -68,3 +68,12 @@ def test_the_m04_exit_a_default_greenfield_change_merges_level_by_level_only_wit
     # three-level-after-merge.test.ts:12, its waiting half: a merged change waits on no person (its merged header and
     # its release node after the merge: no post-merge path for a three-level change yet, M20e)
     assert plan_status(repo).waiting == []
+    # owner 2026-12-22: no node of a merged three-level change is claimed, a release node after the merge included
+    # (it has no post-merge path); the refusal comes before the node's own checks
+    change_id = active_plan(repo).change_id
+    with pytest.raises(RefusedError) as err:
+        take(repo, p["nodes"][-1]["id"])
+    assert str(err.value) == (
+        f"{change_id}'s change PR has merged (features/{change_id}.json on harness-state says merged): a three-level "
+        "change runs no node after its merge; its remaining work goes in a new change"
+    )
