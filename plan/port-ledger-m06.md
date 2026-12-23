@@ -143,6 +143,22 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 - **Rule 10 note** (for the PR): `ad3c44b`'s unreadable-counts case expected the invocation to return; `922ffe1`
   pinned that it raises (the turn's end cannot read the state either, and overwriting it would lose the counts). The
   model call is still never made, as the red case asked.
+- **How a turn ends its run and node** (owner 2026-12-23; SDD §6.1 step 6 and §6.7 left the rows open):
+  `sdlc_runtime.outcome` maps the plugin's `Ended` (limited, blocked, failed), the stop reason, a raised error and the
+  budget to the run's and node's status, the first row that applies deciding; `sdlc_state.node_run.end_agent_run`
+  writes it in one plan write. A finished turn ends the run `succeeded` and its node `awaiting-gates`, its claim
+  dropped, so `plan complete` completes the node without ending the run again. A failed run (an error, the plugin
+  failing on a model call, any stop reason but `end_turn` and `stop_sequence`) or one the worker cancels (`aborted`)
+  sends its node back to `pending`, as `plan release` does. A paused run keeps its claim; raising the node's limits
+  reopens the same run (`reopen_run`: the record running again under its run ID, its served models and spend adding
+  up), which changes M04's "an ended run never runs again" for paused runs. A pending ask leaves both running; how it
+  holds its lease is M07's (in local mode `sdlc run --node --local` returns, and the same command resumes it).
+  **Readings to confirm:** a hold past its bound fails the run and blocks the node as M04's failed reviews do, with
+  `blockedReason: human` (the list is closed; the hold's text is the block record on the run's chain); a paused-budget
+  run reopens like a paused-limit one once the budget is raised; when the budget and a limit are both reached the run
+  ends `paused-budget` (either needs a person; the other pauses it again on resume). The plugin's `Ended.failed` is new:
+  Strands ends a model call the plugin cancelled as `end_turn`, so without it the stop rules judged a refused call a
+  finish.
 - **Open, for the owner: where a worker run's chain lives.** `RunChain` writes under `audit_dir(checkout)`, the main
   checkout's `.harness/audit/`. A worker run has a git directory of its own (one per run, §6.1), so there is no shared
   main checkout; wherever it goes it must be read by `sdlc audit verify` and never be under a path mounted into the
