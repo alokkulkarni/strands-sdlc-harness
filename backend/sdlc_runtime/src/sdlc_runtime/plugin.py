@@ -6,7 +6,7 @@
 | `BeforeToolCallEvent` | counts and decides the call; a deny cancels it with the reason the agent sees; asks: step 4 |
 | `AfterToolCallEvent` | audits the result by its hash; wraps it as untrusted data (§9.6), skill text excepted (§6.2) |
 | `AfterModelCallEvent` | counts an answered call; hands its usage to the run's spend tally (§6.7) |
-| `AfterInvocationEvent` | at a limit, records `limited`; else stop rules: re-prompt up to the bound, then block |
+| `AfterInvocationEvent` | after its own failure, or at a limit, ends the run; else stop rules: re-prompt, then block |
 
 Step 4 (§9.4): in lite and regulated the call pauses for a person through a Strands interrupt; in smart the classifier
 looks first and only a flagged call pauses (D-24). On resume Strands runs the hook again: steps 1 to 3 decide again,
@@ -97,6 +97,17 @@ class Limits:
     max_tool_calls: int
 
 
+@dataclass(frozen=True)
+class Ended:
+    """How the run's turn ended, for the worker to end the run and its node: at a limit (`turn-limit` or
+    `tool-call-limit`), blocked by the stop rules, or failed because the plugin failed on a model call. All None is a
+    turn that finished, paused or stopped without one of them."""
+
+    limited: str | None = None
+    blocked: str | None = None
+    failed: str | None = None
+
+
 class PolicyPlugin(Plugin):
     name = "sdlc-policy"
 
@@ -127,6 +138,7 @@ class PolicyPlugin(Plugin):
         self._in_flight = 0
         self._holder: int | None = None  # id() of the agent holding the one last call
         self._cancelled: set[int] = set()  # agents whose call this plugin cancelled, so it is not counted
+        self._failed: str | None = None  # a model call the plugin failed on: the run ends failed
 
     def init_agent(self, agent: Any) -> None:
         if self._root is None:
@@ -141,6 +153,13 @@ class PolicyPlugin(Plugin):
             Limit("turn", state["turns"], self._limits.max_turns),
             Limit("tool-call", state["toolCalls"], self._limits.max_tool_calls),
         )
+
+    def ended(self) -> Ended:
+        """How the run's turn ended, from the run's own agent's state and the plugin's mark of its own failure."""
+        if self._root is None:
+            return Ended(failed=self._failed)
+        state = self._state(self._root)
+        return Ended(state["limited"], state["blocked"], self._failed)
 
     # --- before the model call -------------------------------------------------------------------------------------
 
@@ -168,8 +187,9 @@ class PolicyPlugin(Plugin):
                 if not event.cancel:
                     self._in_flight += 1
                 self._save(root, state)
-        except Exception as error:  # fail closed: a call the plugin cannot count is not made
+        except Exception as error:  # fail closed: a call the plugin cannot count is not made, and the run fails
             self._cancelled.add(caller)
+            self._failed = f"the policy plugin failed on a model call: {type(error).__name__}"
             event.cancel = f"Model call refused by policy: the policy plugin failed: {type(error).__name__}"
 
     def _reached(self, state: Mapping[str, Any], *, in_flight: int = 0) -> str | None:
@@ -302,9 +322,13 @@ class PolicyPlugin(Plugin):
     def after_invocation(self, event: AfterInvocationEvent) -> None:
         if event.agent is not self._root:
             return  # a delegate's turn ends; the run goes on
+        state = self._state(event.agent)  # state that cannot be read raises: the worker ends the run failed
+        if self._failed is not None:  # Strands ends the refused call as `end_turn`: no stop rule judges it a finish
+            self.engine.end_run(self.run)
+            self._span("turn", "after_turn", "failed")
+            return
         if event.result is None or _not_a_finish(str(event.result.stop_reason)):
             return  # failed, paused, cancelled or at a limit: the worker ends it, not the stop rules
-        state = self._state(event.agent)
         if state["last"]:  # the one last call was made: no stop rule may buy the run another (D-56)
             state["limited"] = state["last"]
             self._save(event.agent, state)
