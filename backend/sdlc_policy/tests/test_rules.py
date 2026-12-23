@@ -321,6 +321,13 @@ def test_every_decoding_layer_of_a_web_url_is_scanned(bundle: Bundle) -> None:
     for value in (encoded_plus, plus_and_slash, encoded_plus.replace("%", "%25")):
         url = f"https://example.com/s?aws_secret_access_key={value}"
         assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "deny-secrets", url
+    # form encoding: `+` is a space before the key's %2B is decoded (security review of 7e33bb4)
+    for form in (
+        f"aws_secret_access_key+%3D+{encoded_plus}",
+        f"aws_secret_access_key+%253D+{encoded_plus.replace('%', '%25')}",
+    ):
+        url = f"https://example.com/s?q={form}"
+        assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "deny-secrets", url
 
 
 def test_a_web_url_encoded_past_the_bound_denies(bundle: Bundle) -> None:
