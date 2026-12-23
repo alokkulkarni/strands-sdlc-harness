@@ -11,7 +11,7 @@ from sdlc_policy import rules, shell
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import Allow, Block, Call, Deny, Finish, PolicyEngine, Resume, Run, View
-from sdlc_policy.state import Branches, Node, Spend
+from sdlc_policy.state import Branches, Limit, Node, Spend
 
 REPO = Path(__file__).resolve().parents[3]
 SQUAD_SCOPE = {
@@ -41,6 +41,7 @@ class FakeState:
     node_statuses: Mapping[str, str] | None = field(default_factory=dict)  # None: the plan cannot be read
     plan_state: str = "active"
     verdicts: frozenset[str] | None = frozenset()  # the runs a verdict of the change names; None: unreadable
+    counts: Sequence[Limit] | None = ()  # the run's counts against its limits; None: they cannot be read
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
@@ -73,6 +74,11 @@ class FakeState:
         if self.tallies is None:
             raise ValueError("the spend tally cannot be read")
         return self.tallies
+
+    def limits(self) -> Sequence[Limit]:
+        if self.counts is None:
+            raise ValueError("the run's counts cannot be read")
+        return self.counts
 
     def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
         if self.squad_scope is None:
@@ -700,46 +706,46 @@ def guarded(tool: str, arguments: Mapping[str, object], state: FakeState = AT_BU
     return rules.cost_guard(call, JAVA, View(segments, state))
 
 
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [
-        ("read", {"path": "src/A.java"}),
-        ("retrieve_context", {"text": "x"}),
-        ("search_memory", {"query": "x"}),
-        ("record_verdict", {"verdict": "pass"}),
-        ("record_gate", {}),
-        ("plan_status", {}),
-        ("plan_next", {}),
-        ("evidence_attach", {"kind": "test-report"}),
-        ("shell", {"command": "git status"}),
-        ("shell", {"command": "git log --oneline -3 && git diff HEAD~1"}),
-        ("shell", {"command": "git show HEAD:src/A.java | grep -n x"}),
-        ("shell", {"command": "grep -rn TODO src; find src -name '*.java'; ls -la src"}),
-    ],
-)
+READS_AND_STATE: list[tuple[str, Mapping[str, object]]] = [
+    ("read", {"path": "src/A.java"}),
+    ("retrieve_context", {"text": "x"}),
+    ("search_memory", {"query": "x"}),
+    ("record_verdict", {"verdict": "pass"}),
+    ("record_gate", {}),
+    ("plan_status", {}),
+    ("plan_next", {}),
+    ("evidence_attach", {"kind": "test-report"}),
+    ("shell", {"command": "git status"}),
+    ("shell", {"command": "git log --oneline -3 && git diff HEAD~1"}),
+    ("shell", {"command": "git show HEAD:src/A.java | grep -n x"}),
+    ("shell", {"command": "grep -rn TODO src; find src -name '*.java'; ls -la src"}),
+]
+
+
+@pytest.mark.parametrize(("tool", "arguments"), READS_AND_STATE)
 def test_reads_and_state_tools_pass_at_the_budget(tool: str, arguments: Mapping[str, object]) -> None:
     """m04f.test.ts:138: reads, harness state tools and the owner's shell reads; upstream denied even git status."""
     assert guarded(tool, arguments) is None
 
 
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [
-        ("write", {"path": "src/A.java", "content": "x"}),
-        ("edit", {"path": "src/A.java"}),
-        ("commit", {"paths": ["src/A.java"], "message": "x"}),
-        ("push", {}),
-        ("web_fetch", {"url": "https://example.com"}),
-        ("subagent", {}),
-        ("programmatic_tool_caller", {}),
-        ("mcp:code-intel:search_symbols", {}),
-        ("shell", {"command": "mvn test"}),
-        ("shell", {"command": "git status && mvn test"}),
-        ("shell", {"command": "git log > out.txt"}),
-        ("shell", {"command": "git"}),
-        ("shell", {"command": "git checkout x"}),
-    ],
-)
+NOT_READS: list[tuple[str, Mapping[str, object]]] = [
+    ("write", {"path": "src/A.java", "content": "x"}),
+    ("edit", {"path": "src/A.java"}),
+    ("commit", {"paths": ["src/A.java"], "message": "x"}),
+    ("push", {}),
+    ("web_fetch", {"url": "https://example.com"}),
+    ("subagent", {}),
+    ("programmatic_tool_caller", {}),
+    ("mcp:code-intel:search_symbols", {}),
+    ("shell", {"command": "mvn test"}),
+    ("shell", {"command": "git status && mvn test"}),
+    ("shell", {"command": "git log > out.txt"}),
+    ("shell", {"command": "git"}),
+    ("shell", {"command": "git checkout x"}),
+]
+
+
+@pytest.mark.parametrize(("tool", "arguments"), NOT_READS)
 def test_everything_else_denies_at_the_budget(tool: str, arguments: Mapping[str, object]) -> None:
     """m04f.test.ts:138; m05e.test.ts:138, worktree-sessions.test.ts:143 (every run of the change binds)."""
     denied = guarded(tool, arguments)
@@ -771,6 +777,53 @@ def test_a_tally_that_cannot_be_read_fails_closed(bundle: Bundle) -> None:
     assert rule_of(decide(bundle, FakeState(tallies=None), "write", {"path": "src/A.java"})) == "fail-closed"
     assert decide(bundle, FakeState(tallies=None), "read", {"path": "src/A.java"}) == Allow()
     assert rules.cost_guard in rules.RULES
+
+
+# --- limit-guard: past a turn or tool-call limit, only read and state tools (SDD §6.7, D-56, REQ-RUN-017) ------------
+
+PAST_TURNS = FakeState(counts=(Limit("turn", 151, 150), Limit("tool-call", 40, 500)))
+
+
+def limited(tool: str, arguments: Mapping[str, object], state: FakeState = PAST_TURNS) -> Deny | None:
+    call = Call(tool, arguments)
+    segments = tuple(shell.split(str(arguments["command"]))) if tool == "shell" else ()
+    return rules.limit_guard(call, JAVA, View(segments, state))
+
+
+@pytest.mark.parametrize(("tool", "arguments"), READS_AND_STATE)
+def test_reads_and_state_tools_pass_past_a_limit(tool: str, arguments: Mapping[str, object]) -> None:
+    """The one last model call may record where the run stopped (D-56): the same tools as at the budget."""
+    assert limited(tool, arguments) is None
+
+
+@pytest.mark.parametrize(("tool", "arguments"), NOT_READS)
+def test_everything_else_denies_past_a_limit(tool: str, arguments: Mapping[str, object]) -> None:
+    denied = limited(tool, arguments)
+    assert denied is not None and denied.rule == "limit-guard"
+    assert "turn limit (151 of 150)" in denied.reason and "record where you stopped" in denied.reason
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        (),  # none kept: nothing denies
+        (Limit("turn", 150, 150), Limit("tool-call", 500, 500)),  # at a limit, not past it: the last call's own count
+        (Limit("turn", 1, 150),),
+    ],
+)
+def test_at_or_under_a_limit_nothing_denies(counts: Sequence[Limit]) -> None:
+    assert limited("write", {"path": "src/A.java"}, FakeState(counts=counts)) is None
+
+
+def test_past_the_tool_call_limit_denies_too() -> None:
+    denied = limited("write", {"path": "src/A.java"}, FakeState(counts=(Limit("tool-call", 501, 500),)))
+    assert denied is not None and "tool-call limit (501 of 500)" in denied.reason
+
+
+def test_counts_that_cannot_be_read_fail_closed(bundle: Bundle) -> None:
+    assert rule_of(decide(bundle, FakeState(counts=None), "write", {"path": "src/A.java"})) == "fail-closed"
+    assert decide(bundle, FakeState(counts=None), "read", {"path": "src/A.java"}) == Allow()
+    assert rules.limit_guard in rules.RULES
 
 
 # --- typed arguments: each agent's narrowings of its typed tools, and gate ownership (owner 2026-12-22; REQ-POL-003) --

@@ -16,7 +16,7 @@ from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import compile_bundle
 from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
 from sdlc_policy.repo_state import MAX_TEXT, RepoState
-from sdlc_policy.state import Branches, Node, Spend
+from sdlc_policy.state import Branches, Limit, Node, Spend
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -517,6 +517,13 @@ def test_spend_is_what_the_runtime_tallies(repo: Path) -> None:
     assert RepoState(repo).spend() == ()
     tally = (Spend("run", 2.5, 10.0),)
     assert RepoState(repo, spend=lambda: tally).spend() == tally
+
+
+def test_limits_are_the_counts_the_runtime_keeps(repo: Path) -> None:
+    """The run's turn and tool-call counts against its limits, from the policy plugin (SDD §6.7, D-56)."""
+    assert RepoState(repo).limits() == ()
+    counts = (Limit("turn", 3, 150), Limit("tool-call", 9, 500))
+    assert RepoState(repo, limits=lambda: counts).limits() == counts
 
 
 def test_statuses_and_the_plan_status_come_from_the_plan(repo: Path) -> None:

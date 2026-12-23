@@ -21,7 +21,7 @@ from sdlc_policy import rules
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import Call, PolicyEngine, Run
-from sdlc_policy.state import Branches, Node, Spend
+from sdlc_policy.state import Branches, Limit, Node, Spend
 
 REPO = Path(__file__).resolve().parents[3]
 TESTS = Path(__file__).resolve().parent
@@ -68,6 +68,9 @@ class Clean:
         return {}
 
     def spend(self) -> Sequence[Spend]:
+        return ()
+
+    def limits(self) -> Sequence[Limit]:
         return ()
 
     def statuses(self) -> Mapping[str, str]:
