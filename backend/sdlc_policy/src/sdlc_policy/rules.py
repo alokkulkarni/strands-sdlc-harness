@@ -4,11 +4,14 @@ and the engine's `View`, and returns a deny or None; one that raises denies (fai
 Cedar judges paths normalised. The rules that follow links take each path as written, joined to the worktree, so the
 resolver applies `..` after the links before it."""
 
+import ipaddress
 import posixpath
 import re
+import socket
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from fnmatch import fnmatchcase
 from typing import TypeGuard, cast
+from urllib.parse import urlsplit
 
 from sdlc_policy import paths, secret_shapes
 from sdlc_policy.engine import Call, Deny, Rule, Run, StopRule, View
@@ -140,6 +143,56 @@ def _scanned(call: Call, view: View) -> Iterable[tuple[str, str]]:
         yield "the URL", _text(call, "url")
     elif call.tool == "web_search":
         yield "the query", _text(call, "query")
+
+
+# web-destination (SDD §9.6, M01 S-16; owner 2026-12-23): a web call names a public host by name. The egress proxy's
+# web route refuses private destinations by the address it resolves, which covers DNS answers the worker never sees;
+# the worker's web_fetch asks this rule again at each redirect hop.
+MAX_URL = 2048
+INTERNAL_NAMES = frozenset(
+    {"localhost", "worker", "gateway", "key-broker", "egress-proxy", "proxy", "metadata.google.internal"}
+)
+INTERNAL_SUFFIXES = (".internal", ".local", ".localhost", ".svc", ".cluster.local", ".lan")
+
+
+def _ip_spelling(host: str) -> bool:
+    """Whether a host is any spelling of an IP address (`127.1`, `0x7f.1`, `2130706433`, any IPv6)."""
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        try:
+            socket.inet_aton(host)  # the forms the C resolver accepts
+        except OSError:
+            return False
+    return True
+
+
+def web_refusal(url: str) -> str | None:
+    """Why a web call may not fetch `url`, or None for a public http(s) name."""
+    if len(url) > MAX_URL:
+        return f"the URL is longer than {MAX_URL} characters"
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").rstrip(".")
+        named = bool(parts.username or parts.password)
+    except ValueError:
+        return "the URL cannot be read"
+    if parts.scheme not in ("http", "https") or not host:
+        return "only an http(s) URL with a host"
+    if named:
+        return "credentials in the URL"
+    if host in INTERNAL_NAMES or host.endswith(INTERNAL_SUFFIXES) or "." not in host:
+        return f"{host} is an internal destination"
+    if _ip_spelling(host):
+        return f"{host} is an IP address; public pages are fetched by name"
+    return None
+
+
+def web_destination(call: Call, run: Run, view: View) -> Deny | None:
+    if call.tool != "web_fetch":
+        return None
+    refusal = web_refusal(_text(call, "url"))
+    return None if refusal is None else Deny(refusal, "web-destination")
 
 
 def deny_secrets(call: Call, run: Run, view: View) -> Deny | None:
@@ -399,6 +452,7 @@ RULES: tuple[Rule, ...] = (
     deny_direct_merge,
     deny_agent_approval,
     spec_integrity,
+    web_destination,
     deny_secrets,
 )
 

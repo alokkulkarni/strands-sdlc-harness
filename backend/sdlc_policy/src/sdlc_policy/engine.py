@@ -599,7 +599,8 @@ class PolicyEngine:
         """Hashes and pointers, never content (SDD §9.5): the deny's reason, which quotes the call, stays out."""
         rule = decision.rule if isinstance(decision, Deny) else grants
         kind: Literal["allow", "deny"] = "deny" if isinstance(decision, Deny) else "allow"
-        return self._entry(run, call.tool, kind, step, rule, _arguments_sha256(call), call.span_id)
+        record = self._entry(run, call.tool, kind, step, rule, _arguments_sha256(call), call.span_id)
+        return replace(record, destination=_destination(call))
 
     def _entry(
         self,
@@ -623,6 +624,17 @@ class PolicyEngine:
             trace_id=run.trace_id,
             span_id=span_id,
         )
+
+
+def _destination(call: Call) -> str:
+    """A web call's host, as it is audited (SDD §9.6); empty for any other call or a URL with no readable host."""
+    url = call.arguments.get("url")
+    if call.tool != "web_fetch" or not isinstance(url, str):
+        return ""
+    try:
+        return (urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
 
 
 def _distinct_people(approver: str, requester: str) -> bool:
