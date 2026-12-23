@@ -582,6 +582,43 @@ def test_a_retried_call_is_one_call_and_a_retried_last_call_still_answers(bundle
     assert plugin_state(built)["limited"] == "turn-limit"
 
 
+class Gated(ScriptedModel):
+    """Holds each answer until the gate opens, so several agents' calls are in flight at once."""
+
+    def __init__(self, gate: asyncio.Event) -> None:
+        super().__init__()
+        self.gate = gate
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        await self.gate.wait()
+        async for event in super().stream(*args, **kwargs):
+            yield event
+
+
+def test_concurrent_delegates_at_the_limit_get_one_last_call_between_them(bundle: Bundle) -> None:
+    """Security review (2026-12-23): calls in flight count toward the limit, and only the agent granted the last call
+    may make it; every other caller at the limit is cancelled."""
+    built = limited(bundle, limits=Limits(1, 500))
+
+    async def together() -> list[Gated]:
+        gate = asyncio.Event()
+        models = [Gated(gate) for _ in range(3)]
+        delegates = [Agent(model=m, plugins=[built.plugin], callback_handler=None) for m in models]
+
+        async def open_gate() -> None:
+            await asyncio.sleep(0.2)
+            gate.set()
+
+        await asyncio.gather(*(d.invoke_async("child task") for d in delegates), open_gate())
+        return models
+
+    models = asyncio.run(together())
+    assert sum(len(m.requests) for m in models) == 2  # the limit's one call and the one last call, no more
+    built.agent("go")
+    assert built.model.requests == []
+    assert built.plugin.limits()[0] == Limit("turn", 2, 1)
+
+
 def test_counts_that_cannot_be_read_stop_the_model_call(bundle: Bundle) -> None:
     """Fail closed (REQ-POL-006): a model call the plugin cannot count is not made, and the turn's end cannot read
     the state either, so the invocation raises and the worker ends the run failed (the counts are not overwritten)."""
