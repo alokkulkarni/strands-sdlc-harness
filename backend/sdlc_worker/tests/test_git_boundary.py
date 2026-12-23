@@ -34,6 +34,7 @@ import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sdlc_worker.git_boundary import (
@@ -427,7 +428,7 @@ def test_hostile_worker_environment_is_not_inherited(lab: Lab, monkeypatch: pyte
     assert lab.fired() == []
 
     # control: the same git dir and worktree, but the worker's environment inherited
-    where = {"GIT_DIR": str(lab.git_dir), "GIT_WORK_TREE": str(lab.work_tree)}
+    where: dict[str, Any] = {"GIT_DIR": str(lab.git_dir), "GIT_WORK_TREE": str(lab.work_tree)}
     (lab.work_tree / "change.txt").write_text("edited twice\n")
     lab.plain("status", inherit=True, **where)
     lab.plain("diff", inherit=True, **where)
@@ -447,7 +448,7 @@ def test_hooks_in_the_worker_git_dir_do_not_run(lab: Lab) -> None:
     lab.commit_change("worker commit")
     assert lab.fired() == []
 
-    where = {"GIT_DIR": str(lab.git_dir), "GIT_WORK_TREE": str(lab.work_tree)}
+    where: dict[str, Any] = {"GIT_DIR": str(lab.git_dir), "GIT_WORK_TREE": str(lab.work_tree)}
     (lab.work_tree / "change.txt").write_text("plain\n")
     lab.plain("commit", "-am", "plain", **where)
     assert lab.fired() == ["worker-post-commit", "worker-pre-commit"]
@@ -464,7 +465,7 @@ def test_only_https_transport_is_allowed(lab: Lab) -> None:
     assert lab.fired() == []
     assert no_commits(lab, target)
 
-    where = {"GIT_DIR": str(lab.git_dir)}
+    where: dict[str, Any] = {"GIT_DIR": str(lab.git_dir)}
     lab.plain("-c", "protocol.ext.allow=always", "push", ext, "main", **where)
     assert lab.plain("push", str(target), "main", **where).returncode == 0
     assert lab.fired() == ["ext"]
