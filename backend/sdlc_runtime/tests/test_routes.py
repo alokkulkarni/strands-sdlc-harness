@@ -164,6 +164,19 @@ def test_each_pin_reaches_its_model_priced_at_that_model() -> None:
         assert entries[pin]["output_cost_per_token"] == litellm.model_cost[model]["output_cost_per_token"]
 
 
+def test_a_route_only_disabled_aliases_bind_is_left_out() -> None:
+    """gateway-config render.test.ts:96 (the kill switch): a disabled alias is not routed. In v2 aliases share routes,
+    so a route goes when every alias bound to it is disabled; one alias of a shared route is stopped by route_for."""
+    data = read_data(ROOT / "governance/models.yaml")
+    fast = [name for name, a in data["aliases"].items() if a["bindings"]["strands"]["route"] == "harness/fast"]
+    assert fast
+    for name in fast:
+        data["aliases"][name]["disabled"] = True
+    rules = {**RULES, "litellm_aliases": {**RULES["litellm_aliases"], "harness/bounded": "harness-coding"}}
+    names = {e["model_name"] for e in model_list(Model.model_validate(data), rules, api_base="http://x")}
+    assert "harness/fast" not in names and "harness/policy-classifier" in names
+
+
 def test_the_rendered_list_holds_no_credential() -> None:
     """CLAUDE.md 18: the signing hop replaces the placeholder; no key is rendered."""
     assert {params["api_key"] for params in rendered().values()} == {"signer-replaces-this"}
