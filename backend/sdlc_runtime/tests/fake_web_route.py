@@ -122,15 +122,15 @@ def serve_pages(
     pages: dict[str, tuple[int, dict[str, str], str]], drips: dict[str, tuple[int, float]] | None = None
 ) -> tuple[str, ThreadingHTTPServer]:
     """A local origin: path -> (status, headers, body); a path in `drips` sends `count` bytes, one per `interval`."""
-    drips = drips or {}
+    slow = drips or {}
 
     class Origin(BaseHTTPRequestHandler):
         def log_message(self, *args: Any) -> None:
             pass
 
         def do_GET(self) -> None:
-            if self.path in drips:
-                count, interval = drips[self.path]
+            if self.path in slow:
+                count, interval = slow[self.path]
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain")
                 self.end_headers()

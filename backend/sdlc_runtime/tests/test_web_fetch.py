@@ -24,7 +24,7 @@ from sdlc_policy.engine import Run
 from sdlc_runtime.build import NodeAgent, build_agent
 from sdlc_runtime.envelope import CLOSE, OPEN
 from sdlc_runtime.plugin import policy_engine
-from sdlc_runtime.web import WebProxy, _hop_allowed, _request, make_web_fetch
+from sdlc_runtime.web import MAX_CHARS, WebProxy, _hop_allowed, _request, _strip_markup, make_web_fetch
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 
 AUTHOR = "sdlc-core/spec-author"
@@ -321,3 +321,9 @@ def test_the_summarizer_sees_the_page_under_its_url_without_the_query(
     agent("read it")
     page = "\n".join(block.get("text", "") for m in summarizer.requests[0].messages for block in m.get("content", []))
     assert 'source="web_fetch:http://docs.example.com/page" nonce="' in page
+
+
+def test_markup_is_stripped_in_one_pass() -> None:
+    assert _strip_markup("a< >b<p>c</p><STYLE x>s{}</style>d<script>e").split() == ["a", "b", "c", "d"]
+    assert _strip_markup("<>x<br/>y").split() == ["x", "y"]
+    assert len(_strip_markup(("w" * 100 + "<b>") * (MAX_CHARS // 50))) < 2 * MAX_CHARS  # stops once enough is read

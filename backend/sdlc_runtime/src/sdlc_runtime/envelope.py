@@ -31,12 +31,16 @@ def source_of(tool: str, arguments: Mapping[str, object]) -> str:
             detail = f"{url.scheme}://{url.netloc}{url.path}"
         except ValueError:  # a URL it cannot split names the bare tool
             detail = ""
-    source = f"{tool}:{detail}" if detail else tool
+    return _safe(f"{tool}:{detail}" if detail else tool)
+
+
+def _safe(source: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.:/@-]", "_", source)[:_SOURCE_LIMIT]
 
 
 def wrap(blocks: Sequence[Mapping[str, Any]], source: str) -> list[dict[str, Any]]:
-    """`blocks` between the envelope's tags, unchanged."""
+    """`blocks` between the envelope's tags, unchanged. The source is made safe here, so no caller breaks the tag."""
+    source = _safe(source)
     content = json.dumps(list(blocks), default=repr)
     nonce = secrets.token_hex(8)
     while nonce in content:  # pragma: no cover - 2^-64

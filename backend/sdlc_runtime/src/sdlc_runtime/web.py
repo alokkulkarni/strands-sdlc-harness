@@ -18,6 +18,7 @@ import asyncio
 import base64
 import html
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -28,12 +29,12 @@ from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
 from strands import Agent, tool
 from strands.models import Model
 
-from sdlc_runtime.envelope import NOTICE, wrap_text
+from sdlc_runtime.envelope import NOTICE, source_of, wrap_text
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_CHARS = 50_000
 MAX_REDIRECTS = 3
-TIMEOUT = 30
+DEADLINE = 30.0
 REDIRECTS = frozenset({301, 302, 303, 307, 308})
 
 
@@ -61,10 +62,31 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def _text_of(body: bytes, content_type: str) -> str:
     text = body.decode("utf-8", errors="replace")
     if "html" in content_type:
-        text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
-        text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", text))
-        text = re.sub(r"\s+", " ", text).strip()
+        text = re.sub(r"\s+", " ", html.unescape(_strip_markup(text))).strip()
     return text[:MAX_CHARS]
+
+
+def _strip_markup(page: str) -> str:
+    """The page's text without its tags, scripts and styles, in one forward pass of `str.find` (linear: a regex here
+    went quadratic on 2 MiB of unclosed tags, security review of 574e49d). An unclosed tag ends the text."""
+    lower, parts, at, size = page.lower(), [], 0, 0
+    while size < MAX_CHARS:
+        start = page.find("<", at)
+        if start < 0:
+            parts.append(page[at:])
+            break
+        parts.append(page[at:start])
+        size += start - at
+        end = page.find(">", start)
+        if end < 0:
+            break
+        name = (lower[start + 1 : end].split(None, 1) or [""])[0]
+        at = end + 1
+        if name in ("script", "style"):
+            close = lower.find(f"</{name}", at)
+            at = len(page) if close < 0 else (lower.find(">", close) + 1 or len(page))
+        parts.append(" ")
+    return "".join(parts)
 
 
 def _request(url: str, proxy: WebProxy) -> urllib.request.Request:
@@ -85,17 +107,41 @@ def _hop_allowed(engine: PolicyEngine, run: Run, url: str) -> bool:
         return False
 
 
-def make_web_fetch(*, proxy: WebProxy, summarizer: Model, engine: PolicyEngine, run: Run) -> Any:
-    """The `web_fetch` tool for one run. `summarizer` answers `prompt`: a gateway alias on the run's key."""
+def _read(response: Any, deadline: float) -> bytes:
+    """At most MAX_BYTES, in chunks, before the deadline: a socket timeout bounds one read, not a page that drips."""
+    chunks: list[bytes] = []
+    size = 0
+    while size < MAX_BYTES:
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        chunk = response.read1(min(65536, MAX_BYTES - size))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b"".join(chunks)
+
+
+def make_web_fetch(
+    *, proxy: WebProxy, summarizer: Model, engine: PolicyEngine, run: Run, deadline: float = DEADLINE
+) -> Any:
+    """The `web_fetch` tool for one run. `summarizer` answers `prompt`: a gateway alias on the run's key. A fetch, all
+    its hops included, ends by `deadline` seconds (one more socket timeout at worst)."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
     def fetch(url: str) -> str:
+        ends = time.monotonic() + deadline
         for hop in range(MAX_REDIRECTS + 1):
             if hop and not _hop_allowed(engine, run, url):
                 return f"Fetch refused: the redirect to {url} is refused by policy."
             try:
-                with opener.open(_request(url, proxy), timeout=TIMEOUT) as response:
-                    return _text_of(response.read(MAX_BYTES), response.headers.get("Content-Type", ""))
+                left = ends - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError
+                with opener.open(_request(url, proxy), timeout=left) as response:
+                    return _text_of(_read(response, ends), response.headers.get("Content-Type", ""))
+            except TimeoutError:
+                return f"Fetch failed: the page did not arrive within {deadline:g} s."
             except urllib.error.HTTPError as error:
                 location = error.headers.get("Location")
                 if error.code in REDIRECTS and location:
@@ -124,7 +170,8 @@ def make_web_fetch(*, proxy: WebProxy, summarizer: Model, engine: PolicyEngine, 
             system_prompt=f"Answer the question using only the page inside the envelope. {NOTICE}",
             callback_handler=None,
         )
-        answer = await reader.invoke_async(f"Question: {prompt}\n\n{wrap_text(text, f'web:{url}')}")
+        page = wrap_text(text, source_of("web_fetch", {"url": url}))  # the URL without its query
+        answer = await reader.invoke_async(f"Question: {prompt}\n\n{page}")
         return str(answer)
 
     return web_fetch
