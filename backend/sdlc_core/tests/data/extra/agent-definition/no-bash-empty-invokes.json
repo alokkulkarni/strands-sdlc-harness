@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 2,
   "id": "example-documenter",
   "plugin": "sdlc-docs",
   "displayName": "Example documenter",
@@ -12,5 +13,9 @@
   "invokes": [],
   "inputs": [],
   "outputs": [],
-  "version": "2.0.0"
+  "version": "2.0.0",
+  "limits": {
+    "maxTurns": 80,
+    "maxToolCalls": 300
+  }
 }

@@ -257,3 +257,71 @@ def test_the_spec_traceability_skill_points_at_the_same_counts() -> None:
     skill = next(s for s in SKILLS if s.name == "spec-traceability")
     assert "`--json` `counts`" in skill.body
     assert "template title" in skill.body
+
+
+# ---- agent schema version 2 (ADR-0013: D-42, D-45, D-56, D-62) --------------------------------------------------
+
+# SDD §6.7's starting values per role (D-56; the owner confirmed them, D-64): (maxTurns, maxToolCalls).
+STARTING_LIMITS = {
+    "reviewer": (60, 200),
+    "mapper": (80, 300),
+    "documenter": (80, 300),
+    "analyst": (100, 300),
+    "author": (100, 300),
+    "designer": (100, 300),
+    "coder": (150, 500),
+    "tester": (150, 500),
+    "release": (150, 500),
+    "orchestrator": (300, 1000),
+}
+
+
+def version_2(base: LoadedAgent, **patch: object) -> LoadedAgent:
+    definition = {k: v for k, v in copy.deepcopy(base.definition).items() if k not in ("isolation", "executors")}
+    definition = {"schemaVersion": 2, **definition, "limits": {"maxTurns": 60, "maxToolCalls": 200}, **patch}
+    return replace(base, definition=definition)
+
+
+@pytest.mark.parametrize("loaded", AGENTS, ids=IDS)
+def test_every_agent_is_at_schema_version_2_without_the_claude_code_and_copilot_fields(loaded: LoadedAgent) -> None:
+    assert loaded.definition["schemaVersion"] == 2
+    assert "executors" not in loaded.definition
+    assert "isolation" not in loaded.definition
+
+
+@pytest.mark.parametrize("loaded", AGENTS, ids=IDS)
+def test_every_agent_starts_at_its_roles_limits(loaded: LoadedAgent) -> None:
+    turns, tool_calls = STARTING_LIMITS[loaded.definition["role"]]
+    assert loaded.definition["limits"] == {"maxTurns": turns, "maxToolCalls": tool_calls}
+
+
+def test_a_version_2_definition_validates() -> None:
+    assert validate_agent(version_2(CRITIC)).issues == []
+
+
+def test_a_definition_without_schema_version_2_is_refused() -> None:
+    v1 = replace(CRITIC, definition={k: v for k, v in version_2(CRITIC).definition.items() if k != "schemaVersion"})
+    assert any(i.path == "/schemaVersion" for i in validate_agent(v1).issues)
+    assert not validate_agent(version_2(CRITIC, schemaVersion=1)).ok
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"executors": ["claude-code"]},
+        {"isolation": "worktree"},
+        {"limits": {"maxTurns": 60}},
+        {"limits": {"maxToolCalls": 200}},
+        {"limits": {"maxTurns": 0, "maxToolCalls": 200}},
+        {"limits": {"maxTurns": 60, "maxToolCalls": 200, "maxTokens": 1}},
+        {"limits": None},
+    ],
+)
+def test_a_version_2_definition_refuses_the_removed_fields_and_malformed_limits(patch: dict[str, object]) -> None:
+    assert not validate_agent(version_2(CRITIC, **patch)).ok
+
+
+def test_a_version_2_definition_needs_limits() -> None:
+    v2 = version_2(CRITIC)
+    without = replace(v2, definition={k: v for k, v in v2.definition.items() if k != "limits"})
+    assert any(i.path == "/limits" or "limits" in i.message for i in validate_agent(without).issues)

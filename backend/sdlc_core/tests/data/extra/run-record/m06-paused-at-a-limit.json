@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "runId": "run-q7d1",
+  "changeId": "CHG-0001",
+  "node": "N03-spec",
+  "agent": "spec-author",
+  "attempt": 1,
+  "status": "paused-limit",
+  "startedAt": "2026-12-17T10:00:00.000Z",
+  "endedAt": "2026-12-17T10:12:30.000Z",
+  "durationMs": 750000,
+  "profile": "lite",
+  "executor": "strands",
+  "pausedReason": "turn-limit",
+  "model": {
+    "alias": "harness/spec",
+    "route": "harness/reasoning"
+  },
+  "served": [
+    {
+      "provider": "bedrock",
+      "model": "eu.anthropic.claude-opus-5-5",
+      "calls": 97,
+      "inputTokens": 812000,
+      "outputTokens": 64100,
+      "cacheReadTokens": 701000,
+      "costUsd": 4.91
+    },
+    {
+      "provider": "bedrock",
+      "model": "eu.anthropic.claude-opus-5",
+      "calls": 3,
+      "inputTokens": 21000,
+      "outputTokens": 1900,
+      "costUsd": 0.15
+    }
+  ],
+  "spend": {
+    "costUsd": 5.06,
+    "source": "tally"
+  },
+  "definitionsCommit": "0123456789abcdef0123456789abcdef01234567",
+  "strandsVersion": "1.69.0",
+  "policyBundle": "abababababababababababababababababababababababababababababababab",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "spanId": "00f067aa0ba902b7"
+}

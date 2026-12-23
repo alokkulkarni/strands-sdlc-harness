@@ -162,12 +162,175 @@ def _grant_ask(schema: Any) -> None:
         }
 
 
+def _add_strands_executor(node: Any) -> None:
+    """ADR-0013 (D-61): M06's Strands worker is an executor, an addition to every executor enum (D-45)."""
+    if isinstance(node, dict):
+        enum = node.get("enum")
+        if isinstance(enum, list) and "macos-host" in enum and "strands" not in enum:
+            node["enum"] = [*enum, "strands"]
+        for value in node.values():
+            _add_strands_executor(value)
+    elif isinstance(node, list):
+        for value in node:
+            _add_strands_executor(value)
+
+
+LIMITS = {"type": "integer", "minimum": 1}
+PAUSED_REASONS = ["turn-limit", "tool-call-limit"]
+
+
+def _paused_reason_only_when_paused_at_a_limit(target: dict[str, Any]) -> None:
+    """D-56: a run or node paused at a limit says which one; nothing else carries a paused reason."""
+    target["properties"]["pausedReason"] = {"enum": PAUSED_REASONS}
+    target.setdefault("allOf", []).append(
+        {
+            "if": {"required": ["status"], "properties": {"status": {"const": "paused-limit"}}},
+            "then": {"required": ["pausedReason"]},
+            "else": {"not": {"required": ["pausedReason"]}},
+        }
+    )
+
+
+def _agent_version_2(schema: Any) -> None:
+    """ADR-0013 (D-42, D-45, D-62): an agent definition at schema version 2 drops `isolation` and `executors` and
+    sets its turn and tool-call limits (D-56, REQ-RUN-017). A file without `schemaVersion: 2` is refused."""
+    if schema.get("$id", "").endswith("/agent-definition.schema.json"):
+        for name in ("isolation", "executors"):
+            del schema["properties"][name]
+        schema["properties"]["schemaVersion"] = {"const": 2}
+        schema["properties"]["limits"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["maxTurns", "maxToolCalls"],
+            "properties": {"maxTurns": LIMITS, "maxToolCalls": LIMITS},
+        }
+        schema["required"] = ["schemaVersion", *schema["required"], "limits"]
+
+
+RUN_ROUTES = [*ROUTES, "harness/economy"]
+HEX = {40: "^[0-9a-f]{40}$", 64: "^[0-9a-f]{64}$", 32: "^[0-9a-f]{32}$", 16: "^[0-9a-f]{16}$"}
+TOKENS = {"type": "integer", "minimum": 0}
+USD = {"type": "number", "minimum": 0}
+
+
+def _run_record_m06(schema: Any) -> None:
+    """ADR-0013 (D-63): M06's worker adds the agent run's fields to the version 2 run record (SDD §8, §12), all
+    optional, so every version 2 record stays valid (D-45): the alias and the route it ran on (D-55), each served
+    model with its calls, tokens and cost, the runtime's tally, the definitions commit, the Strands version, the
+    policy bundle, the trace and span IDs, and `paused-limit` with its reason (D-56)."""
+    if schema.get("$id", "").endswith("/run-record.schema.json"):
+        props = schema["properties"]
+        props["status"] = {"enum": [*RUN_STATUSES, "paused-limit"]}
+        props["model"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["alias", "route"],
+            "properties": {
+                "alias": {"type": "string", "pattern": "^harness/[a-z][a-z0-9-]+$"},
+                "route": {"enum": RUN_ROUTES},
+            },
+        }
+        props["served"] = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["provider", "model", "calls", "inputTokens", "outputTokens", "costUsd"],
+                "properties": {
+                    "provider": {"type": "string", "minLength": 1},
+                    "model": {"type": "string", "minLength": 1},
+                    "calls": LIMITS,
+                    "inputTokens": TOKENS,
+                    "outputTokens": TOKENS,
+                    "cacheReadTokens": TOKENS,
+                    "costUsd": USD,
+                },
+            },
+        }
+        props["spend"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["costUsd", "source"],
+            "properties": {"costUsd": USD, "source": {"const": "tally"}},
+        }
+        props["definitionsCommit"] = {"type": "string", "pattern": HEX[40]}
+        props["strandsVersion"] = {"type": "string", "pattern": r"^[0-9]+\.[0-9]+\.[0-9]+$"}
+        props["policyBundle"] = {"type": "string", "pattern": HEX[64]}
+        props["traceId"] = {"type": "string", "pattern": HEX[32]}
+        props["spanId"] = {"type": "string", "pattern": HEX[16]}
+        schema["additionalProperties"] = False
+        _paused_reason_only_when_paused_at_a_limit(schema)
+
+
+def _plan_node_limits(schema: Any) -> None:
+    """ADR-0013 (D-63): a plan node can pause at a limit (D-56) and carries the limits a person raised to resume
+    it (REQ-RUN-017), each overriding its agent's; additions that keep every plan valid (D-45)."""
+    if schema.get("$id", "").endswith("/harness-plan.schema.json"):
+        node = schema["$defs"]["node"]
+        node["properties"]["status"]["enum"] = [*node["properties"]["status"]["enum"], "paused-limit"]
+        node["properties"]["limits"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "minProperties": 1,
+            "properties": {"maxTurns": LIMITS, "maxToolCalls": LIMITS},
+        }
+        _paused_reason_only_when_paused_at_a_limit(node)
+
+
+# D-55 and the owner's confirmation of its readings (D-64): the aliases that never step down, by name and by route.
+NEVER_STEP_DOWN = [
+    "harness/critic",
+    "harness/validator",
+    "harness/security",
+    "harness/policy-classifier",
+    "harness/orchestrator",
+    "harness/release",
+]
+CHEAPEST_ROUTES = ["harness/fast", "harness/bounded", "harness/policy-classifier"]
+NO_STEP_DOWN = {"not": {"required": ["stepDown"], "properties": {"stepDown": {"const": True}}}}
+
+
+def _register_step_down(schema: Any) -> None:
+    """D-55: an alias opts in to the economy step-down with `bindings.strands.stepDown: true`, refused on every
+    alias that never steps down; an addition that keeps every version 2 register valid (D-45)."""
+    if schema.get("$id", "").endswith("/model-register.schema.json"):
+        alias = schema["$defs"]["alias"]
+        strands = alias["properties"]["bindings"]["properties"]["strands"]
+        strands["properties"]["stepDown"] = {"type": "boolean"}
+        alias.setdefault("allOf", []).append(
+            {
+                "if": {
+                    "properties": {
+                        "bindings": {"properties": {"strands": {"properties": {"route": {"enum": CHEAPEST_ROUTES}}}}}
+                    }
+                },
+                "then": {"properties": {"bindings": {"properties": {"strands": NO_STEP_DOWN}}}},
+            }
+        )
+        aliases = schema["properties"]["aliases"]
+        # `additionalProperties` covers only names `properties` does not list, so each keeps the alias schema.
+        aliases["properties"] = {
+            name: {
+                "allOf": [
+                    {"$ref": "#/$defs/alias"},
+                    {"properties": {"bindings": {"properties": {"strands": NO_STEP_DOWN}}}},
+                ]
+            }
+            for name in NEVER_STEP_DOWN
+        }
+
+
 DEVIATIONS: list[Callable[[Any], None]] = [
     _add_smart_profile,
     _register_version_2,
     _add_abandonment,
     _run_record_version_2,
     _grant_ask,
+    _add_strands_executor,
+    _agent_version_2,
+    _run_record_m06,
+    _plan_node_limits,
+    _register_step_down,
 ]
 
 
@@ -222,6 +385,7 @@ _FORMATS = FormatChecker(formats=())
 for _name, _check in (("date", is_date), ("date-time", is_date_time), ("uri", is_uri)):
     # A format applies to strings only (JSON Schema 2020-12 §7.1).
     _FORMATS.checks(_name)(lambda value, check=_check: not isinstance(value, str) or check(value))
+
 
 def _finite_number(checker: Any, instance: Any) -> bool:
     # Ajv in strict mode (strictNumbers) refuses NaN and the infinities as numbers.
