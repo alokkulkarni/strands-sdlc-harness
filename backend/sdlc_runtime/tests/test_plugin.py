@@ -28,7 +28,7 @@ from sdlc_policy.engine import Call, Deny, PolicyEngine, Run, View, call_digest
 from sdlc_policy.state import Limit
 from sdlc_runtime.classifier import ClassifierRequest, Verdict
 from sdlc_runtime.envelope import CLOSE, OPEN
-from sdlc_runtime.plugin import STATE_KEY, Limits, PolicyPlugin, policy_engine
+from sdlc_runtime.plugin import STATE_KEY, Ended, Limits, PolicyPlugin, policy_engine
 from strands import Agent, ModelRetryStrategy, tool
 from strands.session.file_session_manager import FileSessionManager
 from strands.types.exceptions import ModelThrottledException
@@ -422,6 +422,7 @@ def test_a_hold_re_prompts_up_to_the_bound_then_blocks(bundle: Bundle) -> None:
     state = built.agent.state.get(STATE_KEY)
     assert state["blocked"] == "node N01 is still running (still held after 2 resumes)"
     assert built.plugin.engine.cached_runs() == 0  # the run has ended
+    assert built.plugin.ended() == Ended(blocked="node N01 is still running (still held after 2 resumes)")
 
 
 def test_a_pause_for_a_person_is_not_a_finish(bundle: Bundle) -> None:
@@ -627,6 +628,46 @@ def test_counts_that_cannot_be_read_stop_the_model_call(bundle: Bundle) -> None:
     with pytest.raises(ValueError, match="many"):
         built.agent("go")
     assert built.model.requests == []
+
+
+def test_a_model_call_the_plugin_failed_on_ends_the_run_failed_not_finished(
+    bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fail closed (REQ-POL-006): Strands ends a cancelled model call as `end_turn`, so without a mark of its own the
+    turn's end would run the stop rules and the run would read as finished."""
+    sink = MemorySink()
+    built = build(bundle, sink=sink)
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("no counts")
+
+    monkeypatch.setattr(built.plugin, "_reached", broken)
+    built.agent("go")
+    assert built.model.requests == []
+    assert built.plugin.ended() == Ended(failed="the policy plugin failed on a model call: RuntimeError")
+    assert [r for r in sink.records if r.tool == "after_turn"] == []  # no stop rule judged a finish
+
+
+def test_a_run_that_finishes_has_ended_with_nothing_to_report(bundle: Bundle) -> None:
+    built = build(bundle)
+    built.agent("go")
+    assert built.plugin.ended() == Ended()
+
+
+def test_a_run_at_its_limit_has_ended_limited(bundle: Bundle) -> None:
+    built = limited(bundle, [ToolCall("get_issue", {"issue_number": 1})], limits=Limits(1, 500))
+    built.agent("go")
+    assert built.plugin.ended() == Ended(limited="turn-limit")
+
+
+def test_ended_before_the_run_has_an_agent_is_nothing(bundle: Bundle) -> None:
+    plugin = PolicyPlugin(
+        PolicyEngine(bundle, sink=MemorySink()),
+        Run("r", ORCHESTRATOR, "core", "lite", "b"),
+        alias="a",
+        limits=Limits(1, 1),
+    )
+    assert plugin.ended() == Ended()
 
 
 def test_limits_before_the_run_has_an_agent_are_none(bundle: Bundle) -> None:
