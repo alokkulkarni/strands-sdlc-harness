@@ -103,3 +103,14 @@ def test_each_render_takes_a_fresh_nonce() -> None:
         for _ in range(5)
     }
     assert len(nonces) == 5
+
+
+def test_a_symlinked_agents_md_is_not_read(workspace: Path, tmp_path: Path) -> None:
+    """A worktree's AGENTS.md that links elsewhere (a host file, in local mode) is not followed."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("HOST-7f1e: a file outside the worktree\n")
+    (workspace / "AGENTS.md").symlink_to(outside)
+    model = ScriptedModel()
+    agent_with(model, tmp_path, plugins=[DataEnvironment()], builtin_plugins=[])("work")
+    text = first_request_text(model)
+    assert "HOST-7f1e" not in text and "Working directory:" in text
