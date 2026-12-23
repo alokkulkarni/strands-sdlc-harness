@@ -1,0 +1,177 @@
+"""Task routes (SDD §12, §6.7): the router's rules in `governance/router-rules.json` (promoted from M01's spike, the
+economy rule added, owner 2026-12-23), checked offline as M01 checked them (S-19); the step-down to `harness/economy`
+near the plan budget (D-55); and LiteLLM's model list rendered from register v2's routes, each priced at its chain's
+dearest model from LiteLLM's own price map (D-33, owner 2026-12-23)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import litellm
+import pytest
+import yaml
+from sdlc_core.schemas.model_register import Model
+from sdlc_runtime.routes import ECONOMY, Choice, chains, model_list, route_for
+
+ROOT = Path(__file__).resolve().parents[3]
+RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
+REGISTER = Model.model_validate(yaml.safe_load((ROOT / "governance/models.yaml").read_text()))
+CHAINS = chains(RULES)
+OUTSIDE = {k for k in RULES["outside_region"] if not k.startswith("_")}
+
+
+# --- M01's offline checks, now on the governance file (S-19; spikes/tests/test_router_rules.py) -----------------------
+
+
+def test_every_bedrock_model_is_an_eu_profile_or_has_an_owner_decision() -> None:
+    models = {m for chain in CHAINS.values() for m in chain} | set(RULES["pins"].values())
+    outside = sorted(m for m in models if not m.startswith("eu.") and m not in OUTSIDE)
+    assert not outside, f"processed outside the EU with no recorded decision (NFR-008): {outside}"
+
+
+def test_no_chain_routes_outside_the_eu() -> None:
+    """D-58: a model processed outside the EU (Fable 5.2's global profile) is reached by pin only, never in a chain."""
+    for route, chain in CHAINS.items():
+        assert not OUTSIDE & set(chain), f"{route}: {sorted(OUTSIDE & set(chain))} is pin-only (D-58)"
+
+
+def test_every_outside_region_entry_names_its_decision() -> None:
+    for model, why in RULES["outside_region"].items():
+        if not model.startswith("_"):
+            assert why.startswith("D-"), f"{model}: no decision id"
+
+
+def test_no_rule_has_more_fallbacks_than_the_api_allows() -> None:
+    for route, chain in CHAINS.items():
+        assert len(chain) - 1 <= 2, f"{route}: {len(chain) - 1} fallbacks, the API allows 2"
+        assert len(set(chain)) == len(chain), f"{route}: a model appears twice in its chain"
+
+
+def test_every_chain_model_has_a_pin() -> None:
+    pinned = set(RULES["pins"].values())
+    for route, chain in CHAINS.items():
+        assert set(chain) <= pinned, f"{route}: no pin for {sorted(set(chain) - pinned)}"
+
+
+def test_no_rule_routes_to_the_anthropic_target() -> None:
+    """D-29: the Anthropic API is reached by pin only; rules here all go to the Bedrock target."""
+    assert RULES["target"] != RULES["anthropic"]["target"]
+    anthropic_models = set(RULES["anthropic"]["pins"].values())
+    for route, chain in CHAINS.items():
+        assert not anthropic_models & set(chain), f"{route} chains an Anthropic API model"
+
+
+def test_the_economy_rule_is_the_owners_chain() -> None:
+    """SDD §12, D-55: Sonnet 5.5 → Sonnet 4.6, EU profiles; bound to no alias, only a step-down target."""
+    assert CHAINS[ECONOMY] == ["eu.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-sonnet-4-6"]
+    assert all(a.bindings.strands.route != ECONOMY for a in REGISTER.aliases.values())
+
+
+def test_every_route_the_register_binds_has_a_rule_but_bounded() -> None:
+    """`harness/bounded` (D-41: Nova Pro → Qwen3 Coder) was never routed through AgentCore (S-19 covered Anthropic
+    models only), so its rule waits for the owner (ledger, 2026-12-23). This case breaks when it lands."""
+    bound = {a.bindings.strands.route for a in REGISTER.aliases.values()}
+    assert bound - set(CHAINS) == {"harness/bounded"}
+
+
+# --- the step-down near the plan budget (SDD §6.7, D-55, D-64) --------------------------------------------------------
+
+
+def register(**coder: Any) -> Model:
+    """A fixture register: the threshold 0.8; harness/coder opts in with the given economy score."""
+    data = yaml.safe_load((ROOT / "governance/models.yaml").read_text())
+    data["defaults"]["evalThreshold"] = 0.8
+    entry = data["aliases"]["harness/coder"]
+    entry["bindings"]["strands"]["stepDown"] = coder.get("step_down", True)
+    entry["governance"]["evalScores"]["economy"] = coder.get("economy", 0.85)
+    return Model.model_validate(data)
+
+
+def test_an_opted_in_alias_that_meets_the_threshold_steps_down_at_80_percent() -> None:
+    assert route_for("harness/coder", register(), spent=80.0, budget=100.0) == Choice("harness/coder", ECONOMY, None)
+
+
+@pytest.mark.parametrize(
+    ("name", "fixture", "spent", "budget", "pin", "expected"),
+    [
+        ("harness/coder", {"economy": 0.79}, 90.0, 100.0, None, "harness/coding"),  # below the threshold
+        ("harness/coder", {"step_down": False}, 90.0, 100.0, None, "harness/coding"),  # not opted in
+        ("harness/coder", {}, 79.99, 100.0, None, "harness/coding"),  # under 80%
+        ("harness/coder", {}, 500.0, None, None, "harness/coding"),  # a plan without a budget (D-64)
+        ("harness/critic", {}, 90.0, 100.0, None, "harness/reasoning"),  # a reviewer never steps down
+    ],
+)
+def test_otherwise_the_alias_runs_on_its_own_route(
+    name: str, fixture: dict[str, Any], spent: float, budget: float | None, pin: str | None, expected: str
+) -> None:
+    assert route_for(name, register(**fixture), spent=spent, budget=budget, pin=pin) == Choice(name, expected, None)
+
+
+def test_a_pinned_run_names_its_pin_and_no_route() -> None:
+    """D-64, ADR-0013: a pinned run is recorded as {alias, pin}; a pin never steps down."""
+    pin = "harness/pin/claude-sonnet-5-5"
+    assert route_for("harness/coder", register(), spent=95.0, budget=100.0, pin=pin) == Choice(
+        "harness/coder", None, pin
+    )
+
+
+def test_an_alias_the_register_does_not_hold_or_has_disabled_is_refused() -> None:
+    with pytest.raises(KeyError, match="harness/nobody"):
+        route_for("harness/nobody", register(), spent=0.0, budget=None)
+    data = yaml.safe_load((ROOT / "governance/models.yaml").read_text())
+    data["aliases"]["harness/coder"]["disabled"] = True
+    with pytest.raises(KeyError, match="disabled"):
+        route_for("harness/coder", Model.model_validate(data), spent=0.0, budget=None)
+
+
+# --- LiteLLM's model list, rendered from the register's routes (owner 2026-12-23; D-33) ------------------------------
+
+
+def dearest(models: list[str]) -> tuple[float, float]:
+    prices = [litellm.model_cost[m] for m in models]
+    return max(p["input_cost_per_token"] for p in prices), max(p["output_cost_per_token"] for p in prices)
+
+
+def rendered(**over: Any) -> dict[str, dict[str, Any]]:
+    # a stand-in for the bounded rule that waits for the owner, so the rest renders; never in the governance file
+    rules = {**RULES, "litellm_aliases": {**RULES["litellm_aliases"], "harness/bounded": "harness-coding"}}
+    entries = model_list(REGISTER, {**rules, **over}, api_base="http://agentcore-signer:8080/inference")
+    return {e["model_name"]: e["litellm_params"] for e in entries}
+
+
+def test_each_route_economy_included_reaches_its_rule_priced_at_its_dearest_model() -> None:
+    entries = rendered()
+    for route in ("harness/fast", "harness/policy-classifier", "harness/reasoning", "harness/coding", ECONOMY):
+        params = entries[route]
+        assert params["model"] == f"anthropic/{RULES['litellm_aliases'][route]}"
+        assert (params["input_cost_per_token"], params["output_cost_per_token"]) == dearest(CHAINS[route])
+        assert params["api_base"] == "http://agentcore-signer:8080/inference"
+    assert (
+        entries[ECONOMY]["input_cost_per_token"]
+        == litellm.model_cost["eu.anthropic.claude-sonnet-4-6"]["input_cost_per_token"]
+    )
+
+
+def test_each_pin_reaches_its_model_priced_at_that_model() -> None:
+    entries = rendered()
+    for pin, model in RULES["pins"].items():
+        assert entries[pin]["model"] == f"anthropic/{RULES['target']}/{model}"
+        assert entries[pin]["input_cost_per_token"] == litellm.model_cost[model]["input_cost_per_token"]
+    for pin, model in RULES["anthropic"]["pins"].items():
+        assert entries[pin]["model"] == f"anthropic/{RULES['anthropic']['target']}/{model}"
+        assert entries[pin]["output_cost_per_token"] == litellm.model_cost[model]["output_cost_per_token"]
+
+
+def test_the_rendered_list_holds_no_credential() -> None:
+    """CLAUDE.md 18: the signing hop replaces the placeholder; no key is rendered."""
+    assert {params["api_key"] for params in rendered().values()} == {"signer-replaces-this"}
+
+
+def test_a_route_with_no_rule_or_a_model_with_no_price_is_refused() -> None:
+    with pytest.raises(ValueError, match="harness/bounded"):
+        model_list(REGISTER, RULES, api_base="http://x")  # the real register: bounded has no rule yet
+    unpriced = {**RULES, "pins": {**RULES["pins"], "harness/pin/nothing": "eu.example.no-such-model"}}
+    with pytest.raises(ValueError, match="no-such-model"):
+        rendered(pins=unpriced["pins"])
