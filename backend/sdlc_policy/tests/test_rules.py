@@ -346,6 +346,16 @@ def test_a_web_fetch_of_an_internal_address_or_an_ip_literal_denies(bundle: Bund
         "http:///no-host",
         "https://intranet/",  # a single label is a local name
         "",
+        # only canonical ASCII names (security review, 2026-12-23): no look-alike dots, escapes or other characters
+        "http://169\u3002254\u3002169\u3002254/",
+        "http://127\uff0e0\uff0e0\uff0e1/",
+        "http://gateway\uff61internal/",
+        "http://127%2e0%2e0%2e1/",
+        "http://exa mple.com/",
+        "http://ex\\ample.com/",
+        "http://b\u00fccher.example/",  # an IDN in Unicode: send its xn-- form
+        "http://-bad.example.com/",
+        "http://example.123/",
     ],
 )
 def test_a_web_fetch_outside_the_url_shape_denies(bundle: Bundle, url: str) -> None:
@@ -355,6 +365,7 @@ def test_a_web_fetch_outside_the_url_shape_denies(bundle: Bundle, url: str) -> N
 def test_a_web_fetch_of_a_public_name_is_allowed(bundle: Bundle) -> None:
     assert decide(bundle, FakeState(), "web_fetch", {"url": "https://docs.example.com/page?q=cedar"}) == Allow()
     assert decide(bundle, FakeState(), "web_fetch", {"url": "http://EXAMPLE.org./a"}) == Allow()
+    assert decide(bundle, FakeState(), "web_fetch", {"url": "https://xn--bcher-kva.example/"}) == Allow()
 
 
 def test_a_memory_write_is_judged_by_deny_secrets_and_recorded_by_its_hash(bundle: Bundle) -> None:

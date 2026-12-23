@@ -292,6 +292,17 @@ def test_a_web_call_records_its_destination_and_nothing_else_does(engine: Policy
     assert read.destination == ""
 
 
+def test_a_destination_holding_a_secret_is_withheld(engine: PolicyEngine, sink: MemorySink) -> None:
+    """Security review, 2026-12-23: the host is lowercased, which a key shape would no longer match."""
+    key = "AKIA" + "ABCDEFGHIJKLMNOP"
+    engine.decide(Call(tool="web_fetch", arguments={"url": f"https://{key}.example.com/"}), run(ORCH))
+    engine.decide(Call(tool="web_fetch", arguments={"url": "https://" + "a" * 300 + ".example.com/"}), run(ORCH))
+    secret, long = sink.records
+    assert secret.decision == "deny" and secret.destination == "(withheld: the URL holds a secret)"
+    assert key.lower() not in repr(secret) and key not in repr(secret)
+    assert len(long.destination) == 253
+
+
 def test_the_context_holds_the_facts_the_policies_read() -> None:
     risk = {"mcp:github:get_issue": "read"}
     orchestrator = run("sdlc-core/orchestrator")
