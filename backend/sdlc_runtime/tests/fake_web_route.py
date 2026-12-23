@@ -106,7 +106,13 @@ class WebRoute:
                 self.send_response(405)
                 self.end_headers()
 
-            do_POST = do_PUT = do_DELETE = do_PATCH = do_CONNECT = _not_allowed  # noqa: N815 - http.server's names
+            def do_CONNECT(self) -> None:
+                host = self.path.rsplit(":", 1)[0]
+                if self.headers.get("Proxy-Authorization") != expected:
+                    return self._refuse(407, host, "no web-route credential")
+                self._refuse(403, host, "no tunnels in tests")  # the credential came on the CONNECT
+
+            do_POST = do_PUT = do_DELETE = do_PATCH = _not_allowed  # noqa: N815 - http.server's names
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()

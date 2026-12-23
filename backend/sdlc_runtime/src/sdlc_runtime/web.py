@@ -16,9 +16,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import html
+import http.client
 import re
-import time
+import socket
+import ssl
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -107,41 +111,84 @@ def _hop_allowed(engine: PolicyEngine, run: Run, url: str) -> bool:
         return False
 
 
-def _read(response: Any, deadline: float) -> bytes:
-    """At most MAX_BYTES, in chunks, before the deadline: a socket timeout bounds one read, not a page that drips."""
-    chunks: list[bytes] = []
-    size = 0
-    while size < MAX_BYTES:
-        if time.monotonic() >= deadline:
-            raise TimeoutError
-        chunk = response.read1(min(65536, MAX_BYTES - size))
-        if not chunk:
-            break
-        chunks.append(chunk)
-        size += len(chunk)
-    return b"".join(chunks)
+class _Watchdog:
+    """Ends one fetch at its deadline, whatever phase it is in: connect, tunnel, TLS, headers, chunks or body. A socket
+    timeout bounds one read, not a server that drips (security reviews of 574e49d, e46d178), so at the deadline the
+    watchdog shuts every connection the fetch opened. It keeps a dup of each socket: TLS detaches the original, and a
+    dup shares the connection, so its shutdown unblocks whoever reads it."""
+
+    def __init__(self, seconds: float) -> None:
+        self.fired = False
+        self._lock = threading.Lock()
+        self._dups: list[socket.socket] = []
+        self._timer = threading.Timer(seconds, self._fire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def connect(self, *args: Any, **kwargs: Any) -> socket.socket:
+        sock = socket.create_connection(*args, **kwargs)
+        with self._lock:
+            if not self.fired:
+                self._dups.append(sock.dup())
+                return sock
+        sock.close()
+        raise TimeoutError
+
+    def _fire(self) -> None:
+        with self._lock:
+            self.fired = True
+            dups = list(self._dups)
+        for dup in dups:
+            with contextlib.suppress(OSError):
+                dup.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        self._timer.cancel()
+        with self._lock:
+            dups, self._dups = self._dups, []
+        for dup in dups:
+            dup.close()
+
+
+def _opener(watchdog: _Watchdog) -> urllib.request.OpenerDirector:
+    """urllib with each connection opened through the watchdog, and no redirect followed on its own."""
+
+    class Plain(http.client.HTTPConnection):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self._create_connection = watchdog.connect
+
+    class Tls(http.client.HTTPSConnection):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self._create_connection = watchdog.connect
+
+    context = ssl.create_default_context()
+
+    class PlainHandler(urllib.request.HTTPHandler):
+        def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+            return self.do_open(Plain, req)
+
+    class TlsHandler(urllib.request.HTTPSHandler):
+        def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+            return self.do_open(Tls, req, context=context)
+
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(), PlainHandler(), TlsHandler())
 
 
 def make_web_fetch(
     *, proxy: WebProxy, summarizer: Model, engine: PolicyEngine, run: Run, deadline: float = DEADLINE
 ) -> Any:
     """The `web_fetch` tool for one run. `summarizer` answers `prompt`: a gateway alias on the run's key. A fetch, all
-    its hops included, ends by `deadline` seconds (one more socket timeout at worst)."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    its hops included, ends by `deadline` seconds."""
 
-    def fetch(url: str) -> str:
-        ends = time.monotonic() + deadline
+    def follow(url: str, opener: urllib.request.OpenerDirector) -> str:
         for hop in range(MAX_REDIRECTS + 1):
             if hop and not _hop_allowed(engine, run, url):
                 return f"Fetch refused: the redirect to {url} is refused by policy."
             try:
-                left = ends - time.monotonic()
-                if left <= 0:
-                    raise TimeoutError
-                with opener.open(_request(url, proxy), timeout=left) as response:
-                    return _text_of(_read(response, ends), response.headers.get("Content-Type", ""))
-            except TimeoutError:
-                return f"Fetch failed: the page did not arrive within {deadline:g} s."
+                with opener.open(_request(url, proxy), timeout=deadline) as response:
+                    return _text_of(response.read(MAX_BYTES), response.headers.get("Content-Type", ""))
             except urllib.error.HTTPError as error:
                 location = error.headers.get("Location")
                 if error.code in REDIRECTS and location:
@@ -150,9 +197,21 @@ def make_web_fetch(
                 if error.code in (403, 407):
                     return f"Fetch refused by the egress proxy (HTTP {error.code})."
                 return f"Fetch failed: HTTP {error.code}."
-            except (urllib.error.URLError, OSError, ValueError) as error:
-                return f"Fetch failed: {type(error).__name__}."
         return "Fetch refused: too many redirects."
+
+    def fetch(url: str) -> str:
+        watchdog = _Watchdog(deadline)
+        try:
+            text = follow(url, _opener(watchdog))
+        except urllib.error.URLError as error:  # https: the proxy refusing the CONNECT arrives as the reason
+            refused = re.match(r"Tunnel connection failed: (403|407)", str(error.reason))
+            text = f"Fetch refused by the egress proxy (HTTP {refused[1]})." if refused else "Fetch failed: URLError."
+        except (OSError, ValueError, http.client.HTTPException) as error:  # TimeoutError is an OSError
+            text = f"Fetch failed: {type(error).__name__}."
+        finally:
+            watchdog.close()
+        # a connection cut at the deadline can end in any error, or in what reads as a whole short page
+        return f"Fetch failed: the page did not arrive within {deadline:g} s." if watchdog.fired else text
 
     @tool
     async def web_fetch(url: str, prompt: str = "") -> str:

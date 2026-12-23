@@ -7,8 +7,10 @@ refusal of private addresses, and the shell's allowlist, are Docker cases (`sdlc
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
+import socket
 import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -24,7 +26,7 @@ from sdlc_policy.engine import Run
 from sdlc_runtime.build import NodeAgent, build_agent
 from sdlc_runtime.envelope import CLOSE, OPEN
 from sdlc_runtime.plugin import policy_engine
-from sdlc_runtime.web import MAX_CHARS, WebProxy, _hop_allowed, _request, _strip_markup, make_web_fetch
+from sdlc_runtime.web import MAX_CHARS, WebProxy, _hop_allowed, _request, _strip_markup, _Watchdog, make_web_fetch
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 
 AUTHOR = "sdlc-core/spec-author"
@@ -95,6 +97,12 @@ class Running:
 
     def resolve(self, path: str) -> str | None:
         return path
+
+
+@contextlib.contextmanager
+def socket_server() -> Iterator[tuple[str, int]]:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        yield server.getsockname()
 
 
 def outside_envelope(text: str) -> str:
@@ -346,3 +354,28 @@ def test_headers_that_drip_are_cut_off_at_the_deadline(bundle: Bundle, workspace
         assert "did not arrive within 1 s" in results_text(model)
     finally:
         drip.stop()
+
+
+@pytest.mark.parametrize(
+    ("password", "decision", "status"),
+    [(PASSWORD, "refused: no tunnels in tests", 403), ("wrong", "refused: no web-route credential", 407)],
+)
+def test_an_https_fetch_carries_the_credential_on_its_connect(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute, password: str, decision: str, status: int
+) -> None:
+    agent, model, _ = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "https://docs.example.com/page"})], password=password
+    )
+    agent("read it")
+    assert [(method, host, outcome) for method, host, _, outcome in route.log] == [
+        ("CONNECT", "docs.example.com", decision)
+    ]
+    assert f"Fetch refused by the egress proxy (HTTP {status})." in results_text(model)
+
+
+def test_a_connection_opened_after_the_deadline_is_closed_at_once() -> None:
+    watchdog = _Watchdog(0.0)
+    time.sleep(0.05)
+    with socket_server() as address, pytest.raises(TimeoutError):
+        watchdog.connect(address, 1.0)
+    watchdog.close()
