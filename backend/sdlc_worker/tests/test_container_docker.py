@@ -7,14 +7,23 @@ default bridge, as the worker's proxy is on its outbound network."""
 
 from __future__ import annotations
 
+import asyncio
+import secrets
 import shutil
 import subprocess
 import time
+import urllib.error
+import urllib.request
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
+from sdlc_policy.audit import MemorySink
+from sdlc_policy.engine import PolicyEngine, Run
+from sdlc_runtime.web import WebProxy, make_web_fetch
 from sdlc_worker.container import DockerCli, DockerError, Limits, RunContainer, RunSpec
 from sdlc_worker.git_boundary import init_git_dir, run_git
 
@@ -29,28 +38,72 @@ RUN_IMAGE = "alpine:3.20"
 docker = DockerCli()
 
 
+# Names the Squid container resolves to private addresses: the web route refuses a destination by the address it
+# resolves, which the policy, reading only the URL, cannot see.
+PRIVATE_NAMES = {
+    "private.example.test": "10.1.2.3",
+    "meta.example.test": "169.254.169.254",
+    "loop.example.test": "127.0.0.1",
+}
+
+
+@dataclass(frozen=True)
+class Egress:
+    name: str
+    web_url: str  # the web port, published on the host's loopback (the host cannot reach container addresses on macOS)
+    password: str  # the worker's credential for it, random per module; the proxy holds only its hash
+
+
+def password_file(directory: Path, password: str) -> Path:
+    """The web route's password file: the image's own openssl hashes the password, read from stdin, never argv."""
+    hashed = subprocess.run(
+        ["docker", "run", "--rm", "-i", "--entrypoint", "openssl", SQUID_IMAGE, "passwd", "-6", "-stdin"],  # noqa: S607
+        input=password, capture_output=True, text=True, check=True,
+    ).stdout.strip()  # fmt: skip
+    path = directory / "web-route.passwd"
+    path.write_text(f"worker:{hashed}\n")
+    path.chmod(0o644)  # the squid user reads it in the container
+    return path
+
+
 @pytest.fixture(scope="module")
-def proxy() -> Iterator[str]:
+def egress(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Egress]:
     name = f"sdlc-test-egress-{uuid.uuid4().hex[:8]}"
+    password = secrets.token_urlsafe(32)
+    passwd = password_file(tmp_path_factory.mktemp("egress"), password)
+    hosts = [arg for host, address in PRIVATE_NAMES.items() for arg in ("--add-host", f"{host}:{address}")]
     docker(
         "run",
         "--detach",
         "--name",
         name,
+        *hosts,
+        "--publish",
+        "127.0.0.1::3129",
         "--mount",
         f"type=bind,source={EGRESS / 'squid.conf'},target=/etc/squid/squid.conf,readonly",
         "--mount",
         f"type=bind,source={EGRESS / 'allowlist.txt'},target=/etc/squid/allowlist.txt,readonly",
+        "--mount",
+        f"type=bind,source={passwd},target=/etc/squid/web-route.passwd,readonly",
         SQUID_IMAGE,
     )
     deadline = time.monotonic() + 30
-    while docker("exec", name, "bash", "-c", "</dev/tcp/127.0.0.1/3128", check=False).returncode != 0:
+    up = "</dev/tcp/127.0.0.1/3128 && </dev/tcp/127.0.0.1/3129"
+    while docker("exec", name, "bash", "-c", up, check=False).returncode != 0:
         if time.monotonic() > deadline:
+            logs = docker("logs", name, check=False)
             docker("rm", "-f", name, check=False)
-            raise RuntimeError("the egress proxy did not come up")
+            raise RuntimeError(f"the egress proxy did not come up: {logs.stdout[-2000:]}{logs.stderr[-2000:]}")
         time.sleep(0.5)
-    yield name
+    port = docker("port", name, "3129/tcp").stdout.split()[0].rsplit(":", 1)[1]
+    yield Egress(name, f"http://127.0.0.1:{port}", password)
     docker("rm", "-f", name, check=False)
+
+
+@pytest.fixture(scope="module")
+def proxy(egress: Egress) -> str:
+    return egress.name
 
 
 def make(tmp_path: Path, proxy: str, **changes: object) -> RunContainer:
@@ -233,3 +286,56 @@ def test_the_run_networks_bridge_has_no_host_address(run: RunContainer) -> None:
         assert reached.stdout.strip() == "reachable"
     finally:
         docker("network", "rm", control, check=False)
+
+
+# --- the web route: the same proxy's second port, for the worker's web_fetch (SDD §9.6; owner 2026-12-23) ----------
+
+
+def test_from_the_run_container_the_web_port_refuses_without_the_workers_credential(run: RunContainer) -> None:
+    """The sandbox shares the proxy's network, so only the credential keeps it off the web route."""
+    for proxy_url in ("http://egress-proxy:3129", "http://worker:wrong@egress-proxy:3129"):
+        tried = sh(run, f"http_proxy={proxy_url} wget -q -T 10 -O- http://example.com/ 2>&1")
+        assert tried.returncode != 0 and "407" in tried.stdout + tried.stderr, (proxy_url, tried.stdout)
+
+
+def test_the_run_container_never_holds_the_web_credential(run: RunContainer, egress: Egress) -> None:
+    env = sh(run, "env").stdout + docker("inspect", "--format", "{{json .Config.Env}}", run.name).stdout
+    assert egress.password not in env and ":3129" not in env
+
+
+def through_web_route(egress: Egress, url: str, method: str = "GET", password: str | None = None) -> int:
+    """The status the web route answers `url` with, asked from the worker's side with its credential."""
+    request = WebProxy(egress.web_url, "worker", password or egress.password)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(url, method=method)  # noqa: S310 - http only, a test
+    req.set_proxy(egress.web_url.removeprefix("http://"), "http")
+    req.add_header("Proxy-Authorization", request.authorization)
+    try:
+        with opener.open(req, timeout=15) as response:
+            return int(response.status)
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+@pytest.mark.parametrize("host", sorted(PRIVATE_NAMES))
+def test_the_web_port_refuses_a_name_that_resolves_privately(egress: Egress, host: str) -> None:
+    assert through_web_route(egress, f"http://{host}/") == 403
+
+
+def test_the_web_port_takes_get_only_and_a_wrong_credential_gets_407(egress: Egress) -> None:
+    assert through_web_route(egress, "http://example.com/", method="POST") == 403
+    assert through_web_route(egress, "http://example.com/", password="wrong") == 407  # noqa: S106 - a wrong one
+
+
+def test_web_fetch_reaches_a_public_https_page_through_squid(egress: Egress) -> None:
+    """End to end: the worker's tool, its watchdog connections and the credential on the CONNECT, against Squid."""
+    tool = make_web_fetch(
+        proxy=WebProxy(egress.web_url, "worker", egress.password),
+        summarizer=cast(Any, None),  # no prompt: the page comes back as text
+        engine=PolicyEngine(None, sink=MemorySink()),  # example.com does not redirect; a hop would be refused
+        run=Run("run-w", "sdlc-core/spec-author", "core", "lite", "feature/CHG-0001-x"),
+    )
+    text = asyncio.run(tool(url="https://example.com/"))
+    if text.startswith("Fetch failed") and "407" not in text and "403" not in text:
+        pytest.skip(f"no internet from this machine: {text}")
+    assert "Example Domain" in text, text
