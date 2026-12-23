@@ -119,6 +119,13 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   governance file's checks are `test_routes.py`. `route_for` chooses once at a run's start (a running node keeps its
   model); `model_list` renders LiteLLM's list, each route at its chain's dearest price from LiteLLM 1.106.12's map
   (the economy route's dearest is its fallback, Sonnet 4.6). `max_tokens` is not rendered: the run sets it per call.
+- **Plan spend** (SDD §6.7, REQ-RUN-013; owner 2026-12-23): `sdlc_state.plan_spend.add_run_spend` is the rule the
+  worker's run-end plan write applies with the run record (the runner unit). sdlc-harness `spend.test.ts`: ported
+  :78, :89, :99, :124 (the spend never goes down: a negative or non-finite amount is refused), :137; replaced by
+  D-33's own tally: :73 (the gateway tag), :109, :154, :162, :171 (the gateway pull before a claim; a claim reads the
+  plan's status and cost-guard decides), :269–:405 (the spend key's destinations); `planBudget` (:180, :196) is M13's,
+  as upstream's own note says; the squad's monthly budget (:208–:254) is M16d's (REQ-SQD-007), and a squad's pause is
+  left for it.
 - **Open, for the owner: `harness/bounded`** (D-41: Nova Pro → Qwen3 Coder in `eu-west-2`). It has no router rule:
   M01's S-19 routed Anthropic models only, and the signing hop speaks the Anthropic Messages format, which a Nova or
   Qwen model does not take through AgentCore's Bedrock connector as far as M01 shows. The memory extractor uses
