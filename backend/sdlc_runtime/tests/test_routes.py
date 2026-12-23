@@ -11,13 +11,13 @@ from typing import Any
 
 import litellm
 import pytest
-import yaml
+from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
 from sdlc_runtime.routes import ECONOMY, Choice, chains, model_list, route_for
 
 ROOT = Path(__file__).resolve().parents[3]
 RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
-REGISTER = Model.model_validate(yaml.safe_load((ROOT / "governance/models.yaml").read_text()))
+REGISTER = Model.model_validate(read_data(ROOT / "governance/models.yaml"))
 CHAINS = chains(RULES)
 OUTSIDE = {k for k in RULES["outside_region"] if not k.startswith("_")}
 
@@ -81,7 +81,7 @@ def test_every_route_the_register_binds_has_a_rule_but_bounded() -> None:
 
 def register(**coder: Any) -> Model:
     """A fixture register: the threshold 0.8; harness/coder opts in with the given economy score."""
-    data = yaml.safe_load((ROOT / "governance/models.yaml").read_text())
+    data = read_data(ROOT / "governance/models.yaml")
     data["defaults"]["evalThreshold"] = 0.8
     entry = data["aliases"]["harness/coder"]
     entry["bindings"]["strands"]["stepDown"] = coder.get("step_down", True)
@@ -120,7 +120,7 @@ def test_a_pinned_run_names_its_pin_and_no_route() -> None:
 def test_an_alias_the_register_does_not_hold_or_has_disabled_is_refused() -> None:
     with pytest.raises(KeyError, match="harness/nobody"):
         route_for("harness/nobody", register(), spent=0.0, budget=None)
-    data = yaml.safe_load((ROOT / "governance/models.yaml").read_text())
+    data = read_data(ROOT / "governance/models.yaml")
     data["aliases"]["harness/coder"]["disabled"] = True
     with pytest.raises(KeyError, match="disabled"):
         route_for("harness/coder", Model.model_validate(data), spent=0.0, budget=None)
