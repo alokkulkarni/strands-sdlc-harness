@@ -42,6 +42,7 @@ from sdlc_policy.engine import (
 from sdlc_policy.state import State
 
 REPO = Path(__file__).resolve().parents[3]
+ORCH = "sdlc-core/orchestrator"
 DEFAULTS = (
     "subagent",
     "programmatic_tool_caller",
@@ -280,6 +281,15 @@ def test_every_request_carries_every_context_key(call: Call) -> None:
     assert contexts
     for context in contexts:
         assert set(context) == set(CONTEXT_KEYS)
+
+
+def test_a_web_call_records_its_destination_and_nothing_else_does(engine: PolicyEngine, sink: MemorySink) -> None:
+    """SDD §9.6: every destination is audited, as its host and a hash of the full URL (the arguments' hash)."""
+    engine.decide(Call(tool="web_fetch", arguments={"url": "https://Docs.Example.com:8443/a?token=x"}), run(ORCH))
+    engine.decide(Call(tool="read", arguments={"path": "/workspace/a"}), run(ORCH))
+    web, read = sink.records
+    assert (web.tool, web.destination) == ("web_fetch", "docs.example.com")
+    assert read.destination == ""
 
 
 def test_the_context_holds_the_facts_the_policies_read() -> None:

@@ -303,6 +303,60 @@ def test_a_web_call_carrying_a_secret_in_its_url_denies(bundle: Bundle) -> None:
     assert decide(bundle, FakeState(), "web_fetch", {"url": "https://example.com/docs?q=cedar"}) == Allow()
 
 
+# M01 S-16 (SDD §9.6; owner 2026-12-23): a web call names a public host. The egress proxy's web route also refuses
+# private destinations by the address it resolves; the worker's web_fetch asks again at each redirect hop.
+INTERNAL_URLS = [
+    "http://127.0.0.1:8080/",
+    "http://localhost/admin",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://gateway:4000/v1/models",
+    "http://key-broker/keys",
+    "http://worker/internal",
+    "http://egress-proxy:3128/",
+    "http://metadata.google.internal/computeMetadata/v1/",
+    "http://svc.cluster.local/",
+    "http://printer.lan/",
+    "http://[::1]/",
+    "http://10.0.0.5/",
+    "http://127.1/",
+    "http://0x7f.0.0.1/",
+    "http://2130706433/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://[::ffff:a9fe:a9fe]/",
+    "http://[64:ff9b::a9fe:a9fe]/",
+    "http://100.64.0.1/",
+    "http://[::127.0.0.1]/",
+    "http://[::ffff:0:7f00:1]/",
+    "http://8.8.8.8/",  # public, but an IP literal: names only, so no parser differs from the resolver
+]
+
+
+@pytest.mark.parametrize("url", INTERNAL_URLS)
+def test_a_web_fetch_of_an_internal_address_or_an_ip_literal_denies(bundle: Bundle, url: str) -> None:
+    assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "web-destination"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://example.com/file",
+        "file:///etc/passwd",
+        "https://user:pass@example.com/",
+        "https://example.com/?q=" + "a" * 2048,
+        "http:///no-host",
+        "https://intranet/",  # a single label is a local name
+        "",
+    ],
+)
+def test_a_web_fetch_outside_the_url_shape_denies(bundle: Bundle, url: str) -> None:
+    assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "web-destination"
+
+
+def test_a_web_fetch_of_a_public_name_is_allowed(bundle: Bundle) -> None:
+    assert decide(bundle, FakeState(), "web_fetch", {"url": "https://docs.example.com/page?q=cedar"}) == Allow()
+    assert decide(bundle, FakeState(), "web_fetch", {"url": "http://EXAMPLE.org./a"}) == Allow()
+
+
 def test_a_memory_write_is_judged_by_deny_secrets_and_recorded_by_its_hash(bundle: Bundle) -> None:
     """SDD §8: our store sends every write through the engine; a deny drops the entry; the record keeps its SHA-256,
     never its content."""
