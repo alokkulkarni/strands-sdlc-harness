@@ -141,7 +141,8 @@ def test_does_not_read_a_failure_inside_cdata_or_captured_output_as_a_failure() 
     assert r == {"REQ-A-1/AC-1": PASS}
 
 
-# tdd.test.ts:135 (inputs from the M09 critic: with 32,000 repeats the earlier regexes took 0.5 to 33 s)
+# tdd.test.ts:135 (inputs from the M09 critic: with 32,000 repeats the earlier regexes took 0.5 to 33 s). The budget is
+# 2 s, not upstream's 0.5 s: a CI runner under coverage took 0.71 s (owner, 2026-12-23); 2 s still catches a backtrack.
 def test_parses_hostile_reports_in_one_forward_pass() -> None:
     n = 32_000
     inputs = {
@@ -153,7 +154,7 @@ def test_parses_hostile_reports_in_one_forward_pass() -> None:
     for label, text in inputs.items():
         t0 = time.perf_counter()
         report_scan(text)
-        assert time.perf_counter() - t0 < 0.5, label
+        assert time.perf_counter() - t0 < 2.0, label
 
 
 # tdd.test.ts:151
