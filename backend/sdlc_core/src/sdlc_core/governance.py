@@ -190,7 +190,8 @@ def validate_mcp_access(
 ) -> Result:
     """The mcp-access schema checked against the registry and the agents (REQ-MCP-002): grants name registered
     servers, real tools and real agents; no destructive tool is granted; every server an agent lists is
-    registered. A registry that fails its own checks is reported under `registry`."""
+    registered; a grant's `ask` names only tools the grant gives (D-59). A registry that fails its own checks is
+    reported under `registry`."""
     schema = validate_schema("mcp-access", data)
     if not schema.ok:
         return schema
@@ -211,6 +212,17 @@ def validate_mcp_access(
                 Issue("unknown-server", f"{path}/server", f"grant names unregistered server {grant['server']}")
             )
             continue
+        if isinstance(grant.get("ask"), list):  # D-59: ask names only tools this grant gives
+            given = (
+                set(grant["tools"])
+                if isinstance(grant["tools"], list)
+                else {tool["name"] for tool in server["tools"] if tool["risk"] == "read"}
+            )
+            issues.extend(
+                Issue("ask-not-granted", f"{path}/ask", f"the {grant['server']} grant gives no {name} to ask about")
+                for name in grant["ask"]
+                if name not in given
+            )
         if not isinstance(grant["tools"], list):  # "all-read": every read tool of the server
             continue
         names = {tool["name"] for tool in server["tools"]}

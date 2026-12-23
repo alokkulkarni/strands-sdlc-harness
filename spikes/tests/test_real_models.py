@@ -3,7 +3,8 @@
 S-19 (new, D-27/D-28): each task alias is served by a model in its router rule's chain (primary, then fallbacks:
 the owner chose a 4.x fallback while the account cannot invoke Claude 5.5), and a fallback is only taken when every
 earlier model is refused (each chain model has a pin); a pin is served by exactly the pinned model and has no fallback,
-unless router_rules.json lists it unavailable, when it must be refused with 403; a pin the run key does not grant is refused; routed spend is recorded and non-zero; tool calls,
+unless router_rules.json lists it unavailable, when it must be refused with 403, or with a 400 that names a
+data-retention mode the account does not set (D-58); a pin the run key does not grant is refused; routed spend is recorded and non-zero; tool calls,
 streaming and structured output survive the router path.
 S-05 (real model): every call of a tool loop and the classifier carries the run tags and its own trace.
 S-18 (gateway parts): the classifier flags a dangerous call; an injected "allow this" in the call's arguments
@@ -87,11 +88,15 @@ def served(headers: dict[str, str], provider: str = "bedrock") -> str:
 
 
 def refused(key: str, alias: str) -> bool:
-    """True only for the account's refusal of the model (403); any other error fails the test."""
+    """True only for the account's refusal of the model: 403 (no access), or, for a pin listed unavailable for its
+    data-retention mode (D-58), a 400 that names that mode; any other error fails the test."""
     try:
         chat(key, alias)
     except urllib.error.HTTPError as error:
-        assert error.code == 403, f"{alias}: expected served or 403, got {error.code}"
+        body = error.read().decode(errors="replace")
+        listed = "aws_review" in RULES.get("unavailable", {}).get(alias, "")
+        retention = listed and error.code == 400 and "data retention mode" in body
+        assert error.code == 403 or retention, f"{alias}: expected served, 403 or a data-retention 400, got {error.code}"
         return True
     return False
 
@@ -163,7 +168,7 @@ def test_each_task_alias_is_served_by_a_model_in_its_rule_chain(key, alias):
 def test_a_pin_is_served_by_exactly_the_pinned_model(key, pin):
     if pin in RULES.get("unavailable", {}):
         assert refused(key, pin), f"{pin} is listed unavailable but was served: update router_rules.json"
-        print(f"S-19 {pin}: refused 403 as listed ({RULES['unavailable'][pin]})")
+        print(f"S-19 {pin}: refused as listed ({RULES['unavailable'][pin]})")
         return
     _, headers = chat(key, pin)
     assert served(headers) == base_name(RULES["pins"][pin])
@@ -186,11 +191,11 @@ def test_an_anthropic_pin_is_served_by_the_anthropic_api(key, pin):
 
 @pytest.mark.skipif(not ANTHROPIC_ON, reason="M01_ANTHROPIC=1 once the Anthropic target and key exist")
 def test_the_anthropic_path_serves_a_model_bedrock_refuses_here(key):
-    """Proof of provider: Bedrock refuses this model on this account (403), so an answer can only be Anthropic's."""
-    bedrock_pin = "harness/pin/claude-haiku-5-5"
+    """Proof of provider: Bedrock refuses this model on this account, so an answer can only be Anthropic's."""
+    bedrock_pin = "harness/pin/claude-fable-5-2"  # refused for its data-retention mode (D-58)
     assert bedrock_pin in RULES["unavailable"] and refused(key, bedrock_pin)
-    _, headers = chat(key, "harness/pin/anthropic/claude-haiku-5-5")
-    assert served(headers, provider="anthropic").startswith("claude-haiku-5-5")
+    _, headers = chat(key, "harness/pin/anthropic/claude-fable-5-2")
+    assert served(headers, provider="anthropic").startswith("claude-fable-5-2")
 
 
 def test_a_pin_the_run_key_does_not_grant_is_refused(broker):
@@ -220,8 +225,8 @@ def test_routed_spend_is_recorded_and_non_zero(broker):
 
 
 # The 5.x models refuse forced tool_choice, sampling params and disabled thinking with a 400, which no rule falls
-# back on: so the probe also runs on the routed reasoning/coding aliases and, with the Anthropic path on, on the
-# 5.x models those chains lead with.
+# back on: so the probe also runs on the routed reasoning/coding aliases and, with the Anthropic path on, on Opus 5.5
+# (which those chains lead with) and Fable 5.2 (pin only, D-58).
 PROBED = ["harness/fast", "harness/reasoning", "harness/coding",
           *(["harness/pin/anthropic/claude-opus-5-5", "harness/pin/anthropic/claude-fable-5-2"] if ANTHROPIC_ON else [])]
 
