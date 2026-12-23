@@ -19,6 +19,10 @@ for the typed tools (``commit``, ``push``). Everything in the worktree is untrus
   turn off everything that executes a program.
 
 Paths a typed tool passes must come after ``--``; the worker stages only paths policy has checked.
+
+The checks read the worktree before git runs, and a process still running in the sandbox could change it in between.
+The worker therefore freezes the run's container (``docker pause``) while it runs a git write through this module, and
+the submodule path refuses any symlink component (security review of the M06 port).
 """
 
 from __future__ import annotations
@@ -368,9 +372,18 @@ def _plumb(args: list[str], *, git_dir: Path, work_tree: Path) -> str:
 
 
 def _submodule_path(work_tree: Path, path: str) -> Path:
-    target = (work_tree / path).resolve()
-    if not path or path.startswith("/") or ".." in Path(path).parts or work_tree not in target.parents:
+    """The submodule's folder, never resolved through a link: a symlink anywhere in its path is refused, whether it
+    points inside the worktree or not. This narrows the race a process still running in the sandbox could win by
+    swapping the folder between this check and git's run; the worker closes it by freezing the sandbox while it
+    writes (the commit tool)."""
+    parts = Path(path).parts
+    if not path or path.startswith("/") or ".." in parts or "." in parts:
         raise GitBoundaryError(f"submodule path must be inside the worktree: {path!r}")
+    target = work_tree
+    for part in parts:
+        target = target / part
+        if target.is_symlink():
+            raise GitBoundaryError(f"submodule path {path!r} holds a symlink: {target.relative_to(work_tree)}")
     return target
 
 

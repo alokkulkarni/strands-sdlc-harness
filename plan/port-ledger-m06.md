@@ -54,4 +54,11 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | upstream `packages/gateway-config/test/render.test.ts` | 20 | `backend/sdlc_core/tests/test_gateway_render.py` | Model list only; teams and keys go to M07. |
 | upstream prompt-text cases (generator, hooks-runtime) | ~96 | `backend/sdlc_core/tests/test_prompts.py` | The rewritten wording. |
 
+## Additions to the ported cases
+
+- **Git boundary** (security review of the port, 2026-12-23): a declared submodule's path that holds a symlink, inside
+  the worktree or not, is refused (`test_a_declared_submodule_whose_path_holds_a_symlink_is_refused`,
+  `test_a_submodule_path_through_a_symlinked_parent_is_refused`). The checks read the worktree before git runs, so the
+  worker freezes the run's container (`docker pause`) during each git write; the commit tool's tests cover that.
+
 The case-by-case rows are filled in as each unit lands.
