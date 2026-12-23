@@ -558,8 +558,11 @@ class PolicyEngine:
                 denial = rule(call, run, view)
                 if denial is not None:
                     return denial, "rules", ""
-        if call.tool.startswith("mcp:") and loaded.risk.get(call.tool) == "write":  # step 4 (SDD §9.4)
-            return AskPerson(f"{call.tool} is a write and needs a decision", "ask/write"), "cedar", ""
+        if call.tool.startswith("mcp:"):  # step 4 (SDD §9.4): MCP calls only, by risk class and grant (D-59)
+            if loaded.risk.get(call.tool) == "write":
+                return AskPerson(f"{call.tool} is a write and needs a decision", "ask/write"), "cedar", ""
+            if call.tool in loaded.agents[run.agent].get("ask", ()):
+                return AskPerson(f"{call.tool} is one its grant asks about", "ask/grant"), "cedar", ""
         return Allow(), "cedar", ", ".join(sorted(grants))
 
     def _glued_forbid(

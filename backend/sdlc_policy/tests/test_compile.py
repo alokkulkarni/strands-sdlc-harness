@@ -9,9 +9,11 @@ generated and pinned by golden files, so a drift between the definitions and the
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import cedarpy
 import pytest
+from policy_bundles import approved_bundle
 from sdlc_core.definitions import load_agents
 from sdlc_policy.compile import RUNNERS, Bundle, CompileError, compile_bundle, main, write_bundle
 
@@ -282,14 +284,14 @@ def test_two_plugins_with_an_agent_of_one_name_fail_the_compile(tmp_path: Path) 
 
 
 def test_a_grants_ask_names_its_agents_asked_tools_in_the_manifest(tmp_path: Path) -> None:
-    """D-59: each agent's asked tools, from every grant that gives it a tool and asks about it; none, no key."""
-    root = inputs(tmp_path)
-    edit(
-        root / "governance/mcp-access.yaml",
-        "add_issue_comment, create_pull_request], environments: [none] }",
-        "add_issue_comment, create_pull_request], environments: [none], ask: [get_issue] }",
-    )
-    agents = json.loads(compile_bundle(root).manifest)["agents"]
+    """D-59: each agent's asked tools, from every grant that gives it a tool and asks about it; none, no key. Only an
+    approved server's tools are granted, so the registry here is approved."""
+
+    def ask_get_issue(grants: list[dict[str, Any]]) -> None:
+        (github,) = [g for g in grants if g.get("role") == "orchestrator" and g["server"] == "github"]
+        github["ask"] = ["get_issue"]
+
+    agents = json.loads(approved_bundle(tmp_path, ask_get_issue).manifest)["agents"]
     assert agents["sdlc-core/orchestrator"]["ask"] == ["mcp:github:get_issue"]
     assert "ask" not in agents["sdlc-core/critic"]
 

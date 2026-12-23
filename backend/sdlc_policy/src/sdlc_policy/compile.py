@@ -241,9 +241,12 @@ def _bash_grants(rows: Mapping[str, _Row], who: str, entries: Sequence[str], rep
 
 def _mcp_grants(
     agent: LoadedAgent, access: Sequence[Mapping[str, Any]], tools: Mapping[str, Mapping[str, str]]
-) -> set[str]:
+) -> tuple[set[str], set[str]]:
+    """The MCP tools the agent's grants give it, and those any of those grants asks about (D-59: `ask` names the
+    grant's tools, or `all` of them; writes reach step 4 by their risk class anyway)."""
     servers = [*(agent.definition.get("mcp") or []), *(agent.definition.get("mcpOptional") or [])]
     granted: set[str] = set()
+    asked: set[str] = set()
     for grant in access:
         if grant["server"] not in servers or grant["server"] not in tools:
             continue
@@ -251,8 +254,11 @@ def _mcp_grants(
             continue
         risks = tools[grant["server"]]
         names = [n for n, r in risks.items() if r == "read"] if grant["tools"] == "all-read" else grant["tools"]
-        granted.update(f"mcp:{grant['server']}:{n}" for n in names if risks[n] != "destructive")
-    return granted
+        given = {f"mcp:{grant['server']}:{n}" for n in names if risks[n] != "destructive"}
+        granted |= given
+        ask = grant.get("ask")
+        asked |= given if ask == "all" else given & {f"mcp:{grant['server']}:{n}" for n in ask or ()}
+    return granted, asked
 
 
 def _read(root: Path, name: str) -> Any:
@@ -318,7 +324,9 @@ def compile_bundle(root: Path) -> Bundle:
             },
             "gates": sorted((agent.definition.get("gates") or {}).get("produces") or []),
         }
-        grants.mcp = _mcp_grants(agent, access["grants"], approved)
+        grants.mcp, asked = _mcp_grants(agent, access["grants"], approved)
+        if asked:
+            manifest_agents[who]["ask"] = sorted(asked)
         principal = f"principal == Agent::{_string(who)}"
         if grants.typed:
             policies.append(
