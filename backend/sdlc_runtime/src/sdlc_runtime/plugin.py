@@ -2,10 +2,10 @@
 
 | Event | The plugin |
 |-------|------------|
-| `BeforeModelCallEvent` | counts the run's model calls; at a limit grants one last call, then cancels (§6.7, D-56) |
+| `BeforeModelCallEvent` | at a limit grants one last model call, then cancels the next (§6.7, D-56) |
 | `BeforeToolCallEvent` | counts and decides the call; a deny cancels it with the reason the agent sees; asks: step 4 |
 | `AfterToolCallEvent` | audits the result by its hash; wraps it as untrusted data (§9.6), skill text excepted (§6.2) |
-| `AfterModelCallEvent` | hands the call's usage to the run's spend tally (§6.7; pricing is M06's) |
+| `AfterModelCallEvent` | counts an answered call; hands its usage to the run's spend tally (§6.7) |
 | `AfterInvocationEvent` | at a limit, records `limited`; else stop rules: re-prompt up to the bound, then block |
 
 Step 4 (§9.4): in lite and regulated the call pauses for a person through a Strands interrupt; in smart the classifier
@@ -17,10 +17,11 @@ The plugin is shared with delegates (M01 S-02): the run is the instance's, never
 run's own agent finishes the run. Any error around a decision denies (fail closed), recorded through the engine.
 
 Turn and tool-call limits (D-56, REQ-RUN-017): the counts are the run's, delegates' calls included, kept in the run's
-own agent's state so the session carries them across a resume; a call asked about is counted once. Past a limit
-`limit-guard` lets only read and state tools run. When either count reaches its limit the run gets one last model
-call; the next is cancelled, and the run ends with `limited` (`turn-limit` or `tool-call-limit`) in the plugin's
-state for the worker to end it `paused-limit`. Raising the node's limits and resuming continues it.
+own agent's state so the session carries them across a resume. A model call counts when it answers (Strands fires
+the before-call event on each attempt, so a retried attempt is the same call); a call asked about is counted once.
+Past a limit `limit-guard` lets only read and state tools run. When either count reaches its limit the run gets one
+last model call; the next is cancelled, and the run ends with `limited` (`turn-limit` or `tool-call-limit`) in the
+plugin's state for the worker to end it `paused-limit`. Raising the node's limits and resuming continues it.
 """
 
 import asyncio
@@ -142,13 +143,15 @@ class PolicyPlugin(Plugin):
             root = self._root if self._root is not None else event.agent
             state = self._state(root)
             reached = self._reached(state)
-            if reached is not None and state["last"]:  # the one last call was made: the run pauses
-                state["limited"] = state["last"]
-                what = "turn" if reached == "turn-limit" else "tool-call"
+            if reached is None:  # under both limits, or raised since: nothing pending
+                state["last"], state["limitAt"], state["limited"] = None, None, None
+            elif state["limitAt"] is None:  # the one last call, granted at this count of answered calls
+                state["last"], state["limitAt"] = reached, state["turns"]
+            elif state["turns"] > state["limitAt"]:  # the last call has answered: the run pauses
+                state["limited"], state["cancelled"] = state["last"], True
+                what = "turn" if state["last"] == "turn-limit" else "tool-call"
                 event.cancel = f"Paused at the run's {what} limit: a person resumes it by raising the node's limits."
-            else:
-                state["last"], state["limited"] = reached, None  # raised limits clear a past one
-                state["turns"] += 1
+            # else: the last call again, after an attempt that failed and is retried
             self._save(root, state)
         except Exception as error:  # fail closed: a call the plugin cannot count is not made
             event.cancel = f"Model call refused by policy: the policy plugin failed: {type(error).__name__}"
@@ -259,7 +262,16 @@ class PolicyPlugin(Plugin):
 
     @hook
     def after_model_call(self, event: AfterModelCallEvent) -> None:
-        if self._tally is None or event.stop_response is None:
+        if event.stop_response is None:
+            return  # a failed attempt is no model call; a retry makes it again
+        root = self._root if self._root is not None else event.agent
+        state = self._state(root)
+        if state["cancelled"]:  # the call this plugin cancelled at a limit was never made
+            state["cancelled"] = False
+        else:
+            state["turns"] += 1
+        self._save(root, state)
+        if self._tally is None:
             return
         usage: Mapping[str, object] = event.stop_response.message.get("metadata", {}).get("usage") or {}
         tokens = {key: value for key, value in usage.items() if isinstance(value, int)}
@@ -308,7 +320,9 @@ class PolicyPlugin(Plugin):
             "turns": int(stored.get("turns", 0)),
             "toolCalls": int(stored.get("toolCalls", 0)),
             "last": stored.get("last"),
+            "limitAt": None if stored.get("limitAt") is None else int(stored["limitAt"]),
             "limited": stored.get("limited"),
+            "cancelled": bool(stored.get("cancelled", False)),
         }
 
     def _count_tool_call(self, agent: Any) -> None:

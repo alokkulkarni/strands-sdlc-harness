@@ -127,7 +127,7 @@ def build(
         plugins=[plugin],
         callback_handler=None,
         session_manager=session,
-        **({"retry_strategy": retry_strategy} if retry_strategy is not None else {}),
+        retry_strategy=retry_strategy if retry_strategy is not None else ModelRetryStrategy(),
     )
     return Built(agent, plugin, model, sink, run)
 
@@ -563,7 +563,7 @@ class Throttled(ScriptedModel):
         super().__init__(*turns)
         self.at, self.thrown = at, False
 
-    async def stream(self, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
         if len(self.requests) == self.at and not self.thrown:
             self.thrown = True
             raise ModelThrottledException("slow down")
