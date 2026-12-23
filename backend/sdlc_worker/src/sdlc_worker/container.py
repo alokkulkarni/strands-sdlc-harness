@@ -7,10 +7,10 @@ is the egress proxy. No Docker socket, no other host path and no credential goes
 the ``Docker`` protocol, so CI checks every call against a fake; the tools run in the container through Strands'
 ``DockerSandbox`` in ``sdlc_runtime``, with the container's name.
 
-Cancelling a ``docker exec`` stops only the client (M01 S-06), so at a pause, stop or cancel the worker kills the run
-user's processes; when the process table is full ``docker exec`` cannot start, and the worker restarts the container
-(the worktree is a bind mount and survives; the ``tmpfs`` does not). While the worker writes through the git boundary
-it holds ``frozen()``: the container is paused, so nothing in it can change the worktree between a check and git.
+Cancelling a ``docker exec`` stops only the client (M01 S-06), so at a pause, stop or cancel the worker restarts the
+container, which replaces every process (the worktree is a bind mount and survives; the ``tmpfs`` does not). While
+the worker writes through the git boundary it holds ``frozen()``: the container is paused, so nothing in it can change
+the worktree between a check and git.
 """
 
 from __future__ import annotations
@@ -188,7 +188,7 @@ class Held:
 
 class RunContainer:
     """One run's container and network, driven through ``docker``. It removes only what it made, by the IDs Docker
-    gave it, or by its labels when it did not start the run (a worker restart): never by a name another run may hold."""
+    gave it; ``recover`` finds a run the worker lost track of by the run's label, never by a name."""
 
     def __init__(self, docker: Docker, spec: RunSpec, *, clock: Callable[[], float] = time.monotonic) -> None:
         self.docker = docker
@@ -215,6 +215,7 @@ class RunContainer:
                 "network", "create", "--internal", "--opt", ISOLATED, "--label", label, self.spec.network
             )
             self._network = made.stdout.strip() or self.spec.network
+            self._check_isolated(self._network)
             self.docker("network", "connect", "--alias", PROXY_ALIAS, self._network, self.spec.proxy)
             self._connected = True
             self._ran = True
@@ -223,6 +224,13 @@ class RunContainer:
             self._undo()
             raise
         self._started = self._clock()
+
+    def _check_isolated(self, network: str) -> None:
+        """An engine that ignores the isolated option (before Docker 28) leaves the bridge a gateway: refuse it."""
+        shown = self.docker("network", "inspect", "--format", "{{range .IPAM.Config}}{{.Gateway}} {{end}}", network)
+        gateways = [g for g in shown.stdout.split() if g not in ("invalid", "IP")]
+        if gateways:
+            raise DockerError(f"the run network kept a gateway ({', '.join(gateways)}): Docker 28 or later is needed")
 
     def _ids(self, *args: str) -> list[str]:
         return self.docker(*args, check=False).stdout.split()
@@ -243,15 +251,10 @@ class RunContainer:
         return self._started is not None and self._clock() - self._started >= self.spec.limits.wall_seconds
 
     def stop_processes(self) -> None:
-        """Kill every process of the run user, then check from the daemon: the exec's exit code comes from inside the
-        sandbox and proves nothing (security review). If ``docker top`` shows anything but the container's own
-        ``sleep``, or cannot answer, or ``docker exec`` could not start (a full process table, M01 S-06), the container
-        is restarted (the worktree is a bind mount and survives; the ``tmpfs`` does not)."""
-        killed = self.docker("exec", "--user", RUN_USER, self.name, "kill", "-KILL", "-1", check=False)
-        if killed.returncode in (0, 137):
-            top = self.docker("top", self.name, "-o", "pid", check=False)
-            if top.returncode == 0 and len(top.stdout.split()[1:]) == 1:
-                return
+        """Stop every process of the run: at a pause, a stop or a cancel (``docker exec``'s cancel stops only the
+        client, M01 S-06). A restart replaces them all, PID 1 included, which runs as the run user and so could be
+        taken over by a tool process; no check from inside the sandbox proves they are gone (security review,
+        2026-12-23). The worktree is a bind mount and survives; the ``tmpfs`` does not (SDD §6.5)."""
         self.docker("restart", "--time", "0", self.name)
 
     @contextmanager
@@ -267,14 +270,17 @@ class RunContainer:
             self.docker("unpause", self.name, check=False)
 
     def remove(self) -> None:
-        """Remove the container, the proxy's connection and the network; each step runs even when one fails. A run this
-        instance did not start is found by its run label."""
-        if self._network is None and not self._ran:
-            label = f"label=sdlc.run={self.spec.run_id}"
-            for container in self._ids("ps", "--all", "--quiet", "--filter", label):
-                self.docker("rm", "--force", container, check=False)
-            for network in self._ids("network", "ls", "--quiet", "--filter", label):
-                self.docker("network", "disconnect", "--force", network, self.spec.proxy, check=False)
-                self.docker("network", "rm", network, check=False)
-            return
+        """Remove what this instance made, by the IDs Docker gave it: the container, the proxy's connection and the
+        network; each step runs even when one fails. An instance that never started removes nothing."""
         self._undo()
+
+    @staticmethod
+    def recover(docker: Docker, spec: RunSpec) -> None:
+        """After a worker restart, remove a run the worker lost track of, found by the run's label (never by a name):
+        its containers, the proxy's connection and its networks."""
+        label = f"label=sdlc.run={spec.run_id}"
+        for container in docker("ps", "--all", "--quiet", "--filter", label, check=False).stdout.split():
+            docker("rm", "--force", container, check=False)
+        for network in docker("network", "ls", "--quiet", "--filter", label, check=False).stdout.split():
+            docker("network", "disconnect", "--force", network, spec.proxy, check=False)
+            docker("network", "rm", network, check=False)
