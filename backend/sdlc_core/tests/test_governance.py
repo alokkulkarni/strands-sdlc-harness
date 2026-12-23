@@ -175,6 +175,52 @@ def test_a_grant_naming_a_tool_the_server_does_not_have_fails() -> None:
     assert "unknown-tool" in access_rules(access)
 
 
+def test_a_grants_ask_names_only_tools_the_grant_gives() -> None:
+    """D-59 (owner 2026-12-22, 2026-12-23): `ask` names more of the grant's tools to reach policy step 4 (its writes
+    always do); one it does not grant fails."""
+    access = copy.deepcopy(ACCESS)
+    first = access["grants"][0]
+    assert first["server"] == "github" and {"get_issue", "create_issue"} <= set(first["tools"])
+    for ask in (["create_issue", "get_issue"], "all"):
+        first["ask"] = ask
+        assert access_rules(access) == [], ask
+    first["ask"] = ["create_issue", "update_issue"]
+    assert access_rules(access) == ["ask-not-granted"]
+
+
+def test_an_all_read_grants_ask_names_only_the_servers_read_tools() -> None:
+    access = copy.deepcopy(ACCESS)
+    index, code_intel = next((i, g) for i, g in enumerate(access["grants"]) if g["tools"] == "all-read")
+    reads = [t["name"] for t in REGISTRY["servers"][code_intel["server"]]["tools"] if t["risk"] == "read"]
+    code_intel["ask"] = reads[:1]
+    assert access_rules(access) == []
+    code_intel["ask"] = [*reads[:1], "no_such_tool"]
+    issues = validate_mcp_access(access, registry=REGISTRY, agents=AGENTS).issues
+    assert [(i.rule, i.path) for i in issues] == [("ask-not-granted", f"/grants/{index}/ask")]
+
+
+def test_an_ask_naming_a_tool_the_server_has_but_the_grant_does_not_give_fails() -> None:
+    """Critic (spec review): the server's own tools, outside the grant, are not the grant's to ask about."""
+    access = copy.deepcopy(ACCESS)
+    release = next(g for g in access["grants"] if g.get("role") == "release" and g["server"] == "github")
+    assert "create_issue" not in release["tools"]
+    release["ask"] = ["create_issue"]
+    assert access_rules(access) == ["ask-not-granted"]
+    reads = copy.deepcopy(ACCESS)
+    reads["grants"].append(grant(server="github", tools="all-read", ask=["get_issue"]))
+    assert access_rules(reads) == []
+    reads["grants"][-1]["ask"] = ["get_issue", "create_issue"]  # a write: no all-read grant gives it
+    assert access_rules(reads) == ["ask-not-granted"]
+
+
+@pytest.mark.parametrize("ask", [[], "some", "none", [1], ["create_issue", None]])
+def test_an_ask_that_is_no_list_of_names_or_all_fails_its_schema(ask: object) -> None:
+    """D-59 (owner 2026-12-23): `ask` only adds, so there is no `none`: a grant's writes always reach step 4."""
+    access = copy.deepcopy(ACCESS)
+    access["grants"][0]["ask"] = ask
+    assert set(access_rules(access)) == {"schema"}
+
+
 def test_a_grant_to_a_server_that_is_not_in_the_registry_fails() -> None:
     access = copy.deepcopy(ACCESS)
     access["grants"][0]["server"] = "nope"

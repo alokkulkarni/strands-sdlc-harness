@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "default": "deny",
+  "grants": [
+    {
+      "role": "orchestrator",
+      "server": "github",
+      "tools": ["get_issue", "create_issue"],
+      "environments": ["none"],
+      "ask": ["create_issue"]
+    },
+    { "role": "release", "server": "atlassian", "tools": ["getJiraIssue"], "environments": ["none"], "ask": ["getJiraIssue"] },
+    { "agent": "validator", "server": "code-intel", "tools": "all-read", "environments": ["none"], "ask": "all" }
+  ]
+}

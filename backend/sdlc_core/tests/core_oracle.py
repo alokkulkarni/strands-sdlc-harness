@@ -106,7 +106,20 @@ def _register_version_2(schema: Any) -> None:
             del schema["$defs"][name]
 
 
-DEVIATIONS: list[Callable[[Any], None]] = [_add_smart_profile, _register_version_2]
+def _grant_ask(schema: Any) -> None:
+    """D-59, owner (2026-12-22, 2026-12-23): a grant's `ask` names more of its tools to reach policy step 4 (SDD
+    §9.4, carried SH-13 §3), whose writes always reach it: a list of names, or `all`."""
+    if schema.get("$id", "").endswith("/mcp-access.schema.json"):
+        grant = schema.get("$defs", {}).get("grant") or schema["properties"]["grants"]["items"]
+        grant["properties"]["ask"] = {
+            "oneOf": [
+                {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                {"const": "all"},
+            ]
+        }
+
+
+DEVIATIONS: list[Callable[[Any], None]] = [_add_smart_profile, _register_version_2, _grant_ask]
 
 
 def reference_schemas() -> dict[str, dict[str, Any]]:
