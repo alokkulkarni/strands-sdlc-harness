@@ -20,10 +20,11 @@ from scripted_model import ScriptedModel, Text, ToolCall
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import PolicyEngine, Run
+from sdlc_policy.state import Limit
 from sdlc_runtime.build import NodeAgent, build_agent
 from sdlc_runtime.envelope import CLOSE, OPEN
 from sdlc_runtime.environment import DataEnvironment
-from sdlc_runtime.plugin import PolicyPlugin
+from sdlc_runtime.plugin import Limits, PolicyPlugin
 from strands import tool
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 from strands.session import SnapshotSessionManager
@@ -113,6 +114,7 @@ def node(
         memory_root=tmp_path / "memory",
         repository="org/app",
         extractor=ScriptedModel(*[[Text("[]")]] * 20),
+        limits=options.pop("limits", Limits(100, 300)),  # SDD §6.7's author row
         tool_names=NAMES,
         **options,
     )
@@ -140,6 +142,13 @@ def test_only_the_environment_plugin_is_replaced(bundle: Bundle, workspace: Path
     agent, *_ = node(bundle, tmp_path)
     assert plugin_types(agent) == PLUGINS
     assert "EnvironmentContext" not in plugin_types(agent)
+
+
+def test_the_nodes_limits_reach_its_policy_plugin(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """SDD §6.7, D-56: the worker resolves the node's limits (plan.json's raised ones, else its agent's)."""
+    agent, *_ = node(bundle, tmp_path, limits=Limits(7, 21))
+    (policy,) = [p for p in agent._plugin_registry._plugins.values() if isinstance(p, PolicyPlugin)]
+    assert policy.limits() == (Limit("turn", 0, 7), Limit("tool-call", 0, 21))
 
 
 def test_a_read_only_agent_has_no_write_or_edit(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:

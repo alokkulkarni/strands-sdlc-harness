@@ -17,7 +17,7 @@ from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import Run
 from sdlc_policy.state import Branches, Node
 from sdlc_runtime.build import NodeAgent, build_agent
-from sdlc_runtime.plugin import policy_engine
+from sdlc_runtime.plugin import Limits, policy_engine
 from sdlc_runtime.typed import as_strands_tool
 from sdlc_tools import TOOLS, Context, ToolError
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
@@ -116,6 +116,7 @@ def agent(bundle: Bundle, tmp_path: Path, git: FakeGit, *turns: list[Any]) -> tu
         memory_root=tmp_path / "memory",
         repository="org/app",
         extractor=ScriptedModel(*[[Text("[]")]] * 20),
+        limits=Limits(100, 300),
         tools=[as_strands_tool(TOOLS[name], context) for name in ("commit", "push")],
     )
     return build_agent(node), model, sink

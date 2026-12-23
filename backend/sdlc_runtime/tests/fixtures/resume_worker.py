@@ -22,6 +22,7 @@ from sdlc_policy.audit import MemorySink  # noqa: E402
 from sdlc_policy.engine import PolicyEngine, Run  # noqa: E402
 from sdlc_runtime.build import NodeAgent, build_agent  # noqa: E402
 from sdlc_runtime.classifier import ClassifierRequest, Verdict  # noqa: E402
+from sdlc_runtime.plugin import Limits  # noqa: E402
 from strands import tool  # noqa: E402
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment  # noqa: E402
 
@@ -64,6 +65,7 @@ def main() -> None:
         memory_root=root / "memory",
         repository="org/app",
         extractor=ScriptedModel(*[[Text("[]")]] * 20),
+        limits=Limits(100, 300),
         tools=[create_issue],
         tool_names={"create_issue": "mcp:github:create_issue"},
         classifier=classifier,
@@ -72,7 +74,10 @@ def main() -> None:
     out: dict[str, Any]
     if mode == "start":
         result = agent("go")
-        out = {"stop": str(result.stop_reason), "interrupts": [{"id": i.id, "reason": i.reason} for i in result.interrupts or []]}
+        out = {
+            "stop": str(result.stop_reason),
+            "interrupts": [{"id": i.id, "reason": i.reason} for i in result.interrupts or []],
+        }
     else:
         result = agent(cast(Any, [{"interruptResponse": json.loads(sys.argv[3])}]))
         out = {

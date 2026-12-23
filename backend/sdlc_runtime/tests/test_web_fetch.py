@@ -25,7 +25,7 @@ from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import Run
 from sdlc_runtime.build import NodeAgent, build_agent
 from sdlc_runtime.envelope import CLOSE, OPEN
-from sdlc_runtime.plugin import policy_engine
+from sdlc_runtime.plugin import Limits, policy_engine
 from sdlc_runtime.web import MAX_CHARS, WebProxy, _hop_allowed, _request, _strip_markup, _Watchdog, make_web_fetch
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 
@@ -150,6 +150,7 @@ def fetch_agent(
         memory_root=tmp_path / "memory",
         repository="org/app",
         extractor=ScriptedModel(*[[Text("[]")]] * 20),
+        limits=Limits(100, 300),
         tools=[tool],
     )
     return build_agent(node), model, sink
