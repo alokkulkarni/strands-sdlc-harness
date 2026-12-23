@@ -15,6 +15,7 @@ from scripted_model import ScriptedModel, Text, ToolCall
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import Run
+from sdlc_policy.state import Branches, Node
 from sdlc_runtime.build import NodeAgent, build_agent
 from sdlc_runtime.plugin import policy_engine
 from sdlc_runtime.typed import as_strands_tool
@@ -40,6 +41,24 @@ class FakeGit:
 
 
 class Running:
+    """A writer's run on its node's branch, N01 running with a live lease, nothing frozen or spent; a commit records
+    plain source."""
+
+    def branch(self) -> str | None:
+        return "feature/CHG-0001-x"
+
+    def branches(self) -> Branches:
+        return Branches(("main", "develop", "release/*"), ("harness-state",))
+
+    def committed(self, paths: Sequence[str]) -> Mapping[str, str]:
+        return {p: "class A {}\n" for p in paths}
+
+    def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
+        return {}
+
+    def node(self, node_id: str) -> Node | None:
+        return Node("running", "java-engineer", "feature/CHG-0001-x", live=True) if node_id == "N01" else None
+
     def statuses(self) -> Mapping[str, str]:
         return {"N01": "running"}
 
@@ -78,8 +97,8 @@ def workspace(tmp_path: Path) -> Iterator[Path]:
 
 def agent(bundle: Bundle, tmp_path: Path, git: FakeGit, *turns: list[Any]) -> tuple[Any, ScriptedModel, MemorySink]:
     sink = MemorySink()
-    engine = policy_engine(bundle, sink=sink, state=lambda run: Running())  # type: ignore[arg-type, return-value]
-    run = Run("run-t", WRITER, "backend", "lite", "feature/CHG-0001-x")
+    engine = policy_engine(bundle, sink=sink, state=lambda run: Running())
+    run = Run("run-t", WRITER, "backend", "lite", "feature/CHG-0001-x", change_id="CHG-0001", node_id="N01")
     context = Context(root=tmp_path, change="CHG-0001", git=git)
     model = ScriptedModel(*turns)
     node = NodeAgent(

@@ -6,6 +6,7 @@ requires-python = "==3.12.*"
 dependencies = [
     "opentelemetry-api==1.46.2",  # one span per policy decision (the 5b ledger's carried m07e cases); Strands' own version
     "sdlc-policy",  # the engine the plugin adapts (SDD §9.1)
+    "sdlc-tools",  # the typed tools it adapts to Strands (SDD §6.2, §7)
     "litellm==1.106.12",  # LiteLLMModel's client and its price map for the tally (D-33, owner 2026-12-23); M01's lock
     "strands-agents[litellm]==1.69.0",  # the Strands pin (REQ-RUN-001; M01's spike pin); LiteLLMModel (SDD §12)
     "strands-harness==0.7.0",  # create_harness with its defaults on (D-13, SDD §6.2), as tested in M01 (owner)
