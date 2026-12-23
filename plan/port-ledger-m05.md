@@ -312,7 +312,9 @@ now; the spend hook is now and pricing is M06's (D-33).
   (`mcp:<server>:<tool>`); M06's builder supplies it, and a name it does not hold is denied by Cedar's schema.
   `policy_engine(bundle, sink, state)` passes `rules.RULES` and `rules.STOP_RULES` (the 5b note).
 - **The classifier** sits behind a Strands-free interface (`Classifier.classify(ClassifierRequest) -> Verdict`): it
-  sees the structured call, the rule, agent and profile, never the conversation. An error, a timeout (10 s default),
+  sees the structured call, the rule, agent and profile, never the conversation, and the same call as JSON inside
+  the untrusted-data envelope, the form the model is given (SDD §9.4). The "resolved model" §9.4 names is the
+  alias here; resolving it through the router is M06's and M12's. An error, a timeout (10 s default),
   a missing classifier or anything that is not a verdict denies. The real one through the gateway is M12's.
 - **The envelope** (SDD §9.6, REQ-POL-009), ported from `spikes/m01/envelope.py`: every result's blocks sit between
   an opening and a closing text block naming the source (the tool, its path, or the URL without its query). JSON,
@@ -326,8 +328,17 @@ now; the spend hook is now and pricing is M06's (D-33).
   - the stop rules' timing on their real path: `test_the_runtimes_engine_runs_the_ported_rules_and_stop_rules`
     (process.test.ts:63).
   The run's identity comes from the plugin instance, never an event's payload (`test_a_delegates_turn_end_is_not_the_runs`).
+- **What ends a turn** (critic on 5c). The stop rules judge only a turn the model ended (`end_turn`,
+  `stop_sequence`). A pause for a person, a worker's cancel, a model failure or a limit records nothing and does not
+  end the run: the worker does (M06). A tool input that is not a mapping is refused and recorded. The person, stale
+  and requester records name the approver by login, or `unnamed`; a secret-shaped approver is never recorded. A
+  call changed while it waited (the pending tool use Strands resumes from) denies as a stale approval.
+- **Characterisation, not red first**: `test_a_result_that_cannot_be_audited_never_reaches_the_model` and
+  `test_every_tool_the_agent_holds_passes_the_plugin` pinned behaviour the plugin already had; `policy_engine` came
+  in a `fix` commit with its test.
   The rest of the carried rows stay M06's: the per-run hash-chained segment, run start and stop records, the
   change found by branch, and the remaining span fields (m07e.test.ts:122, :165, :279, :374).
-- **Left for M06**: the agent builder that attaches the plugin to every agent and supplies `tool_names`, the
+- **Left for M06**: the agent builder that attaches the plugin to every agent, passes the root agent explicitly
+  (here: the first one attached) and supplies `tool_names`, the
   memory store that asks `decide_memory_write`, the tally's pricing, `strands-harness`, and REQ-POL-001's
   enumeration over a built agent's real tools (here: the tools of a test agent).
