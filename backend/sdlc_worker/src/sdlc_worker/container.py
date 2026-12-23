@@ -16,6 +16,7 @@ it holds ``frozen()``: the container is paused, so nothing in it can change the 
 from __future__ import annotations
 
 import re
+import secrets
 import shutil
 import subprocess
 import time
@@ -31,6 +32,9 @@ WORKSPACE = "/workspace"
 GIT_MOUNT = "/git"
 PROXY_ALIAS = "egress-proxy"
 PROXY_PORT = 3128
+ISOLATED = "com.docker.network.bridge.gateway_mode_ipv4=isolated"
+"""The run network's bridge gets no host-side address: an internal network alone leaves its gateway, the host,
+reachable from the container (security review, 2026-12-23; Docker Engine 28 or later)."""
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}")
 
 
@@ -52,14 +56,20 @@ class DockerCli:
         self.timeout = timeout
 
     def __call__(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-        done = subprocess.run(  # noqa: S603 - an argument list, never a shell
-            [self.binary, *args],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=self.timeout,
-            check=False,
-        )
+        """A call that times out answers 124 and one that cannot start 127, so no caller's cleanup is skipped."""
+        try:
+            done = subprocess.run(  # noqa: S603 - an argument list, never a shell
+                [self.binary, *args],
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=self.timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            done = subprocess.CompletedProcess([self.binary, *args], 124, "", f"timed out after {self.timeout} s")
+        except OSError as error:
+            done = subprocess.CompletedProcess([self.binary, *args], 127, "", f"cannot run {self.binary}: {error}")
         if check and done.returncode != 0:
             raise DockerError(f"docker {args[0] if args else ''} failed ({done.returncode}): {done.stderr.strip()}")
         return done
@@ -105,8 +115,9 @@ def _mountable(path: Path, what: str) -> Path:
     return resolved
 
 
-def run_args(spec: RunSpec) -> list[str]:
-    """The ``docker run`` arguments for the run's container (SDD §6.5)."""
+def run_args(spec: RunSpec, instance: str | None = None) -> list[str]:
+    """The ``docker run`` arguments for the run's container (SDD §6.5); ``instance`` labels the one ``RunContainer``
+    that starts it, so a failed start removes only its own container."""
     if not _RUN_ID.fullmatch(spec.run_id):
         raise DockerError(f"the run id {spec.run_id!r} is no Docker name")
     worktree, git_dir = _mountable(spec.worktree, "worktree"), _mountable(spec.git_dir, "git directory")
@@ -135,6 +146,7 @@ def run_args(spec: RunSpec) -> list[str]:
         spec.name,
         "--label",
         f"sdlc.run={spec.run_id}",
+        *(["--label", f"sdlc.instance={instance}"] if instance else []),
         "--network",
         spec.network,
         "--user",
@@ -175,41 +187,72 @@ class Held:
 
 
 class RunContainer:
-    """One run's container and network, driven through ``docker``."""
+    """One run's container and network, driven through ``docker``. It removes only what it made, by the IDs Docker
+    gave it, or by its labels when it did not start the run (a worker restart): never by a name another run may hold."""
 
     def __init__(self, docker: Docker, spec: RunSpec, *, clock: Callable[[], float] = time.monotonic) -> None:
         self.docker = docker
         self.spec = spec
+        self.instance = secrets.token_hex(8)
         self._clock = clock
         self._started: float | None = None
+        self._network: str | None = None
+        self._connected = False
+        self._ran = False
+        self._container: str | None = None
 
     @property
     def name(self) -> str:
         return self.spec.name
 
     def start(self) -> None:
-        """Create the run's internal network, connect the proxy to it and start the container; on any failure,
-        remove what was made and raise."""
-        args = run_args(self.spec)
+        """Create the run's isolated internal network, connect the proxy to it and start the container; on any
+        failure, remove what this call made and raise."""
+        args = run_args(self.spec, self.instance)
+        label = f"sdlc.run={self.spec.run_id}"
         try:
-            self.docker("network", "create", "--internal", "--label", f"sdlc.run={self.spec.run_id}", self.spec.network)
-            self.docker("network", "connect", "--alias", PROXY_ALIAS, self.spec.network, self.spec.proxy)
-            self.docker(*args)
+            made = self.docker(
+                "network", "create", "--internal", "--opt", ISOLATED, "--label", label, self.spec.network
+            )
+            self._network = made.stdout.strip() or self.spec.network
+            self.docker("network", "connect", "--alias", PROXY_ALIAS, self._network, self.spec.proxy)
+            self._connected = True
+            self._ran = True
+            self._container = self.docker(*args).stdout.strip() or None
         except DockerError:
-            self.remove()
+            self._undo()
             raise
         self._started = self._clock()
+
+    def _ids(self, *args: str) -> list[str]:
+        return self.docker(*args, check=False).stdout.split()
+
+    def _undo(self) -> None:
+        if self._ran:
+            label = f"label=sdlc.instance={self.instance}"
+            ids = [self._container] if self._container else self._ids("ps", "--all", "--quiet", "--filter", label)
+            for container in ids:
+                self.docker("rm", "--force", container, check=False)
+        if self._network and self._connected:
+            self.docker("network", "disconnect", "--force", self._network, self.spec.proxy, check=False)
+        if self._network:
+            self.docker("network", "rm", self._network, check=False)
 
     def expired(self) -> bool:
         """True once the run has had its wall time; the worker then stops it."""
         return self._started is not None and self._clock() - self._started >= self.spec.limits.wall_seconds
 
     def stop_processes(self) -> None:
-        """Kill every process of the run user. ``kill -KILL -1`` kills the exec's own shell too (137); any other
-        failure means ``docker exec`` could not start, so the container is restarted."""
+        """Kill every process of the run user, then check from the daemon: the exec's exit code comes from inside the
+        sandbox and proves nothing (security review). If ``docker top`` shows anything but the container's own
+        ``sleep``, or cannot answer, or ``docker exec`` could not start (a full process table, M01 S-06), the container
+        is restarted (the worktree is a bind mount and survives; the ``tmpfs`` does not)."""
         killed = self.docker("exec", "--user", RUN_USER, self.name, "kill", "-KILL", "-1", check=False)
-        if killed.returncode not in (0, 137):
-            self.docker("restart", "--time", "0", self.name)
+        if killed.returncode in (0, 137):
+            top = self.docker("top", self.name, "-o", "pid", check=False)
+            if top.returncode == 0 and len(top.stdout.split()[1:]) == 1:
+                return
+        self.docker("restart", "--time", "0", self.name)
 
     @contextmanager
     def frozen(self) -> Iterator[Held]:
@@ -224,7 +267,14 @@ class RunContainer:
             self.docker("unpause", self.name, check=False)
 
     def remove(self) -> None:
-        """Remove the container, the proxy's connection and the network; each step runs even when one fails."""
-        self.docker("rm", "-f", self.name, check=False)
-        self.docker("network", "disconnect", "-f", self.spec.network, self.spec.proxy, check=False)
-        self.docker("network", "rm", self.spec.network, check=False)
+        """Remove the container, the proxy's connection and the network; each step runs even when one fails. A run this
+        instance did not start is found by its run label."""
+        if self._network is None and not self._ran:
+            label = f"label=sdlc.run={self.spec.run_id}"
+            for container in self._ids("ps", "--all", "--quiet", "--filter", label):
+                self.docker("rm", "--force", container, check=False)
+            for network in self._ids("network", "ls", "--quiet", "--filter", label):
+                self.docker("network", "disconnect", "--force", network, self.spec.proxy, check=False)
+                self.docker("network", "rm", network, check=False)
+            return
+        self._undo()
