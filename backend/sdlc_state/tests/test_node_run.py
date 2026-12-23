@@ -229,3 +229,15 @@ def test_a_claim_with_no_start_time_ends_or_reopens_without_a_record(change: Cal
     reopen_run(repo, "N01-clarify", "run-1", catalogue=CATALOGUE, now=at(60))
     assert not (repo / RUNS / "run-1.json").exists()
     assert node(repo, "N01-clarify")["status"] == "running"
+
+
+@pytest.mark.parametrize("status", ["paused-limit", "paused-budget"])
+def test_a_paused_node_is_never_taken_over_once_its_lease_has_run_out(change: Callable[..., Path], status: str) -> None:
+    """Owner 2026-12-23: a paused run reopens under its own run, so its node is not ready for another, however old its
+    lease (lease expiry and plan next read only running nodes)."""
+    repo = running(change)
+    reason = "turn-limit" if status == "paused-limit" else None
+    ended(repo, RunEnd(status, status, paused_reason=reason))
+    with pytest.raises(RefusedError, match=f"not ready \\(status {status}"):
+        take(repo, "N01-clarify", run_id="run-2", now=at(24 * 60))
+    assert node(repo, "N01-clarify")["claim"]["runId"] == "run-1"

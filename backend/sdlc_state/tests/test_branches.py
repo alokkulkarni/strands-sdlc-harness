@@ -633,6 +633,25 @@ def reviewed(repo: Path, commit_: str) -> None:
     git(repo, "push", "-q", "origin", BRANCH)
 
 
+def test_a_writer_node_the_worker_ended_completes_to_awaiting_merge_and_leaves_its_run_succeeded(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    """M06's exit path (owner 2026-12-23): the worker ends the writer's run succeeded and the node awaits its gates;
+    plan complete then takes it to awaiting-merge without ending the run again."""
+    from sdlc_state.node_run import RunEnd, end_agent_run
+
+    repo, run = requirements_claimed(three, tmp_path / "run")
+    end_agent_run(
+        repo, "N02-requirements", "r-1", RunEnd("succeeded", "awaiting-gates", spend_usd=0.1), catalogue=CATALOGUE
+    )
+    ended = json.loads(read(repo, f"{CHG}/runs/r-1.json"))
+    assert ended["status"] == "succeeded"
+    reviewed(repo, head(run))
+    assert complete(repo, "N02-requirements", catalogue=CATALOGUE)["status"] == "awaiting-merge"
+    assert json.loads(read(repo, f"{CHG}/runs/r-1.json")) == ended
+    assert shown(repo) == [PLAN]
+
+
 def test_a_writer_node_whose_gates_pass_awaits_its_prs_merge_holding_no_lease_and_its_dependants_wait(
     three: Callable[..., Path], tmp_path: Path
 ) -> None:
