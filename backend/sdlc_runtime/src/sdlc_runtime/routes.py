@@ -6,8 +6,9 @@
   own route. The register already refuses `stepDown` on the aliases and routes that never step down (D-64).
 - `model_list`: LiteLLM's `model_list`, rendered from the routes of the register's enabled aliases (a route only
   disabled aliases bind is left out: the kill switch, gateway-config render.test.ts:96), `harness/economy` and the
-  pins in `governance/router-rules.json`. Each route is priced at its chain's dearest model and each pin at its model, from
-  LiteLLM's own price map at the pinned version (D-33, owner 2026-12-23), so the key's hard stop is conservative.
+  pins in `governance/router-rules.json`. Each route is priced at its chain's dearest model and each pin at its
+  model, from LiteLLM's own price map at the pinned version (D-33, owner 2026-12-23), so the key's hard stop is
+  conservative.
 """
 
 from collections.abc import Mapping
