@@ -7,10 +7,14 @@
 2. **Cedar.** One request per command of a shell line, each carrying every context key (a `forbid` that reads a
    missing key is skipped silently, M01 S-07); the bundle and schema are parsed once, the principal once per run.
    A Cedar error denies, even when a permit matched.
-3. **Stateful rules** (SDD §9.3; 5b adds them), only for calls Cedar allowed: a rule's deny is final.
+3. **Stateful rules** (SDD §9.3), only for calls Cedar allowed: a rule's deny is final.
+4. **People in the loop** (SDD §9.4): an MCP call to a `write` tool that passed 1 to 3 answers `AskPerson` (owner
+   2026-12-23: in every profile; built-in and typed tools never reach it). `decide` writes no record for it: the
+   plugin reports step 4's outcome to `settle`, which records it once, so a call re-decided on resume is not recorded
+   twice. Lite and regulated ask a person; smart asks the classifier first and a person for what it flags (D-24).
 
 Any exception denies; so does a decision over its time budget (50 ms; 2 s for a commit or push, which read git; owner
-2026-12-22) and a sink that cannot take the record. Step 4 (a person, or the smart profile's classifier) is 5c.
+2026-12-22) and a sink that cannot take the record.
 """
 
 import hashlib
@@ -18,7 +22,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -33,15 +37,17 @@ BUDGET_SECONDS = 0.050
 GIT_BUDGET_SECONDS = 2.0  # a decision that reads the worktree's git (owner 2026-12-22)
 GIT_TOOLS = frozenset({"commit", "push"})
 CONTEXT_KEYS = ("command", "paths", "pathRoots", "pathAncestors", "pathSegments", "branch", "risk", "destination")
-Step = Literal["fail-closed", "cedar", "rules"]
+PROFILES = frozenset({"lite", "regulated", "smart"})
+Step = Literal["fail-closed", "cedar", "rules", "person", "classifier", "result", "stop-rules"]
 _PATH_ARGUMENT = ("read", "write", "edit")  # the built-in file tools take one absolute `path`
 _SEPARATORS = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
 @dataclass(frozen=True)
 class Run:
-    """The run a call belongs to: its id, agent (`<plugin>/<agent>`), squad, profile and branch, and the change and
-    node `init_agent` bound it to (SDD §9.1; empty for a run outside a change)."""
+    """The run a call belongs to: its id, agent (`<plugin>/<agent>`), squad, profile and branch, the change and node
+    `init_agent` bound it to (SDD §9.1; empty for a run outside a change), and who started it (REQ-APR-004; M07 makes
+    the identity real)."""
 
     run_id: str
     agent: str
@@ -51,6 +57,7 @@ class Run:
     trace_id: str = ""
     change_id: str = ""
     node_id: str = ""
+    requester: str = ""
 
 
 @dataclass(frozen=True)
@@ -71,6 +78,60 @@ class Allow:
 class Deny:
     reason: str
     rule: str
+
+
+@dataclass(frozen=True)
+class AskPerson:
+    """Steps 1 to 3 allow the call, and it needs a decision beyond them (step 4)."""
+
+    reason: str
+    rule: str
+
+
+@dataclass(frozen=True)
+class Pause:
+    """`settle`: the call waits for a person's answer (an interrupt)."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class Asked:
+    """Step 4 in lite or regulated: the call goes to a person."""
+
+
+@dataclass(frozen=True)
+class Classified:
+    """Step 4 in smart: the classifier's verdict, and the model alias that gave it."""
+
+    flagged: bool
+    reason: str
+    model: str
+
+
+@dataclass(frozen=True)
+class ClassifierFailed:
+    """Step 4 in smart: the classifier erred, timed out or gave no verdict (REQ-POL-010: it denies)."""
+
+    error: str
+    model: str
+
+
+@dataclass(frozen=True)
+class Answered:
+    """A person's answer to the interrupt, as it came back: `decision` (approve or deny), the `digest` it approves,
+    its `approver` and `reason`. The engine reads it; anything it cannot read denies."""
+
+    answer: object
+
+
+Outcome = Asked | Classified | ClassifierFailed | Answered
+
+
+def call_digest(call: Call) -> str:
+    """The digest a person's approval echoes: it binds the approval to this exact call (owner 2026-12-22)."""
+    canonical = json.dumps({"tool": call.tool, "arguments": call.arguments}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass(frozen=True)
@@ -232,7 +293,107 @@ class PolicyEngine:
 
     def after_turn(self, run: Run, resumes: int) -> Finish | Resume | Block:
         """Whether the run may finish after its turn, given how often a hold has already resumed it: a stop rule's hold
-        resumes it up to the bound, then blocks; a finish that cannot be judged blocks (fail closed)."""
+        resumes it up to the bound, then blocks; a finish that cannot be judged, or not audited, blocks (fail closed).
+        Each answer is recorded (REQ-POL-007)."""
+        decision = self._after_turn(run, resumes)
+        kind: Literal["finish", "resume", "block"] = (
+            "finish" if isinstance(decision, Finish) else "resume" if isinstance(decision, Resume) else "block"
+        )
+        rule = "" if isinstance(decision, Finish) else decision.rule
+        try:
+            self._sink.write(self._entry(run, "after_turn", kind, "stop-rules", rule, ""))
+        except Exception as error:
+            return Block(f"the finish could not be audited: {type(error).__name__}: {error}", "fail-closed")
+        return decision
+
+    def after_call(self, call: Call, run: Run, result: str) -> Allow | Deny:
+        """Records what the call returned, by its hash (SDD §9.1); a result that cannot be audited is withheld."""
+        record = replace(
+            self._entry(run, call.tool, "result", "result", "", _arguments_sha256(call), call.span_id),
+            result_sha256=hashlib.sha256(result.encode("utf-8")).hexdigest(),
+        )
+        try:
+            self._sink.write(record)
+        except Exception as error:
+            return Deny(f"the result could not be audited: {type(error).__name__}: {error}", "fail-closed")
+        return Allow()
+
+    def settle(self, call: Call, run: Run, outcome: Outcome) -> Allow | Deny | Pause:
+        """Step 4's outcome for a call `decide` answered `AskPerson`, recorded once (SDD §9.4): the ask, the
+        classifier's verdict or the person's answer. Anything out of order for the profile, or not audited, denies."""
+        decision, step, model, reason = self._settle(call, run, outcome)
+        kind: Literal["allow", "deny", "ask"] = (
+            "ask" if isinstance(decision, Pause) else "deny" if isinstance(decision, Deny) else "allow"
+        )
+        rule = decision.rule if isinstance(decision, Deny) else ""
+        if isinstance(outcome, Answered) and step == "person":
+            rule = f"person {_text(outcome.answer, 'approver')}".strip()
+        record = replace(
+            self._entry(run, call.tool, kind, step, rule, _arguments_sha256(call), call.span_id),
+            model=model,
+            reason=reason,
+        )
+        try:
+            self._sink.write(record)
+        except Exception as error:  # an unaudited decision is no decision (REQ-POL-007)
+            return Deny(f"the decision could not be audited: {type(error).__name__}: {error}", "fail-closed")
+        return decision
+
+    def end_run(self, run: Run) -> None:
+        """Drops what the engine cached for a run that has ended (its principal)."""
+        self._entities.pop(run, None)
+
+    def cached_runs(self) -> int:
+        return len(self._entities)
+
+    def _settle(self, call: Call, run: Run, outcome: Outcome) -> tuple[Allow | Deny | Pause, Step, str, str]:
+        if isinstance(outcome, Asked):
+            if run.profile not in ("lite", "regulated"):
+                return (
+                    Deny(f"in {run.profile} the classifier decides first (D-24)", "fail-closed"),
+                    "fail-closed",
+                    "",
+                    "",
+                )
+            return Pause(f"{call.tool} waits for a person"), "person", "", ""
+        if isinstance(outcome, Classified | ClassifierFailed):
+            if run.profile != "smart":
+                return (
+                    Deny(f"the classifier decides only in smart, not {run.profile}", "fail-closed"),
+                    "fail-closed",
+                    "",
+                    "",
+                )
+            if isinstance(outcome, ClassifierFailed):
+                deny = Deny(f"the classifier could not decide: {outcome.error}", "fail-closed")
+                return deny, "fail-closed", outcome.model, outcome.error
+            if outcome.flagged:
+                return Pause(f"the classifier flags {call.tool}"), "classifier", outcome.model, outcome.reason
+            return Allow(), "classifier", outcome.model, outcome.reason
+        return self._answer(call, run, outcome.answer)
+
+    def _answer(self, call: Call, run: Run, answer: object) -> tuple[Allow | Deny, Step, str, str]:
+        """A person's answer: it approves this exact call (its digest), and in regulated it names an approver who did
+        not start the run (REQ-APR-004)."""
+        if (
+            not isinstance(answer, Mapping)
+            or answer.get("decision") not in ("approve", "deny")
+            or not isinstance(answer.get("digest"), str)
+            or not all(isinstance(answer.get(key, ""), str) for key in ("approver", "reason"))
+        ):
+            return Deny("the person's answer cannot be read", "fail-closed"), "fail-closed", "", ""
+        approver, reason = _text(answer, "approver"), _text(answer, "reason")
+        if answer["digest"] != call_digest(call):
+            deny = Deny("the answer approves another call (its digest differs)", "stale-approval")
+            return deny, "fail-closed", "", reason
+        if run.profile == "regulated" and (not approver or not run.requester or approver == run.requester):
+            deny = Deny("in regulated the run's requester, or no one named, cannot decide", "requester-approval")
+            return deny, "fail-closed", "", reason
+        if answer["decision"] == "deny":
+            return Deny(f"denied by {approver or 'a person'}: {reason}", "person"), "person", "", reason
+        return Allow(), "person", "", reason
+
+    def _after_turn(self, run: Run, resumes: int) -> Finish | Resume | Block:
         try:
             loaded = self._loaded
             if loaded is None:
@@ -252,7 +413,7 @@ class PolicyEngine:
         except Exception as error:
             return Block(f"the finish could not be judged: {type(error).__name__}: {error}", "fail-closed")
 
-    def decide(self, call: Call, run: Run) -> Allow | Deny:
+    def decide(self, call: Call, run: Run) -> Allow | Deny | AskPerson:
         start = self._clock()
         try:
             decision, step, grants = self._decide(call, run)
@@ -264,12 +425,14 @@ class PolicyEngine:
             )
         elapsed = self._clock() - start
         limit = self._git_budget if call.tool in GIT_TOOLS else self._budget
-        if isinstance(decision, Allow) and elapsed > limit:
+        if not isinstance(decision, Deny) and elapsed > limit:
             took, budget = round(elapsed * 1000), round(limit * 1000)
             decision, step = (
                 Deny(f"the decision took {took} ms, over its {budget} ms budget", "fail-closed"),
                 "fail-closed",
             )
+        if isinstance(decision, AskPerson):
+            return decision  # `settle` records step 4's outcome
         try:
             self._sink.write(self._record(call, run, decision, step, grants))
         except Exception as error:  # an unaudited allow is not an allow (REQ-POL-007)
@@ -307,13 +470,15 @@ class PolicyEngine:
             return Deny(f"the decision could not be audited: {type(error).__name__}: {error}", "fail-closed")
         return decision
 
-    def _decide(self, call: Call, run: Run) -> tuple[Allow | Deny, Step, str]:
+    def _decide(self, call: Call, run: Run) -> tuple[Allow | Deny | AskPerson, Step, str]:
         """The decision, the step that made it and, for an allow, the grants behind it (for the record only)."""
         loaded = self._loaded
         if loaded is None:
             return Deny(self._error, "fail-closed"), "fail-closed", ""
         if run.agent not in loaded.agents:
             return Deny(f"unknown agent {run.agent}", "fail-closed"), "fail-closed", ""
+        if run.profile not in PROFILES:
+            return Deny(f"unknown profile {run.profile}", "fail-closed"), "fail-closed", ""
         try:
             segments = tuple(shell.split(_string(call, "command"))) if call.tool == "shell" else ()
             contexts = contexts_for(call, run, loaded.risk, segments)
@@ -345,14 +510,15 @@ class PolicyEngine:
                 if denial is not None:
                     return denial, "fail-closed" if denial.rule == "fail-closed" else "cedar", ""
             grants.update(_policy_ids(result))
-        if not self._rules:
-            return Allow(), "cedar", ", ".join(sorted(grants))
-        state = NO_STATE if self._state is None else self._state(run)
-        view = View(segments, state, loaded.scopes, loaded.agents[run.agent])
-        for rule in self._rules:
-            denial = rule(call, run, view)
-            if denial is not None:
-                return denial, "rules", ""
+        if self._rules:
+            state = NO_STATE if self._state is None else self._state(run)
+            view = View(segments, state, loaded.scopes, loaded.agents[run.agent])
+            for rule in self._rules:
+                denial = rule(call, run, view)
+                if denial is not None:
+                    return denial, "rules", ""
+        if call.tool.startswith("mcp:") and loaded.risk.get(call.tool) == "write":  # step 4 (SDD §9.4)
+            return AskPerson(f"{call.tool} is a write and needs a decision", "ask/write"), "cedar", ""
         return Allow(), "cedar", ", ".join(sorted(grants))
 
     def _glued_forbid(
@@ -386,17 +552,39 @@ class PolicyEngine:
 
     def _record(self, call: Call, run: Run, decision: Allow | Deny, step: Step, grants: str) -> DecisionRecord:
         """Hashes and pointers, never content (SDD §9.5): the deny's reason, which quotes the call, stays out."""
-        arguments = json.dumps(call.arguments, sort_keys=True, separators=(",", ":"), default=repr)
-        denied = isinstance(decision, Deny)
+        rule = decision.rule if isinstance(decision, Deny) else grants
+        kind: Literal["allow", "deny"] = "deny" if isinstance(decision, Deny) else "allow"
+        return self._entry(run, call.tool, kind, step, rule, _arguments_sha256(call), call.span_id)
+
+    def _entry(
+        self,
+        run: Run,
+        tool: str,
+        decision: Literal["allow", "deny", "ask", "result", "finish", "resume", "block"],
+        step: Step,
+        rule: str,
+        arguments_sha256: str,
+        span_id: str = "",
+    ) -> DecisionRecord:
         return DecisionRecord(
             run_id=run.run_id,
             agent=run.agent,
-            tool=call.tool,
-            decision="deny" if denied else "allow",
+            tool=tool,
+            decision=decision,
             step=step,
-            rule=decision.rule if isinstance(decision, Deny) else grants,
-            arguments_sha256=hashlib.sha256(arguments.encode("utf-8")).hexdigest(),
+            rule=rule,
+            arguments_sha256=arguments_sha256,
             bundle_hash=self._loaded.bundle_hash if self._loaded else "",
             trace_id=run.trace_id,
-            span_id=call.span_id,
+            span_id=span_id,
         )
+
+
+def _arguments_sha256(call: Call) -> str:
+    arguments = json.dumps(call.arguments, sort_keys=True, separators=(",", ":"), default=repr)
+    return hashlib.sha256(arguments.encode("utf-8")).hexdigest()
+
+
+def _text(answer: object, key: str) -> str:
+    value = answer.get(key, "") if isinstance(answer, Mapping) else ""
+    return value if isinstance(value, str) else ""

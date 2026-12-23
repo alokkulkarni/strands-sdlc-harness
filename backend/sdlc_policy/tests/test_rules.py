@@ -95,7 +95,7 @@ def bundle() -> Bundle:
     return compile_bundle(REPO)
 
 
-def decide(bundle: Bundle, state: FakeState, tool: str, arguments: Mapping[str, object], **run: str) -> Allow | Deny:
+def decide(bundle: Bundle, state: FakeState, tool: str, arguments: Mapping[str, object], **run: str) -> object:
     engine = PolicyEngine(bundle, sink=MemorySink(), rules=rules.RULES, state=lambda r: state)
     if tool in ("write", "edit"):
         arguments = {**written(tool, "x = 1\n"), **arguments}
@@ -107,7 +107,7 @@ def written(tool: str, text: str) -> dict[str, str]:
     return {"content": text} if tool == "write" else {"old_str": "x", "new_str": text}
 
 
-def rule_of(decision: Allow | Deny) -> str:
+def rule_of(decision: object) -> str:
     assert isinstance(decision, Deny), decision
     return decision.rule
 
@@ -671,7 +671,7 @@ def test_a_tally_that_cannot_be_read_fails_closed(bundle: Bundle) -> None:
 # --- typed arguments: each agent's narrowings of its typed tools, and gate ownership (owner 2026-12-22; REQ-POL-003) --
 
 
-def as_agent(bundle: Bundle, agent: str, tool: str, arguments: Mapping[str, object]) -> Allow | Deny:
+def as_agent(bundle: Bundle, agent: str, tool: str, arguments: Mapping[str, object]) -> object:
     return decide(bundle, FakeState(), tool, arguments, agent=agent, node_id="")
 
 

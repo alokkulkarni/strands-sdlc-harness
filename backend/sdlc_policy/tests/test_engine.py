@@ -80,7 +80,7 @@ def agents(bundle: Bundle) -> Mapping[str, Mapping[str, object]]:
     return manifest["agents"]
 
 
-def denied(decision: Allow | Deny) -> Deny:
+def denied(decision: object) -> Deny:
     assert isinstance(decision, Deny), decision
     return decision
 
@@ -185,7 +185,7 @@ def test_mcp_tools_follow_the_access_grants(approved: Bundle, sink: MemorySink) 
 def test_paths_outside_the_worktree_or_on_credentials_are_denied(engine: PolicyEngine) -> None:
     java = run("sdlc-backend/java-engineer")
 
-    def path(tool: str, value: str) -> Allow | Deny:
+    def path(tool: str, value: str) -> object:
         return engine.decide(Call(tool=tool, arguments={"path": value}), java)
 
     assert denied(path("read", "/etc/passwd")).rule == "forbid/path/outside-worktree"
