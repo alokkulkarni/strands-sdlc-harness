@@ -134,7 +134,7 @@ def test_a_write_holding_a_secret_is_denied_and_every_write_is_audited(
     assert all(r.run_id == "run-1" and r.agent == AUTHOR for r in writes)
     text = stored(tmp_path, "org/app", AUTHOR)
     assert "FACT-91c2" in text and "AKIA" not in text
-    assert all("FACT-91c2" not in r.model_dump_json() for r in writes)  # the record keeps a hash, never the entry
+    assert all("FACT-91c2" not in repr(r) for r in writes)  # the record keeps a hash, never the entry
 
 
 def test_a_write_the_engine_cannot_decide_is_dropped(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
