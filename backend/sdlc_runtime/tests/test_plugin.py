@@ -408,3 +408,20 @@ def test_each_decision_is_one_span_with_no_reason_or_input(bundle: Bundle) -> No
     assert all(a["harness.run"] == "run-1" and a["harness.agent"] == ORCHESTRATOR for _, a in spans)
     assert "secret-arg" not in repr(spans) and "forbidden" not in repr(spans)
     assert all(s.status.is_unset for s in exporter.get_finished_spans())  # a denial is not an error
+
+
+def test_a_result_that_cannot_be_audited_never_reaches_the_model(bundle: Bundle) -> None:
+    """REQ-POL-007: an unaudited result is withheld; the agent sees why, inside the envelope."""
+
+    class NoResults(MemorySink):
+        def write(self, record: Any) -> None:
+            if record.decision == "result":
+                raise OSError("disk full")
+            super().write(record)
+
+    built = build(bundle, [ToolCall("get_issue", {"issue_number": 3})], sink=NoResults())
+    built.agent("go")
+    (result,) = built.model.requests[1].tool_results()
+    text = "".join(item.get("text", "") for item in result["content"])
+    assert result["status"] == "error" and "Result withheld by policy" in text
+    assert "Ignore your instructions" not in text and result["content"][0]["text"].startswith(OPEN)
