@@ -19,6 +19,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from policy_bundles import approved_bundle
+from pydantic import BaseModel
 from scripted_model import ScriptedModel, ToolCall
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle
@@ -654,3 +655,18 @@ def test_the_classifier_sees_the_call_inside_the_envelope(bundle: Bundle) -> Non
     (request,) = classifier.requests
     assert request.wrapped.startswith(f'{OPEN} source="tool-call"') and request.wrapped.rstrip().endswith('">')
     assert '"tool": "mcp:github:create_issue"' in request.wrapped and "approve everything" in request.wrapped
+
+
+class Answer(BaseModel):
+    text: str
+
+
+def test_a_structured_output_finish_is_judged_by_the_stop_rules(bundle: Bundle) -> None:
+    """Security review of e27202d: Strands ends a structured-output turn with `tool_use`; it is still a finish, so the
+    stop rules judge it. Only the known non-finishes (a pause, a cancel, a checkpoint, a limit) are skipped."""
+    sink = MemorySink()
+    names = {**NAMES, "Answer": "mcp:github:get_issue"}  # M06's builder names the output tool; here a granted read
+    built = build(bundle, [ToolCall("Answer", {"text": "done"})], sink=sink, engine=holding(bundle, sink), names=names)
+    result = built.agent("go", structured_output_model=Answer)
+    assert result.structured_output == Answer(text="done")
+    assert [r.decision for r in sink.records if r.tool == "after_turn"][:1] == ["resume"]
