@@ -519,9 +519,9 @@ operations are typed tools now (ADR-0006).
 
 ### 9.4 People in the loop
 
-Step 4 of the policy finds the calls that need a decision beyond the rules: an MCP call whose grant names its tool in
-`ask`, or, for a grant without `ask`, an MCP call to a `write` tool (D-59, carried SH-13 §3). Built-in and typed tools
-never reach it.
+Step 4 of the policy finds the calls that need a decision beyond the rules: an MCP call to a `write` tool its grant
+gives, or to a tool a grant that gives it covers in `ask` (D-59, carried SH-13 §3). Built-in and typed tools never
+reach it.
 Who decides depends on the profile (D-20, ADR-0011):
 
 - **Lite and regulated: a person** (REQ-POL-005). The plugin raises `event.interrupt` with a JSON reason: tool,
