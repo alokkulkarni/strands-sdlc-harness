@@ -162,9 +162,20 @@ def test_start_creates_an_isolated_internal_network_and_connects_the_proxy_befor
     assert docker.calls[0] == (
         "network", "create", "--internal", "--opt", ISOLATED, "--label", "sdlc.run=RUN-1", "sdlc-net-RUN-1",
     )  # fmt: skip
-    assert docker.calls[1] == ("network", "connect", "--alias", "egress-proxy", "net-id", "egress-proxy")
-    assert docker.calls[2][0] == "run" and f"sdlc.instance={container.instance}" in docker.calls[2]
-    assert len(docker.calls) == 3
+    assert docker.calls[1] == ("network", "inspect", "--format", "{{range .IPAM.Config}}{{.Gateway}} {{end}}", "net-id")
+    assert docker.calls[2] == ("network", "connect", "--alias", "egress-proxy", "net-id", "egress-proxy")
+    assert docker.calls[3][0] == "run" and f"sdlc.instance={container.instance}" in docker.calls[3]
+    assert len(docker.calls) == 4
+
+
+@pytest.mark.parametrize("shown", ["172.20.0.1", "fd00::1"], ids=["ipv4", "ipv6"])
+def test_a_network_that_kept_a_gateway_is_refused_and_removed(tmp_path: Path, shown: str) -> None:
+    """An engine that ignores the isolated option (before Docker 28) leaves the gateway: the start fails closed."""
+    docker = FakeDocker(out={"network inspect": f"{shown}\n"})
+    with pytest.raises(DockerError, match="gateway"):
+        RunContainer(docker, spec(tmp_path)).start()
+    assert docker.calls[-1] == ("network", "rm", "net-id")
+    assert "run" not in [key(c) for c in docker.calls]
 
 
 def test_a_failed_network_create_undoes_nothing_it_did_not_make(tmp_path: Path) -> None:
@@ -180,7 +191,7 @@ def test_a_failed_connect_removes_only_the_network_it_made(tmp_path: Path) -> No
     with pytest.raises(DockerError):
         RunContainer(docker, spec(tmp_path)).start()
     assert docker.calls[-1] == ("network", "rm", "net-id")
-    assert [key(c) for c in docker.calls] == ["network create", "network connect", "network rm"]
+    assert [key(c) for c in docker.calls] == ["network create", "network inspect", "network connect", "network rm"]
 
 
 def test_a_failed_run_removes_only_its_own_container_by_its_instance_label(tmp_path: Path) -> None:
@@ -188,7 +199,7 @@ def test_a_failed_run_removes_only_its_own_container_by_its_instance_label(tmp_p
     container = RunContainer(docker, spec(tmp_path))
     with pytest.raises(DockerError):
         container.start()
-    assert docker.calls[3:] == [
+    assert docker.calls[4:] == [
         ("ps", "--all", "--quiet", "--filter", f"label=sdlc.instance={container.instance}"),
         ("rm", "--force", "made-by-this-call"),
         ("network", "disconnect", "--force", "net-id", "egress-proxy"),
@@ -201,34 +212,19 @@ def test_each_container_gets_an_instance_label_of_its_own(tmp_path: Path) -> Non
     assert a.instance != b.instance and len(a.instance) >= 16
 
 
-def test_stop_processes_kills_the_run_users_processes_and_checks_from_the_daemon(tmp_path: Path) -> None:
+def test_stop_processes_restarts_the_container(tmp_path: Path) -> None:
+    """A restart replaces every process, PID 1 included, which runs as the run user and so could be taken over by a
+    tool process: no check from inside the sandbox, nor a process count, proves the processes are gone (security
+    review, 2026-12-23). The worktree is a bind mount and survives; the tmpfs does not (SDD §6.5)."""
     docker = FakeDocker()
     RunContainer(docker, spec(tmp_path)).stop_processes()
-    assert docker.calls == [
-        ("exec", "--user", RUN_USER, "sdlc-run-RUN-1", "kill", "-KILL", "-1"),
-        ("top", "sdlc-run-RUN-1", "-o", "pid"),
-    ]
+    assert docker.calls == [("restart", "--time", "0", "sdlc-run-RUN-1")]
 
 
-def test_stop_processes_restarts_the_container_when_exec_cannot_start(tmp_path: Path) -> None:
-    """A full process table refuses `docker exec` itself (M01 S-06): the worker restarts the container instead."""
-    docker = FakeDocker(fail={"exec": 126})
-    RunContainer(docker, spec(tmp_path)).stop_processes()
-    assert docker.calls[-1] == ("restart", "--time", "0", "sdlc-run-RUN-1")
-
-
-@pytest.mark.parametrize("code", [0, 137], ids=["exit-0", "killed-137"])
-def test_a_process_left_after_the_kill_restarts_the_container_whatever_the_exit_code(tmp_path: Path, code: int) -> None:
-    """The exit code comes from inside the sandbox, so it proves nothing: `docker top` decides (security review)."""
-    docker = FakeDocker(fail={"exec": code} if code else {}, out={"top": "PID\n4242\n4300\n"})
-    RunContainer(docker, spec(tmp_path)).stop_processes()
-    assert docker.calls[-1] == ("restart", "--time", "0", "sdlc-run-RUN-1")
-
-
-def test_a_top_that_fails_restarts_the_container(tmp_path: Path) -> None:
-    docker = FakeDocker(fail={"top": 1})
-    RunContainer(docker, spec(tmp_path)).stop_processes()
-    assert docker.calls[-1] == ("restart", "--time", "0", "sdlc-run-RUN-1")
+def test_a_restart_that_fails_raises(tmp_path: Path) -> None:
+    docker = FakeDocker(fail={"restart": 1})
+    with pytest.raises(DockerError):
+        RunContainer(docker, spec(tmp_path)).stop_processes()
 
 
 def test_frozen_pauses_the_container_and_unpauses_it_even_when_the_write_fails(tmp_path: Path) -> None:
@@ -257,17 +253,33 @@ def test_remove_after_a_start_takes_away_what_the_start_made_even_when_a_step_fa
     container.start()
     docker.fail = {"rm": 1}
     container.remove()
-    assert docker.calls[3:] == [
+    assert docker.calls[4:] == [
         ("rm", "--force", "ctr-id"),
         ("network", "disconnect", "--force", "net-id", "egress-proxy"),
         ("network", "rm", "net-id"),
     ]
 
 
-def test_remove_of_a_run_this_worker_did_not_start_finds_it_by_its_run_label(tmp_path: Path) -> None:
-    """After a worker restart, the run's container and network are found by the run's label, never by name."""
-    docker = FakeDocker(out={"ps": "old-ctr\n", "network ls": "old-net\n"})
+def test_remove_of_an_instance_that_never_started_removes_nothing(tmp_path: Path) -> None:
+    """remove() deletes only what this instance made (security review, 2026-12-23)."""
+    docker = FakeDocker()
     RunContainer(docker, spec(tmp_path)).remove()
+    assert docker.calls == []
+
+
+def test_remove_after_a_failed_network_create_removes_nothing(tmp_path: Path) -> None:
+    docker = FakeDocker(fail={"network create": 1})
+    container = RunContainer(docker, spec(tmp_path))
+    with pytest.raises(DockerError):
+        container.start()
+    container.remove()
+    assert [key(c) for c in docker.calls] == ["network create"]
+
+
+def test_recover_after_a_worker_restart_finds_the_run_by_its_run_label(tmp_path: Path) -> None:
+    """The explicit recovery of a run the worker lost track of: found by the run's label, never by name."""
+    docker = FakeDocker(out={"ps": "old-ctr\n", "network ls": "old-net\n"})
+    RunContainer.recover(docker, spec(tmp_path))
     assert docker.calls == [
         ("ps", "--all", "--quiet", "--filter", "label=sdlc.run=RUN-1"),
         ("rm", "--force", "old-ctr"),
