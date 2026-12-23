@@ -626,6 +626,12 @@ class PolicyEngine:
         )
 
 
+def printable_url(url: str) -> bool:
+    """Whether `url` is plain printable ASCII, so the string scanned is the string parsed and fetched: urlsplit drops
+    tab, CR and LF (bpo-43882), which could split a key shape for the scanner (security review, 2026-12-23)."""
+    return url.isascii() and all(" " < char < "\x7f" for char in url)
+
+
 WITHHELD = "(withheld: the URL holds a secret)"
 
 
@@ -634,7 +640,7 @@ def _destination(call: Call) -> str:
     or a URL with no readable host. A URL holding a secret has its host withheld: the host is lowercased, which a key
     shape would no longer match (security review, 2026-12-23)."""
     url = call.arguments.get("url")
-    if call.tool != "web_fetch" or not isinstance(url, str):
+    if call.tool != "web_fetch" or not isinstance(url, str) or not printable_url(url):
         return ""
     if secret_shapes.find(url) is not None:
         return WITHHELD

@@ -14,7 +14,7 @@ from typing import TypeGuard, cast
 from urllib.parse import urlsplit
 
 from sdlc_policy import paths, secret_shapes
-from sdlc_policy.engine import Call, Deny, Rule, Run, StopRule, View
+from sdlc_policy.engine import Call, Deny, Rule, Run, StopRule, View, printable_url
 from sdlc_policy.state import State
 
 _HARNESS = paths.WORKTREE + "/.harness"
@@ -175,6 +175,8 @@ def web_refusal(url: str) -> str | None:
     """Why a web call may not fetch `url`, or None for a public http(s) name."""
     if len(url) > MAX_URL:
         return f"the URL is longer than {MAX_URL} characters"
+    if not printable_url(url):
+        return "the URL holds a space, a control or a non-ASCII character; percent-encode it"
     try:
         parts = urlsplit(url)
         host = (parts.hostname or "").rstrip(".")
