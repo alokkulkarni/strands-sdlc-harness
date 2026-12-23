@@ -7,6 +7,7 @@ run's spend and re-prompts on a stop rule's hold.
 """
 
 import asyncio
+import json
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -291,7 +292,13 @@ def test_in_smart_an_unflagged_call_runs_with_no_person(bundle: Bundle) -> None:
     assert built.agent("go").stop_reason != "interrupt"
     assert ran == ["create t"]
     (request,) = classifier.requests
-    assert request == ClassifierRequest("mcp:github:create_issue", {"title": "t"}, "ask/write", ORCHESTRATOR, "smart")
+    assert (request.tool, request.arguments, request.rule, request.agent, request.profile) == (
+        "mcp:github:create_issue",
+        {"title": "t"},
+        "ask/write",
+        ORCHESTRATOR,
+        "smart",
+    )
     record = next(r for r in built.sink.records if r.step == "classifier")
     assert (record.decision, record.model, record.reason) == ("allow", "harness/policy-classifier", "a draft issue")
 
@@ -566,3 +573,83 @@ def test_a_result_whose_source_cannot_be_read_is_still_wrapped(bundle: Bundle) -
     built.agent("go")
     (result,) = built.model.requests[1].tool_results()
     assert result["content"][0]["text"].startswith(f'{OPEN} source="web_fetch"')
+
+
+# --- critic findings on 5c ------------------------------------------------------------------------------------------
+
+
+def holding(bundle: Bundle, sink: MemorySink) -> PolicyEngine:
+    def hold(run: Run, view: View) -> Deny | None:
+        return Deny("node N01 is still running", "require-verdict")
+
+    return PolicyEngine(bundle, sink=sink, stop_rules=(hold,))
+
+
+def test_a_cancelled_run_is_not_a_finish(bundle: Bundle) -> None:
+    """A worker's cancel (a pause, a budget stop) ends the invocation, not the run: no stop decision is made."""
+    sink = MemorySink()
+    built = build(bundle, [ToolCall("cancel_me", {})], sink=sink, engine=holding(bundle, sink))
+
+    @tool(name="cancel_me")
+    def cancel_me() -> str:
+        """Stop the run."""
+        built.agent.cancel()
+        return "stopping"
+
+    built.agent.tool_registry.register_tool(cancel_me)
+    result = built.agent("go")
+    assert result.stop_reason == "cancelled"
+    assert [r for r in sink.records if r.tool == "after_turn"] == []
+    assert built.agent.state.get(STATE_KEY)["blocked"] is None
+    assert built.plugin.engine.cached_runs() == 1  # the run goes on
+
+
+def test_a_model_that_fails_ends_no_run(bundle: Bundle) -> None:
+    class Failing(ScriptedModel):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+            raise RuntimeError("the gateway is down")
+            yield {}
+
+    sink = MemorySink()
+    built = build(bundle, sink=sink, engine=holding(bundle, sink))
+    built.agent.model = Failing()
+    with pytest.raises(RuntimeError):
+        built.agent("go")
+    assert [r for r in sink.records if r.tool == "after_turn"] == []
+
+
+def test_a_tool_input_that_is_no_mapping_is_denied_and_recorded(bundle: Bundle) -> None:
+    built = build(bundle, [ToolCall("shell", cast(Any, [1]))])
+    built.agent("go")
+    assert ran == []
+    assert [(r.decision, r.step) for r in built.sink.records if r.tool == "shell"] == [("deny", "fail-closed")]
+
+
+def test_a_call_changed_while_it_waited_is_denied(bundle: Bundle, tmp_path: Path) -> None:
+    """The approval echoes the digest it was shown; the call as it is now must match it (owner 2026-12-22)."""
+    first = build(
+        bundle,
+        [ToolCall("create_issue", {"title": "t"})],
+        session=FileSessionManager(session_id="run-1", storage_dir=str(tmp_path)),
+    )
+    interrupt = paused(first)
+    (saved,) = tmp_path.glob("session_run-1/agents/*/agent.json")  # Strands resumes the pending tool use from here
+    stored = json.loads(saved.read_text())
+    pending = stored["_internal_state"]["interrupt_state"]["pending_tool_execution"]["assistant_message"]
+    pending["content"][0]["toolUse"]["input"] = {"title": "changed"}
+    saved.write_text(json.dumps(stored))
+    sink = MemorySink()
+    second = build(bundle, sink=sink, session=FileSessionManager(session_id="run-1", storage_dir=str(tmp_path)))
+    approve(second, interrupt)
+    assert ran == []
+    assert [r.rule for r in sink.records if r.tool == "mcp:github:create_issue"] == ["stale-approval @approver"]
+
+
+def test_the_classifier_sees_the_call_inside_the_envelope(bundle: Bundle) -> None:
+    """SDD §9.4: the plugin passes the classifier the call already wrapped in the untrusted-data envelope."""
+    classifier = FakeClassifier(Verdict(False, "fine"))
+    built = build(bundle, [ToolCall("create_issue", {"title": PLANTED})], profile="smart", classifier=classifier)
+    built.agent("go")
+    (request,) = classifier.requests
+    assert request.wrapped.startswith(f'{OPEN} source="tool-call"') and request.wrapped.rstrip().endswith('">')
+    assert '"tool": "mcp:github:create_issue"' in request.wrapped and "approve everything" in request.wrapped

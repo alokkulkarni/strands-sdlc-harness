@@ -927,3 +927,20 @@ def test_refuse_records_a_deny_the_adapter_made(bundle: Bundle, sink: MemorySink
         ("shell", "deny", "fail-closed", "fail-closed")
     ]
     assert PolicyEngine(bundle, sink=FailingSink()).refuse(call, run("sdlc-core/critic"), "x").rule == "fail-closed"
+
+
+def test_the_record_names_the_approver_by_login_only_even_when_it_refuses(approved: Bundle, sink: MemorySink) -> None:
+    """Critic on 5c: the approver comes from the answer, so the record keeps its login form or `unnamed`, never the raw
+    text; a refused self-approval still says who tried."""
+    engine = PolicyEngine(approved, sink=sink)
+    regulated = run(ORCHESTRATOR, profile="regulated", requester="@dev")
+    engine.settle(CREATE, regulated, answer(approver="@Dev"))
+    engine.settle(CREATE, run(ORCHESTRATOR), answer(approver="x" * 1000))
+    engine.settle(CREATE, run(ORCHESTRATOR), answer(approver="AKIA" + "ABCDEFGHIJKLMNOP"))
+    engine.settle(CREATE, run(ORCHESTRATOR), answer(digest="0" * 64))
+    assert [r.rule for r in sink.records] == [
+        "requester-approval @dev",
+        "person unnamed",
+        "person unnamed",
+        "stale-approval @approver",
+    ]
