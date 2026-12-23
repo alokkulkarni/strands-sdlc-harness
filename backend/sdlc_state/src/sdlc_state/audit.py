@@ -271,6 +271,7 @@ class RunChain:
             if not isinstance(name, str) or not _SEGMENT.fullmatch(name):
                 raise ValueError(f"{what} {json.dumps(name)} is not one safe path segment")
         root, top = audit_dir(checkout)
+        self.agent_run_id = agent_run_id
         self._path = top / squad_session_id / f"{agent_run_id}.jsonl"
         where = self._path.relative_to(root).as_posix()
         for p in (root / ".harness", top, top / squad_session_id, self._path):

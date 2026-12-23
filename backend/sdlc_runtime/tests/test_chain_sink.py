@@ -96,7 +96,12 @@ def test_the_engines_decisions_reach_the_chain_and_a_failed_write_denies(tmp_pat
 
 def test_writes_from_threads_keep_the_chain_whole(tmp_path: Path) -> None:
     sink = ChainSink(RunChain(tmp_path, SQS, "run-7"), squad_session_id=SQS, change_id="CHG-0001")
-    threads = [threading.Thread(target=lambda: [sink.write(record()) for _ in range(25)]) for _ in range(6)]
+
+    def writes() -> None:
+        for _ in range(25):
+            sink.write(record())
+
+    threads = [threading.Thread(target=writes) for _ in range(6)]
     for t in threads:
         t.start()
     for t in threads:
