@@ -83,7 +83,12 @@ def request_text(model: ScriptedModel, index: int) -> str:
     parts = [request.system_prompt or ""]
     for message in request.messages:
         for block in message.get("content", []):
-            parts.append(json.dumps(block, default=str) if "text" not in block else block["text"])
+            if "toolResult" in block:  # a result's own text blocks, as the model reads them
+                parts += [item.get("text", "") for item in block["toolResult"].get("content", [])]
+            elif "text" in block:
+                parts.append(block["text"])
+            else:
+                parts.append(json.dumps(block, default=str))
     return "\n".join(parts)
 
 

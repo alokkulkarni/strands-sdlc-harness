@@ -49,6 +49,7 @@ DEFAULTS = (
     "web_fetch",
     "retrieve_context",
     "search_memory",
+    "skills",  # the harness's skills tool, there when an agent has skills (SDD §6.2, M01 S-08)
 )
 
 
