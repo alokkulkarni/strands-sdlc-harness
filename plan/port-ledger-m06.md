@@ -126,6 +126,27 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   plan's status and cost-guard decides), :269–:405 (the spend key's destinations); `planBudget` (:180, :196) is M13's,
   as upstream's own note says; the squad's monthly budget (:208–:254) is M16d's (REQ-SQD-007), and a squad's pause is
   left for it.
+- **Gateway config, the model half** (owner 2026-12-23: port only the model half of sdlc-harness gateway-config):
+  `render.test.ts` ported :88 (a route with no rule is refused) and :96 (the kill switch: a route only disabled
+  aliases bind is left out; one disabled alias of a shared route is refused by `route_for`); :168's region rule is the
+  register schema and `test_routes.py`'s EU checks. Replaced by register v2 (D-41, D-45: one `strands` binding, no
+  per-tool bindings, shared routes): :42, :69, :80, :111, :118, :159, :179, :192 (a route change is a PR to the rules,
+  D-32, D-35); :206 by `GatewayModel`'s own headers (S-05); :25's snapshot waits for the bounded rule. Not ported, as
+  upstream's :57 shows (non-Claude Bedrock models through Converse, not the Messages format), which bears on the bounded
+  question below. Teams, keys and general settings (:217, :242, :260, :279) and the MCP reconcile are M07's.
+- **max_tokens** (SDD §6.7: "each alias sets a realistic `max_tokens`"): `GatewayModel` takes it per run, but register
+  v2 has no field for it and the render no longer carries the spike's 400. The runner passes one; where its value
+  comes from is a question for the spec (a register field would be a schema change).
+- **Concurrency at a limit** (security review, 2026-12-23): calls in flight count toward the limits, and only the agent
+  granted the one last call may make or retry it; reservations, the holder and cancel marks are in memory (a resume
+  starts with none in flight), the counts in the session.
+- **Rule 10 note** (for the PR): `ad3c44b`'s unreadable-counts case expected the invocation to return; `922ffe1`
+  pinned that it raises (the turn's end cannot read the state either, and overwriting it would lose the counts). The
+  model call is still never made, as the red case asked.
+- **Open, for the owner: where a worker run's chain lives.** `RunChain` writes under `audit_dir(checkout)`, the main
+  checkout's `.harness/audit/`. A worker run has a git directory of its own (one per run, §6.1), so there is no shared
+  main checkout; wherever it goes it must be read by `sdlc audit verify` and never be under a path mounted into the
+  run container.
 - **Open, for the owner: `harness/bounded`** (D-41: Nova Pro → Qwen3 Coder in `eu-west-2`). It has no router rule:
   M01's S-19 routed Anthropic models only, and the signing hop speaks the Anthropic Messages format, which a Nova or
   Qwen model does not take through AgentCore's Bedrock connector as far as M01 shows. The memory extractor uses
