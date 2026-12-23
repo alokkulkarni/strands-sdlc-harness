@@ -18,6 +18,7 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from pydantic import BaseModel
 from sdlc_runtime import gateway
 from sdlc_runtime.gateway import GatewayModel, Served
 from strands import Agent
@@ -124,6 +125,20 @@ def test_concurrent_calls_on_one_model_each_get_their_own_record_and_leave_nothi
     assert len(m.served_calls) == 4 and len(fake.chats()) == 4
     assert set(m.served_calls) == {c.headers["x-harness-call-id"] for c in fake.chats()}
     assert not [cid for cid, w in gateway._router()._waiting.items() if w is m], "phantom or unrecorded calls"
+
+
+class Answer(BaseModel):
+    answer: str
+
+
+def test_structured_output_carries_its_own_call_id_and_reports_what_served_it(fake: FakeGateway) -> None:
+    m = model(fake)
+    result = Agent(model=m, callback_handler=None).structured_output(Answer, "answer")
+    assert result == Answer(answer="done")
+    [call] = fake.chats()
+    served = m.wait_served(timeout=5)
+    assert served is not None and served.model == "eu.anthropic.claude-sonnet-5-5"
+    assert set(m.served_calls) == {call.headers["x-harness-call-id"]}
 
 
 def test_a_model_names_only_an_alias() -> None:

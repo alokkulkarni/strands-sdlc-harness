@@ -3,7 +3,7 @@
 It answers OpenAI-style `/chat/completions` on localhost, streaming or not, and records each request's headers and
 body. Its response headers are the ones the M01 gateway sends: `x-litellm-model-group` (the alias the call named),
 and the signer's `x-harness-served-model` and `x-harness-served-provider` (S-19). A model whose name is in `failing`
-gets a 500.
+gets a 500. A request with tools (structured output) is answered with a call of its first tool.
 """
 
 from __future__ import annotations
@@ -81,7 +81,15 @@ class FakeGateway:
                     return
                 self.send_header("content-type", "application/json")
                 self.end_headers()
-                message = {"role": "assistant", "content": "done"}
+                message: dict[str, Any] = {"role": "assistant", "content": "done"}
+                if body.get("tools"):  # structured output through a tool: answer with that tool's call
+                    name = body["tools"][0]["function"]["name"]
+                    call = {
+                        "id": "t1",
+                        "type": "function",
+                        "function": {"name": name, "arguments": '{"answer": "done"}'},
+                    }
+                    message = {"role": "assistant", "content": None, "tool_calls": [call]}
                 reply = {"id": "c1", "object": "chat.completion", "created": 0, "model": alias, "usage": usage}
                 reply["choices"] = [{"index": 0, "message": message, "finish_reason": "stop"}]
                 self.wfile.write(json.dumps(reply).encode())
