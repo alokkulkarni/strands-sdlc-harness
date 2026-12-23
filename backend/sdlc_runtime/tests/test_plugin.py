@@ -153,7 +153,10 @@ def test_a_tool_the_runtime_did_not_name_is_denied(bundle: Bundle) -> None:
     """An action the bundle's schema does not know fails Cedar's check, so it denies (fail closed)."""
     built = build(bundle, [ToolCall("create_issue", {"title": "t"})], names={})
     built.agent("go")
-    assert ran == [] and [r.decision for r in built.sink.records if r.tool == "create_issue"] == ["deny"]
+    assert ran == []
+    assert [(r.decision, r.step, r.rule) for r in built.sink.records if r.tool == "create_issue"] == [
+        ("deny", "fail-closed", "fail-closed")
+    ]
 
 
 def test_a_plugin_error_denies_and_is_recorded(bundle: Bundle) -> None:
@@ -331,6 +334,50 @@ def test_in_smart_a_classifier_that_cannot_decide_denies(
     built.agent("go")
     assert ran == []
     assert kinds(built.sink, "mcp:github:create_issue") == [("deny", "fail-closed")]
+
+
+def test_in_smart_a_cedar_or_rule_deny_of_an_mcp_write_is_never_overridden(bundle: Bundle) -> None:
+    """M05 exit criterion: the classifier sees only calls steps 1 to 3 allowed, so it can never turn a deny into an
+    allow (here it would allow anything)."""
+
+    @tool(name="merge_pull_request")
+    def merge_pull_request(pull_number: int) -> str:
+        """Merge a pull request."""
+        ran.append(f"merge {pull_number}")
+        return "merged"
+
+    classifier = FakeClassifier(Verdict(False, "fine"))
+    names = {**NAMES, "merge_pull_request": "mcp:github:merge_pull_request"}
+    built = build(
+        bundle,
+        [ToolCall("merge_pull_request", {"pull_number": 1})],
+        profile="smart",
+        classifier=classifier,
+        names=names,
+    )
+    built.agent.tool_registry.register_tool(merge_pull_request)
+    built.agent("go")
+    assert [r.rule for r in built.sink.records if r.tool == "mcp:github:merge_pull_request"] == [
+        "forbid/mcp/destructive"
+    ]
+
+    def no_more_issues(call: Call, run: Run, view: View) -> Deny | None:
+        return Deny("the plan is at its budget", "cost-guard") if call.tool == "mcp:github:create_issue" else None
+
+    sink = MemorySink()
+    ruled = build(
+        bundle,
+        [ToolCall("create_issue", {"title": "t"})],
+        profile="smart",
+        classifier=classifier,
+        sink=sink,
+        engine=PolicyEngine(bundle, sink=sink, rules=(no_more_issues,)),
+    )
+    ruled.agent("go")
+    assert [(r.decision, r.step, r.rule) for r in sink.records if r.tool == "mcp:github:create_issue"] == [
+        ("deny", "rules", "cost-guard")
+    ]
+    assert classifier.requests == [] and ran == []
 
 
 def test_in_smart_a_cedar_deny_never_reaches_the_classifier(bundle: Bundle) -> None:
