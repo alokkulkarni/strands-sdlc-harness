@@ -971,14 +971,18 @@ def test_a_read_named_in_its_grants_ask_asks_and_an_unasked_read_does_not(tmp_pa
 def test_ask_all_asks_every_tool_the_grant_gives_and_only_for_its_agents(tmp_path: Path) -> None:
     engine = asking(tmp_path, lambda g: _grant(g, role="orchestrator", server="code-intel").update(ask="all"))
     symbols = Call(tool="mcp:code-intel:search_symbols", arguments={"query": "x"})
-    assert isinstance(engine.decide(symbols, run(ORCHESTRATOR)), AskPerson)
-    assert engine.decide(symbols, run("sdlc-core/critic")) == Allow()  # the reviewer's grant does not ask
+    callers = Call(tool="mcp:code-intel:callers", arguments={"symbol": "x"})
+    for call in (symbols, callers):
+        assert isinstance(engine.decide(call, run(ORCHESTRATOR)), AskPerson), call.tool
+        assert engine.decide(call, run("sdlc-core/critic")) == Allow(), call.tool  # the reviewer's grant asks nothing
 
 
-def test_of_two_grants_giving_an_agent_one_tool_one_asking_is_enough(tmp_path: Path) -> None:
+@pytest.mark.parametrize("first", [True, False], ids=["asking-first", "asking-last"])
+def test_of_two_grants_giving_an_agent_one_tool_one_asking_is_enough(tmp_path: Path, first: bool) -> None:
     def edit(grants: list[dict[str, object]]) -> None:
-        grants.append({"agent": "orchestrator", "server": "github", "tools": ["get_issue"], "environments": ["none"]})
-        grants[-1]["ask"] = ["get_issue"]
+        asks: dict[str, object] = {"agent": "orchestrator", "server": "github", "tools": ["get_issue"]}
+        asks.update(environments=["none"], ask=["get_issue"])
+        grants.insert(0 if first else len(grants), asks)
 
     engine = asking(tmp_path, edit)
     assert isinstance(engine.decide(READ, run(ORCHESTRATOR)), AskPerson)
@@ -991,3 +995,14 @@ def test_built_in_and_typed_tools_never_ask_whatever_the_grants_say(tmp_path: Pa
     assert engine.decide(Call(tool="write", arguments={"path": "src/A.java", "content": "x"}), java) == Allow()
     assert engine.decide(Call(tool="commit", arguments={"message": "m", "paths": ["src/A.java"]}), java) == Allow()
     assert engine.decide(Call(tool="read", arguments={"path": "src/A.java"}), java) == Allow()
+
+
+def test_step_4_is_for_mcp_calls_even_if_a_manifest_names_another_tool(approved: Bundle) -> None:
+    """Step 4's own guard, not only the compiler's output: a built-in named in an agent's `ask` still never asks."""
+    manifest = json.loads(approved.manifest)
+    manifest["agents"]["sdlc-backend/java-engineer"]["ask"] = ["write", "commit"]
+    bundle = replace(approved, manifest=json.dumps(manifest))
+    engine = PolicyEngine(bundle, sink=MemorySink())
+    java = run("sdlc-backend/java-engineer")
+    assert engine.decide(Call(tool="write", arguments={"path": "src/A.java", "content": "x"}), java) == Allow()
+    assert engine.decide(Call(tool="commit", arguments={"message": "m", "paths": ["src/A.java"]}), java) == Allow()

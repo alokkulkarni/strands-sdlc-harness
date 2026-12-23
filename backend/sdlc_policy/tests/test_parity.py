@@ -149,3 +149,10 @@ def test_every_upstream_case_has_its_disposition() -> None:
         if not place:
             missing.append(f"{row['class']} {row['file']}:{row['line']} {row['title'][:60]}")
     assert not missing, "\n".join(missing)
+
+
+def test_every_gap_mark_left_is_an_over_deny_or_a_timing_note() -> None:
+    """M05's exit: no inventory row still marks an under-deny as open; the replay above proves none is."""
+    for row in INVENTORY:
+        if row.get("gap"):
+            assert re.search(r"over-deny|allow->deny|\btime\b", row["note"], re.I), f"{row['file']}:{row['line']}"
