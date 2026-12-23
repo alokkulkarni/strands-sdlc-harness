@@ -221,14 +221,17 @@ def _run_record_m06(schema: Any) -> None:
     if schema.get("$id", "").endswith("/run-record.schema.json"):
         props = schema["properties"]
         props["status"] = {"enum": [*RUN_STATUSES, "paused-limit"]}
+        # A pinned run (D-28) names its pin instead of a route (owner, 2026-12-23): exactly one of the two.
         props["model"] = {
             "type": "object",
             "additionalProperties": False,
-            "required": ["alias", "route"],
+            "required": ["alias"],
             "properties": {
                 "alias": {"type": "string", "pattern": "^harness/[a-z][a-z0-9-]+$"},
                 "route": {"enum": RUN_ROUTES},
+                "pin": {"type": "string", "pattern": "^harness/pin/[a-z0-9][a-z0-9._:/-]*$"},
             },
+            "oneOf": [{"required": ["route"]}, {"required": ["pin"]}],
         }
         props["served"] = {
             "type": "array",

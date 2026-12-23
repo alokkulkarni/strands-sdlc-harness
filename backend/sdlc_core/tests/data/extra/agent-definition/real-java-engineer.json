@@ -60,7 +60,7 @@
   },
   "version": "0.1.0",
   "limits": {
-    "maxTurns": 80,
-    "maxToolCalls": 300
+    "maxTurns": 150,
+    "maxToolCalls": 500
   }
 }

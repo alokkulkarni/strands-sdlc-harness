@@ -280,6 +280,9 @@ def test_strands_is_an_executor_wherever_executors_are_named(schema: str, doc: A
 def test_every_carried_executor_still_validates() -> None:
     for executor in EXECUTORS:
         assert validate_schema("run-record", {**RUN, "executor": executor}).ok, executor
+        assert reference_validators()["run-record"].is_valid({**RUN, "executor": executor}), executor
+        assert validate_schema("harness-plan", _plan_with(executor=executor)).ok, executor
+        assert reference_validators()["harness-plan"].is_valid(_plan_with(executor=executor)), executor
 
 
 # ADR-0013 (D-63): the agent run's fields M06's worker adds to the version 2 run record, all optional (D-45)
@@ -315,6 +318,7 @@ def test_a_run_record_holds_the_agent_runs_alias_route_served_models_and_tally()
 def test_a_run_on_the_economy_route_with_no_call_served_is_recorded() -> None:
     run = {**AGENT_RUN, "model": {"alias": "harness/coder", "route": "harness/economy"}, "served": []}
     assert validate_schema("run-record", run).ok
+    assert reference_validators()["run-record"].is_valid(run)
 
 
 @pytest.mark.parametrize("reason", ["turn-limit", "tool-call-limit"])
@@ -404,3 +408,32 @@ def test_an_evidence_packs_plan_node_may_be_paused_at_a_limit() -> None:
     evidence["plan"]["nodes"][0] = {**evidence["plan"]["nodes"][0], "executor": "strands", "status": "paused-limit"}
     assert validate_schema("evidence-pack", evidence).issues == []
     assert reference_validators()["evidence-pack"].is_valid(evidence)
+
+
+# Owner, 2026-12-23 (D-63): a pinned run (D-28) names its pin instead of a route; exactly one of the two
+PINNED = {"alias": "harness/critic", "pin": "harness/pin/anthropic/claude-fable-5-2"}
+
+
+@pytest.mark.parametrize(
+    "pin", ["harness/pin/anthropic/claude-fable-5-2", "harness/pin/eu.anthropic.claude-opus-5-5-v1:0"]
+)
+def test_a_pinned_run_names_its_pin_and_no_route(pin: str) -> None:
+    run = {**AGENT_RUN, "model": {**PINNED, "pin": pin}}
+    assert validate_schema("run-record", run).issues == []
+    assert reference_validators()["run-record"].is_valid(run)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        {**PINNED, "route": "harness/reasoning"},
+        {"alias": "harness/critic"},
+        {**PINNED, "pin": "harness/critic"},
+        {**PINNED, "pin": "harness/pin/"},
+        {**PINNED, "pin": "harness/pin/Claude"},
+    ],
+)
+def test_a_run_names_exactly_one_of_route_and_a_well_formed_pin(model: dict[str, str]) -> None:
+    run = {**AGENT_RUN, "model": model}
+    assert not validate_schema("run-record", run).ok
+    assert not reference_validators()["run-record"].is_valid(run)
