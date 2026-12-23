@@ -14,7 +14,7 @@ from typing import TypeGuard, cast
 from urllib.parse import urlsplit
 
 from sdlc_policy import paths, secret_shapes
-from sdlc_policy.engine import Call, Deny, Rule, Run, StopRule, View, decoded_url, printable_url
+from sdlc_policy.engine import Call, Deny, Rule, Run, StopRule, View, decoded_urls, printable_url
 from sdlc_policy.state import State
 
 _HARNESS = paths.WORKTREE + "/.harness"
@@ -140,9 +140,8 @@ def _scanned(call: Call, view: View) -> Iterable[tuple[str, str]]:
         if not isinstance(named, Deny):  # spec-integrity, before it, denied the path
             yield from view.state.committed(named).items()
     elif call.tool == "web_fetch":
-        url = _text(call, "url")
-        yield "the URL", url
-        yield "the URL, decoded", decoded_url(url) or ""  # web-destination, before it, denies one past the bound
+        for reading in decoded_urls(_text(call, "url")) or ():  # web-destination, before it, denies one past the bound
+            yield "the URL", reading
     elif call.tool == "web_search":
         yield "the query", _text(call, "query")
 
@@ -179,7 +178,7 @@ def web_refusal(url: str) -> str | None:
         return f"the URL is longer than {MAX_URL} characters"
     if not printable_url(url):
         return "the URL holds a space, a control or a non-ASCII character; percent-encode it"
-    if decoded_url(url) is None:
+    if decoded_urls(url) is None:
         return "the URL is percent-encoded more than three times over"
     try:
         parts = urlsplit(url)
