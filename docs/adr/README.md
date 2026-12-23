@@ -20,6 +20,7 @@ sdlc-harness's record.
 | [ADR-0010](ADR-0010-harness-defaults-kept-content-as-data.md) | The Strands harness defaults stay on; web content and memory are data | Accepted |
 | [ADR-0011](ADR-0011-lite-regulated-and-smart-profiles.md) | Lite, regulated and smart profiles, as configuration (extends SH-ADR-0011) | Accepted |
 | [ADR-0012](ADR-0012-abandonment-on-the-index-entry.md) | An abandoned change's index entry records who abandoned it, why and when | Proposed (M04) |
+| [ADR-0013](ADR-0013-m06-run-schemas.md) | The schemas of M06's Strands run: agent schema version 2, the `strands` executor, the agent run's record | Proposed (M06) |
 
 ## Carried from sdlc-harness
 
