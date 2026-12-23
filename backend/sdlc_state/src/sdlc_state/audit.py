@@ -7,7 +7,8 @@ records hold (a float is written as Python writes it, ledger PR 6a). Every chain
 checkout's `.harness/audit/` is checked, and so is the memory audit log, one chain per repository on its state branch
 (`.harness/audit/memory/deletions.jsonl`, SDD §8, D-52), written with git plumbing so it never reaches a working tree.
 
-Not here, each where it comes (D-52): the per-run writer (the policy plugin and the worker, M06); shipping, its
+The per-run writer is `RunChain` (M06; the runtime's sink maps each decision onto it). Not here, each where it comes
+(D-52): shipping, its
 watermarks and `--shipped` (M13), so a watermark fails verify naming M13; `auditRefs` (M13, with the store).
 """
 
@@ -19,6 +20,7 @@ import math
 import os
 import re
 import stat
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -253,6 +255,48 @@ def _extended(text: str, chain: _Chain, fields: Mapping[str, Any]) -> tuple[str,
     line = _dumps({**body, "hash": _sha256(_dumps(body))})
     sep = "\n" if text and not text.endswith("\n") else ""
     return f"{text}{sep}{line}\n", body["seq"]
+
+
+_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+
+class RunChain:
+    """One agent run's chain (SDD §9.5; D-52: the per-run writer is M06's): `.harness/audit/<squadSessionId>/
+    <agentRunId>.jsonl` in the main checkout (carried SH-10 §3), so `audit verify` checks it. The chain is read once,
+    so a resumed run continues it; a broken one is refused, never forked. One writer per run; its appends are
+    serialized, as a web_fetch hop is decided from a worker thread. Each record is `at` and the caller's fields."""
+
+    def __init__(self, checkout: Path | str, squad_session_id: str, agent_run_id: str) -> None:
+        for what, name in (("squadSessionId", squad_session_id), ("agentRunId", agent_run_id)):
+            if not isinstance(name, str) or not _SEGMENT.fullmatch(name):
+                raise ValueError(f"{what} {json.dumps(name)} is not one safe path segment")
+        root, top = audit_dir(checkout)
+        self._path = top / squad_session_id / f"{agent_run_id}.jsonl"
+        where = self._path.relative_to(root).as_posix()
+        for p in (root / ".harness", top, top / squad_session_id, self._path):
+            if p.is_symlink():  # verify never reads through a link, so a record written through one would go unchecked
+                raise RefusedError(f"cannot record the run: {p.relative_to(root).as_posix()} is a symbolic link")
+        text = _read(self._path) if self._path.exists() else ""
+        chain = _check_chain(text, where)
+        if chain.failures:
+            raise RefusedError(f"cannot record the run: {chain.failures[0]} (sdlc audit verify)")
+        last = chain.records[-1] if chain.records else None
+        self._seq, self._prev = len(chain.lines), str(last["hash"]) if last else ""
+        self._lock = threading.Lock()
+
+    def append(self, fields: Mapping[str, Any]) -> int:
+        """Appends one record and returns its seq."""
+        named = [k for k in _CHAINED if k in fields]
+        if named:
+            raise ValueError(f"fields may not set {', '.join(named)}: the chain sets them")
+        with self._lock:
+            body = {"seq": self._seq + 1, "at": iso(datetime.now(UTC)), **fields, "prevHash": self._prev}
+            digest = _sha256(_dumps(body))
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("a", encoding="utf-8") as f:
+                f.write(_dumps({**body, "hash": digest}) + "\n")
+            self._seq, self._prev = body["seq"], digest
+            return self._seq
 
 
 def _event(event: str) -> None:
