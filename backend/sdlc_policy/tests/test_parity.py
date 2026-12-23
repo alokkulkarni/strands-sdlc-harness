@@ -33,12 +33,9 @@ ROWS = [json.loads(line) for line in (DATA / "calls.jsonl").read_text().splitlin
 CALLS = [row for row in ROWS if "covered_by" not in row]
 INVENTORY = [json.loads(line) for line in (DATA / "inventory.jsonl").read_text().splitlines()]
 
-# Upstream denies, ours allows: each a known gap the ledger records. `.claude/settings.json` is not ported: no Claude
-# settings file exists in a Strands run. (The harness CLI behind a runner was one until the owner forbade it by name,
-# 2026-12-22.)
-KNOWN_GAPS = {
-    ("m16-hooks.test.ts:356", "/workspace/.claude/settings.json"),
-}
+# M05's exit (owner 2026-12-23): no replayed call is looser than upstream. A write of `.claude/settings.json` has no
+# counterpart, as no Claude Code settings file configures a Strands run, so it is not replayed and m16-hooks.test.ts:356's
+# inventory row says so. (The harness CLI behind a runner was looser until the owner forbade it by name, 2026-12-22.)
 
 
 class Clean:
@@ -103,13 +100,18 @@ def test_each_upstream_call_gets_the_recorded_answer(bundle: Bundle, row: Mappin
     assert replay(bundle, row) == (row["decision"], row["rule"])
 
 
-def test_ours_allows_what_upstream_denied_only_where_the_ledger_records_a_gap() -> None:
+def test_ours_never_allows_what_upstream_denied() -> None:
     under = {
         (row["upstream"], row["arguments"].get("command") or row["arguments"].get("path"))
         for row in CALLS
         if row["upstream_expect"] == "deny" and row["decision"] == "allow"
     }
-    assert under == KNOWN_GAPS
+    assert under == set()
+
+
+def test_the_claude_settings_write_is_recorded_as_no_counterpart() -> None:
+    (case,) = [row for row in INVENTORY if (row["file"], row["line"]) == ("m16-hooks.test.ts", 356)]
+    assert "gap" not in case and "no counterpart" in case["note"]
 
 
 def test_every_covered_by_names_a_test() -> None:
