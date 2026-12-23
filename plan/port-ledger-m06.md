@@ -102,6 +102,17 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   evidence pack's MCP list and `audit trace` read them later). `RunChain` caches its seq and prevHash and its lock is
   per instance, so the runner builds **one** per run and shares it between the plugin and the worker; two instances on
   one file would fork the chain.
+- **Turn and tool-call limits** (SDD §6.7, D-56, REQ-RUN-017): `limit-guard` sits beside `cost-guard` in `RULES` and
+  shares its set (reads, state tools, the owner's shell reads); `State.limits` gives it the counts, fed by the policy
+  plugin as `spend` is by the tally. The plugin counts model calls before each call and tool calls before each
+  decision (denied ones included; an asked call once, by its pending ask), delegates' included, on the run's own
+  agent's state, so the session keeps them across a resume. At a limit the run gets one last call; the next is
+  cancelled (`BeforeModelCallEvent.cancel`, which Strands ends as `end_turn`), and the turn's end records `limited`
+  before the stop rules, so a text answer or a re-prompt buys no further call. The worker reads `limited` to end the
+  run `paused-limit` with `pausedReason` (the runner unit). The pause is not a policy decision record: the calls it
+  refused are (`limit-guard` denies). State the plugin cannot read refuses the model call and raises at the turn's
+  end, so the run fails rather than overwrite its counts. The `web_fetch` summarizer's model calls are neither
+  counted nor tallied (no plugin on that `Agent`); the spend unit wires its tally.
 - **Rule 10 disclosure** (for the PR): `042ba90` dropped the `deny` half of a red assertion in
   `test_engine.py::test_a_destination_holding_a_secret_is_withheld`, since that fixture's engine runs no stateful
   rule (`PolicyEngine(rules=())`); the deny is covered by `test_rules.py::test_a_web_call_carrying_a_secret_in_its_url_denies`
