@@ -336,6 +336,8 @@ def test_web_fetch_reaches_a_public_https_page_through_squid(egress: Egress) -> 
         run=Run("run-w", "sdlc-core/spec-author", "core", "lite", "feature/CHG-0001-x"),
     )
     text = asyncio.run(tool(url="https://example.com/"))
-    if text.startswith("Fetch failed") and "407" not in text and "403" not in text:
-        pytest.skip(f"no internet from this machine: {text}")
+    # Squid tunnelled it for the worker: the credential rode the CONNECT, and the destination passed the web rules
+    assert proxy_logged(egress.name, "TCP_TUNNEL/200") and proxy_logged(egress.name, "CONNECT example.com:443 worker")
+    if text == "Fetch failed: SSLCertVerificationError.":
+        pytest.skip("this machine's CA bundle does not verify example.com (a TLS-inspecting network?); the tunnel did")
     assert "Example Domain" in text, text

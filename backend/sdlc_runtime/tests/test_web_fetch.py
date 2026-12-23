@@ -269,7 +269,7 @@ def test_a_missing_page_and_an_unreachable_route_fail_plainly(
         bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "http://docs.example.com/x"})]
     )
     agent("read it")
-    assert "Fetch failed: URLError." in results_text(model)
+    assert "Fetch failed: ConnectionRefusedError." in results_text(model)  # the cause, not the wrapper
 
 
 def test_a_hop_whose_check_fails_is_refused(bundle: Bundle) -> None:
