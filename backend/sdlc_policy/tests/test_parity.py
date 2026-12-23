@@ -34,8 +34,9 @@ CALLS = [row for row in ROWS if "covered_by" not in row]
 INVENTORY = [json.loads(line) for line in (DATA / "inventory.jsonl").read_text().splitlines()]
 
 # M05's exit (owner 2026-12-23): no replayed call is looser than upstream. A write of `.claude/settings.json` has no
-# counterpart, as no Claude Code settings file configures a Strands run, so it is not replayed and m16-hooks.test.ts:356's
-# inventory row says so. (The harness CLI behind a runner was looser until the owner forbade it by name, 2026-12-22.)
+# counterpart, as no Claude Code settings file configures a Strands run, so it is not replayed; the inventory row of
+# m16-hooks.test.ts:356 says so. (The harness CLI behind a runner was looser until the owner forbade it by name,
+# 2026-12-22.)
 
 
 class Clean:
