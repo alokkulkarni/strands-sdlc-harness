@@ -356,6 +356,14 @@ def test_a_web_fetch_of_an_internal_address_or_an_ip_literal_denies(bundle: Bund
         "http://b\u00fccher.example/",  # an IDN in Unicode: send its xn-- form
         "http://-bad.example.com/",
         "http://example.123/",
+        # the raw URL is what is scanned, so it must be what is parsed: urlsplit drops tab, CR and LF (bpo-43882)
+        "http://exa\tmple.com/",
+        "http://example.com/a\nb",
+        "http://example.com/\r",
+        "http://example.com/a b",
+        "http://example.com/\x00",
+        "http://example.com/\x7f",
+        "http://example.com/caf\u00e9",
     ],
 )
 def test_a_web_fetch_outside_the_url_shape_denies(bundle: Bundle, url: str) -> None:

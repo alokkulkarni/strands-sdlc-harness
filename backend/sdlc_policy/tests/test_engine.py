@@ -303,6 +303,14 @@ def test_a_destination_holding_a_secret_is_withheld(engine: PolicyEngine, sink: 
     assert len(long.destination) == 253
 
 
+def test_a_url_that_is_not_plain_ascii_has_no_destination(engine: PolicyEngine, sink: MemorySink) -> None:
+    """Security review, 2026-12-23: a tab splits a key shape for the scanner and urlsplit then drops it."""
+    key = "AKIA" + "ABCDEFGHIJKLMNOP"
+    engine.decide(Call(tool="web_fetch", arguments={"url": f"https://{key[:8]}\t{key[8:]}.example.com/"}), run(ORCH))
+    [record] = sink.records
+    assert record.destination == ""
+
+
 def test_the_context_holds_the_facts_the_policies_read() -> None:
     risk = {"mcp:github:get_issue": "read"}
     orchestrator = run("sdlc-core/orchestrator")
