@@ -39,7 +39,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | `spikes/tests/test_s03_s04_resume.py` | 3 | `backend/sdlc_runtime/tests/test_resume.py` | S-03 through `build_agent` and the harness's own session, in two processes (`fixtures/resume_worker.py`). The two S-04 stop-rule cases were ported with the policy plugin in M05. |
 | `spikes/tests/test_s05_s14_gateway.py`, `test_gateway_model.py` | 16 | `backend/sdlc_runtime/tests/test_gateway_model.py` | Against a fake gateway (`tests/fake_gateway.py`): the tags and trace on every call, what served it, the callback cap, a failed call, concurrent calls, the call id's restore. The key cases (out-of-grant model or MCP tool, the budget, a revoked key, bursts) wait for M07's key broker; the live path is the exit run. |
 | `spikes/tests/test_s15_memory.py` | 7 | `backend/sdlc_runtime/tests/test_memory.py` | All seven. The shell case runs against the real engine: Cedar's `forbid/path/outside-worktree` denies every path tool naming the memory folder, local mode included (owner 2026-12-23); in a container the folder is also never mounted. |
-| `spikes/tests/test_s16_web_tools.py` | 7 | `backend/sdlc_runtime/tests/test_web_fetch.py` | |
+| `spikes/tests/test_s16_web_tools.py` | 7 | `backend/sdlc_runtime/tests/test_web_fetch.py`; the URL rule `backend/sdlc_policy/tests/test_rules.py`; Squid `backend/sdlc_worker/tests/test_container_docker.py` | All seven, against a fake web route that needs the worker's credential (`tests/fake_web_route.py`); the URL checks moved to the policy's `web-destination` rule. Squid's own refusals (no credential from the run container, a name that resolves privately, a method other than GET) and one https fetch through it are `docker`. |
 | `spikes/tests/test_s17_result_envelope.py` | 10 | — | Already ported in M05 (`sdlc_runtime` envelope). |
 | `spikes/tests/test_s18_classifier.py` | 8 | — | Already ported in M05. |
 | `spikes/tests/test_s07_cedar_timing.py` | 4 | — | Already ported in M05 (`sdlc_policy`). |
@@ -73,7 +73,30 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   built-in tools), and the policy plugin audits its result without wrapping it (`TRUSTED_RESULTS`, matched on the
   engine's name; SDD §6.2).
 - **Web tools**: the builder passes `builtin_tools` explicitly, without `web_search` (D-25) and without the built-in
-  `web_fetch`, which the worker's own fetch on the proxy's web route replaces (§9.6).
+  `web_fetch`, which the worker's own fetch on the proxy's web route replaces (§9.6). Owner 2026-12-23:
+  - the web route is the egress proxy's second port (`web`, 3129), GET only, for the worker's credential alone; the
+    proxy holds only its hash (`web-route.passwd`, generated at deploy with `openssl passwd -6`, never committed),
+    and refuses private, loopback, link-local and reserved destinations by the address it resolves;
+  - the URL rule is a policy rule, `web-destination`, before `deny-secrets`; `web_fetch` asks the engine again at
+    each redirect hop (only `Allow` passes; an error refuses), so every hop is audited;
+  - a decision record gains an optional `destination`, the host, for `web_fetch` only.
+- **Narrowed by security review** (2026-12-23; all in the §9.3/§9.6 re-freeze proposal): `web-destination` takes only
+  a URL of printable ASCII (no space or control character: `urlsplit` drops tab, CR and LF), a canonical ASCII DNS
+  name (an IDN in its `xn--` form), at most 253 characters, percent-encoded at most three times over; it refuses every
+  IP spelling. `deny-secrets` reads a web URL in every decoding layer, with `+` kept and as a space. The destination
+  is withheld when any reading holds a secret, and empty for a URL that is not printable ASCII. The shape scan is a
+  tripwire, not an exfiltration barrier (CLAUDE.md 20 keeps credentials out of the sandbox), so further encodings
+  (base64, a key split across calls) are not chased.
+- **web_fetch** (security review, 2026-12-23): the page's markup is stripped in one linear pass; a watchdog ends a
+  fetch at its total deadline (30 s) in any phase by shutting dups of its sockets (TLS detaches the original); the
+  summarizer sees the page under `source_of`'s URL, without the query, and `wrap` makes every source safe itself.
+- **For later units** (advisor, 2026-12-23): the summarizer's `Agent` carries no policy plugin, so its spend reaches
+  no tally (the spend unit wires it); `_hop_allowed` decides from a worker thread, so the hash-chained audit writer
+  must serialize its appends.
+- **Rule 10 disclosure** (for the PR): `042ba90` dropped the `deny` half of a red assertion in
+  `test_engine.py::test_a_destination_holding_a_secret_is_withheld`, since that fixture's engine runs no stateful
+  rule (`PolicyEngine(rules=())`); the deny is covered by `test_rules.py::test_a_web_call_carrying_a_secret_in_its_url_denies`
+  and `test_web_fetch.py::test_a_url_holding_a_secret_is_denied` with the runtime's engine.
 - **CI** (owner 2026-12-23): the M05 parity replay runs with a generous decision budget (answers, not time; the
   budget keeps its own tests), committed on #40 and merged up.
 - **Container**: the internal run network is created with `gateway_mode_ipv4=isolated`, which needs Docker Engine 28
