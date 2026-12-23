@@ -71,7 +71,7 @@ def run(
     engine = PolicyEngine(bundle, sink=sink)
     identity = Run("run-1", agent, "core", "lite", "feature/CHG-0001-x")
     model = ScriptedModel()
-    memory = guarded_memory(root / "memory", repo, agent, engine, identity, model=extractor(*facts))
+    memory = guarded_memory(root / "memory", repo, engine, identity, model=extractor(*facts))
     harness: Any = create_harness(
         model=model,
         sandbox=NotASandboxLocalEnvironment(),
@@ -154,12 +154,32 @@ def test_a_deleted_entry_is_gone_from_the_next_run(bundle: Bundle, workspace: Pa
 @pytest.mark.parametrize(
     ("repo", "agent", "folder"),
     [
-        ("org/app", AUTHOR, "org__app/sdlc-core__spec-author"),
-        ("Org/App", AUTHOR, "org__app/sdlc-core__spec-author"),
-        ("org/../../etc", AUTHOR, "org__..__..__etc/sdlc-core__spec-author"),
-        ("..", "a b/c", "_/a_b__c"),
+        ("org/app", AUTHOR, "org/app/sdlc-core/spec-author"),
+        ("Org/App", AUTHOR, "org/app/sdlc-core/spec-author"),  # GitHub names ignore case
+        ("org/.github", AUTHOR, "org/.github/sdlc-core/spec-author"),
+        ("org/a_b", AUTHOR, "org/a_b/sdlc-core/spec-author"),  # kept as written: `a_b` is not `a b`
     ],
 )
 def test_one_folder_per_repository_and_agent(repo: str, agent: str, folder: str, tmp_path: Path) -> None:
-    """`memory/<repository>/<agent-id>/` (SDD §8), one path component each, so no name escapes the store."""
+    """`memory/<repository>/<agent-id>/` (SDD §8), as nested folders: two names each, no `/` inside a name, so two
+    different repositories or agents never share a folder."""
     assert memory_dir(tmp_path, repo, agent) == tmp_path / folder
+
+
+@pytest.mark.parametrize(
+    ("repo", "agent"),
+    [
+        ("org/../../etc", AUTHOR),
+        ("..", AUTHOR),
+        ("org", AUTHOR),
+        ("org/app/extra", AUTHOR),
+        ("org/a b", AUTHOR),
+        ("org/app", "spec-author"),
+        ("org/app", "sdlc-core/.."),
+        ("org/app", "sdlc-core/x/y"),
+        ("org/", AUTHOR),
+    ],
+)
+def test_a_name_outside_the_shape_is_refused(repo: str, agent: str, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="memory folder"):
+        memory_dir(tmp_path, repo, agent)
