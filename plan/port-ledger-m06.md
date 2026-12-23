@@ -34,16 +34,16 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 |--------|-------|-------------|-------|
 | `spikes/tests/test_s13_git_boundary.py` | 25 | `backend/sdlc_worker/tests/test_git_boundary.py` | No Docker. In CI. |
 | `spikes/tests/test_s06_docker_sandbox.py` | 9 | `backend/sdlc_worker/tests/test_container.py` | Argument building in CI; the daemon cases are `docker`. |
-| `spikes/tests/test_s01_factory.py` | 8 | `backend/sdlc_runtime/tests/test_builder.py` | |
-| `spikes/tests/test_s02_hook_coverage.py` | 11 | `backend/sdlc_runtime/tests/test_builder.py` | Generalist, programmatic tool calling, background task. |
+| `spikes/tests/test_s01_factory.py` | 8 | `backend/sdlc_runtime/tests/test_builder.py`, `test_environment.py` | Four factory cases in the builder; the four `DataEnvironment` cases (and the strict-xfail default-environment finding) in `test_environment.py`. |
+| `spikes/tests/test_s02_hook_coverage.py` | 11 | `backend/sdlc_runtime/tests/test_builder.py` | Every caller (the agent, the generalist, programmatic tool calling, a background task) × shell, typed and MCP, with the real engine; the interpreter-escape case. "The worker cancels background tasks at a stop" goes to the runner's tests. |
 | `spikes/tests/test_s03_s04_resume.py` | 3 | `backend/sdlc_runtime/tests/test_sessions.py` | |
 | `spikes/tests/test_s05_s14_gateway.py`, `test_gateway_model.py` | 16 | `backend/sdlc_runtime/tests/test_gateway_model.py` | Fake model; live cases are the exit run. |
-| `spikes/tests/test_s15_memory.py` | 7 | `backend/sdlc_runtime/tests/test_memory.py` | |
+| `spikes/tests/test_s15_memory.py` | 7 | `backend/sdlc_runtime/tests/test_memory.py` | All seven. The shell case runs against the real engine: Cedar's `forbid/path/outside-worktree` denies every path tool naming the memory folder, local mode included (owner 2026-12-23); in a container the folder is also never mounted. |
 | `spikes/tests/test_s16_web_tools.py` | 7 | `backend/sdlc_runtime/tests/test_web_fetch.py` | |
 | `spikes/tests/test_s17_result_envelope.py` | 10 | — | Already ported in M05 (`sdlc_runtime` envelope). |
 | `spikes/tests/test_s18_classifier.py` | 8 | — | Already ported in M05. |
 | `spikes/tests/test_s07_cedar_timing.py` | 4 | — | Already ported in M05 (`sdlc_policy`). |
-| `spikes/tests/test_s08_skills.py`, `test_s09_streaming.py` | 3 | `backend/sdlc_runtime/tests/test_builder.py` | |
+| `spikes/tests/test_s08_skills.py`, `test_s09_streaming.py` | 3 | `backend/sdlc_runtime/tests/test_builder.py`; S-09 the runner's | S-08 in the builder; S-09's two cases (the event relay) with the runner. |
 | `spikes/tests/test_s11_code_intel.py` | 8 | `backend/sdlc_worker/tests/test_container.py` | `docker`. |
 | `spikes/tests/test_router_rules.py` | 8 | `backend/sdlc_core/tests/test_router_rules.py` | Reads `governance/router-rules.json`. |
 | `spikes/tests/test_real_models.py`, `test_signer.py` | 20 | — | Live AWS; stay in the spike (the exit run covers the path). |
@@ -60,5 +60,25 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   the worktree or not, is refused (`test_a_declared_submodule_whose_path_holds_a_symlink_is_refused`,
   `test_a_submodule_path_through_a_symlinked_parent_is_refused`). The checks read the worktree before git runs, so the
   worker freezes the run's container (`docker pause`) during each git write; the commit tool's tests cover that.
+
+- **Environment** (security review, 2026-12-23): a symlinked `AGENTS.md` is not read
+  (`test_a_symlinked_agents_md_is_not_read`); in local mode it could name any host file.
+- **Memory folders** (security review, 2026-12-23): the spike's slug was not one-to-one (`a b` and `a_b`, `org/x` and
+  `org__x` shared a folder). The folder is now `memory/<owner>/<repo>/<plugin>/<agent>/`, each name checked against
+  `[a-z0-9._-]` and never `.` or `..`, and a name outside that shape is refused, not rewritten. The folder follows
+  `run.agent`, the identity its writes are audited under. The extractor's model is `harness/bounded`, through the
+  run's gateway key (owner 2026-12-23).
+- **Skills** (found porting S-08): the bundle had no `skills` action, so every call to the harness's skills tool
+  failed closed. `skills` joins `HARNESS_DEFAULTS` under the owner's 2026-12-22 rule (every agent gets the default
+  built-in tools), and the policy plugin audits its result without wrapping it (`TRUSTED_RESULTS`, matched on the
+  engine's name; SDD §6.2).
+- **Web tools**: the builder passes `builtin_tools` explicitly, without `web_search` (D-25) and without the built-in
+  `web_fetch`, which the worker's own fetch on the proxy's web route replaces (§9.6).
+- **CI** (owner 2026-12-23): the M05 parity replay runs with a generous decision budget (answers, not time; the
+  budget keeps its own tests), committed on #40 and merged up.
+- **Container**: the internal run network is created with `gateway_mode_ipv4=isolated`, which needs Docker Engine 28
+  or later; after creating it the worker reads the gateway back and refuses a network that kept one. Stopping a run
+  restarts its container unconditionally, and `remove()` deletes only what its own start made (`recover()` cleans up a
+  lost run by its label).
 
 The case-by-case rows are filled in as each unit lands.
