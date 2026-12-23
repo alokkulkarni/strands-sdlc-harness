@@ -3,7 +3,8 @@
 It answers OpenAI-style `/chat/completions` on localhost, streaming or not, and records each request's headers and
 body. Its response headers are the ones the M01 gateway sends: `x-litellm-model-group` (the alias the call named),
 and the signer's `x-harness-served-model` and `x-harness-served-provider` (S-19). A model whose name is in `failing`
-gets a 500. A request with tools (structured output) is answered with a call of its first tool.
+gets a 500, and one in `over_budget` LiteLLM's 400 `budget_exceeded`. A request with tools (structured output) is
+answered with a call of its first tool.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ class Recorded:
 class FakeGateway:
     served: dict[str, tuple[str, str]] = field(default_factory=dict)  # alias -> (served model, provider)
     failing: set[str] = field(default_factory=set)
+    over_budget: set[str] = field(default_factory=set)  # refused as LiteLLM refuses a key over its budget (S-14)
     requests: list[Recorded] = field(default_factory=list)
     _server: ThreadingHTTPServer | None = None
 
@@ -58,6 +60,13 @@ class FakeGateway:
                     self.send_header("content-type", "application/json")
                     self.end_headers()
                     self.wfile.write(json.dumps({"error": {"message": "upstream failed", "type": "server"}}).encode())
+                    return
+                if alias in gateway.over_budget:
+                    self.send_response(400)
+                    self.send_header("content-type", "application/json")
+                    self.end_headers()
+                    error = {"message": "Budget has been exceeded!", "type": "budget_exceeded", "code": "400"}
+                    self.wfile.write(json.dumps({"error": error}).encode())
                     return
                 model, provider = gateway.served.get(alias, (f"served/{alias}", "bedrock"))
                 self.send_response(200)

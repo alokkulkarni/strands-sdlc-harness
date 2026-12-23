@@ -21,8 +21,9 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import BaseModel
 from sdlc_runtime import gateway
-from sdlc_runtime.gateway import GatewayModel, Served
-from strands import Agent
+from sdlc_runtime.gateway import BudgetRefused, GatewayModel, Served
+from strands import Agent, ModelRetryStrategy
+from strands.types.exceptions import ModelThrottledException
 
 # Without an SDK provider the global one is a no-op and `propagate.inject` writes no `traceparent` (M01 S-05). The
 # worker installs one at start-up; this module installs one for the process, once.
@@ -113,6 +114,39 @@ def test_a_failed_call_reports_nothing_rather_than_the_previous_calls_model(fake
         ask(m)
     assert m.wait_served(timeout=0.5) is None
     assert not [cid for cid, w in gateway._router()._waiting.items() if w is m], "a failed call left a waiter"
+
+
+def test_a_call_the_gateway_refuses_over_budget_is_retried_then_raised_as_budget_refused(fake: FakeGateway) -> None:
+    """SDD §6.7, D-33: a budget refusal can be only other calls' reservations, so it is retried; the worker ends the
+    run paused-budget only when the run's own tally is at its budget (S-14)."""
+    fake.over_budget.add("harness/coding")
+    agent = Agent(
+        model=model(fake), callback_handler=None, retry_strategy=ModelRetryStrategy(max_attempts=2, initial_delay=0)
+    )
+    with pytest.raises(BudgetRefused) as refused:
+        agent("hi")
+    assert isinstance(refused.value, ModelThrottledException)  # what Strands' retry strategy retries
+    assert len(fake.chats) == 2
+    assert "budget_exceeded" in str(refused.value)
+
+
+def test_structured_output_refused_over_budget_is_budget_refused(fake: FakeGateway) -> None:
+    class Answer(BaseModel):
+        text: str
+
+    fake.over_budget.add("harness/coding")
+    agent = Agent(
+        model=model(fake), callback_handler=None, retry_strategy=ModelRetryStrategy(max_attempts=1, initial_delay=0)
+    )
+    with pytest.raises(BudgetRefused):
+        agent("hi", structured_output_model=Answer)
+
+
+def test_other_refusals_are_not_budget_refusals(fake: FakeGateway) -> None:
+    fake.failing.add("harness/coding")
+    with pytest.raises(Exception) as raised:  # whichever error Strands raises for a 500
+        ask(model(fake))
+    assert not isinstance(raised.value, BudgetRefused)
 
 
 def test_concurrent_calls_on_one_model_each_get_their_own_record_and_leave_nothing_waiting(fake: FakeGateway) -> None:

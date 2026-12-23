@@ -3,6 +3,7 @@
 from typing import get_args
 
 import pytest
+from sdlc_runtime.gateway import BudgetRefused
 from sdlc_runtime.outcome import FINISHES, Outcome, outcome
 from sdlc_runtime.plugin import Ended
 from strands.types.event_loop import StopReason
@@ -26,6 +27,13 @@ def test_a_raised_error_fails_the_run_and_its_node_goes_back_to_pending() -> Non
     assert outcome(None, Ended(), error=RuntimeError("token sk-abc")) == Outcome(
         "failed", "pending", reason="the run raised RuntimeError"
     )
+
+
+def test_a_gateway_budget_refusal_pauses_the_run_at_its_budget_and_otherwise_fails_it() -> None:
+    """SDD §6.7, D-33: only the run's own tally at its budget makes the gateway's refusal a pause."""
+    refused = BudgetRefused("the gateway refused the call: budget_exceeded")
+    assert outcome(None, Ended(), error=refused, at_budget=True) == Outcome("paused-budget", "paused-budget")
+    assert outcome(None, Ended(), error=refused) == Outcome("failed", "pending", reason="the run raised BudgetRefused")
 
 
 def test_a_model_call_the_plugin_failed_on_fails_the_run_though_the_turn_ended() -> None:
