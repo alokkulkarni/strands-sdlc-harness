@@ -6,9 +6,9 @@ needs (each agent's role and `readOnly`, each MCP tool's risk class, and a repor
 
 - **Principal** `Agent::"<plugin>/<agent>"` with `squad`, `role`, `profile` and `readOnly`; the engine builds the
   entity per run, because squad and profile are the run's.
-- **Harness defaults** (D-13; owner 2026-12-22): every agent gets the default built-in tools, `retrieve_context`
-  and `search_memory` included and `web_search` excluded (D-25), and the shell commands `grep`, `find` and `ls` that
-  stand in for Grep and Glob (SDD §6.2). `tools:` narrows nothing; `readOnly` removes `write` and `edit`.
+- **Harness defaults** (D-13; owner 2026-12-22): every agent gets the default built-in tools, `retrieve_context`,
+  `search_memory` and `skills` included and `web_search` excluded (D-25), and the shell commands `grep`, `find` and
+  `ls` that stand in for Grep and Glob (SDD §6.2). `tools:` narrows nothing; `readOnly` removes `write` and `edit`.
 - **`bashAllow`**, through the command map: a sandbox command becomes a command grant (`harness …` as `sdlc …`); a
   typed-tool command a grant of its tools; a writer's `git ` the typed `commit` and `push` plus the reads SDD §6
   names (`git status`, `diff`, `log`, `show`). Withdrawn and delivery-sandbox commands are reported, not compiled.
@@ -56,6 +56,7 @@ HARNESS_DEFAULTS = (
     "read",
     "retrieve_context",
     "search_memory",
+    "skills",  # the harness's skills tool, there when an agent has skills (SDD §6.2, M01 S-08)
     "subagent",
     "web_fetch",
     "write",

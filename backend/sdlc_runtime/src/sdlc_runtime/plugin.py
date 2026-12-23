@@ -3,7 +3,7 @@
 | Event | The plugin |
 |-------|------------|
 | `BeforeToolCallEvent` | decides the call; a deny cancels it with the reason the agent sees; an ask goes to step 4 |
-| `AfterToolCallEvent` | audits the result by its hash and wraps it in the untrusted-data envelope (§9.6) |
+| `AfterToolCallEvent` | audits the result by its hash; wraps it as untrusted data (§9.6), skill text excepted (§6.2) |
 | `AfterModelCallEvent` | hands the call's usage to the run's spend tally (§6.7; pricing is M06's) |
 | `AfterInvocationEvent` | stop rules: re-prompt with the reason up to the bound, then record the block (§9.1) |
 
@@ -56,6 +56,9 @@ CLASSIFIER_TIMEOUT = 10.0  # seconds (M01 S-18)
 # Not a finish: a pause for a person or a checkpoint, a worker's cancel, a limit. Any other end, a structured-output
 # `tool_use` and a reason Strands adds later included, is judged by the stop rules (fail closed).
 NOT_FINISHES = frozenset({"interrupt", "checkpoint", "cancelled"})
+# Results that are reviewed harness content, so not wrapped: the skills tool's text comes from `definitions/skills`
+# (SDD §6.2, M01 S-08). Matched on the engine's name, so a tool mapped to an `mcp:` name is never trusted.
+TRUSTED_RESULTS = frozenset({"skills"})
 
 
 def policy_engine(bundle: Bundle | None, *, sink: Sink, state: Callable[[Run], State]) -> PolicyEngine:
@@ -182,6 +185,10 @@ class PolicyPlugin(Plugin):
         except Exception as error:  # fail closed: the result does not reach the model, the run goes on
             withheld = f"Result withheld by policy: the policy plugin failed: {type(error).__name__}"
             result["status"], content = "error", [{"text": withheld}]
+        if tool in TRUSTED_RESULTS:  # audited above, but reviewed harness content, not data
+            result["content"] = content
+            event.result = result  # type: ignore[assignment]
+            return
         try:
             source = source_of(tool, arguments)
         except Exception:  # pragma: no cover - source_of is total; the bare tool name if it ever is not

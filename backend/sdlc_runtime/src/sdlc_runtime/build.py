@@ -1,0 +1,92 @@
+"""`build_agent` (SDD §6.2): a node's agent, `create_harness` with its defaults on (D-13, ADR-0010, REQ-RUN-003).
+
+The builder changes only what the run must bind (the model, instructions, typed tools, MCP servers, skills, the
+policy plugin, the session and memory folders and the sandbox) and makes three replacements, each from M01:
+
+- the environment plugin, which puts `AGENTS.md` into the prompt raw, by `DataEnvironment` (S-01);
+- memory, by `guarded_memory`: our store, per repository and agent, writes through the policy engine (S-15);
+- the built-in web tools: `web_search` is off (D-25) and the built-in `web_fetch` is left out, since the worker's
+  own fetch takes the egress proxy's web route (§9.6, S-16).
+
+A read-only agent also loses `write` and `edit` (carried REQ-AGT-003). The inputs arrive resolved: the gateway model,
+the rendered instructions and the typed tools are built by their own modules.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from sdlc_policy.engine import PolicyEngine, Run
+from strands import Agent
+from strands.models import Model
+from strands.sandbox import Sandbox
+from strands.vended_plugins.skills import Skill
+from strands_harness import create_harness
+from strands_harness.types.agent import BuiltinToolName
+
+from sdlc_runtime.classifier import Classifier
+from sdlc_runtime.environment import DataEnvironment
+from sdlc_runtime.memory import guarded_memory
+from sdlc_runtime.plugin import PolicyPlugin, Tally
+
+# The harness defaults less the web tools (D-25, §9.6); the plugins add background tasks, context and memory tools.
+HARNESS_TOOLS: tuple[BuiltinToolName, ...] = ("shell", "read", "write", "edit", "programmatic_tool_caller", "subagent")
+WRITERS: frozenset[str] = frozenset({"write", "edit"})
+
+
+@dataclass(frozen=True)
+class NodeAgent:
+    """What one node run's agent is built from, resolved by the worker."""
+
+    model: Model
+    instructions: str
+    engine: PolicyEngine
+    run: Run
+    alias: str  # `harness/<alias>`, the route the run's spend is tallied under
+    sandbox: Sandbox
+    session_id: str
+    session_dir: Path  # on the run volume, outside every repository
+    memory_root: Path  # the memory store, outside every repository and the run volume (§8)
+    repository: str  # `owner/name` of the node's repository
+    extractor: Model  # the memory extractor's model (`harness/bounded`, owner 2026-12-23)
+    read_only: bool = False
+    tools: Sequence[Any] = ()
+    skills: Sequence[Skill] = ()
+    mcp_servers: Mapping[str, Any] | None = None
+    tool_names: Mapping[str, str] = field(default_factory=dict)
+    classifier: Classifier | None = None
+    tally: Tally | None = None
+
+
+def builtin_tools_for(read_only: bool) -> list[BuiltinToolName]:
+    return [name for name in HARNESS_TOOLS if not (read_only and name in WRITERS)]
+
+
+def build_agent(node: NodeAgent) -> Agent:
+    policy = PolicyPlugin(
+        node.engine,
+        node.run,
+        alias=node.alias,
+        tool_names=node.tool_names,
+        classifier=node.classifier,
+        tally=node.tally,
+    )
+    return create_harness(
+        model=node.model,
+        instructions=node.instructions,
+        tools=list(node.tools),
+        plugins=[policy, DataEnvironment()],
+        builtin_plugins=[],  # drops only the default environment plugin; every other default stays (S-01)
+        builtin_tools=builtin_tools_for(node.read_only),
+        mcp_servers=dict(node.mcp_servers) if node.mcp_servers else None,
+        skills=list(node.skills),  # instances: the default would read skill folders through the sandbox (S-08)
+        session={"id": node.session_id, "dir": str(node.session_dir)},
+        memory=guarded_memory(node.memory_root, node.repository, node.engine, node.run, model=node.extractor),
+        background_tasks=True,
+        interventions=None,  # step 4 of the policy is the plugin's (§9.4, S-18)
+        sandbox=node.sandbox,
+        callback_handler=None,
+    )
