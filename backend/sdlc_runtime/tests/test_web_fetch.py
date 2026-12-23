@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +19,11 @@ from policy_bundles import approved_bundle
 from scripted_model import ScriptedModel, Text, ToolCall
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle
-from sdlc_policy.engine import PolicyEngine, Run
+from sdlc_policy.engine import Run
 from sdlc_runtime.build import NodeAgent, build_agent
 from sdlc_runtime.envelope import CLOSE, OPEN
-from sdlc_runtime.web import WebProxy, make_web_fetch
+from sdlc_runtime.plugin import policy_engine
+from sdlc_runtime.web import WebProxy, _hop_allowed, _request, make_web_fetch
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 
 AUTHOR = "sdlc-core/spec-author"
@@ -69,6 +70,28 @@ def route() -> Iterator[WebRoute]:
         server.shutdown()
 
 
+class Running:
+    """A run with N01 running, nothing frozen or spent: the web rules read no state, the engine needs a reader."""
+
+    def statuses(self) -> Mapping[str, str]:
+        return {"N01": "running"}
+
+    def plan_status(self) -> str:
+        return "active"
+
+    def verdict_runs(self) -> frozenset[str]:
+        return frozenset()
+
+    def spend(self) -> tuple[()]:
+        return ()
+
+    def frozen(self) -> Mapping[str, str]:
+        return {}
+
+    def resolve(self, path: str) -> str | None:
+        return path
+
+
 def outside_envelope(text: str) -> str:
     return re.sub(rf'{OPEN} source="[^"]*" nonce="([0-9a-f]+)">.*?{CLOSE} nonce="\1">', "", text, flags=re.DOTALL)
 
@@ -88,7 +111,7 @@ def fetch_agent(
     password: str = PASSWORD,
 ) -> tuple[Any, ScriptedModel, MemorySink]:
     sink = MemorySink()
-    engine = PolicyEngine(bundle, sink=sink)
+    engine = policy_engine(bundle, sink=sink, state=lambda run: Running())  # type: ignore[arg-type, return-value]
     run = Run("run-w", AUTHOR, "core", "lite", "feature/CHG-0001-x")
     tool = make_web_fetch(
         proxy=WebProxy(route.url, USER, password),
@@ -216,3 +239,39 @@ def test_a_plain_text_page_is_returned_as_it_is(
     )
     agent("read it")
     assert "plain TEXT-9c" in results_text(model)
+
+
+def test_a_missing_page_and_an_unreachable_route_fail_plainly(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute
+) -> None:
+    agent, model, _ = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "http://docs.example.com/x"})]
+    )
+    agent("read it")
+    assert "Fetch failed: HTTP 404." in results_text(model)
+    route.stop()
+    agent, model, _ = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "http://docs.example.com/x"})]
+    )
+    agent("read it")
+    assert "Fetch failed: URLError." in results_text(model)
+
+
+def test_a_hop_whose_check_fails_is_refused(bundle: Bundle) -> None:
+    """Policy fails closed (CLAUDE.md rule 21): an error in the hop's check refuses it."""
+
+    class Broken:
+        def decide(self, call: Any, run: Any) -> Any:
+            raise RuntimeError("no engine")
+
+    assert _hop_allowed(Broken(), Run("run-w", AUTHOR, "core", "lite", "b"), "http://docs.example.com/") is False  # type: ignore[arg-type]
+
+
+def test_the_fetcher_itself_sends_only_http_and_the_credential_to_the_proxy() -> None:
+    proxy = WebProxy("http://127.0.0.1:3129", USER, PASSWORD)
+    request = _request("https://docs.example.com/a", proxy)
+    assert (request.host, request.get_method(), request.type) == ("127.0.0.1:3129", "GET", "https")
+    assert request.get_header("Proxy-authorization", "").startswith("Basic ")
+    assert PASSWORD not in repr(proxy)
+    with pytest.raises(ValueError, match="only an http"):
+        _request("file:///etc/passwd", proxy)
