@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -1318,3 +1319,22 @@ def test_a_session_record_behind_a_linked_folder_names_no_run_and_nothing_is_wri
     after = sorted(p.relative_to(tmp_path / "outside").as_posix() for p in (tmp_path / "outside").rglob("*"))
     assert after == before
     assert not (repo / f"{CHG}/conformance.json").exists()
+
+
+# the worker's records on the run volume (owner 2026-12-23, M06): a sessions folder read in place of the checkout's
+def test_the_calling_run_is_read_from_a_sessions_folder_when_one_is_given(
+    ready: Callable[..., Path], tmp_path: Path
+) -> None:
+    repo = ready()
+    volume = tmp_path / "volume" / "changes" / CHANGE / "sessions"
+    moved = volume / "conformance-build" / CHANGE / f"{REAL}.json"
+    moved.parent.mkdir(parents=True)
+    shutil.move(call_of(repo, REAL), moved)
+    rows = json.dumps(PARTIAL_ROWS)
+    conformance_build(repo, rows=rows, catalogue=CATALOGUE, sessions=volume)
+    [author] = front_of(repo)["authors"]
+    assert (author["agent"], author["agentRunId"]) == ("validator", REAL)
+    assert not moved.exists()  # used once, there too
+    call_of(repo, REAL)  # given the folder, the checkout's record is not read
+    with pytest.raises(RefusedError, match="no record of the calling agent run"):
+        conformance_build(repo, rows=rows, catalogue=CATALOGUE, agent="validator", run_id=REAL, sessions=volume)

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,9 @@ import pytest
 from gate_hooks import (
     AUTHOR,
     CATALOGUE,
+    CHANGE,
     CHG,
+    SESSIONS,
     SQS_A,
     SQS_B,
     agent_node,
@@ -555,3 +558,41 @@ def test_a_run_whose_start_cannot_be_read_is_not_attributed_by_the_claim(repo: P
     put(repo, f".harness/tmp/sessions/{SQS_A}/CHG-0001/java-engineer/ajava4", text)
     with pytest.raises(UsageError, match="the hooks recorded no run of java-engineer in CHG-0001"):
         by_critic(repo)
+
+
+# --- the worker's records on the run volume (owner 2026-12-23, M06): a sessions folder, read in place of the
+# checkout's `.harness/tmp/sessions/`, with the same layout; given one, nothing else is read.
+
+
+def to_volume(repo: Path, tmp_path: Path) -> Path:
+    """The checkout's hook records, moved to where the worker writes them: the run volume's folder for the change."""
+    volume = tmp_path / "volume" / "changes" / CHANGE / "sessions"
+    volume.parent.mkdir(parents=True)
+    shutil.move(repo / SESSIONS, volume)
+    return volume
+
+
+def record_from(repo: Path, sessions: Path, v: Any) -> Any:
+    o = RecordOptions(NODE, GATE, json.dumps(v))
+    return gate_record(repo, None, o, catalogue=CATALOGUE, github=FakeGitHub(), sessions=sessions)
+
+
+def test_a_review_is_recorded_from_the_records_on_the_run_volume(repo: Path, tmp_path: Path) -> None:
+    session(repo, SQS_A, "requirements-analyst", "ra1")
+    session(repo, SQS_A, "requirements-analyst", "ra2")
+    session(repo, SQS_A, "critic", "c1")
+    call(repo, NODE, GATE, "critic", "c1")
+    volume = to_volume(repo, tmp_path)
+    record_from(repo, volume, review(authors=[{**AUTHOR, "agentRunId": "ra2"}]))
+    recorded = verdict(repo, NODE)
+    assert recorded["reviewer"]["session"]["agentRunId"] == "c1"
+    assert [a["agentRunId"] for a in recorded["authors"]] == ["ra2", "ra1"]
+
+
+def test_given_a_sessions_folder_the_checkouts_records_are_not_read(repo: Path, tmp_path: Path) -> None:
+    session(repo, SQS_A, "critic", "c1")
+    call(repo, NODE, GATE, "critic", "c1")
+    empty = tmp_path / "volume" / "changes" / CHANGE / "sessions"
+    empty.mkdir(parents=True)
+    with pytest.raises(UsageError, match="no record of the calling agent run"):
+        record_from(repo, empty, critic(agentRunId="c1"))
