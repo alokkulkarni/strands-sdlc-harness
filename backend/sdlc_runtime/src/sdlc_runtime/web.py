@@ -205,7 +205,8 @@ def make_web_fetch(
             text = follow(url, _opener(watchdog))
         except urllib.error.URLError as error:  # https: the proxy refusing the CONNECT arrives as the reason
             refused = re.match(r"Tunnel connection failed: (403|407)", str(error.reason))
-            text = f"Fetch refused by the egress proxy (HTTP {refused[1]})." if refused else "Fetch failed: URLError."
+            cause = type(error.reason).__name__ if isinstance(error.reason, BaseException) else "URLError"
+            text = f"Fetch refused by the egress proxy (HTTP {refused[1]})." if refused else f"Fetch failed: {cause}."
         except (OSError, ValueError, http.client.HTTPException) as error:  # TimeoutError is an OSError
             text = f"Fetch failed: {type(error).__name__}."
         finally:
