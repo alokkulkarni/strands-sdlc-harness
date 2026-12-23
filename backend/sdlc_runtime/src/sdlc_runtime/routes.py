@@ -4,8 +4,9 @@
   used as it is; otherwise, once the plan's spend reaches 80% of its budget, an alias that opts in (`stepDown`) and
   whose `evalScores.economy` meets `defaults.evalThreshold` runs on `harness/economy`; every other run uses its alias's
   own route. The register already refuses `stepDown` on the aliases and routes that never step down (D-64).
-- `model_list`: LiteLLM's `model_list`, rendered from the register's routes, `harness/economy` and the pins in
-  `governance/router-rules.json`. Each route is priced at its chain's dearest model and each pin at its model, from
+- `model_list`: LiteLLM's `model_list`, rendered from the routes of the register's enabled aliases (a route only
+  disabled aliases bind is left out: the kill switch, gateway-config render.test.ts:96), `harness/economy` and the
+  pins in `governance/router-rules.json`. Each route is priced at its chain's dearest model and each pin at its model, from
   LiteLLM's own price map at the pinned version (D-33, owner 2026-12-23), so the key's hard stop is conservative.
 """
 
@@ -59,7 +60,7 @@ def _price(models: list[str]) -> dict[str, float]:
 
 
 def model_list(register: Model, rules: Mapping[str, Any], *, api_base: str) -> list[dict[str, Any]]:
-    routes = sorted({a.bindings.strands.route for a in register.aliases.values()} | {ECONOMY})
+    routes = sorted({a.bindings.strands.route for a in register.aliases.values() if not a.disabled} | {ECONOMY})
     chain_of = chains(rules)
     unruled = [route for route in routes if route not in chain_of]
     if unruled:
