@@ -364,6 +364,15 @@ class PolicyEngine:
             return Deny(f"the decision could not be audited: {type(error).__name__}: {error}", "fail-closed")
         return decision
 
+    def refuse(self, call: Call, run: Run, reason: str) -> Deny:
+        """A deny the adapter made, because it failed around a call (fail closed), recorded like any decision."""
+        decision = Deny(reason, "fail-closed")
+        try:
+            self._sink.write(self._record(call, run, decision, "fail-closed", ""))
+        except Exception as error:
+            return Deny(f"{reason}; the deny could not be audited: {type(error).__name__}", "fail-closed")
+        return decision
+
     def end_run(self, run: Run) -> None:
         """Drops what the engine cached for a run that has ended (its principal)."""
         self._entities.pop(run, None)

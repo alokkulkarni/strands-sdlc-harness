@@ -10,7 +10,7 @@ import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -126,10 +126,14 @@ def kinds(sink: MemorySink, tool: str) -> list[tuple[str, str]]:
     return [(r.decision, r.step) for r in sink.records if r.tool == tool]
 
 
+def last_rule(built: Built) -> str:
+    return [r.rule for r in built.sink.records if r.tool == "mcp:github:create_issue"][-1]
+
+
 def approve(built: Built, interrupt: Any, decision: str = "approve", **changes: str) -> Any:
     response = {"decision": decision, "digest": interrupt.reason["digest"], "approver": "@approver", "reason": "ok"}
     response.update(changes)
-    return built.agent([{"interruptResponse": {"interruptId": interrupt.id, "response": response}}])
+    return built.agent(cast(Any, [{"interruptResponse": {"interruptId": interrupt.id, "response": response}}]))
 
 
 # --- every call is decided; a denied one never runs (REQ-POL-001, -006) ----------------------------------------------
@@ -144,15 +148,16 @@ def test_a_denied_call_never_runs_and_the_agent_sees_why(bundle: Bundle) -> None
     assert kinds(built.sink, "shell") == [("deny", "cedar")]
 
 
-def test_a_tool_the_runtime_did_not_name_is_denied_by_default(bundle: Bundle) -> None:
+def test_a_tool_the_runtime_did_not_name_is_denied(bundle: Bundle) -> None:
+    """An action the bundle's schema does not know fails Cedar's check, so it denies (fail closed)."""
     built = build(bundle, [ToolCall("create_issue", {"title": "t"})], names={})
     built.agent("go")
-    assert ran == [] and [r.rule for r in built.sink.records if r.tool == "create_issue"] == ["default-deny"]
+    assert ran == [] and [r.decision for r in built.sink.records if r.tool == "create_issue"] == ["deny"]
 
 
 def test_a_plugin_error_denies_and_is_recorded(bundle: Bundle) -> None:
     class Broken(dict[str, str]):
-        def get(self, key: str, default: object = None) -> str:  # type: ignore[override]
+        def get(self, key: str, default: object = None) -> str:
             raise RuntimeError("boom")
 
     built = build(bundle, [ToolCall("shell", {"command": "ls"})], names=Broken())
@@ -196,7 +201,7 @@ def test_a_result_is_audited_by_its_hash(bundle: Bundle) -> None:
 def paused(built: Built) -> Any:
     result = built.agent("go")
     assert result.stop_reason == "interrupt"
-    (interrupt,) = result.interrupts
+    (interrupt,) = result.interrupts or ()
     return interrupt
 
 
@@ -231,13 +236,13 @@ def test_an_approval_runs_the_call_and_a_denial_does_not_both_recorded(bundle: B
 def test_an_answer_that_echoes_another_digest_denies(bundle: Bundle) -> None:
     built = build(bundle, [ToolCall("create_issue", {"title": "t"})])
     approve(built, paused(built), digest="0" * 64)
-    assert ran == [] and [r.rule for r in built.sink.records][-1] == "stale-approval"
+    assert ran == [] and last_rule(built) == "stale-approval"
 
 
 def test_in_regulated_the_requesters_own_approval_is_refused(bundle: Bundle) -> None:
     built = build(bundle, [ToolCall("create_issue", {"title": "t"})], profile="regulated", requester="@dev")
     approve(built, paused(built), approver="dev")
-    assert ran == [] and [r.rule for r in built.sink.records][-1] == "requester-approval"
+    assert ran == [] and last_rule(built) == "requester-approval"
 
 
 def test_on_resume_steps_1_to_3_decide_again(bundle: Bundle) -> None:
