@@ -92,7 +92,16 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   summarizer sees the page under `source_of`'s URL, without the query, and `wrap` makes every source safe itself.
 - **For later units** (advisor, 2026-12-23): the summarizer's `Agent` carries no policy plugin, so its spend reaches
   no tally (the spend unit wires it); `_hop_allowed` decides from a worker thread, so the hash-chained audit writer
-  must serialize its appends.
+  must serialize its appends (done: `RunChain` appends under a lock).
+- **Run audit chain** (SDD §9.5, carried SH-10 §3 and §9.2): `RunChain` writes
+  `.harness/audit/<squadSessionId>/<agentRunId>.jsonl` and `ChainSink` maps each policy decision onto it. Record shape,
+  for the PR to name: SH-10's `event` (`decision`), `platform` (`strands`), `agent`, `agentRunId`, `squadSessionId`,
+  `changeId`, `tool`, `inputHash`, `traceId`, `toolUseId` and derived `spanId`; its `decision` object holds the policy's
+  `verdict`, `step` and `rule` where a hook's ID was; added: `bundleHash`, and only when set `model`, `reason` (a
+  classifier's or person's, REQ-POL-005, -010), `resultHash`, `destination`. No reader of run chains exists yet (the
+  evidence pack's MCP list and `audit trace` read them later). `RunChain` caches its seq and prevHash and its lock is
+  per instance, so the runner builds **one** per run and shares it between the plugin and the worker; two instances on
+  one file would fork the chain.
 - **Rule 10 disclosure** (for the PR): `042ba90` dropped the `deny` half of a red assertion in
   `test_engine.py::test_a_destination_holding_a_secret_is_withheld`, since that fixture's engine runs no stateful
   rule (`PolicyEngine(rules=())`); the deny is covered by `test_rules.py::test_a_web_call_carrying_a_secret_in_its_url_denies`
