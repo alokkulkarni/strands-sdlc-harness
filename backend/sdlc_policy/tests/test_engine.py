@@ -745,20 +745,30 @@ def test_a_profile_the_harness_does_not_know_denies_every_call(approved: Bundle,
         assert denied(engine.decide(call, run(ORCHESTRATOR, profile="relaxed"))).rule == "fail-closed"
 
 
-def test_the_digest_binds_the_exact_call() -> None:
-    assert call_digest(CREATE) == call_digest(Call(tool=CREATE.tool, arguments={"title": "t"}))
-    assert call_digest(CREATE) != call_digest(Call(tool=CREATE.tool, arguments={"title": "u"}))
-    assert call_digest(CREATE) != call_digest(Call(tool="mcp:github:update_issue", arguments={"title": "t"}))
-    assert len(call_digest(CREATE)) == 16 and int(call_digest(CREATE), 16) >= 0
+ASK = "tool-1"  # the ask's id: the tool use it interrupts
 
 
-def answer(decision: str = "approve", *, digest: str | None = None, approver: str = "@approver") -> dict[str, str]:
-    return {
-        "decision": decision,
-        "digest": call_digest(CREATE) if digest is None else digest,
-        "approver": approver,
-        "reason": "looked fine",
-    }
+def test_the_digest_binds_the_exact_call_its_run_and_its_ask() -> None:
+    """Security review of 91d1a02: an approval cannot be replayed onto the same call in another run or ask."""
+    digest = call_digest(CREATE, "run-1", ASK)
+    assert digest == call_digest(Call(tool=CREATE.tool, arguments={"title": "t"}), "run-1", ASK)
+    assert digest != call_digest(Call(tool=CREATE.tool, arguments={"title": "u"}), "run-1", ASK)
+    assert digest != call_digest(Call(tool="mcp:github:update_issue", arguments={"title": "t"}), "run-1", ASK)
+    assert digest != call_digest(CREATE, "run-2", ASK)
+    assert digest != call_digest(CREATE, "run-1", "tool-2")
+    assert len(digest) == 64 and int(digest, 16) >= 0
+
+
+def answer(decision: str = "approve", *, digest: str | None = None, approver: str = "@approver") -> Answered:
+    return Answered(
+        {
+            "decision": decision,
+            "digest": call_digest(CREATE, "run-1", ASK) if digest is None else digest,
+            "approver": approver,
+            "reason": "looked fine",
+        },
+        ASK,
+    )
 
 
 def test_lite_and_regulated_pause_for_a_person_and_record_the_ask(approved: Bundle, sink: MemorySink) -> None:
@@ -773,8 +783,8 @@ def test_lite_and_regulated_pause_for_a_person_and_record_the_ask(approved: Bund
 def test_a_persons_approval_allows_and_a_denial_denies_both_recorded(approved: Bundle, sink: MemorySink) -> None:
     engine = PolicyEngine(approved, sink=sink)
     lite = run(ORCHESTRATOR, requester="@dev")
-    assert engine.settle(CREATE, lite, Answered(answer())) == Allow()
-    refused = denied(engine.settle(CREATE, lite, Answered(answer("deny"))))
+    assert engine.settle(CREATE, lite, (answer())) == Allow()
+    refused = denied(engine.settle(CREATE, lite, (answer("deny"))))
     assert refused.rule == "person"
     assert [(r.decision, r.step, r.rule, r.reason) for r in sink.records] == [
         ("allow", "person", "person @approver", "looked fine"),
@@ -786,27 +796,33 @@ def test_an_answer_for_another_call_or_one_it_cannot_read_denies(approved: Bundl
     """The approval echoes the call's digest in every profile (owner 2026-12-22): a changed or stale call denies."""
     engine = PolicyEngine(approved, sink=sink)
     lite = run(ORCHESTRATOR)
-    assert denied(engine.settle(CREATE, lite, Answered(answer(digest="0" * 16)))).rule == "stale-approval"
+    assert denied(engine.settle(CREATE, lite, (answer(digest="0" * 16)))).rule == "stale-approval"
     changed = Call(tool=CREATE.tool, arguments={"title": "changed"})
-    assert denied(engine.settle(changed, lite, Answered(answer()))).rule == "stale-approval"
-    for unreadable in (None, "approve", {"decision": "yes", "digest": call_digest(CREATE)}, {"decision": "approve"}):
-        assert denied(engine.settle(CREATE, lite, Answered(unreadable))).rule == "fail-closed", unreadable
+    assert denied(engine.settle(changed, lite, (answer()))).rule == "stale-approval"
+    digest = call_digest(CREATE, "run-1", ASK)
+    for unreadable in (None, "approve", {"decision": "yes", "digest": digest}, {"decision": "approve"}):
+        assert denied(engine.settle(CREATE, lite, Answered(unreadable, ASK))).rule == "fail-closed", unreadable
+    assert denied(engine.settle(CREATE, lite, Answered(answer().answer, "tool-2"))).rule == "stale-approval"
 
 
 def test_in_regulated_the_requester_or_no_one_cannot_approve(approved: Bundle, sink: MemorySink) -> None:
     """REQ-APR-004 (owner 2026-12-22): the answer names its approver; in regulated the requester's denies."""
     engine = PolicyEngine(approved, sink=sink)
     regulated = run(ORCHESTRATOR, profile="regulated", requester="@dev")
-    assert denied(engine.settle(CREATE, regulated, Answered(answer(approver="@dev")))).rule == "requester-approval"
-    assert denied(engine.settle(CREATE, regulated, Answered(answer(approver="")))).rule == "requester-approval"
-    assert engine.settle(CREATE, regulated, Answered(answer(approver="@other"))) == Allow()
+    assert denied(engine.settle(CREATE, regulated, (answer(approver="@dev")))).rule == "requester-approval"
+    assert denied(engine.settle(CREATE, regulated, (answer(approver="")))).rule == "requester-approval"
+    assert engine.settle(CREATE, regulated, (answer(approver="@other"))) == Allow()
     unknown = run(ORCHESTRATOR, profile="regulated")  # no requester: it cannot be told apart, so it denies
-    assert denied(engine.settle(CREATE, unknown, Answered(answer()))).rule == "requester-approval"
+    assert denied(engine.settle(CREATE, unknown, (answer()))).rule == "requester-approval"
+    for same in ("dev", "@Dev", " @dev "):  # one login, however it is written (security review of 91d1a02)
+        assert denied(engine.settle(CREATE, regulated, answer(approver=same))).rule == "requester-approval", same
+    for not_a_login in ("dev@example.com", "jira:dev", "@org/team"):  # cannot be told apart from the requester
+        assert denied(engine.settle(CREATE, regulated, answer(approver=not_a_login))).rule == "requester-approval"
+    by_email = run(ORCHESTRATOR, profile="regulated", requester="dev@example.com")
+    assert denied(engine.settle(CREATE, by_email, answer(approver="@other"))).rule == "requester-approval"
     for profile in ("lite", "smart"):  # the check is regulated's
         assert (
-            engine.settle(
-                CREATE, run(ORCHESTRATOR, profile=profile, requester="@dev"), Answered(answer(approver="@dev"))
-            )
+            engine.settle(CREATE, run(ORCHESTRATOR, profile=profile, requester="@dev"), (answer(approver="@dev")))
             == Allow()
         )
 
@@ -819,7 +835,9 @@ def test_in_smart_the_classifier_allows_or_flags_and_its_error_denies(approved: 
     assert isinstance(
         engine.settle(CREATE, smart, Classified(True, "external write", "harness/policy-classifier")), Pause
     )
-    failed = denied(engine.settle(CREATE, smart, ClassifierFailed("TimeoutError", "harness/policy-classifier")))
+    failed = denied(
+        engine.settle(CREATE, smart, ClassifierFailed(TimeoutError("slow: title=t"), "harness/policy-classifier"))
+    )
     assert failed.rule == "fail-closed" and "TimeoutError" in failed.reason
     assert [(r.decision, r.step, r.model, r.reason) for r in sink.records] == [
         ("allow", "classifier", "harness/policy-classifier", "a draft issue"),
@@ -834,7 +852,7 @@ def test_a_step_4_outcome_that_cannot_be_audited_denies(approved: Bundle) -> Non
     engine = PolicyEngine(approved, sink=FailingSink())
     for profile, outcome in (
         ("lite", Asked()),
-        ("lite", Answered(answer())),
+        ("lite", (answer())),
         ("smart", Classified(False, "fine", "m")),
         ("smart", Classified(True, "flag", "m")),
     ):
@@ -883,3 +901,18 @@ def test_ending_a_run_drops_its_cached_principal(bundle: Bundle, sink: MemorySin
     engine.end_run(critic)
     assert engine.cached_runs() == 0
     engine.end_run(critic)  # ending twice is harmless
+
+
+def test_a_reason_the_record_keeps_is_capped_and_never_holds_a_secret(approved: Bundle, sink: MemorySink) -> None:
+    """Security review of 91d1a02: the classifier's and the person's reasons are text the record keeps; an error is
+    kept by its type only."""
+    engine = PolicyEngine(approved, sink=sink)
+    smart = run(ORCHESTRATOR, profile="smart")
+    key = "AKIA" + "ABCDEFGHIJKLMNOP"
+    engine.settle(CREATE, smart, Classified(False, f"fine, key {key}", "m"))
+    engine.settle(CREATE, smart, Classified(False, "x" * 1000, "m"))
+    engine.settle(CREATE, smart, ClassifierFailed(ValueError(f"bad answer {key}"), "m"))
+    reasons = [r.reason for r in sink.records]
+    assert key not in "".join(reasons) and reasons[0].startswith("[withheld:")
+    assert len(reasons[1]) <= 200
+    assert reasons[2] == "ValueError"
