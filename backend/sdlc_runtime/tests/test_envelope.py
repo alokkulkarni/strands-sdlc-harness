@@ -31,3 +31,7 @@ def test_the_source_is_the_tool_with_its_path_or_its_url_without_the_query() -> 
     assert source_of("shell", {"command": "ls"}) == "shell"
     assert source_of("read", {"path": 'x" onload="y'}) == "read:x__onload__y"  # the tag stays well formed
     assert len(source_of("read", {"path": "a" * 500})) <= 120
+
+
+def test_a_url_it_cannot_split_names_the_bare_tool() -> None:
+    assert source_of("web_fetch", {"url": "http://["}) == "web_fetch"

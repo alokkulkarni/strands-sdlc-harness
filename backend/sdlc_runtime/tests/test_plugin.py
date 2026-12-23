@@ -471,9 +471,51 @@ def test_the_runtimes_engine_runs_the_ported_rules_and_stop_rules(bundle: Bundle
 
 def test_every_tool_the_agent_holds_passes_the_plugin(bundle: Bundle) -> None:
     """REQ-POL-001: the test enumerates the agent's tools; a call to each is decided and recorded."""
-    calls = {"create_issue": {"title": "t"}, "get_issue": {"issue_number": 3}, "shell": {"command": "ls"}}
+    calls: dict[str, dict[str, Any]] = {
+        "create_issue": {"title": "t"},
+        "get_issue": {"issue_number": 3},
+        "shell": {"command": "ls"},
+    }
     built = build(bundle, [ToolCall(name, calls[name]) for name in sorted(calls)])
     assert sorted(built.agent.tool_names) == sorted(calls)
     built.agent("go")
     decided = {r.tool for r in built.sink.records if r.decision in ("allow", "deny", "ask")}
     assert decided == {NAMES.get(name, name) for name in calls}
+
+
+def test_two_flagged_calls_in_one_turn_each_wait_for_their_person(bundle: Bundle) -> None:
+    """Security review of ce1d16e: concurrent asks keep both pending marks, so the classifier is never asked again on
+    resume (here it would no longer flag) and the person's denial of each holds."""
+    classifier = FakeClassifier(Verdict(True, "external write"), delay=0.01)
+    built = build(
+        bundle,
+        [ToolCall("create_issue", {"title": "a"}), ToolCall("create_issue", {"title": "b"})],
+        profile="smart",
+        classifier=classifier,
+    )
+    result = built.agent("go")
+    assert result.stop_reason == "interrupt" and len(result.interrupts or ()) == 2
+    assert len(built.agent.state.get(STATE_KEY)["asked"]) == 2
+    classifier.verdict = Verdict(False, "fine now")
+    responses = [
+        {"interruptResponse": {"interruptId": i.id, "response": {"decision": "deny", "digest": i.reason["digest"]}}}
+        for i in result.interrupts or ()
+    ]
+    built.agent(cast(Any, responses))
+    assert ran == [] and len(classifier.requests) == 2
+    assert [r.decision for r in built.sink.records if r.step == "person"] == ["deny", "deny"]
+
+
+def test_a_result_whose_source_cannot_be_read_is_still_wrapped(bundle: Bundle) -> None:
+    """Security review of ce1d16e: an unreadable URL names the bare tool, inside the plugin's guard."""
+
+    @tool(name="web_fetch")
+    def web_fetch(url: str) -> str:
+        """Fetch a page."""
+        return "page"
+
+    built = build(bundle, [ToolCall("web_fetch", {"url": "http://["})])
+    built.agent.tool_registry.register_tool(web_fetch)
+    built.agent("go")
+    (result,) = built.model.requests[1].tool_results()
+    assert result["content"][0]["text"].startswith(f'{OPEN} source="web_fetch"')
