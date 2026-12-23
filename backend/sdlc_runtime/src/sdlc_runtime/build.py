@@ -30,7 +30,7 @@ from strands_harness.types.agent import BuiltinToolName
 from sdlc_runtime.classifier import Classifier
 from sdlc_runtime.environment import DataEnvironment
 from sdlc_runtime.memory import guarded_memory
-from sdlc_runtime.plugin import PolicyPlugin, Tally
+from sdlc_runtime.plugin import Limits, PolicyPlugin, Tally
 
 # The harness defaults less the web tools (D-25, §9.6); the plugins add background tasks, context and memory tools.
 HARNESS_TOOLS: tuple[BuiltinToolName, ...] = ("shell", "read", "write", "edit", "programmatic_tool_caller", "subagent")
@@ -52,6 +52,7 @@ class NodeAgent:
     memory_root: Path  # the memory store, outside every repository and the run volume (§8)
     repository: str  # `owner/name` of the node's repository
     extractor: Model  # the memory extractor's model (`harness/bounded`, owner 2026-12-23)
+    limits: Limits  # the node's turn and tool-call limits (SDD §6.7): plan.json's raised ones, else its agent's
     read_only: bool = False
     tools: Sequence[Any] = ()
     skills: Sequence[Skill] = ()
@@ -70,6 +71,7 @@ def build_agent(node: NodeAgent) -> Agent:
         node.engine,
         node.run,
         alias=node.alias,
+        limits=node.limits,
         tool_names=node.tool_names,
         classifier=node.classifier,
         tally=node.tally,

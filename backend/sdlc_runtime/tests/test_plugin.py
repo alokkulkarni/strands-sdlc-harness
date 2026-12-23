@@ -470,9 +470,11 @@ def test_at_the_turn_limit_the_run_gets_one_last_call_with_only_reads_then_pause
         [ToolCall("get_issue", {"issue_number": 3}), ToolCall("shell", {"command": "git status"})],
         [ToolCall("get_issue", {"issue_number": 4})],
         limits=Limits(2, 500),
+        tally=(tally := Tally()),
     )
     result = built.agent("go")
     assert len(built.model.requests) == 3  # two, then the one last call; the fourth is never made
+    assert len(tally.added) == 3  # the cancelled call cost nothing and is not tallied
     assert ran == ["get 1", "get 2", "git status"]  # in the last call only the read ran
     assert ("deny", "rules") in kinds(built.sink, "mcp:github:get_issue")
     assert [r.rule for r in built.sink.records if r.decision == "deny"] == ["limit-guard"]
@@ -551,10 +553,12 @@ def test_counts_are_kept_across_a_resume_and_raised_limits_continue_the_run(bund
 
 
 def test_counts_that_cannot_be_read_stop_the_model_call(bundle: Bundle) -> None:
-    """Fail closed (REQ-POL-006): a model call the plugin cannot count is not made."""
+    """Fail closed (REQ-POL-006): a model call the plugin cannot count is not made, and the turn's end cannot read
+    the state either, so the invocation raises and the worker ends the run failed (the counts are not overwritten)."""
     built = limited(bundle, [ToolCall("get_issue", {"issue_number": 1})], limits=Limits(150, 500))
     built.agent.state.set(STATE_KEY, {"turns": "many"})
-    built.agent("go")
+    with pytest.raises(ValueError, match="many"):
+        built.agent("go")
     assert built.model.requests == []
 
 
