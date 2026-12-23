@@ -277,6 +277,13 @@ def _plan_node_limits(schema: Any) -> None:
         _paused_reason_only_when_paused_at_a_limit(node)
 
 
+def _evidence_node_paused_at_a_limit(schema: Any) -> None:
+    """ADR-0013 (D-63): the evidence pack copies a plan node's status, so a node paused at a limit can appear in it."""
+    if schema.get("$id", "").endswith("/evidence-pack.schema.json"):
+        status = schema["properties"]["plan"]["properties"]["nodes"]["items"]["properties"]["status"]
+        status["enum"] = [*status["enum"], "paused-limit"]
+
+
 # D-55 and the owner's confirmation of its readings (D-64): the aliases that never step down, by name and by route.
 NEVER_STEP_DOWN = [
     "harness/critic",
@@ -330,6 +337,7 @@ DEVIATIONS: list[Callable[[Any], None]] = [
     _agent_version_2,
     _run_record_m06,
     _plan_node_limits,
+    _evidence_node_paused_at_a_limit,
     _register_step_down,
 ]
 

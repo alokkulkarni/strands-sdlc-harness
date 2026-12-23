@@ -252,7 +252,7 @@ def test_a_run_record_outside_version_2_is_refused(run: dict[str, Any]) -> None:
 def _plan_with(**node: Any) -> dict[str, Any]:
     from sdlc_core.load import read_data
 
-    plan = read_data(DATA / "examples" / "plan.json")
+    plan: dict[str, Any] = read_data(DATA / "examples" / "plan.json")
     plan["nodes"][0] = {**plan["nodes"][0], **node}
     return plan
 
@@ -283,7 +283,7 @@ def test_every_carried_executor_still_validates() -> None:
 
 
 # ADR-0013 (D-63): the agent run's fields M06's worker adds to the version 2 run record, all optional (D-45)
-AGENT_RUN = {
+AGENT_RUN: dict[str, Any] = {
     **RUN,
     "executor": "strands",
     "model": {"alias": "harness/spec", "route": "harness/reasoning"},
@@ -395,3 +395,12 @@ def test_the_oracle_refuses_step_down_where_the_model_does() -> None:
     refused = {**doc, "aliases": {**doc["aliases"], "harness/critic": critic}}
     assert not reference_validators()["model-register"].is_valid(refused)
     assert not validate_schema("model-register", refused).ok
+
+
+def test_an_evidence_packs_plan_node_may_be_paused_at_a_limit() -> None:
+    from sdlc_core.load import read_data
+
+    evidence = read_data(DATA / "examples" / "evidence.json")
+    evidence["plan"]["nodes"][0] = {**evidence["plan"]["nodes"][0], "executor": "strands", "status": "paused-limit"}
+    assert validate_schema("evidence-pack", evidence).issues == []
+    assert reference_validators()["evidence-pack"].is_valid(evidence)
