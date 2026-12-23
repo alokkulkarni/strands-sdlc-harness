@@ -14,6 +14,7 @@ from sdlc_worker.container import (
     GIT_MOUNT,
     RUN_USER,
     WORKSPACE,
+    DockerCli,
     DockerError,
     Limits,
     RunContainer,
@@ -220,3 +221,14 @@ def test_the_wall_time_runs_from_the_start(tmp_path: Path) -> None:
     assert not container.expired()
     now[0] = 160.0
     assert container.expired()
+
+
+def test_the_docker_cli_passes_arguments_as_a_list_and_fails_closed(tmp_path: Path) -> None:
+    fake = tmp_path / "docker"
+    fake.write_text('#!/bin/sh\nprintf "%s|" "$@"\n[ "$1" = ok ] || { echo nope >&2; exit 3; }\n')
+    fake.chmod(0o755)
+    docker = DockerCli(binary=str(fake))
+    assert docker("ok", "a b", "$(x)").stdout == "ok|a b|$(x)|"  # no shell: each argument stays whole
+    assert docker("bad", check=False).returncode == 3
+    with pytest.raises(DockerError, match=r"docker bad failed \(3\): nope"):
+        docker("bad")
