@@ -12,6 +12,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from policy_bundles import approved_bundle
 from sdlc_policy.audit import DecisionRecord
 from sdlc_policy.engine import Allow, Call, Deny, PolicyEngine, Run
 from sdlc_runtime.audit import ChainSink
@@ -94,16 +95,22 @@ def test_a_record_of_another_run_is_refused(tmp_path: Path) -> None:
 
 
 def test_the_engines_decisions_reach_the_chain_and_a_failed_write_denies(tmp_path: Path) -> None:
+    """An allowed call is recorded; when its record cannot be written the same call denies (fail closed)."""
+    bundle = approved_bundle(tmp_path / "bundle")
     sink = ChainSink(RunChain(tmp_path, SQS, "run-7"), squad_session_id=SQS, change_id="")
-    run = Run("run-7", "sdlc-core/spec-author", "sdlc-core", "full", "feature/x")
-    engine = PolicyEngine(None, sink=sink)
-    assert isinstance(engine.decide(Call("read", {"path": "a.md"}), run), Deny)  # no bundle: default deny, recorded
-    assert [r["decision"]["verdict"] for r in lines(tmp_path)] == ["deny"]  # type: ignore[index]
-    (tmp_path / ".harness/audit" / SQS / "run-7.jsonl").chmod(0o400)
+    run = Run("run-7", "sdlc-core/orchestrator", "core", "lite", "feature/CHG-0001-x")
+    engine = PolicyEngine(bundle, sink=sink)
+    call = Call("mcp:github:get_issue", {"issue_number": 3})
+    assert isinstance(engine.decide(call, run), Allow)
+    assert [r["decision"]["verdict"] for r in lines(tmp_path)] == ["allow"]  # type: ignore[index]
+    chain = tmp_path / ".harness/audit" / SQS / "run-7.jsonl"
+    chain.chmod(0o400)
     try:
-        assert not isinstance(engine.decide(Call("read", {"path": "a.md"}), run), Allow)
+        denied = engine.decide(call, run)
     finally:
-        (tmp_path / ".harness/audit" / SQS / "run-7.jsonl").chmod(0o600)
+        chain.chmod(0o600)
+    assert isinstance(denied, Deny) and denied.rule == "fail-closed"
+    assert len(lines(tmp_path)) == 1
 
 
 def test_writes_from_threads_keep_the_chain_whole(tmp_path: Path) -> None:
