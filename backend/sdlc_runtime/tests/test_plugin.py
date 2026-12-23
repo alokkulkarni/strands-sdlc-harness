@@ -29,8 +29,9 @@ from sdlc_policy.state import Limit
 from sdlc_runtime.classifier import ClassifierRequest, Verdict
 from sdlc_runtime.envelope import CLOSE, OPEN
 from sdlc_runtime.plugin import STATE_KEY, Limits, PolicyPlugin, policy_engine
-from strands import Agent, tool
+from strands import Agent, ModelRetryStrategy, tool
 from strands.session.file_session_manager import FileSessionManager
+from strands.types.exceptions import ModelThrottledException
 
 ORCHESTRATOR = "sdlc-core/orchestrator"
 NAMES = {"create_issue": "mcp:github:create_issue", "get_issue": "mcp:github:get_issue"}
@@ -110,6 +111,8 @@ def build(
     engine: PolicyEngine | None = None,
     session: FileSessionManager | None = None,
     names: Mapping[str, str] = NAMES,
+    model: ScriptedModel | None = None,
+    retry_strategy: ModelRetryStrategy | None = None,
     **options: Any,
 ) -> Built:
     sink = sink if sink is not None else MemorySink()
@@ -117,13 +120,14 @@ def build(
     run = Run("run-1", ORCHESTRATOR, "core", profile, "feature/CHG-0001-x", requester=requester)
     options.setdefault("limits", Limits(150, 500))  # SDD §6.7's coder row
     plugin = PolicyPlugin(engine, run, alias="harness/coding", tool_names=names, **options)
-    model = ScriptedModel(*turns)
+    model = model if model is not None else ScriptedModel(*turns)
     agent = Agent(
         model=model,
         tools=[create_issue, get_issue, shell],
         plugins=[plugin],
         callback_handler=None,
         session_manager=session,
+        **({"retry_strategy": retry_strategy} if retry_strategy is not None else {}),
     )
     return Built(agent, plugin, model, sink, run)
 
@@ -550,6 +554,32 @@ def test_counts_are_kept_across_a_resume_and_raised_limits_continue_the_run(bund
     assert raised.plugin.limits() == (Limit("turn", 4, 5), Limit("tool-call", 2, 500))  # 2 before, 2 now
     assert plugin_state(raised)["limited"] is None
     assert [r.decision for r in raised.sink.records if r.tool == "after_turn"] == ["finish"]
+
+
+class Throttled(ScriptedModel):
+    """Throttles its `at`-th request once, then answers it (a retry is the same model call)."""
+
+    def __init__(self, *turns: list[Any], at: int) -> None:
+        super().__init__(*turns)
+        self.at, self.thrown = at, False
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+        if len(self.requests) == self.at and not self.thrown:
+            self.thrown = True
+            raise ModelThrottledException("slow down")
+        async for event in super().stream(*args, **kwargs):
+            yield event
+
+
+def test_a_retried_call_is_one_call_and_a_retried_last_call_still_answers(bundle: Bundle) -> None:
+    """Strands fires BeforeModelCallEvent on each attempt (advisor, 2026-12-23): only an answered call counts."""
+    model = Throttled([ToolCall("get_issue", {"issue_number": 1})], [Text("stopped at the issue")], at=1)
+    built = limited(bundle, limits=Limits(1, 500), model=model, retry_strategy=ModelRetryStrategy(initial_delay=0))
+    result = built.agent("go")
+    assert model.thrown and len(model.requests) == 2  # the last call was throttled once, retried and answered
+    assert "stopped at the issue" in str(result)
+    assert built.plugin.limits()[0] == Limit("turn", 2, 1)
+    assert plugin_state(built)["limited"] == "turn-limit"
 
 
 def test_counts_that_cannot_be_read_stop_the_model_call(bundle: Bundle) -> None:
