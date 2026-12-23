@@ -92,8 +92,8 @@ def test_sandbox_values_cannot_open_markup_in_the_reminder() -> None:
 
 
 def test_agents_md_is_capped() -> None:
-    text = render_environment(platform="Linux", cwd="/workspace", agents_md="x" * (AGENTS_MD_CAP + 50))
-    assert text.count("x") == AGENTS_MD_CAP
+    text = render_environment(platform="Linux", cwd="/workspace", agents_md="Q" * (AGENTS_MD_CAP + 50))
+    assert text.count("Q") == AGENTS_MD_CAP
 
 
 def test_each_render_takes_a_fresh_nonce() -> None:

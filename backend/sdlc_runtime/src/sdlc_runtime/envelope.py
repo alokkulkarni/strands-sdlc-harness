@@ -43,3 +43,8 @@ def wrap(blocks: Sequence[Mapping[str, Any]], source: str) -> list[dict[str, Any
         nonce = secrets.token_hex(8)
     opening = {"text": f'{OPEN} source="{source}" nonce="{nonce}">\n{NOTICE}'}
     return [opening, *(dict(block) for block in blocks), {"text": f'{CLOSE} nonce="{nonce}">'}]
+
+
+def wrap_text(text: str, source: str) -> str:
+    """`text` in an envelope of its own, as one string (AGENTS.md, recalled memory)."""
+    return "\n".join(str(block["text"]) for block in wrap([{"text": text}], source))
