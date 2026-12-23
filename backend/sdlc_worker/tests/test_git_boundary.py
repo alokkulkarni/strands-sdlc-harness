@@ -48,6 +48,16 @@ from sdlc_worker.git_boundary import (
     run_git,
 )
 
+
+@dataclass
+class Held:
+    """The worker's freeze of the run's sandbox, held: in these tests nothing runs in a sandbox (M06)."""
+
+    held: bool = True
+
+
+HELD = Held()
+
 FUTURE = 1_893_456_000  # 2030-01-01: an index entry this new stays "racily clean", so git re-reads it
 
 
@@ -121,7 +131,7 @@ class Lab:
 
     # --- the worker side --------------------------------------------------------------------
     def git(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return run_git(list(args), git_dir=self.git_dir, work_tree=self.work_tree)
+        return run_git(list(args), git_dir=self.git_dir, work_tree=self.work_tree, frozen=HELD)
 
     def ok(self, *args: str) -> str:
         done = self.git(*args)
@@ -623,7 +633,7 @@ def declared_submodule(lab: Lab) -> Path:
     (source / "f").write_text("s\n")
     assert lab.plain("add", "f", cwd=source).returncode == 0
     assert lab.plain("commit", "-qm", "s", cwd=source).returncode == 0
-    register_submodule(lab.git_dir, lab.work_tree, "sub", source=source / ".git")
+    register_submodule(lab.git_dir, lab.work_tree, "sub", source=source / ".git", frozen=HELD)
     lab.ok("commit", "-q", "-m", "add submodule sub")
     sub = lab.work_tree / "sub"
     assert (sub / "f").read_text() == "s\n"
@@ -684,7 +694,7 @@ def test_a_change_inside_a_declared_submodule_is_committed_by_the_worker(lab: La
     before = gitlink(lab, "sub")
     (sub / "f").write_text("changed by the agent\n")
     (sub / "g").write_text("new file\n")
-    commit_submodule(lab.git_dir, lab.work_tree, "sub", message="change in sub")
+    commit_submodule(lab.git_dir, lab.work_tree, "sub", message="change in sub", frozen=HELD)
     after = gitlink(lab, "sub")
     assert after != before
     lab.ok("commit", "-q", "-m", "move sub")
@@ -703,7 +713,7 @@ def test_a_nested_repository_inside_a_declared_submodule_is_still_refused(lab: L
     inner.mkdir()
     lab.plant_repo(inner)
     with pytest.raises(GitBoundaryError, match="nested git repository"):
-        commit_submodule(lab.git_dir, lab.work_tree, "sub", message="x")
+        commit_submodule(lab.git_dir, lab.work_tree, "sub", message="x", frozen=HELD)
     assert lab.fired() == []
 
 
@@ -720,7 +730,7 @@ def test_a_declared_submodule_whose_path_holds_a_symlink_is_refused(lab: Lab, in
     sub.symlink_to(elsewhere, target_is_directory=True)
     before = gitlink(lab, "sub")
     with pytest.raises(GitBoundaryError, match="symlink"):
-        commit_submodule(lab.git_dir, lab.work_tree, "sub", message="through a link")
+        commit_submodule(lab.git_dir, lab.work_tree, "sub", message="through a link", frozen=HELD)
     assert gitlink(lab, "sub") == before
 
 
@@ -729,5 +739,31 @@ def test_a_submodule_path_through_a_symlinked_parent_is_refused(lab: Lab, tmp_pa
     host.mkdir()
     (lab.work_tree / "vendor").symlink_to(host, target_is_directory=True)
     with pytest.raises(GitBoundaryError, match="symlink"):
-        register_submodule(lab.git_dir, lab.work_tree, "vendor/lib", source=lab.git_dir)
+        register_submodule(lab.git_dir, lab.work_tree, "vendor/lib", source=lab.git_dir, frozen=HELD)
     assert not (host / "lib").exists()
+
+
+# M06 (security review of the port, 2026-12-23): the freeze is enforced, not only documented. Every git write and each
+# submodule call takes the worker's handle on the frozen sandbox and refuses without a held one; a read needs none.
+@pytest.mark.parametrize("held", [None, Held(held=False)], ids=["no-handle", "released-handle"])
+def test_a_git_write_without_a_frozen_sandbox_is_refused(lab: Lab, held: Held | None) -> None:
+    (lab.work_tree / "README.md").write_text("changed\n")
+    for args in (
+        ["add", "--", "README.md"],
+        ["commit", "-q", "-m", "x"],
+        ["push", "https://example.invalid/x", "main"],
+    ):
+        with pytest.raises(GitBoundaryError, match="frozen"):
+            run_git(args, git_dir=lab.git_dir, work_tree=lab.work_tree, frozen=held)
+    assert run_git(["status", "--porcelain"], git_dir=lab.git_dir, work_tree=lab.work_tree).returncode == 0
+    with pytest.raises(GitBoundaryError, match="frozen"):
+        commit_submodule(lab.git_dir, lab.work_tree, "sub", message="x", frozen=held)
+    with pytest.raises(GitBoundaryError, match="frozen"):
+        register_submodule(lab.git_dir, lab.work_tree, "sub", source=lab.git_dir, frozen=held)
+
+
+@pytest.mark.parametrize("path", [".", "./", "./sub", "a/./b", "a//b", "sub/", "/sub", "a/../sub", ""])
+def test_a_submodule_path_not_in_its_one_spelling_is_refused(lab: Lab, path: str) -> None:
+    with pytest.raises(GitBoundaryError, match="inside the worktree"):
+        register_submodule(lab.git_dir, lab.work_tree, path, source=lab.git_dir, frozen=HELD)
+    assert not (lab.git_dir / "modules").exists()
