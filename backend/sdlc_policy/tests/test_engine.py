@@ -8,7 +8,7 @@ that raises, a decision over its time budget. These tests use the bundle compile
 
 import json
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -944,3 +944,50 @@ def test_the_record_names_the_approver_by_login_only_even_when_it_refuses(approv
         "person unnamed",
         "stale-approval @approver",
     ]
+
+
+# --- D-59: a grant's `ask` adds read tools to step 4 (owner 2026-12-22, 2026-12-23; SDD §9.4, carried SH-13 §3) ---
+
+
+def _grant(grants: list[dict[str, object]], **match: object) -> dict[str, object]:
+    (found,) = [g for g in grants if all(g.get(k) == v for k, v in match.items())]
+    return found
+
+
+def asking(tmp_path: Path, edit: Callable[[list[dict[str, object]]], object]) -> PolicyEngine:
+    return PolicyEngine(approved_bundle(tmp_path, edit), sink=MemorySink())
+
+
+def test_a_read_named_in_its_grants_ask_asks_and_an_unasked_read_does_not(tmp_path: Path) -> None:
+    engine = asking(tmp_path, lambda g: _grant(g, role="orchestrator", server="github").update(ask=["get_issue"]))
+    for profile in ("lite", "regulated", "smart"):
+        decision = engine.decide(READ, run(ORCHESTRATOR, profile=profile))
+        assert isinstance(decision, AskPerson) and decision.rule == "ask/grant", profile
+    search = Call(tool="mcp:github:search_issues", arguments={"query": "x"})
+    assert engine.decide(search, run(ORCHESTRATOR)) == Allow()
+    assert isinstance(engine.decide(CREATE, run(ORCHESTRATOR)), AskPerson)  # a write still asks
+
+
+def test_ask_all_asks_every_tool_the_grant_gives_and_only_for_its_agents(tmp_path: Path) -> None:
+    engine = asking(tmp_path, lambda g: _grant(g, role="orchestrator", server="code-intel").update(ask="all"))
+    symbols = Call(tool="mcp:code-intel:search_symbols", arguments={"query": "x"})
+    assert isinstance(engine.decide(symbols, run(ORCHESTRATOR)), AskPerson)
+    assert engine.decide(symbols, run("sdlc-core/critic")) == Allow()  # the reviewer's grant does not ask
+
+
+def test_of_two_grants_giving_an_agent_one_tool_one_asking_is_enough(tmp_path: Path) -> None:
+    def edit(grants: list[dict[str, object]]) -> None:
+        grants.append({"agent": "orchestrator", "server": "github", "tools": ["get_issue"], "environments": ["none"]})
+        grants[-1]["ask"] = ["get_issue"]
+
+    engine = asking(tmp_path, edit)
+    assert isinstance(engine.decide(READ, run(ORCHESTRATOR)), AskPerson)
+    assert engine.decide(READ, run("sdlc-release/release-manager")) == Allow()  # the release grant asks nothing
+
+
+def test_built_in_and_typed_tools_never_ask_whatever_the_grants_say(tmp_path: Path) -> None:
+    engine = asking(tmp_path, lambda g: [grant.update(ask="all") for grant in g])
+    java = run("sdlc-backend/java-engineer")
+    assert engine.decide(Call(tool="write", arguments={"path": "src/A.java", "content": "x"}), java) == Allow()
+    assert engine.decide(Call(tool="commit", arguments={"message": "m", "paths": ["src/A.java"]}), java) == Allow()
+    assert engine.decide(Call(tool="read", arguments={"path": "src/A.java"}), java) == Allow()

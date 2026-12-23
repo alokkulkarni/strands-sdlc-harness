@@ -279,3 +279,28 @@ def test_two_plugins_with_an_agent_of_one_name_fail_the_compile(tmp_path: Path) 
     edit(twin, "plugin: sdlc-core", "plugin: sdlc-quality")
     with pytest.raises(CompileError, match="sdlc-core/critic and sdlc-quality/critic share the name critic"):
         compile_bundle(root)
+
+
+def test_a_grants_ask_names_its_agents_asked_tools_in_the_manifest(tmp_path: Path) -> None:
+    """D-59: each agent's asked tools, from every grant that gives it a tool and asks about it; none, no key."""
+    root = inputs(tmp_path)
+    edit(
+        root / "governance/mcp-access.yaml",
+        "add_issue_comment, create_pull_request], environments: [none] }",
+        "add_issue_comment, create_pull_request], environments: [none], ask: [get_issue] }",
+    )
+    agents = json.loads(compile_bundle(root).manifest)["agents"]
+    assert agents["sdlc-core/orchestrator"]["ask"] == ["mcp:github:get_issue"]
+    assert "ask" not in agents["sdlc-core/critic"]
+
+
+def test_an_ask_naming_a_tool_its_grant_does_not_give_fails_the_compile(tmp_path: Path) -> None:
+    root = inputs(tmp_path)
+    edit(
+        root / "governance/mcp-access.yaml",
+        "add_issue_comment, create_pull_request], environments: [none] }",
+        "add_issue_comment, create_pull_request], environments: [none], ask: [list_commits] }",
+    )
+    with pytest.raises(CompileError) as error:
+        compile_bundle(root)
+    assert "gives no list_commits to ask about" in str(error.value)

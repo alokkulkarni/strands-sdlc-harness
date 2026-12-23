@@ -698,3 +698,17 @@ def test_every_strands_stop_reason_is_a_finish_but_a_pause_a_cancel_or_a_limit()
         "limit_turns",
     }
     assert not _not_a_finish("a-reason-strands-adds-later")
+
+
+def test_a_read_its_grant_asks_about_pauses_in_lite(tmp_path: Path) -> None:
+    """D-59 at the plugin: a granted read named in its grant's `ask` waits for a person like a write."""
+
+    def edit(grants: list[dict[str, Any]]) -> None:
+        (github,) = [g for g in grants if g.get("role") == "orchestrator" and g["server"] == "github"]
+        github["ask"] = ["get_issue"]
+
+    built = build(approved_bundle(tmp_path, edit), [ToolCall("get_issue", {"issue_number": 3})])
+    interrupt = paused(built)
+    assert interrupt.reason["rule"] == "ask/grant" and ran == []
+    approve(built, interrupt)
+    assert ran == ["get 3"]
