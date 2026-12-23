@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 import cedarpy
 
@@ -632,6 +632,20 @@ def printable_url(url: str) -> bool:
     return url.isascii() and all(" " < char < "\x7f" for char in url)
 
 
+DECODE_BOUND = 3
+
+
+def decoded_url(url: str) -> str | None:
+    """`url` percent-decoded until it stops changing, at most DECODE_BOUND times, or None past the bound: the fetcher
+    and the site decode it, so the secret check reads it decoded as well (security review, 2026-12-23)."""
+    for _ in range(DECODE_BOUND):
+        decoded = unquote_plus(url)
+        if decoded == url:
+            return url
+        url = decoded
+    return None if unquote_plus(url) != url else url
+
+
 WITHHELD = "(withheld: the URL holds a secret)"
 
 
@@ -642,7 +656,8 @@ def _destination(call: Call) -> str:
     url = call.arguments.get("url")
     if call.tool != "web_fetch" or not isinstance(url, str) or not printable_url(url):
         return ""
-    if secret_shapes.find(url) is not None:
+    decoded = decoded_url(url)
+    if secret_shapes.find(url) is not None or decoded is None or secret_shapes.find(decoded) is not None:
         return WITHHELD
     try:
         return (urlsplit(url).hostname or "").rstrip(".")[:253]
