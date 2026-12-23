@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -60,7 +61,11 @@ def route() -> Iterator[WebRoute]:
             "/hop": (302, {"Location": "http://169.254.169.254/latest/meta-data/"}, ""),
             "/loop": (302, {"Location": "/loop"}, ""),
             "/text": (200, {"Content-Type": "text/plain"}, "plain TEXT-9c"),
-        }
+            "/scripts": (200, {}, "<script " * (2 * 1024 * 1024 // 8)),
+            "/brackets": (200, {}, "<" * (2 * 1024 * 1024)),
+            "/opened": (200, {}, "<p>OPENED-4d</p>" + "<script>" * (2 * 1024 * 1024 // 8)),
+        },
+        drips={"/drip": (200, 0.05)},
     )
     web = WebRoute(USER, PASSWORD, aliases={"docs.example.com": origin}).start()
     try:
@@ -109,6 +114,7 @@ def fetch_agent(
     *turns: list[Any],
     summarizer: ScriptedModel | None = None,
     password: str = PASSWORD,
+    deadline: float = 30.0,
 ) -> tuple[Any, ScriptedModel, MemorySink]:
     sink = MemorySink()
     engine = policy_engine(bundle, sink=sink, state=lambda run: Running())  # type: ignore[arg-type, return-value]
@@ -118,6 +124,7 @@ def fetch_agent(
         summarizer=summarizer if summarizer is not None else ScriptedModel(),
         engine=engine,
         run=run,
+        deadline=deadline,
     )
     model = ScriptedModel(*turns)
     node = NodeAgent(
@@ -275,3 +282,42 @@ def test_the_fetcher_itself_sends_only_http_and_the_credential_to_the_proxy() ->
     assert PASSWORD not in repr(proxy)
     with pytest.raises(ValueError, match="only an http"):
         _request("file:///etc/passwd", proxy)
+
+
+@pytest.mark.parametrize("path", ["/scripts", "/brackets", "/opened"])
+def test_a_hostile_page_is_read_in_linear_time(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute, path: str
+) -> None:
+    """Security review of 574e49d: 2 MiB of unclosed tags no longer drives the markup stripping quadratic."""
+    agent, model, _ = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": f"http://docs.example.com{path}"})]
+    )
+    started = time.monotonic()
+    agent("read it")
+    assert time.monotonic() - started < 5.0
+    if path == "/opened":
+        assert "OPENED-4d" in results_text(model) and "<script>" not in results_text(model)
+
+
+def test_a_page_that_drips_is_cut_off_at_the_deadline(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute
+) -> None:
+    """Security review of 574e49d: a byte every 50 ms never trips a socket timeout; the fetch has a total deadline."""
+    agent, model, _ = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "http://docs.example.com/drip"})], deadline=1.0
+    )
+    started = time.monotonic()
+    agent("read it")
+    assert time.monotonic() - started < 4.0  # the page takes 10 s
+    assert "did not arrive within 1 s" in results_text(model)
+
+
+def test_the_summarizer_sees_the_page_under_its_url_without_the_query(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute
+) -> None:
+    summarizer = ScriptedModel([Text("ok")])
+    call = ToolCall("web_fetch", {"url": "http://docs.example.com/page?q=x", "prompt": "what?"})
+    agent, _, _ = fetch_agent(bundle, tmp_path, route, [call], summarizer=summarizer)
+    agent("read it")
+    page = "\n".join(block.get("text", "") for m in summarizer.requests[0].messages for block in m.get("content", []))
+    assert 'source="web_fetch:http://docs.example.com/page" nonce="' in page

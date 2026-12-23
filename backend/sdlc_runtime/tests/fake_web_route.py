@@ -12,6 +12,7 @@ import base64
 import ipaddress
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -84,16 +85,21 @@ class WebRoute:
                 route.log.append(("GET", host, self.path, "forwarded"))
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
                 try:
-                    with opener.open(upstream, timeout=5) as response:
-                        status, headers, body = response.status, response.headers, response.read()
+                    response = opener.open(upstream, timeout=30)
                 except urllib.error.HTTPError as error:
-                    status, headers, body = error.code, error.headers, error.read()
-                self.send_response(status)
-                for key in ("Content-Type", "Location"):
-                    if headers.get(key):
-                        self.send_header(key, headers[key])
-                self.end_headers()
-                self.wfile.write(body)
+                    response = error
+                with response:
+                    self.send_response(response.status)
+                    for key in ("Content-Type", "Location"):
+                        if response.headers.get(key):
+                            self.send_header(key, response.headers[key])
+                    self.end_headers()
+                    while chunk := response.read1(65536):  # streamed, as a proxy does, so a slow page stays slow
+                        try:
+                            self.wfile.write(chunk)
+                            self.wfile.flush()
+                        except OSError:  # the client gave up
+                            return
 
             def _not_allowed(self) -> None:
                 route.log.append((self.command, urlsplit(self.path).hostname or "", self.path, "refused: method"))
@@ -112,14 +118,30 @@ class WebRoute:
             self._server.server_close()
 
 
-def serve_pages(pages: dict[str, tuple[int, dict[str, str], str]]) -> tuple[str, ThreadingHTTPServer]:
-    """A local origin: path -> (status, headers, body)."""
+def serve_pages(
+    pages: dict[str, tuple[int, dict[str, str], str]], drips: dict[str, tuple[int, float]] | None = None
+) -> tuple[str, ThreadingHTTPServer]:
+    """A local origin: path -> (status, headers, body); a path in `drips` sends `count` bytes, one per `interval`."""
+    drips = drips or {}
 
     class Origin(BaseHTTPRequestHandler):
         def log_message(self, *args: Any) -> None:
             pass
 
         def do_GET(self) -> None:
+            if self.path in drips:
+                count, interval = drips[self.path]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                for _ in range(count):
+                    try:
+                        self.wfile.write(b"d")
+                        self.wfile.flush()
+                    except OSError:
+                        return
+                    time.sleep(interval)
+                return
             status, headers, body = pages.get(self.path.split("?")[0], (404, {}, "not found"))
             self.send_response(status)
             for key, value in {"Content-Type": "text/html", **headers}.items():
