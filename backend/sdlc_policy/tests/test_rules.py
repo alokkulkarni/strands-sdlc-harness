@@ -312,6 +312,17 @@ def test_a_percent_encoded_secret_in_a_web_url_denies(bundle: Bundle) -> None:
     assert decide(bundle, FakeState(), "web_fetch", {"url": "https://example.com/a%20b?q=x%2By"}) == Allow()
 
 
+def test_every_decoding_layer_of_a_web_url_is_scanned(bundle: Bundle) -> None:
+    """Security review of b3d2728: `+` is part of an AWS secret key, and a decoder that reads it as a space would
+    hide the key, so each layer is read with `+` kept as well as with `+` as a space."""
+    key = "Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St+u"  # 40 characters of the shape; not a real key
+    encoded_plus = key.replace("+", "%2B")
+    plus_and_slash = key[:20] + "%2F" + key[21:]  # a literal + with an encoded /
+    for value in (encoded_plus, plus_and_slash, encoded_plus.replace("%", "%25")):
+        url = f"https://example.com/s?aws_secret_access_key={value}"
+        assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "deny-secrets", url
+
+
 def test_a_web_url_encoded_past_the_bound_denies(bundle: Bundle) -> None:
     url = "https://example.com/" + "%" + "25" * 4 + "41"  # %41 percent-encoded four more times
     assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "web-destination"
