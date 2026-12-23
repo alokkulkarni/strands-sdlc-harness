@@ -7,6 +7,7 @@ MCP tool, the budget, a revoked key, bursts) need the key broker and a live gate
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import time
 from collections.abc import Iterator
@@ -132,13 +133,19 @@ class Answer(BaseModel):
 
 
 def test_structured_output_carries_its_own_call_id_and_reports_what_served_it(fake: FakeGateway) -> None:
+    """A non-streaming call's success logging is a task on the agent's loop, so the loop must outlive the call (as
+    the worker's does) and the waiting must not block it."""
     m = model(fake)
-    result = Agent(model=m, callback_handler=None).structured_output(Answer, "answer")
+
+    async def call() -> tuple[Answer, Served | None]:
+        result = await Agent(model=m, callback_handler=None).structured_output_async(Answer, "answer")
+        return result, await asyncio.to_thread(m.wait_served, 5)
+
+    result, served = asyncio.run(call())
     assert result == Answer(answer="done")
-    [call] = fake.chats()
-    served = m.wait_served(timeout=5)
+    [request] = fake.chats()
     assert served is not None and served.model == "eu.anthropic.claude-sonnet-5-5"
-    assert set(m.served_calls) == {call.headers["x-harness-call-id"]}
+    assert set(m.served_calls) == {request.headers["x-harness-call-id"]}
 
 
 def test_a_model_names_only_an_alias() -> None:
