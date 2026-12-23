@@ -153,6 +153,10 @@ INTERNAL_NAMES = frozenset(
     {"localhost", "worker", "gateway", "key-broker", "egress-proxy", "proxy", "metadata.google.internal"}
 )
 INTERNAL_SUFFIXES = (".internal", ".local", ".localhost", ".svc", ".cluster.local", ".lan")
+# A canonical ASCII DNS name: letter-digit-hyphen labels and a top-level label that starts with a letter, so no
+# look-alike dot, escape, space or other character reaches the fetcher, and no IP spelling is a name. An IDN is sent
+# in its xn-- form (security review, 2026-12-23).
+_DNS_NAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def _ip_spelling(host: str) -> bool:
@@ -185,6 +189,8 @@ def web_refusal(url: str) -> str | None:
         return f"{host} is an internal destination"
     if _ip_spelling(host):
         return f"{host} is an IP address; public pages are fetched by name"
+    if len(host) > 253 or not _DNS_NAME.fullmatch(host):
+        return "the host is not a canonical ASCII DNS name"
     return None
 
 

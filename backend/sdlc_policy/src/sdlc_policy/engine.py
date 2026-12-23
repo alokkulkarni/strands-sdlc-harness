@@ -626,13 +626,20 @@ class PolicyEngine:
         )
 
 
+WITHHELD = "(withheld: the URL holds a secret)"
+
+
 def _destination(call: Call) -> str:
-    """A web call's host, as it is audited (SDD §9.6); empty for any other call or a URL with no readable host."""
+    """A web call's host, as it is audited (SDD §9.6), at most a DNS name's 253 characters; empty for any other call
+    or a URL with no readable host. A URL holding a secret has its host withheld: the host is lowercased, which a key
+    shape would no longer match (security review, 2026-12-23)."""
     url = call.arguments.get("url")
     if call.tool != "web_fetch" or not isinstance(url, str):
         return ""
+    if secret_shapes.find(url) is not None:
+        return WITHHELD
     try:
-        return (urlsplit(url).hostname or "").rstrip(".")
+        return (urlsplit(url).hostname or "").rstrip(".")[:253]
     except ValueError:
         return ""
 
