@@ -55,7 +55,14 @@ def shown(v: object) -> str:
 
 
 def calling_run(
-    root: Path | str, change_id: str, node: str, gate: str, agent: str, owner: str | None = None
+    root: Path | str,
+    change_id: str,
+    node: str,
+    gate: str,
+    agent: str,
+    owner: str | None = None,
+    *,
+    sessions: Path | None = None,
 ) -> Call | None:
     """The run that called `gate record --node <node> --gate <gate>` (carried M05e), from the hook's fresh records of
     this node and gate. A record of another agent refuses; two runs at once refuse; none is None (no hooks, a person's
@@ -64,7 +71,7 @@ def calling_run(
     field."""
     calls = [
         c
-        for c in recorded_calls(root, "gate-record", change_id)
+        for c in recorded_calls(root, "gate-record", change_id, sessions=sessions)
         if c.record.get("node") == node and c.record.get("gate") == gate
     ]
     other = next((c for c in calls if c.agent != agent), None)
@@ -81,20 +88,24 @@ def calling_run(
     return calls[0] if calls else None
 
 
-def _bases(root: Path | str) -> list[Path]:
-    """Where the hooks' records are: this checkout and, for a linked worktree, its main worktree (carried DEV-194)."""
-    return list(dict.fromkeys([Path(root), sessions_root(root)]))
+def _places(root: Path | str, sessions: Path | None) -> list[tuple[Path, str]]:
+    """Where the hooks' records are, each a folder and its sessions path under it: this checkout and, for a linked
+    worktree, its main worktree (carried DEV-194); with `sessions`, the worker's folder on the run volume (owner
+    2026-12-23, M06), the same layout, and nowhere else."""
+    if sessions is not None:
+        return [(sessions, ".")]
+    return [(base, SESSIONS) for base in dict.fromkeys([Path(root), sessions_root(root)])]
 
 
-def recorded_runs(root: Path | str, change_id: str) -> list[Session]:
+def recorded_runs(root: Path | str, change_id: str, *, sessions: Path | None = None) -> list[Session]:
     """The agent runs the hook recorded for the change (carried SDD 02 §5, D-27): one file per run at
     `.harness/tmp/sessions/<squadSessionId>/<changeId>/<agent>/<agentRunId>`. The path is the session; a squad folder
     that is not `SQS-<squad>-<ULID>` names none. Sorted, each run once."""
     out: dict[str, Session] = {}
-    for base in _bases(root):
-        for sqs in (d for d in listing(base, SESSIONS) if SQS.fullmatch(d)):
-            for agent in listing(base, f"{SESSIONS}/{sqs}/{change_id}"):
-                for run in listing(base, f"{SESSIONS}/{sqs}/{change_id}/{agent}"):
+    for base, at in _places(root, sessions):
+        for sqs in (d for d in listing(base, at) if SQS.fullmatch(d)):
+            for agent in listing(base, f"{at}/{sqs}/{change_id}"):
+                for run in listing(base, f"{at}/{sqs}/{change_id}/{agent}"):
                     out.setdefault(
                         f"{sqs}/{agent}/{run}",
                         {"squadSessionId": sqs, "changeId": change_id, "agent": agent, "agentRunId": run},
@@ -102,10 +113,10 @@ def recorded_runs(root: Path | str, change_id: str) -> list[Session]:
     return list(out.values())
 
 
-def _started(root: Path | str, change_id: str, r: Session) -> datetime | None:
+def _started(root: Path | str, change_id: str, r: Session, sessions: Path | None) -> datetime | None:
     """When the run started: its session record's `at`; None when no record of it says."""
-    for base in _bases(root):
-        rel = f"{SESSIONS}/{r['squadSessionId']}/{change_id}/{r['agent']}/{r['agentRunId']}"
+    for base, at in _places(root, sessions):
+        rel = f"{at}/{r['squadSessionId']}/{change_id}/{r['agent']}/{r['agentRunId']}"
         try:
             rec = parse_json(read_text(base, rel, MAX_FILE_BYTES))
         except (OSError, UnicodeDecodeError, DataError):
@@ -116,13 +127,20 @@ def _started(root: Path | str, change_id: str, r: Session) -> datetime | None:
 
 
 def attributed_runs(
-    root: Path | str, change_id: str, node: Mapping[str, Any], runs: Sequence[Session]
+    root: Path | str,
+    change_id: str,
+    node: Mapping[str, Any],
+    runs: Sequence[Session],
+    *,
+    sessions: Path | None = None,
 ) -> list[Session]:
     """Carried SDD 10 §9.2's attribution (owner decision 115): a run of any agent whose harness line named the node
     (`.harness/tmp/sessions/nodes/<change>/<node>/<run>`), or a run of the node's agent started (its session record's
     `at`) no earlier than the node's first claim commit on this branch (a node never claimed here: any run of its
     agent). A run whose start cannot be read is not attributed by that rule."""
-    naming = {run for base in _bases(root) for run in listing(base, f"{SESSIONS}/nodes/{change_id}/{node['id']}")}
+    naming = {
+        run for base, at in _places(root, sessions) for run in listing(base, f"{at}/nodes/{change_id}/{node['id']}")
+    }
     try:
         subjects = _raw(Path(root), ["log", "--first-parent", "--format=%cI %s", "HEAD"])
     except GitError:
@@ -133,7 +151,7 @@ def attributed_runs(
     def by_claim(r: Session) -> bool:
         if claimed is None:
             return True
-        started = _started(root, change_id, r)
+        started = _started(root, change_id, r, sessions)
         return started is not None and started >= claimed
 
     return [r for r in runs if r["agentRunId"] in naming or (r["agent"] == node.get("agent") and by_claim(r))]
@@ -150,6 +168,7 @@ class _Work:
     change_id: str
     range: set[str]
     label: str
+    sessions: Path | None = None
     _moves: dict[str, list[tuple[str, str]] | None] = field(default_factory=dict)
     _made: dict[str, list[str]] = field(default_factory=dict)
 
@@ -157,9 +176,9 @@ class _Work:
         if run in self._moves:
             return self._moves[run]
         out: list[tuple[str, str]] | None = None
-        for base in _bases(self.root):
+        for base, at in _places(self.root, self.sessions):
             try:
-                text = read_text(base, f"{SESSIONS}/commits/{self.change_id}/{run}.jsonl", MAX_FILE_BYTES)
+                text = read_text(base, f"{at}/commits/{self.change_id}/{run}.jsonl", MAX_FILE_BYTES)
             except (OSError, UnicodeDecodeError):
                 continue
             out = out if out is not None else []
@@ -234,7 +253,9 @@ class _Work:
         return bool(self.moves(run))
 
 
-def commit_work(root: Path | str, plan: Mapping[str, Any], reviewed_commit: str) -> _Work:
+def commit_work(
+    root: Path | str, plan: Mapping[str, Any], reviewed_commit: str, *, sessions: Path | None = None
+) -> _Work:
     """The runs' recorded commits in base..reviewedCommit; every git read is SAFE_GIT's, the base by `base_ref_of`."""
     root = Path(root)
     base = base_ref_of(root, plan["baseBranch"])
@@ -250,7 +271,7 @@ def commit_work(root: Path | str, plan: Mapping[str, Any], reviewed_commit: str)
         except GitError:
             commits = set()
     label = f"{base or plan['baseBranch']}..{reviewed[:7] if reviewed else reviewed_commit}"
-    return _Work(root, plan["changeId"], commits, label)
+    return _Work(root, plan["changeId"], commits, label, sessions)
 
 
 @dataclass(frozen=True)
@@ -286,6 +307,7 @@ def review_sessions(
     run: str | None,
     squad_session_id: str | None,
     catalogue: Catalogue,
+    sessions: Path | None = None,
 ) -> Found:
     """A review's sessions from the hooks' records (carried DEV-172; rule (b): the verdict is never identity). The
     reviewer's squad session is the one recorded for its run (else the hooks' own: HARNESS_SQUAD_SESSION_ID or the
@@ -295,7 +317,7 @@ def review_sessions(
     those the verdict names: a named author whose agent has recorded runs must be one of them, in its recorded squad
     session; an author of an agent with no recorded run (it ran elsewhere) is taken as named, a stated residual."""
     change_id = plan["changeId"]
-    runs = recorded_runs(root, change_id)
+    runs = recorded_runs(root, change_id, sessions=sessions)
     problems: list[str] = []
     own = next((r["squadSessionId"] for r in runs if r["agent"] == agent and r["agentRunId"] == run), None) or (
         squad_session(root, plan.get("squad") or "default")
@@ -338,11 +360,15 @@ def review_sessions(
     candidates: list[Session] = []
     elsewhere: list[Session] = []
     silent: list[Session] = []
-    work = commit_work(root, plan, reviewed_commit)
+    work = commit_work(root, plan, reviewed_commit, sessions=sessions)
     for t in targets:
         commits = t["agent"] in catalogue.committers
         # the orchestrator commits the others' files and merges their branches: never an author (owner decision 115)
-        attributed = [r for r in attributed_runs(root, change_id, t, runs) if r["agent"] not in catalogue.orchestrators]
+        attributed = [
+            r
+            for r in attributed_runs(root, change_id, t, runs, sessions=sessions)
+            if r["agent"] not in catalogue.orchestrators
+        ]
         for r in attributed:
             # the reviewer's own run is never skipped: had it changed the node's work, verdict_issues refuses the review
             if not commits:

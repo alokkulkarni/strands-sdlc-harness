@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sdlc_core.load import DataError, parse_json
@@ -180,6 +181,7 @@ def _agent_or_tool(
     catalogue: Catalogue,
     *,
     node_head: str | None = None,
+    sessions: Path | None = None,
 ) -> tuple[dict[str, Any], Call | None, list[str], str | None, str | None]:
     """An agent's review or a tool's attestation: its run from the hooks' records, a review's authors, the commit it
     covers (`head`: a three-level writer node's `node_head`, else HEAD). Returns the reviewer, the calling run (its
@@ -193,7 +195,7 @@ def _agent_or_tool(
     # attestation with one is bound to the recorded run's agent too. Carried DEV-282: an attestation's reviewer.id is
     # the node's own agent, the one that records it (kind: tool too).
     owner = node.get("agent") if kind == "tool" and is_attestation_gate(node, o.gate, catalogue) else None
-    caller = calling_run(a.root, a.change_id, node["id"], o.gate, rid, owner)
+    caller = calling_run(a.root, a.change_id, node["id"], o.gate, rid, owner, sessions=sessions)
     if kind == "agent" and caller is None:
         raise UsageError(
             "no record of the calling agent run: a review is recorded from the reviewing agent's own run, which the "
@@ -217,6 +219,7 @@ def _agent_or_tool(
             run=caller.run,
             squad_session_id=session.get("squadSessionId"),
             catalogue=catalogue,
+            sessions=sessions,
         )
         session_problems = found.problems
         nodes = " or ".join(found.nodes)
@@ -297,7 +300,15 @@ def _agent_or_tool(
     return reviewer, caller, session_problems, reviewed, note
 
 
-def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: Catalogue, github: GitHub) -> Recorded:
+def gate_record(
+    root: Any,
+    change: str | None,
+    o: RecordOptions,
+    *,
+    catalogue: Catalogue,
+    github: GitHub,
+    sessions: Path | None = None,
+) -> Recorded:
     """Records a verdict (carried SDD 02 §5). UsageError for a verdict that cannot be read or is not valid; RefusedError
     when a rule refuses it. Nothing is written unless every check passes. GitHub (D-50) is read for a person's
     approval: with --pr, and in the regulated profile."""
@@ -373,7 +384,7 @@ def gate_record(root: Any, change: str | None, o: RecordOptions, *, catalogue: C
             raise RefusedError(f"the reviewed commit {reviewed[:7]} is not in this branch")
     else:
         reviewer, caller, session_problems, reviewed, note = _agent_or_tool(
-            a, node, o, given, given_reviewer, rid, node_head or head, catalogue, node_head=node_head
+            a, node, o, given, given_reviewer, rid, node_head or head, catalogue, node_head=node_head, sessions=sessions
         )
     # carried A1/U5 (SDD 02 §5): a review's diffHash is the harness's, from the node's paths at the reviewed commit
     diff_hash: str | None = None
