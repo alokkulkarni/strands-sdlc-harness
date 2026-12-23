@@ -277,3 +277,57 @@ enumeration of built tools (REQ-POL-001).
   case is cited here. Most calls are decided by Cedar and the splitter, not the stateful rules: default-deny 468,
   forbids 386, shell-unreadable 358, allowed by a grant 161, fail-closed 22, read-only-shell-write 21, typed-arguments 9,
   deny-default-branch 3.
+
+## PR 5c
+The Strands plugin in `sdlc_runtime` (REQ-RUN-001; `strands-agents==1.69.0`, M01's pin; `strands-harness` waits for
+M06's agent builder) and step 4 in the engine. Owner 2026-12-22 and 2026-12-23: step 4 is for MCP calls only; on
+resume steps 1 to 3 decide again and the approval echoes the call's digest in every profile; the requester check is
+now; the spend hook is now and pricing is M06's (D-33).
+
+- **Step 4 in the engine** (SDD §9.4, REQ-POL-005, -010). `decide` answers `AskPerson` when steps 1 to 3 allow an
+  MCP call to a `write` tool, in every profile, and writes no record for it. `settle` records step 4's outcome
+  once: the ask (lite, regulated), the classifier's verdict (smart only: D-24), or the person's answer. So a call
+  re-decided on resume is not recorded twice. An unknown profile denies every call; so does an ask over its budget.
+  - **Grant `ask` reads wait for #38** (D-59, F-005): until it is approved, only granted writes reach step 4.
+    `compile.py` already runs `validate_mcp_access`, so an `ask` naming a tool its grant does not give will fail the
+    compile here once the field lands.
+- **The person's answer** (`{decision, digest, approver, reason}`, the console's contract for M08). It must echo
+  `call_digest(call, run_id, ask_id)`: the full SHA-256 of the call, the run and the ask (the tool use the interrupt
+  holds), so it cannot be replayed onto another call, run or ask (security review of 91d1a02). In regulated the
+  approver and the run's `requester` must both be GitHub logins (`@` optional, any case) and not the same one
+  (REQ-APR-004); an email, team or `jira:` entry cannot be told apart, so it denies. `Run.requester` is bound by the
+  worker (M06), and M07 makes the identity real.
+- **Records** (REQ-POL-007). The decision record gains `ask`, `result`, `finish`, `resume` and `block`, the steps
+  `person`, `classifier`, `result` and `stop-rules`, and three fields: `model` (the classifier's alias), `reason`
+  (the classifier's or the person's own reason, screened by `secret_shapes` and capped at 200 characters; an error is
+  kept by its type only) and `result_sha256`. M06's chain writer must carry them. `after_turn` now records each
+  answer (the 5b note), and an unaudited finish blocks; `after_call` records a result by its hash, and an unaudited
+  result never reaches the model. `refuse` records the plugin's own fail-closed denies. `end_run` drops the run's
+  cached principal (the 5a note).
+- **The plugin** (`PolicyPlugin`; SDD §9.1). The run is the instance's, never the event's agent (delegates share the
+  plugin, M01 S-02), and only the first agent it is attached to finishes the run. Which calls were asked lives in
+  `agent.state`, which the session keeps: a pending ask survives a worker restart (M01 S-03), and the classifier is
+  not asked again on resume. A turn's tool calls run concurrently, so the mark is merged into state read after the
+  classifier's await (security review of ce1d16e). `tool_names` maps a Strands tool name to the engine's
+  (`mcp:<server>:<tool>`); M06's builder supplies it, and a name it does not hold is denied by Cedar's schema.
+  `policy_engine(bundle, sink, state)` passes `rules.RULES` and `rules.STOP_RULES` (the 5b note).
+- **The classifier** sits behind a Strands-free interface (`Classifier.classify(ClassifierRequest) -> Verdict`): it
+  sees the structured call, the rule, agent and profile, never the conversation. An error, a timeout (10 s default),
+  a missing classifier or anything that is not a verdict denies. The real one through the gateway is M12's.
+- **The envelope** (SDD §9.6, REQ-POL-009), ported from `spikes/m01/envelope.py`: every result's blocks sit between
+  an opening and a closing text block naming the source (the tool, its path, or the URL without its query). JSON,
+  image and document blocks stay inside. The nonce is per envelope, which is stronger than §9.6's "random per run".
+  No tool is exempt, a denied call's message included.
+- **Spend**: each model call's usage (`stop_response.message["metadata"]["usage"]`) and the run's alias go to an
+  injected tally. Turning tokens into the USD that `cost-guard` reads is M06's (D-33).
+- **Carried cases now covered** (`backend/sdlc_runtime/tests/test_plugin.py`):
+  - one span per decision, with its run, agent, event, tool and decision and no reason or input, a denial no error:
+    `test_each_decision_is_one_span_with_no_reason_or_input` (m07e.test.ts:61, :98);
+  - the stop rules' timing on their real path: `test_the_runtimes_engine_runs_the_ported_rules_and_stop_rules`
+    (process.test.ts:63).
+  The run's identity comes from the plugin instance, never an event's payload (`test_a_delegates_turn_end_is_not_the_runs`).
+  The rest of the carried rows stay M06's: the per-run hash-chained segment, run start and stop records, the
+  change found by branch, and the remaining span fields (m07e.test.ts:122, :165, :279, :374).
+- **Left for M06**: the agent builder that attaches the plugin to every agent and supplies `tool_names`, the
+  memory store that asks `decide_memory_write`, the tally's pricing, `strands-harness`, and REQ-POL-001's
+  enumeration over a built agent's real tools (here: the tools of a test agent).
