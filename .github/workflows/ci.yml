@@ -14,7 +14,7 @@ jobs:
   backend:
     name: backend (ruff, mypy, import rule, tests)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25  # the suite with coverage takes about 10 minutes (M04 PR 3)
+    timeout-minutes: 50  # the suite with coverage took about 25 minutes on a runner and 33 locally (M06, 2026-12-23)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

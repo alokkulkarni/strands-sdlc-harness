@@ -39,7 +39,7 @@ from sdlc_state.level_verify import node_verify_problems, phase_of_node, phase_v
 from sdlc_state.plan_dag import ActivePlan, abandoned_problem, active_plan, change_record, downgrade_problem
 from sdlc_state.plan_write import Change, write_plan
 from sdlc_state.platform import PLATFORM_FILE, PREFIX
-from sdlc_state.post_merge import MERGE_COMMIT, MERGED_PR, POST_MERGE_PR, PostMerge, finish_merge
+from sdlc_state.post_merge import MERGE_COMMIT, MERGED_PR, POST_MERGE_PR, PostMerge, finish_merge, plan_at
 from sdlc_state.post_merge_rules import after_merge, is_post_merge, pending_after_merge
 from sdlc_state.pr_levels import Approvers, _same, _short, branching_problems, draft_run, level_approvers
 from sdlc_state.run_records import end_run
@@ -246,6 +246,11 @@ def _merge(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> Level
     done = _recorded_merge(a.plan, info.head, n)
     if done is not None and info.state == "merged":
         return LevelMerge(n, done[0], done[1], info.merge_commit, already=True)
+    unknown = _level_of(a.plan, info.head, n) is None
+    if unknown or info.state == "merged":
+        behind = _behind_problem(a, info, n, unknown)
+        if behind:
+            raise RefusedError(behind)
     if info.head_repo.lower() != slug.lower():
         raise RefusedError(
             f"PR #{n} is from {info.head_repo or 'a deleted repository'}, not {slug}: merge_request merges the "
@@ -296,6 +301,8 @@ def _merge(a: ActivePlan, n: int, catalogue: Catalogue, github: GitHub) -> Level
             f"PR #{n}'s head {_short(head)} is not origin's {info.head} ({_short(tip)}): run merge_request again once "
             "GitHub has the push"
         )
+    if level.level != "change":  # the change PR's checkout is checked against its head
+        _at_origin(a)
     problems = _level_problems(a, level, head, gov, catalogue, github, pr=n)
     if problems:
         raise RefusedError(f"PR #{n} does not merge yet: {'; '.join(problems)}", {"failures": problems})
@@ -353,6 +360,49 @@ def _ready_checkout(a: ActivePlan, what: str = "merge_request") -> None:
     if git(a.root, ["status", "--porcelain"]) != "":
         raise RefusedError(
             "the checkout has uncommitted changes: commit or stash them; merge_request verifies only committed work"
+        )
+
+
+def _behind_problem(a: ActivePlan, info: PullRequest, n: int, unknown: bool) -> str | None:
+    """Why a checkout behind origin's change branch cannot read PR `n`, or None: origin's plan records its merge, or,
+    where this plan does not know the PR, records the PR. Never read as a merge outside merge_request, nor as none of
+    the change's. A recovery's merge is not recorded yet, on origin either: it goes on. Unreadable, it says nothing."""
+    branch = a.plan["branch"]
+    if not git_ok(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"]):
+        return None
+    theirs = plan_at(a.root, f"refs/remotes/origin/{branch}", a.change_id)
+    if theirs is None:
+        return None
+    try:
+        recorded = _recorded_merge(theirs, info.head, n) is not None or (
+            unknown and _level_of(theirs, info.head, n) is not None
+        )
+    except (KeyError, TypeError, AttributeError):  # origin's plan as committed, not schema-checked here
+        return None
+    if not recorded:
+        return None
+    return (
+        f"PR #{n} is recorded on origin's {branch} but not in this checkout, which is behind: git pull --ff-only, then "
+        "run merge_request again"
+    )
+
+
+def _at_origin(a: ActivePlan) -> None:
+    """A node or phase PR's verify reads the plan from this checkout, so it is origin's change branch: neither behind a
+    push from another checkout (a reopen it would miss) nor ahead of it with work not pushed. A PR found merged is
+    recovered without it: origin's change branch is ahead once a phase PR merged."""
+    branch = a.plan["branch"]
+    if not git_ok(a.root, ["fetch", "-q", UPLOAD_PACK, "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"]):
+        raise RefusedError(
+            f"cannot fetch {branch} from origin: a node or phase PR merges from a checkout at origin's change branch; "
+            "run merge_request again once origin has it"
+        )
+    local = git(a.root, ["rev-parse", "HEAD"])
+    theirs = git(a.root, ["rev-parse", f"refs/remotes/origin/{branch}"])
+    if local != theirs:
+        raise RefusedError(
+            f"the checkout's {branch} ({_short(local)}) is not origin's ({_short(theirs)}): bring it to origin's (git "
+            "pull --ff-only, or reconcile it with origin), then run merge_request again"
         )
 
 

@@ -10,9 +10,10 @@ from pathlib import Path
 import pytest
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def no_actor(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """GitHub Actions sets GITHUB_ACTOR and GITHUB_BASE_REF: a test that names the requester starts without them."""
+    """GitHub Actions sets GITHUB_ACTOR and GITHUB_BASE_REF (a pull request's base): every test starts without them, so
+    a run in CI reads what a local run reads, and a test that needs either sets it."""
     monkeypatch.delenv("GITHUB_ACTOR", raising=False)
     monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
     yield

@@ -1606,3 +1606,27 @@ Departures in PR 8c, for the owner to accept (stricter, renamed or deferred):
 Progress (PR 8c): the two-level change PR's merge; carried D-54's comparison of the config with GitHub, in gate verify
 and before a regulated merge; carried D-56's post-merge branch (the move, the anchor, gate verify there, its PR's
 merge); a greenfield plan three-level by default; the M04 exit fixture; no claim of a merged three-level change's nodes.
+
+## PR 8d: node and phase merges from a checkout at origin's change branch (PR 8b's critic minor)
+
+No upstream case: upstream's `merge-levels.ts` does not check this either (a stricter departure, for the owner to
+accept). A node or phase PR's verify reads the plan from the checkout, so before it merges one, `merge_request` now
+fetches the change branch and refuses unless the checkout's HEAD is origin's: behind it, it would miss a reopen pushed
+from another checkout; ahead of it, it would record the merge on work origin does not have. A change branch it cannot
+fetch refuses (fails closed). The change PR keeps its own check, the checkout at the PR's head. A PR found merged on
+GitHub is recovered without it: once a phase PR merged, origin's change branch is ahead of the checkout.
+
+Left as they are (review minors):
+
+- The window is narrowed, not closed: a reopen pushed between this check and the merge's record is overwritten by
+  the record (`write_plan` fast-forwards first). Closing it needs a lease on the change branch (M13's locks).
+- Fixed after review: a checkout behind origin was told that a PR another checkout merged and recorded was "merged
+  outside merge_request" (to revert a good merge), and that a PR `pr_open` recorded only on origin was "no node, phase
+  or change PR". Now, where origin's plan records the PR's merge, or a PR this checkout's plan does not know, it is
+  told it is behind and to pull. A recovery's merge is not on origin's plan yet, so recovery is unchanged.
+
+| Case | Where |
+|---|---|
+| a node PR from a checkout ahead of, then behind, origin's change branch, then one origin no longer has | `test_a_node_pr_merges_only_from_a_checkout_at_origins_change_branch` |
+| a phase PR from a checkout ahead of origin's change branch | `test_a_phase_pr_merges_only_from_a_checkout_at_origins_change_branch` |
+| a checkout behind a PR origin's plan records, unmerged and merged | `test_a_checkout_behind_a_pr_origins_plan_records_is_told_to_pull_not_to_revert` |
