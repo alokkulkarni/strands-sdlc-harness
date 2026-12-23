@@ -1,9 +1,12 @@
 """The run's decisions on its audit chain (SDD §9.5, REQ-POL-007, REQ-GOV-004): the policy engine's sink writes each
 DecisionRecord onto the run's chain in the carried record shape (SH-10 §3: `event`, `platform`, `agentRunId`,
-`squadSessionId`, `changeId`, `inputHash`, plus D-46's trace fields), hashes and pointers, never content."""
+`squadSessionId`, `changeId`, `inputHash`; §9.2's `traceId`, `toolUseId`, `spanId` and a `decision` object, here the
+policy's step and rule where a hook's ID was), hashes and pointers, never content; a classifier's or a person's reason
+is kept (REQ-POL-005, -010)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 from pathlib import Path
@@ -28,7 +31,7 @@ def record(**over: str) -> DecisionRecord:
         "arguments_sha256": "a" * 64,
         "bundle_hash": "b" * 64,
         "trace_id": "c" * 32,
-        "span_id": "d" * 16,
+        "span_id": "tooluse_1",  # the plugin passes Strands' toolUseId
     }
     return DecisionRecord(**{**fields, **over})  # type: ignore[arg-type]
 
@@ -51,13 +54,12 @@ def test_a_decision_is_one_chained_record_in_the_carried_shape(tmp_path: Path) -
         "squadSessionId": SQS,
         "changeId": "CHG-0001",
         "tool": "read",
-        "decision": "allow",
-        "step": "cedar",
-        "rule": "grant-read",
+        "decision": {"verdict": "allow", "step": "cedar", "rule": "grant-read"},
         "inputHash": "a" * 64,
         "bundleHash": "b" * 64,
         "traceId": "c" * 32,
-        "spanId": "d" * 16,
+        "toolUseId": "tooluse_1",
+        "spanId": hashlib.sha256(("c" * 32 + "|tool|tooluse_1").encode()).hexdigest()[:16],
         "prevHash": "",
     }
     assert audit_verify(tmp_path).failures == []
@@ -74,6 +76,16 @@ def test_the_optional_fields_are_written_only_when_set(tmp_path: Path) -> None:
     assert (third["model"], third["reason"]) == ("harness/bounded", "out of scope")
 
 
+def test_a_record_without_a_trace_or_a_tool_use_has_no_span(tmp_path: Path) -> None:
+    """A turn's end has no tool use; a run outside a change has no trace (SH-10 §9.2: spans join on the trace)."""
+    sink = ChainSink(RunChain(tmp_path, SQS, "run-7"), squad_session_id=SQS, change_id="")
+    sink.write(record(tool="after_turn", decision="finish", step="stop-rules", span_id=""))
+    sink.write(record(trace_id=""))
+    first, second = lines(tmp_path)
+    assert "toolUseId" not in first and "spanId" not in first
+    assert second["toolUseId"] == "tooluse_1" and "spanId" not in second and "traceId" not in second
+
+
 def test_a_record_of_another_run_is_refused(tmp_path: Path) -> None:
     """One chain per agent run (SH-10 §3): a record of another run never lands on this one."""
     sink = ChainSink(RunChain(tmp_path, SQS, "run-7"), squad_session_id=SQS, change_id="CHG-0001")
@@ -86,7 +98,7 @@ def test_the_engines_decisions_reach_the_chain_and_a_failed_write_denies(tmp_pat
     run = Run("run-7", "sdlc-core/spec-author", "sdlc-core", "full", "feature/x")
     engine = PolicyEngine(None, sink=sink)
     assert isinstance(engine.decide(Call("read", {"path": "a.md"}), run), Deny)  # no bundle: default deny, recorded
-    assert [r["decision"] for r in lines(tmp_path)] == ["deny"]
+    assert [r["decision"]["verdict"] for r in lines(tmp_path)] == ["deny"]  # type: ignore[index]
     (tmp_path / ".harness/audit" / SQS / "run-7.jsonl").chmod(0o400)
     try:
         assert not isinstance(engine.decide(Call("read", {"path": "a.md"}), run), Allow)
