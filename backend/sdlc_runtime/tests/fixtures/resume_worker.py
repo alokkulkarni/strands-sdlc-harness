@@ -11,6 +11,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 TESTS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TESTS), str(TESTS.parents[1] / "sdlc_policy" / "tests")]
@@ -68,11 +69,12 @@ def main() -> None:
         classifier=classifier,
     )
     agent = build_agent(node)
+    out: dict[str, Any]
     if mode == "start":
         result = agent("go")
         out = {"stop": str(result.stop_reason), "interrupts": [{"id": i.id, "reason": i.reason} for i in result.interrupts or []]}
     else:
-        result = agent([{"interruptResponse": json.loads(sys.argv[3])}])
+        result = agent(cast(Any, [{"interruptResponse": json.loads(sys.argv[3])}]))
         out = {
             "stop": str(result.stop_reason),
             "classifier_calls": len(classifier.requests),
