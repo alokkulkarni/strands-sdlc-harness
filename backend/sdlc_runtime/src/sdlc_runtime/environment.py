@@ -51,10 +51,11 @@ class DataEnvironment(Plugin):
         memo: dict[str, Any] = {}
 
         async def render(_context: InjectionContext) -> str | None:
+            # a symlinked AGENTS.md is not followed: in local mode it could name any host file
             if "text" not in memo:
                 cwd = await _probe(agent, 'echo "$PWD"')
                 platform = await _probe(agent, "uname -s")
-                agents_md = await _probe(agent, f"test -f AGENTS.md && head -c {AGENTS_MD_CAP} AGENTS.md")
+                agents_md = await _probe(agent, f"test ! -L AGENTS.md && test -f AGENTS.md && head -c {AGENTS_MD_CAP} AGENTS.md")
                 memo["text"] = render_environment(platform=platform, cwd=cwd, agents_md=agents_md or None)
             return str(memo["text"])
 
