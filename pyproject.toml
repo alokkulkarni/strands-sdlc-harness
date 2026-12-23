@@ -66,7 +66,9 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["backend", "tools/ci"]
-addopts = "--import-mode=importlib -p plan_fixtures"
+addopts = "--import-mode=importlib -p plan_fixtures -m 'not docker'"
+# Tests that need a Docker daemon run locally only (owner, M06): `uv run pytest -m docker backend/sdlc_worker`.
+markers = ["docker: needs a Docker daemon; local only, deselected by default"]
 pythonpath = [
     ".",
     "backend/sdlc_state/tests",
