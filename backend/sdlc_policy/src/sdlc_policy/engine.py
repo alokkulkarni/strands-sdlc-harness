@@ -111,27 +111,52 @@ class Classified:
 
 @dataclass(frozen=True)
 class ClassifierFailed:
-    """Step 4 in smart: the classifier erred, timed out or gave no verdict (REQ-POL-010: it denies)."""
+    """Step 4 in smart: the classifier erred, timed out or gave no verdict (REQ-POL-010: it denies). The record keeps
+    the error's type only."""
 
-    error: str
+    error: BaseException
     model: str
 
 
 @dataclass(frozen=True)
 class Answered:
     """A person's answer to the interrupt, as it came back: `decision` (approve or deny), the `digest` it approves,
-    its `approver` and `reason`. The engine reads it; anything it cannot read denies."""
+    its `approver` and `reason`, for the ask `ask_id` (the tool use the interrupt holds). The engine reads it; anything
+    it cannot read denies."""
 
     answer: object
+    ask_id: str
 
 
 Outcome = Asked | Classified | ClassifierFailed | Answered
 
 
-def call_digest(call: Call) -> str:
-    """The digest a person's approval echoes: it binds the approval to this exact call (owner 2026-12-22)."""
-    canonical = json.dumps({"tool": call.tool, "arguments": call.arguments}, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+def call_digest(call: Call, run_id: str, ask_id: str) -> str:
+    """The digest a person's approval echoes: it binds the approval to this exact call, in this run, for this ask
+    (owner 2026-12-22; security review of 91d1a02), so it cannot be replayed onto another."""
+    canonical = json.dumps(
+        {"run": run_id, "ask": ask_id, "tool": call.tool, "arguments": call.arguments},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=repr,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+REASON_LIMIT = 200
+_LOGIN = re.compile(r"@?([A-Za-z0-9][A-Za-z0-9-]{0,38})")
+
+
+def _login(who: str) -> str | None:
+    """A GitHub login in one form (no `@`, lower case), or None for anything else (an email, a team, `jira:`)."""
+    match = _LOGIN.fullmatch(who.strip())
+    return match.group(1).lower() if match else None
+
+
+def _kept(text: str) -> str:
+    """A reason as the record keeps it: never a secret, at most REASON_LIMIT characters."""
+    kind = secret_shapes.find(text)
+    return f"[withheld: it looks like it holds {kind}]" if kind else text[:REASON_LIMIT]
 
 
 @dataclass(frozen=True)
@@ -331,7 +356,7 @@ class PolicyEngine:
         record = replace(
             self._entry(run, call.tool, kind, step, rule, _arguments_sha256(call), call.span_id),
             model=model,
-            reason=reason,
+            reason=_kept(reason),
         )
         try:
             self._sink.write(record)
@@ -365,14 +390,19 @@ class PolicyEngine:
                     "",
                 )
             if isinstance(outcome, ClassifierFailed):
-                deny = Deny(f"the classifier could not decide: {outcome.error}", "fail-closed")
-                return deny, "fail-closed", outcome.model, outcome.error
+                error = type(outcome.error).__name__
+                return (
+                    Deny(f"the classifier could not decide: {error}", "fail-closed"),
+                    "fail-closed",
+                    outcome.model,
+                    error,
+                )
             if outcome.flagged:
                 return Pause(f"the classifier flags {call.tool}"), "classifier", outcome.model, outcome.reason
             return Allow(), "classifier", outcome.model, outcome.reason
-        return self._answer(call, run, outcome.answer)
+        return self._answer(call, run, outcome.answer, outcome.ask_id)
 
-    def _answer(self, call: Call, run: Run, answer: object) -> tuple[Allow | Deny, Step, str, str]:
+    def _answer(self, call: Call, run: Run, answer: object, ask_id: str) -> tuple[Allow | Deny, Step, str, str]:
         """A person's answer: it approves this exact call (its digest), and in regulated it names an approver who did
         not start the run (REQ-APR-004)."""
         if (
@@ -383,10 +413,10 @@ class PolicyEngine:
         ):
             return Deny("the person's answer cannot be read", "fail-closed"), "fail-closed", "", ""
         approver, reason = _text(answer, "approver"), _text(answer, "reason")
-        if answer["digest"] != call_digest(call):
+        if answer["digest"] != call_digest(call, run.run_id, ask_id):
             deny = Deny("the answer approves another call (its digest differs)", "stale-approval")
             return deny, "fail-closed", "", reason
-        if run.profile == "regulated" and (not approver or not run.requester or approver == run.requester):
+        if run.profile == "regulated" and not _distinct_people(approver, run.requester):
             deny = Deny("in regulated the run's requester, or no one named, cannot decide", "requester-approval")
             return deny, "fail-closed", "", reason
         if answer["decision"] == "deny":
@@ -578,6 +608,12 @@ class PolicyEngine:
             trace_id=run.trace_id,
             span_id=span_id,
         )
+
+
+def _distinct_people(approver: str, requester: str) -> bool:
+    """REQ-APR-004: both are GitHub logins, and not the same one (security review of 91d1a02)."""
+    a, r = _login(approver), _login(requester)
+    return a is not None and r is not None and a != r
 
 
 def _arguments_sha256(call: Call) -> str:
