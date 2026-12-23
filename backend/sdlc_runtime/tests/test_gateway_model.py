@@ -126,7 +126,7 @@ def test_a_call_the_gateway_refuses_over_budget_is_retried_then_raised_as_budget
     with pytest.raises(BudgetRefused) as refused:
         agent("hi")
     assert isinstance(refused.value, ModelThrottledException)  # what Strands' retry strategy retries
-    assert len(fake.chats) == 2
+    assert len(fake.chats()) == 2
     assert "budget_exceeded" in str(refused.value)
 
 
