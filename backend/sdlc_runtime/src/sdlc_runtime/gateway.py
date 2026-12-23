@@ -31,6 +31,7 @@ import litellm
 from litellm.integrations.custom_logger import CustomLogger
 from opentelemetry import propagate
 from strands.models.litellm import LiteLLMModel
+from strands.types.exceptions import ModelThrottledException
 
 _HEADER = "llm_provider-"  # LiteLLM's prefix for the gateway's response headers
 _CALL: contextvars.ContextVar[str | None] = contextvars.ContextVar("harness_call_id", default=None)
@@ -42,6 +43,24 @@ def _reset(token: contextvars.Token[str | None]) -> None:
         _CALL.reset(token)
     except ValueError:
         pass
+
+
+class BudgetRefused(ModelThrottledException):
+    """The gateway refused a call as over the run key's budget (LiteLLM's `budget_exceeded`, S-14). It can be only other
+    calls' reservations, so Strands' retry strategy retries it (SDD §6.7, D-33); when retries run out the worker ends
+    the run `paused-budget` only if the run's own tally is at its budget."""
+
+
+def _refusal(error: BaseException) -> BudgetRefused | None:
+    """LiteLLM keeps the proxy's error object as the exception's `body`: its `type` names a budget refusal."""
+    body = getattr(error, "body", None)
+    if (
+        isinstance(error, ModelThrottledException)
+        or not isinstance(body, dict)
+        or body.get("type") != "budget_exceeded"
+    ):
+        return None
+    return BudgetRefused("the gateway refused the call: budget_exceeded")
 
 
 @dataclass(frozen=True)
@@ -148,8 +167,11 @@ class GatewayModel(LiteLLMModel):
         try:
             async for event in super().stream(*args, **kwargs):
                 yield event
-        except BaseException:
+        except BaseException as error:
             self._router.forget(call_id)
+            refused = _refusal(error)
+            if refused is not None:
+                raise refused from error
             raise
         finally:
             _reset(token)
@@ -159,8 +181,11 @@ class GatewayModel(LiteLLMModel):
         try:
             async for event in super().structured_output(*args, **kwargs):
                 yield event
-        except BaseException:
+        except BaseException as error:
             self._router.forget(call_id)
+            refused = _refusal(error)
+            if refused is not None:
+                raise refused from error
             raise
         finally:
             _reset(token)

@@ -4,6 +4,7 @@ The first row that applies decides:
 
 | Signal | Run | Node |
 |--------|-----|------|
+| the gateway refused a call over budget, the tally at it | `paused-budget` | `paused-budget` |
 | the invocation raised | `failed` | `pending` |
 | the plugin failed on a model call | `failed` | `pending` |
 | the worker cancelled it (wall time) | `aborted` | `pending` |
@@ -22,6 +23,7 @@ goes back to `pending`, as `plan release` leaves it, for the orchestrator to dis
 from dataclasses import dataclass
 from typing import Literal
 
+from sdlc_runtime.gateway import BudgetRefused
 from sdlc_runtime.plugin import Ended
 
 FINISHES = frozenset({"end_turn", "stop_sequence"})
@@ -44,6 +46,8 @@ def outcome(
     stop_reason: str | None, ended: Ended, *, error: BaseException | None = None, at_budget: bool = False
 ) -> Outcome:
     """The outcome of a turn that stopped for `stop_reason` (None when it raised `error`), as the plugin saw it end."""
+    if isinstance(error, BudgetRefused) and at_budget:  # the gateway's cut-off at the run's own budget (§6.7)
+        return Outcome("paused-budget", "paused-budget")
     if error is not None:  # by its type: an exception's text can hold what a record must not
         return Outcome("failed", "pending", reason=f"the run raised {type(error).__name__}")
     if ended.failed is not None:
