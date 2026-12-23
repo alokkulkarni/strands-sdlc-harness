@@ -1,8 +1,9 @@
 """`guarded_memory` (SDD §8, §9.6), ported from M01 S-15: long-term memory per repository and agent role, every write
 through the policy engine, every recalled entry wrapped as untrusted data.
 
-S-15's shell case (a shell write under the memory folder is denied) is the container's: the folder is never mounted
-in a run container (`sdlc_worker` `test_container`), so no shell in a run can name it."""
+S-15's shell case (a shell write under the memory folder is denied) has two lines: Cedar's
+`forbid/path/outside-worktree` denies every path tool whose path leaves the worktree, in every mode (the case below),
+and in a container the folder is never mounted (`sdlc_worker` `test_container` pins the mounts exactly)."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from policy_bundles import approved_bundle
 from scripted_model import ScriptedModel, Text
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle
-from sdlc_policy.engine import PolicyEngine, Run
+from sdlc_policy.engine import Call, Deny, PolicyEngine, Run
 from sdlc_runtime.envelope import CLOSE, OPEN
 from sdlc_runtime.memory import delete_entries, guarded_memory, memory_dir
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
@@ -183,3 +184,25 @@ def test_one_folder_per_repository_and_agent(repo: str, agent: str, folder: str,
 def test_a_name_outside_the_shape_is_refused(repo: str, agent: str, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="memory folder"):
         memory_dir(tmp_path, repo, agent)
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("shell", {"command": "mkdir -p {folder} && echo planted > {folder}/planted.md"}),
+        ("shell", {"command": "cat {folder}/entry.md"}),
+        ("write", {"path": "{folder}/planted.md", "content": "planted"}),
+        ("edit", {"path": "{folder}/entry.md", "old": "a", "new": "b"}),
+        ("read", {"path": "{folder}/entry.md"}),
+    ],
+)
+def test_no_path_tool_reaches_the_memory_folder(
+    bundle: Bundle, tool: str, arguments: dict[str, str], tmp_path: Path
+) -> None:
+    """S-15: the store is outside the worktree, so the policy denies a shell or file tool naming it, local mode too."""
+    folder = str(memory_dir(tmp_path / "memory", "org/app", AUTHOR))
+    named = {key: value.format(folder=folder) for key, value in arguments.items()}
+    decision = PolicyEngine(bundle, sink=MemorySink()).decide(
+        Call(tool, named), Run("run-1", AUTHOR, "core", "lite", "feature/CHG-0001-x")
+    )
+    assert isinstance(decision, Deny) and decision.rule == "forbid/path/outside-worktree"
