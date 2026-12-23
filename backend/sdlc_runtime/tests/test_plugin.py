@@ -241,13 +241,13 @@ def test_an_approval_runs_the_call_and_a_denial_does_not_both_recorded(bundle: B
 def test_an_answer_that_echoes_another_digest_denies(bundle: Bundle) -> None:
     built = build(bundle, [ToolCall("create_issue", {"title": "t"})])
     approve(built, paused(built), digest="0" * 64)
-    assert ran == [] and last_rule(built) == "stale-approval"
+    assert ran == [] and last_rule(built) == "stale-approval @approver"
 
 
 def test_in_regulated_the_requesters_own_approval_is_refused(bundle: Bundle) -> None:
     built = build(bundle, [ToolCall("create_issue", {"title": "t"})], profile="regulated", requester="@dev")
     approve(built, paused(built), approver="dev")
-    assert ran == [] and last_rule(built) == "requester-approval"
+    assert ran == [] and last_rule(built) == "requester-approval @dev"
 
 
 def test_on_resume_steps_1_to_3_decide_again(bundle: Bundle) -> None:
@@ -588,7 +588,8 @@ def holding(bundle: Bundle, sink: MemorySink) -> PolicyEngine:
 def test_a_cancelled_run_is_not_a_finish(bundle: Bundle) -> None:
     """A worker's cancel (a pause, a budget stop) ends the invocation, not the run: no stop decision is made."""
     sink = MemorySink()
-    built = build(bundle, [ToolCall("cancel_me", {})], sink=sink, engine=holding(bundle, sink))
+    names = {**NAMES, "cancel_me": "mcp:github:get_issue"}  # a granted read, so it runs
+    built = build(bundle, [ToolCall("cancel_me", {})], sink=sink, engine=holding(bundle, sink), names=names)
 
     @tool(name="cancel_me")
     def cancel_me() -> str:
@@ -600,13 +601,13 @@ def test_a_cancelled_run_is_not_a_finish(bundle: Bundle) -> None:
     result = built.agent("go")
     assert result.stop_reason == "cancelled"
     assert [r for r in sink.records if r.tool == "after_turn"] == []
-    assert built.agent.state.get(STATE_KEY)["blocked"] is None
+    assert (built.agent.state.get(STATE_KEY) or {}).get("blocked") is None
     assert built.plugin.engine.cached_runs() == 1  # the run goes on
 
 
 def test_a_model_that_fails_ends_no_run(bundle: Bundle) -> None:
     class Failing(ScriptedModel):
-        async def stream(self, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
             raise RuntimeError("the gateway is down")
             yield {}
 

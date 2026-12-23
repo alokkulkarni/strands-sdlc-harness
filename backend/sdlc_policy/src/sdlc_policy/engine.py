@@ -351,8 +351,10 @@ class PolicyEngine:
             "ask" if isinstance(decision, Pause) else "deny" if isinstance(decision, Deny) else "allow"
         )
         rule = decision.rule if isinstance(decision, Deny) else ""
-        if isinstance(outcome, Answered) and step == "person":
-            rule = f"person {_text(outcome.answer, 'approver')}".strip()
+        if isinstance(outcome, Answered) and (step == "person" or rule in ("stale-approval", "requester-approval")):
+            who = _text(outcome.answer, "approver")  # from the answer: its login form, never the raw text or a secret
+            login = None if secret_shapes.find(who) else _login(who)
+            rule = f"{'person' if step == 'person' else rule} {'@' + login if login else 'unnamed'}"
         record = replace(
             self._entry(run, call.tool, kind, step, rule, _arguments_sha256(call), call.span_id),
             model=model,

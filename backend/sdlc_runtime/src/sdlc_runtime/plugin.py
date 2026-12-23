@@ -53,6 +53,7 @@ from sdlc_runtime.envelope import source_of, wrap
 STATE_KEY = "sdlc.policy"
 INTERRUPT = "sdlc-approval"
 CLASSIFIER_TIMEOUT = 10.0  # seconds (M01 S-18)
+TURN_ENDS = frozenset({"end_turn", "stop_sequence"})  # the agent chose to finish: only then the stop rules judge it
 
 
 def policy_engine(bundle: Bundle | None, *, sink: Sink, state: Callable[[Run], State]) -> PolicyEngine:
@@ -100,10 +101,9 @@ class PolicyPlugin(Plugin):
     @hook
     async def before_tool_call(self, event: BeforeToolCallEvent) -> None:
         tool_use = event.tool_use
-        name = str(tool_use["name"])
-        call = Call(name, dict(tool_use.get("input") or {}), str(tool_use["toolUseId"]))
+        call = Call(str(tool_use.get("name", "")), {}, str(tool_use.get("toolUseId", "")))
         try:
-            call = Call(self._names.get(name, name), call.arguments, call.span_id)
+            call = Call(self._names.get(call.tool, call.tool), _arguments(tool_use.get("input")), call.span_id)
             decision = self.engine.decide(call, self.run)
             if isinstance(decision, AskPerson):
                 decision = await self._step4(event, call, decision)
@@ -150,7 +150,7 @@ class PolicyPlugin(Plugin):
         try:
             if self._classifier is None:
                 raise LookupError("no classifier for the smart profile")
-            request = ClassifierRequest(call.tool, dict(call.arguments), ask.rule, self.run.agent, self.run.profile)
+            request = ClassifierRequest.of(call.tool, dict(call.arguments), ask.rule, self.run.agent, self.run.profile)
             verdict = await asyncio.wait_for(self._classifier.classify(request), self._timeout)
             if not isinstance(verdict, Verdict) or not isinstance(verdict.flagged, bool):
                 raise TypeError("the classifier gave no verdict")
@@ -165,8 +165,9 @@ class PolicyPlugin(Plugin):
     @hook
     def after_tool_call(self, event: AfterToolCallEvent) -> None:
         tool_use = event.tool_use
-        name = str(tool_use["name"])
-        tool, arguments = name, dict(tool_use.get("input") or {})
+        name = str(tool_use.get("name", ""))
+        given = tool_use.get("input")
+        tool, arguments = name, dict(given) if isinstance(given, Mapping) else {}
         result: dict[str, Any] = dict(event.result)
         content = list(result.get("content", []))
         try:
@@ -201,8 +202,8 @@ class PolicyPlugin(Plugin):
     def after_invocation(self, event: AfterInvocationEvent) -> None:
         if event.agent is not self._root:
             return  # a delegate's turn ends; the run goes on
-        if event.result is not None and event.result.stop_reason == "interrupt":
-            return  # paused for a person: not a finish
+        if event.result is None or event.result.stop_reason not in TURN_ENDS:
+            return  # paused for a person, cancelled by the worker, failed or at a limit: the worker ends it, not us
         state = self._state(event.agent)
         decision = self.engine.after_turn(self.run, state["resumes"])
         if isinstance(decision, Resume):
@@ -248,3 +249,10 @@ class PolicyPlugin(Plugin):
         }
         with self._tracer.start_as_current_span("sdlc.policy.decision", attributes=attributes):
             pass
+
+
+def _arguments(given: object) -> dict[str, object]:
+    """A tool call's input as the engine reads it: a mapping, or the call is refused (fail closed)."""
+    if not isinstance(given, Mapping):
+        raise TypeError(f"the tool input is a {type(given).__name__}, not a mapping")
+    return dict(given)
