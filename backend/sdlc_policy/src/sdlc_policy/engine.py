@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, unquote_plus, urlsplit
 
 import cedarpy
 
@@ -636,19 +636,21 @@ DECODE_BOUND = 3
 
 
 def decoded_urls(url: str) -> tuple[str, ...] | None:
-    """Every reading of `url` the secret check scans: the URL and each percent-decoding layer, at most DECODE_BOUND,
-    each with `+` kept and with `+` as a space; None past the bound. The fetcher and the site decode it, and `+` is
-    part of an AWS secret key, so no single decoder's fixed point is enough (security review, 2026-12-23)."""
-    layers = [url]
+    """Every reading of `url` the secret check scans: the URL and each reading of it decoded with `+` kept (`unquote`)
+    and with `+` as a space first (`unquote_plus`), breadth first, at most DECODE_BOUND rounds; None when a reading
+    still percent-decodes past the bound. The fetcher and the site decode it, `+` is part of an AWS secret key and a
+    form reads it as a space, so no single decoder is enough (security reviews, 2026-12-23)."""
+    readings = dict.fromkeys([url])
+    frontier = [url]
     for _ in range(DECODE_BOUND):
-        decoded = unquote(layers[-1])
-        if decoded == layers[-1]:
-            break
-        layers.append(decoded)
-    else:
-        if unquote(layers[-1]) != layers[-1]:
-            return None
-    return tuple(dict.fromkeys([*layers, *(layer.replace("+", " ") for layer in layers)]))
+        frontier = [d for r in frontier for d in dict.fromkeys((unquote(r), unquote_plus(r))) if d not in readings]
+        readings.update(dict.fromkeys(frontier))
+        if not frontier:
+            return tuple(readings)
+    if any(unquote(r) != r for r in frontier):
+        return None
+    readings.update(dict.fromkeys(unquote_plus(r) for r in frontier))  # a last `+` read as a space
+    return tuple(readings)
 
 
 WITHHELD = "(withheld: the URL holds a secret)"
