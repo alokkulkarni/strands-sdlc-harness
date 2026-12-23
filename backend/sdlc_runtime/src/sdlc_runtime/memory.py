@@ -26,17 +26,21 @@ from strands.vended_memory_stores.file_memory_store import FileMemoryStore
 
 from sdlc_runtime.envelope import wrap_text
 
+_NAME = re.compile(r"[a-z0-9._-]+")
 
-def _component(value: str) -> str:
-    """One path component: lower case, ``/`` as ``__``, every other character outside ``[a-z0-9._-]`` as ``_``; never
-    empty, ``.`` or ``..``."""
-    slug = "__".join(re.sub(r"[^a-z0-9._-]+", "_", part) for part in value.strip().lower().split("/"))
-    return slug.strip(".") or "_"
+
+def _names(value: str, what: str) -> list[str]:
+    """``owner/name`` or ``plugin/agent`` as two folder names, lower case (GitHub names ignore case). Anything else is
+    refused rather than rewritten, so two different names never land in one folder."""
+    parts = value.strip().lower().split("/")
+    if len(parts) != 2 or any(not _NAME.fullmatch(part) or part in {".", ".."} for part in parts):
+        raise ValueError(f"no memory folder for {what} {value!r}: expected two names of [a-z0-9._-]")
+    return parts
 
 
 def memory_dir(root: Path, repository: str, agent: str) -> Path:
-    """The folder for one repository and agent role, under the memory store."""
-    return Path(root) / _component(repository) / _component(agent)
+    """``memory/<repository>/<agent-id>/`` under the memory store (SDD §8)."""
+    return Path(root).joinpath(*_names(repository, "repository"), *_names(agent, "agent"))
 
 
 class GuardedStore(MemoryStore):
@@ -76,12 +80,11 @@ class GuardedStore(MemoryStore):
         return await self._inner.search(query, options)
 
 
-def guarded_memory(
-    root: Path, repository: str, agent: str, engine: PolicyEngine, run: Run, *, model: Model
-) -> MemoryManager:
-    """The ``memory=`` option for one run: the folder of its node's repository and its own agent, nothing else."""
+def guarded_memory(root: Path, repository: str, engine: PolicyEngine, run: Run, *, model: Model) -> MemoryManager:
+    """The ``memory=`` option for one run: the folder of its node's repository and its own agent (``run.agent``, the
+    identity its writes are audited under), nothing else."""
     store = GuardedStore(
-        memory_dir(root, repository, agent), engine, run, model=model, source=f"memory:{repository}:{agent}"
+        memory_dir(root, repository, run.agent), engine, run, model=model, source=f"memory:{repository}:{run.agent}"
     )
 
     def render(context: Any) -> str:
