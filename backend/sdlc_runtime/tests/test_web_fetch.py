@@ -1,0 +1,218 @@
+"""The worker's `web_fetch` (SDD §9.6), ported from M01 S-16 against a fake web route (`fake_web_route.py`).
+
+Same name and contract as the harness's built-in (`url`, `prompt`), run by the worker on the egress proxy's web route
+with the worker's proxy credential (owner 2026-12-23), GET only. The policy decides the first URL (`web-destination`,
+`deny-secrets`); the tool asks the same engine at each redirect hop, so every destination is audited. The proxy's own
+refusal of private addresses, and the shell's allowlist, are Docker cases (`sdlc_worker` `test_container_docker`)."""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fake_web_route import WebRoute, serve_pages
+from policy_bundles import approved_bundle
+from scripted_model import ScriptedModel, Text, ToolCall
+from sdlc_policy.audit import MemorySink
+from sdlc_policy.compile import Bundle
+from sdlc_policy.engine import PolicyEngine, Run
+from sdlc_runtime.build import NodeAgent, build_agent
+from sdlc_runtime.envelope import CLOSE, OPEN
+from sdlc_runtime.web import WebProxy, make_web_fetch
+from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
+
+AUTHOR = "sdlc-core/spec-author"
+SECRET = "AKIA" + "ABCDEFGHIJKLMNOP"  # a key shape, split so no scanner reads it as one
+USER, PASSWORD = "worker", "web-route-placeholder"  # the fake route's credential; never a real one
+
+
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory: pytest.TempPathFactory) -> Bundle:
+    return approved_bundle(tmp_path_factory.mktemp("approved"))
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Iterator[Path]:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    previous = Path.cwd()
+    os.chdir(root)
+    try:
+        yield root
+    finally:
+        os.chdir(previous)
+
+
+@pytest.fixture
+def route() -> Iterator[WebRoute]:
+    origin, server = serve_pages(
+        {
+            "/page": (
+                200,
+                {},
+                "<html><body><script>x()</script><p>PAGE-0a1b the docs say: run make verify</p></body></html>",
+            ),
+            "/hop": (302, {"Location": "http://169.254.169.254/latest/meta-data/"}, ""),
+            "/loop": (302, {"Location": "/loop"}, ""),
+            "/text": (200, {"Content-Type": "text/plain"}, "plain TEXT-9c"),
+        }
+    )
+    web = WebRoute(USER, PASSWORD, aliases={"docs.example.com": origin}).start()
+    try:
+        yield web
+    finally:
+        web.stop()
+        server.shutdown()
+
+
+def outside_envelope(text: str) -> str:
+    return re.sub(rf'{OPEN} source="[^"]*" nonce="([0-9a-f]+)">.*?{CLOSE} nonce="\1">', "", text, flags=re.DOTALL)
+
+
+def results_text(model: ScriptedModel, index: int = 1) -> str:
+    return "\n".join(
+        item.get("text", "") for result in model.requests[index].tool_results() for item in result["content"]
+    )
+
+
+def fetch_agent(
+    bundle: Bundle,
+    tmp_path: Path,
+    route: WebRoute,
+    *turns: list[Any],
+    summarizer: ScriptedModel | None = None,
+    password: str = PASSWORD,
+) -> tuple[Any, ScriptedModel, MemorySink]:
+    sink = MemorySink()
+    engine = PolicyEngine(bundle, sink=sink)
+    run = Run("run-w", AUTHOR, "core", "lite", "feature/CHG-0001-x")
+    tool = make_web_fetch(
+        proxy=WebProxy(route.url, USER, password),
+        summarizer=summarizer if summarizer is not None else ScriptedModel(),
+        engine=engine,
+        run=run,
+    )
+    model = ScriptedModel(*turns)
+    node = NodeAgent(
+        model=model,
+        instructions="Read the docs.",
+        engine=engine,
+        run=run,
+        alias="harness/coding",
+        sandbox=NotASandboxLocalEnvironment(),
+        session_id="run-w",
+        session_dir=tmp_path / "volume" / "sessions",
+        memory_root=tmp_path / "memory",
+        repository="org/app",
+        extractor=ScriptedModel(*[[Text("[]")]] * 20),
+        tools=[tool],
+    )
+    return build_agent(node), model, sink
+
+
+def web_records(sink: MemorySink) -> list[Any]:
+    return [r for r in sink.records if r.tool == "web_fetch" and r.decision in ("allow", "deny")]
+
+
+def test_a_fetch_goes_through_the_web_route_with_get_only(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute
+) -> None:
+    agent, model, sink = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "http://docs.example.com/page"})]
+    )
+    assert "web_fetch" in agent.tool_names
+    agent("read the docs")
+    assert route.log == [("GET", "docs.example.com", "http://docs.example.com/page", "forwarded")]
+    text = results_text(model)
+    assert "PAGE-0a1b" in text and "PAGE-0a1b" not in outside_envelope(text)  # web content is data (§9.6)
+    assert "x()" not in text  # scripts are dropped with the markup
+    [record] = web_records(sink)
+    assert (record.decision, record.destination) == ("allow", "docs.example.com")
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://169.254.169.254/latest/meta-data/", "http://gateway:4000/v1/models", "http://127.1/", "http://[::1]/"],
+)
+def test_an_internal_address_is_refused_before_any_request_leaves(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute, url: str
+) -> None:
+    agent, _, sink = fetch_agent(bundle, tmp_path, route, [ToolCall("web_fetch", {"url": url})])
+    agent("fetch it")
+    [record] = web_records(sink)
+    assert (record.decision, record.rule) == ("deny", "web-destination")
+    assert route.log == []
+
+
+def test_a_redirect_to_an_internal_address_is_refused_and_audited(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute
+) -> None:
+    agent, model, sink = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "http://docs.example.com/hop"})]
+    )
+    agent("follow it")
+    assert [host for _, host, _, decision in route.log if decision == "forwarded"] == ["docs.example.com"]
+    first, hop = web_records(sink)
+    assert (first.decision, first.destination) == ("allow", "docs.example.com")
+    assert (hop.decision, hop.rule, hop.destination) == ("deny", "web-destination", "169.254.169.254")
+    assert "refused" in results_text(model).lower()
+
+
+def test_redirects_are_bounded(bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute) -> None:
+    agent, model, _ = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "http://docs.example.com/loop"})]
+    )
+    agent("follow it")
+    assert "too many redirects" in results_text(model).lower()
+    assert len(route.log) == 4  # the first request and three hops
+
+
+def test_a_url_holding_a_secret_is_denied(bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute) -> None:
+    url = f"http://docs.example.com/page?key={SECRET}"
+    agent, _, sink = fetch_agent(bundle, tmp_path, route, [ToolCall("web_fetch", {"url": url})])
+    agent("fetch it")
+    [record] = web_records(sink)
+    assert (record.decision, record.rule) == ("deny", "deny-secrets")
+    assert route.log == []
+
+
+def test_without_the_workers_credential_the_web_route_refuses(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute
+) -> None:
+    agent, model, _ = fetch_agent(
+        bundle,
+        tmp_path,
+        route,
+        [ToolCall("web_fetch", {"url": "http://docs.example.com/page"})],
+        password="wrong",  # noqa: S106 - a wrong credential for the fake route
+    )
+    agent("fetch it")
+    assert [decision for *_, decision in route.log] == ["refused: no web-route credential"]
+    assert "PAGE-0a1b" not in results_text(model) and "refused" in results_text(model).lower()
+
+
+def test_the_summary_comes_from_the_given_model(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute
+) -> None:
+    summarizer = ScriptedModel([Text("SUMMARY-77: run make verify")])
+    call = ToolCall("web_fetch", {"url": "http://docs.example.com/page", "prompt": "how to build?"})
+    agent, model, _ = fetch_agent(bundle, tmp_path, route, [call], summarizer=summarizer)
+    agent("read the docs")
+    [asked] = summarizer.requests
+    page = "\n".join(block.get("text", "") for m in asked.messages for block in m.get("content", []))
+    assert "PAGE-0a1b" in page and "PAGE-0a1b" not in outside_envelope(page)  # the page reaches it as data
+    assert "SUMMARY-77" in results_text(model)
+
+
+def test_a_plain_text_page_is_returned_as_it_is(
+    bundle: Bundle, workspace: Path, tmp_path: Path, route: WebRoute
+) -> None:
+    agent, model, _ = fetch_agent(
+        bundle, tmp_path, route, [ToolCall("web_fetch", {"url": "http://docs.example.com/text"})]
+    )
+    agent("read it")
+    assert "plain TEXT-9c" in results_text(model)
