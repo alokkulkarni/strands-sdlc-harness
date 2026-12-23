@@ -26,8 +26,11 @@ def source_of(tool: str, arguments: Mapping[str, object]) -> str:
     if tool in _PATH_TOOLS and isinstance(arguments.get("path"), str):
         detail = str(arguments["path"])
     elif tool == "web_fetch" and isinstance(arguments.get("url"), str):
-        url = urlsplit(str(arguments["url"]))
-        detail = f"{url.scheme}://{url.netloc}{url.path}"
+        try:
+            url = urlsplit(str(arguments["url"]))
+            detail = f"{url.scheme}://{url.netloc}{url.path}"
+        except ValueError:  # a URL it cannot split names the bare tool
+            detail = ""
     source = f"{tool}:{detail}" if detail else tool
     return re.sub(r"[^A-Za-z0-9_.:/@-]", "_", source)[:_SOURCE_LIMIT]
 

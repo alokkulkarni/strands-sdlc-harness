@@ -18,10 +18,13 @@ run's own agent finishes the run. Any error around a decision denies (fail close
 
 import asyncio
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Literal, Protocol
 
 from opentelemetry.trace import Tracer, get_tracer
+from sdlc_policy import rules
+from sdlc_policy.audit import Sink
+from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import (
     Allow,
     Answered,
@@ -39,6 +42,7 @@ from sdlc_policy.engine import (
     Run,
     call_digest,
 )
+from sdlc_policy.state import State
 from strands.hooks import AfterInvocationEvent, AfterModelCallEvent, AfterToolCallEvent, BeforeToolCallEvent
 from strands.interrupt import InterruptException
 from strands.plugins import Plugin, hook
@@ -49,6 +53,12 @@ from sdlc_runtime.envelope import source_of, wrap
 STATE_KEY = "sdlc.policy"
 INTERRUPT = "sdlc-approval"
 CLASSIFIER_TIMEOUT = 10.0  # seconds (M01 S-18)
+
+
+def policy_engine(bundle: Bundle | None, *, sink: Sink, state: Callable[[Run], State]) -> PolicyEngine:
+    """The engine a run uses: the bundle with the ported stateful rules and stop rules (SDD §9.3), reading the run's
+    state through the runtime's reader."""
+    return PolicyEngine(bundle, sink=sink, rules=rules.RULES, stop_rules=rules.STOP_RULES, state=state)
 
 
 class Tally(Protocol):
@@ -109,13 +119,13 @@ class PolicyPlugin(Plugin):
 
     async def _step4(self, event: BeforeToolCallEvent, call: Call, ask: AskPerson) -> Allow | Deny:
         ask_id = call.span_id
-        state = self._state(event.agent)
-        pending = state["asked"].get(ask_id)
+        pending = self._state(event.agent)["asked"].get(ask_id)
         if pending is None:  # the first pass: the person, or in smart the classifier first
             settled, shown = await self._ask(call, ask)
             if not isinstance(settled, Pause):
                 return settled
             pending = {"classifier_reason_untrusted": shown} if shown else {}
+            state = self._state(event.agent)  # read again after the await: a turn's calls run concurrently
             state["asked"][ask_id] = pending
             self._save(event.agent, state)
         reason = {
@@ -169,7 +179,11 @@ class PolicyPlugin(Plugin):
         except Exception as error:  # fail closed: the result does not reach the model, the run goes on
             withheld = f"Result withheld by policy: the policy plugin failed: {type(error).__name__}"
             result["status"], content = "error", [{"text": withheld}]
-        result["content"] = wrap(content, source_of(tool, arguments))
+        try:
+            source = source_of(tool, arguments)
+        except Exception:  # pragma: no cover - source_of is total; the bare tool name if it ever is not
+            source = name
+        result["content"] = wrap(content, source)
         event.result = result  # type: ignore[assignment]  # a ToolResult with its content wrapped
 
     @hook
