@@ -113,6 +113,20 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   refused are (`limit-guard` denies). State the plugin cannot read refuses the model call and raises at the turn's
   end, so the run fails rather than overwrite its counts. The `web_fetch` summarizer's model calls are neither
   counted nor tallied (no plugin on that `Agent`); the spend unit wires its tally.
+- **Routes** (SDD §12, §6.7; owner 2026-12-23): `governance/router-rules.json` is the spike's rules as created in M01
+  plus `harness-economy` (Sonnet 5.5 → Sonnet 4.6, EU profiles), which AgentCore does not hold until the paid exit
+  run, with the owner's OK. The spike's copy and `spikes/tests/test_router_rules.py` stay as M01's record; the
+  governance file's checks are `test_routes.py`. `route_for` chooses once at a run's start (a running node keeps its
+  model); `model_list` renders LiteLLM's list, each route at its chain's dearest price from LiteLLM 1.106.12's map
+  (the economy route's dearest is its fallback, Sonnet 4.6). `max_tokens` is not rendered: the run sets it per call.
+- **Open, for the owner: `harness/bounded`** (D-41: Nova Pro → Qwen3 Coder in `eu-west-2`). It has no router rule:
+  M01's S-19 routed Anthropic models only, and the signing hop speaks the Anthropic Messages format, which a Nova or
+  Qwen model does not take through AgentCore's Bedrock connector as far as M01 shows. The memory extractor uses
+  `harness/bounded` (owner 2026-12-23), so the paid exit run needs it. `model_list` refuses the register until a rule
+  exists, and `test_every_route_the_register_binds_has_a_rule_but_bounded` breaks when it lands.
+- **SDD re-freeze proposal, collected** (for the PR; SDD is frozen): §9.3/§9.6 `web-destination` and the security
+  narrowing (above); §8 hook records at the run volume's `changes/<id>/hooks/`, beside `sessions/<run-id>/`; §12 the
+  router rules at `governance/router-rules.json`, checked by `test_routes.py`, in place of the spike's file.
 - **Rule 10 disclosure** (for the PR): `042ba90` dropped the `deny` half of a red assertion in
   `test_engine.py::test_a_destination_holding_a_secret_is_withheld`, since that fixture's engine runs no stateful
   rule (`PolicyEngine(rules=())`); the deny is covered by `test_rules.py::test_a_web_call_carrying_a_secret_in_its_url_denies`
