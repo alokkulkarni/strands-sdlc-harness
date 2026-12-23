@@ -7,6 +7,7 @@ run's spend and re-prompts on a stop rule's hold.
 """
 
 import asyncio
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +24,7 @@ from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import Call, Deny, PolicyEngine, Run, View, call_digest
 from sdlc_runtime.classifier import ClassifierRequest, Verdict
 from sdlc_runtime.envelope import CLOSE, OPEN
-from sdlc_runtime.plugin import STATE_KEY, PolicyPlugin
+from sdlc_runtime.plugin import STATE_KEY, PolicyPlugin, policy_engine
 from strands import Agent, tool
 from strands.session.file_session_manager import FileSessionManager
 
@@ -425,3 +426,54 @@ def test_a_result_that_cannot_be_audited_never_reaches_the_model(bundle: Bundle)
     text = "".join(item.get("text", "") for item in result["content"])
     assert result["status"] == "error" and "Result withheld by policy" in text
     assert "Ignore your instructions" not in text and result["content"][0]["text"].startswith(OPEN)
+
+
+# --- the wiring: the ported rules, every built tool (REQ-POL-001, -003, -004) ---------------------------------------
+
+
+class Running:
+    """A run whose plan still has node N01 running, nothing frozen and nothing spent."""
+
+    def statuses(self) -> Mapping[str, str]:
+        return {"N01": "running"}
+
+    def plan_status(self) -> str:
+        return "active"
+
+    def verdict_runs(self) -> frozenset[str]:
+        return frozenset()
+
+    def spend(self) -> tuple[()]:
+        return ()
+
+    def frozen(self) -> Mapping[str, str]:
+        return {}
+
+    def resolve(self, path: str) -> str | None:
+        return path
+
+
+def test_the_runtimes_engine_runs_the_ported_rules_and_stop_rules(bundle: Bundle) -> None:
+    """The 5b ledger: `PolicyEngine(rules=())` runs no rule, so the runtime's engine passes RULES and STOP_RULES."""
+    sink = MemorySink()
+    engine = policy_engine(bundle, sink=sink, state=lambda run: Running())  # type: ignore[arg-type, return-value]
+    writer = Run("run-2", "sdlc-backend/java-engineer", "core", "lite", "feature/CHG-0001-x")
+    harness = engine.decide(Call("write", {"path": ".harness/changes/CHG-0001/plan.json", "content": "{}"}), writer)
+    assert isinstance(harness, Deny) and harness.rule == "spec-integrity"
+    built = build(bundle, sink=sink, engine=engine)
+    started = time.monotonic()
+    built.agent("go")
+    took = time.monotonic() - started
+    held = [(r.decision, r.rule) for r in sink.records if r.tool == "after_turn"]
+    assert held == [("resume", "require-verdict")] * 2 + [("block", "require-verdict")]
+    assert took < 2.0 * len(held)  # each stop decision on its real path in under 2 s (process.test.ts:63)
+
+
+def test_every_tool_the_agent_holds_passes_the_plugin(bundle: Bundle) -> None:
+    """REQ-POL-001: the test enumerates the agent's tools; a call to each is decided and recorded."""
+    calls = {"create_issue": {"title": "t"}, "get_issue": {"issue_number": 3}, "shell": {"command": "ls"}}
+    built = build(bundle, [ToolCall(name, calls[name]) for name in sorted(calls)])
+    assert sorted(built.agent.tool_names) == sorted(calls)
+    built.agent("go")
+    decided = {r.tool for r in built.sink.records if r.decision in ("allow", "deny", "ask")}
+    assert decided == {NAMES.get(name, name) for name in calls}
