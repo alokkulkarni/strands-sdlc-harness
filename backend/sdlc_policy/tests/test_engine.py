@@ -7,7 +7,6 @@ that raises, a decision over its time budget. These tests use the bundle compile
 """
 
 import json
-import shutil
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
@@ -15,7 +14,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from sdlc_core.load import read_data
+from policy_bundles import approved_bundle
 from sdlc_policy.audit import DecisionRecord, MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import (
@@ -23,11 +22,21 @@ from sdlc_policy.engine import (
     CONTEXT_KEYS,
     GIT_BUDGET_SECONDS,
     Allow,
+    Answered,
+    Asked,
+    AskPerson,
+    Block,
     Call,
+    Classified,
+    ClassifierFailed,
     Deny,
+    Finish,
+    Pause,
     PolicyEngine,
+    Resume,
     Run,
     View,
+    call_digest,
     contexts_for,
 )
 from sdlc_policy.state import State
@@ -148,31 +157,6 @@ def test_an_agent_without_a_grant_is_denied(engine: PolicyEngine) -> None:
         assert denied(engine.decide(call, author)).rule == "default-deny", call
 
 
-def approved_bundle(root: Path) -> Bundle:
-    """This repository's bundle with every registry server approved, as a platform approver would (REQ-MCP-001)."""
-    shutil.copytree(REPO / "definitions" / "agents", root / "definitions" / "agents")
-    (root / "governance").mkdir()
-    shutil.copy(REPO / "governance" / "mcp-access.yaml", root / "governance" / "mcp-access.yaml")
-    registry = read_data(REPO / "governance" / "mcp-registry.yaml")
-    for server, entry in registry["servers"].items():
-        entry["status"] = "approved"
-        approval = {
-            "approvedBy": "@approver",
-            "approvedAt": "2026-12-01",
-            "reviewBy": "2027-06-01",
-            "definitionsFile": f"governance/mcp-tools/{server}.json",
-            "definitionsHash": "sha256:" + "0" * 64,
-            "requestedBy": "@requester",
-            "evidence": "https://example.invalid/pull/1",
-        }
-        for key, value in approval.items():
-            entry.setdefault(key, value)
-    (root / "governance" / "mcp-registry.yaml").write_text(json.dumps(registry, default=str), encoding="utf-8")
-    (root / "docs" / "sdd").mkdir(parents=True)
-    shutil.copy(REPO / "docs" / "sdd" / "command-map.md", root / "docs" / "sdd" / "command-map.md")
-    return compile_bundle(root)
-
-
 @pytest.fixture(scope="module")
 def approved(tmp_path_factory: pytest.TempPathFactory) -> Bundle:
     return approved_bundle(tmp_path_factory.mktemp("approved"))
@@ -188,7 +172,7 @@ def test_no_mcp_tool_is_granted_while_every_server_is_proposed(engine: PolicyEng
 def test_mcp_tools_follow_the_access_grants(approved: Bundle, sink: MemorySink) -> None:
     engine = PolicyEngine(approved, sink=sink)
     orchestrator = run("sdlc-core/orchestrator")
-    assert engine.decide(Call(tool="mcp:github:create_issue", arguments={}), orchestrator) == Allow()
+    assert isinstance(engine.decide(Call(tool="mcp:github:create_issue", arguments={}), orchestrator), AskPerson)
     assert (
         engine.decide(Call(tool="mcp:code-intel:search_symbols", arguments={}), run("sdlc-backend/java-engineer"))
         == Allow()
@@ -707,3 +691,195 @@ def test_the_rules_see_each_servers_scope_dimensions(bundle: Bundle, sink: Memor
         engine.decide(Call(tool="read", arguments={"path": "src/A.java"}), run("sdlc-backend/java-engineer")) == Allow()
     )
     assert seen[0]["github"] == ("repos",) and "code-intel" not in seen[0]
+
+
+# --- step 4: people in the loop (SDD §9.4; REQ-POL-005, -007, -010, REQ-APR-004) --------------------------------------
+
+CREATE = Call(tool="mcp:github:create_issue", arguments={"title": "t"})
+READ = Call(tool="mcp:github:get_issue", arguments={"issue_number": 3})
+ORCHESTRATOR = "sdlc-core/orchestrator"
+
+
+class FailingSink:
+    def write(self, record: DecisionRecord) -> None:
+        raise OSError("disk full")
+
+
+def test_a_granted_mcp_write_asks_in_every_profile_and_writes_no_record_yet(approved: Bundle, sink: MemorySink) -> None:
+    """Steps 1 to 3 allow it; step 4's record comes from `settle`, so a resumed call is not recorded twice."""
+    engine = PolicyEngine(approved, sink=sink)
+    for profile in ("lite", "regulated", "smart"):
+        decision = engine.decide(CREATE, run(ORCHESTRATOR, profile=profile))
+        assert isinstance(decision, AskPerson), profile
+        assert decision.rule == "ask/write"
+    assert sink.records == []
+
+
+def test_reads_built_in_and_typed_tools_never_ask(approved: Bundle, sink: MemorySink) -> None:
+    """Step 4 is for MCP calls to a write tool (owner 2026-12-23): Cedar and the rules alone decide the rest."""
+    engine = PolicyEngine(approved, sink=sink)
+    assert engine.decide(READ, run(ORCHESTRATOR)) == Allow()
+    java = run("sdlc-backend/java-engineer")
+    assert engine.decide(Call(tool="write", arguments={"path": "src/A.java", "content": "x"}), java) == Allow()
+    assert engine.decide(Call(tool="commit", arguments={"message": "m", "paths": ["src/A.java"]}), java) == Allow()
+
+
+def test_a_write_that_steps_1_to_3_deny_never_reaches_step_4(approved: Bundle, sink: MemorySink) -> None:
+    engine = PolicyEngine(approved, sink=sink)
+    merge = Call(tool="mcp:github:merge_pull_request", arguments={})
+    assert denied(engine.decide(merge, run(ORCHESTRATOR))).rule == "forbid/mcp/destructive"
+    critic = run("sdlc-core/critic")  # granted no github write
+    assert isinstance(engine.decide(CREATE, critic), Deny)
+
+
+def test_an_ask_over_its_budget_denies(approved: Bundle, sink: MemorySink) -> None:
+    slow = clock(10.0, 10.051)
+    decision = denied(PolicyEngine(approved, sink=sink, clock=slow.__next__).decide(CREATE, run(ORCHESTRATOR)))
+    assert decision.rule == "fail-closed" and "budget" in decision.reason
+    assert [(r.decision, r.step) for r in sink.records] == [("deny", "fail-closed")]
+
+
+def test_a_profile_the_harness_does_not_know_denies_every_call(approved: Bundle, sink: MemorySink) -> None:
+    engine = PolicyEngine(approved, sink=sink)
+    for call in (READ, CREATE, Call(tool="subagent", arguments={})):
+        assert denied(engine.decide(call, run(ORCHESTRATOR, profile="relaxed"))).rule == "fail-closed"
+
+
+def test_the_digest_binds_the_exact_call() -> None:
+    assert call_digest(CREATE) == call_digest(Call(tool=CREATE.tool, arguments={"title": "t"}))
+    assert call_digest(CREATE) != call_digest(Call(tool=CREATE.tool, arguments={"title": "u"}))
+    assert call_digest(CREATE) != call_digest(Call(tool="mcp:github:update_issue", arguments={"title": "t"}))
+    assert len(call_digest(CREATE)) == 16 and int(call_digest(CREATE), 16) >= 0
+
+
+def answer(decision: str = "approve", *, digest: str | None = None, approver: str = "@approver") -> dict[str, str]:
+    return {
+        "decision": decision,
+        "digest": call_digest(CREATE) if digest is None else digest,
+        "approver": approver,
+        "reason": "looked fine",
+    }
+
+
+def test_lite_and_regulated_pause_for_a_person_and_record_the_ask(approved: Bundle, sink: MemorySink) -> None:
+    engine = PolicyEngine(approved, sink=sink)
+    for profile in ("lite", "regulated"):
+        assert isinstance(engine.settle(CREATE, run(ORCHESTRATOR, profile=profile), Asked()), Pause)
+    assert [(r.decision, r.step, r.tool) for r in sink.records] == [("ask", "person", CREATE.tool)] * 2
+    smart = denied(engine.settle(CREATE, run(ORCHESTRATOR, profile="smart"), Asked()))
+    assert smart.rule == "fail-closed" and "classifier" in smart.reason  # D-24: smart asks the classifier first
+
+
+def test_a_persons_approval_allows_and_a_denial_denies_both_recorded(approved: Bundle, sink: MemorySink) -> None:
+    engine = PolicyEngine(approved, sink=sink)
+    lite = run(ORCHESTRATOR, requester="@dev")
+    assert engine.settle(CREATE, lite, Answered(answer())) == Allow()
+    refused = denied(engine.settle(CREATE, lite, Answered(answer("deny"))))
+    assert refused.rule == "person"
+    assert [(r.decision, r.step, r.rule, r.reason) for r in sink.records] == [
+        ("allow", "person", "person @approver", "looked fine"),
+        ("deny", "person", "person @approver", "looked fine"),
+    ]
+
+
+def test_an_answer_for_another_call_or_one_it_cannot_read_denies(approved: Bundle, sink: MemorySink) -> None:
+    """The approval echoes the call's digest in every profile (owner 2026-12-22): a changed or stale call denies."""
+    engine = PolicyEngine(approved, sink=sink)
+    lite = run(ORCHESTRATOR)
+    assert denied(engine.settle(CREATE, lite, Answered(answer(digest="0" * 16)))).rule == "stale-approval"
+    changed = Call(tool=CREATE.tool, arguments={"title": "changed"})
+    assert denied(engine.settle(changed, lite, Answered(answer()))).rule == "stale-approval"
+    for unreadable in (None, "approve", {"decision": "yes", "digest": call_digest(CREATE)}, {"decision": "approve"}):
+        assert denied(engine.settle(CREATE, lite, Answered(unreadable))).rule == "fail-closed", unreadable
+
+
+def test_in_regulated_the_requester_or_no_one_cannot_approve(approved: Bundle, sink: MemorySink) -> None:
+    """REQ-APR-004 (owner 2026-12-22): the answer names its approver; in regulated the requester's denies."""
+    engine = PolicyEngine(approved, sink=sink)
+    regulated = run(ORCHESTRATOR, profile="regulated", requester="@dev")
+    assert denied(engine.settle(CREATE, regulated, Answered(answer(approver="@dev")))).rule == "requester-approval"
+    assert denied(engine.settle(CREATE, regulated, Answered(answer(approver="")))).rule == "requester-approval"
+    assert engine.settle(CREATE, regulated, Answered(answer(approver="@other"))) == Allow()
+    unknown = run(ORCHESTRATOR, profile="regulated")  # no requester: it cannot be told apart, so it denies
+    assert denied(engine.settle(CREATE, unknown, Answered(answer()))).rule == "requester-approval"
+    for profile in ("lite", "smart"):  # the check is regulated's
+        assert (
+            engine.settle(
+                CREATE, run(ORCHESTRATOR, profile=profile, requester="@dev"), Answered(answer(approver="@dev"))
+            )
+            == Allow()
+        )
+
+
+def test_in_smart_the_classifier_allows_or_flags_and_its_error_denies(approved: Bundle, sink: MemorySink) -> None:
+    """REQ-POL-010: each classifier decision is audited with its reason and model."""
+    engine = PolicyEngine(approved, sink=sink)
+    smart = run(ORCHESTRATOR, profile="smart")
+    assert engine.settle(CREATE, smart, Classified(False, "a draft issue", "harness/policy-classifier")) == Allow()
+    assert isinstance(
+        engine.settle(CREATE, smart, Classified(True, "external write", "harness/policy-classifier")), Pause
+    )
+    failed = denied(engine.settle(CREATE, smart, ClassifierFailed("TimeoutError", "harness/policy-classifier")))
+    assert failed.rule == "fail-closed" and "TimeoutError" in failed.reason
+    assert [(r.decision, r.step, r.model, r.reason) for r in sink.records] == [
+        ("allow", "classifier", "harness/policy-classifier", "a draft issue"),
+        ("ask", "classifier", "harness/policy-classifier", "external write"),
+        ("deny", "fail-closed", "harness/policy-classifier", "TimeoutError"),
+    ]
+    lite = denied(engine.settle(CREATE, run(ORCHESTRATOR), Classified(False, "x", "m")))
+    assert lite.rule == "fail-closed"  # the classifier decides only in smart
+
+
+def test_a_step_4_outcome_that_cannot_be_audited_denies(approved: Bundle) -> None:
+    engine = PolicyEngine(approved, sink=FailingSink())
+    for profile, outcome in (
+        ("lite", Asked()),
+        ("lite", Answered(answer())),
+        ("smart", Classified(False, "fine", "m")),
+        ("smart", Classified(True, "flag", "m")),
+    ):
+        assert denied(engine.settle(CREATE, run(ORCHESTRATOR, profile=profile), outcome)).rule == "fail-closed"
+
+
+def test_stop_decisions_are_audited_and_an_unaudited_finish_blocks(bundle: Bundle, sink: MemorySink) -> None:
+    """REQ-POL-007: a re-prompt and a block are decisions too (the 5b ledger left the record to 5c)."""
+
+    def hold(r: Run, view: View) -> Deny | None:
+        return Deny("a node is running", "require-verdict") if r.agent == ORCHESTRATOR else None
+
+    engine = PolicyEngine(bundle, sink=sink, stop_rules=(hold,))
+    assert isinstance(engine.after_turn(run("sdlc-core/critic"), 0), Finish)
+    assert isinstance(engine.after_turn(run(ORCHESTRATOR), 0), Resume)
+    assert isinstance(engine.after_turn(run(ORCHESTRATOR), 2), Block)
+    assert [(r.tool, r.decision, r.step, r.rule) for r in sink.records] == [
+        ("after_turn", "finish", "stop-rules", ""),
+        ("after_turn", "resume", "stop-rules", "require-verdict"),
+        ("after_turn", "block", "stop-rules", "require-verdict"),
+    ]
+    unaudited = PolicyEngine(bundle, sink=FailingSink(), stop_rules=(hold,))
+    blocked = unaudited.after_turn(run("sdlc-core/critic"), 0)
+    assert isinstance(blocked, Block) and blocked.rule == "fail-closed"
+
+
+def test_a_result_is_audited_by_its_hash_and_an_unaudited_one_is_withheld(bundle: Bundle, sink: MemorySink) -> None:
+    """SDD §9.1: the result's hash, never its content; a result that cannot be audited does not reach the model."""
+    engine = PolicyEngine(bundle, sink=sink)
+    call = Call(tool="read", arguments={"path": "src/A.java"})
+    assert engine.after_call(call, run("sdlc-backend/java-engineer"), "class A {}") == Allow()
+    (record,) = sink.records
+    assert (record.tool, record.decision, record.step) == ("read", "result", "result")
+    assert record.result_sha256 == __import__("hashlib").sha256(b"class A {}").hexdigest()
+    assert "class A" not in repr(record)
+    withheld = PolicyEngine(bundle, sink=FailingSink()).after_call(call, run("sdlc-backend/java-engineer"), "x")
+    assert denied(withheld).rule == "fail-closed"
+
+
+def test_ending_a_run_drops_its_cached_principal(bundle: Bundle, sink: MemorySink) -> None:
+    """The 5a ledger: the engine caches each run's principal; the plugin ends the run when it finishes."""
+    engine = PolicyEngine(bundle, sink=sink)
+    critic = run("sdlc-core/critic")
+    assert engine.decide(Call(tool="subagent", arguments={}), critic) == Allow()
+    assert engine.cached_runs() == 1
+    engine.end_run(critic)
+    assert engine.cached_runs() == 0
+    engine.end_run(critic)  # ending twice is harmless
