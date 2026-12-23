@@ -3,6 +3,7 @@ status and agent fields, the node's status and claim, and the run's spend on the
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -190,3 +191,41 @@ def test_a_node_status_the_worker_never_sets_is_refused(change: Callable[..., Pa
     repo = running(change)
     with pytest.raises(ValueError, match="complete"):
         ended(repo, RunEnd("succeeded", "complete"))
+
+
+def test_a_missing_record_is_written_again_from_the_claim_with_the_agent_fields(change: Callable[..., Path]) -> None:
+    repo = running(change)
+    (repo / RUNS / "run-1.json").unlink()
+    git(repo, "commit", "-qam", "chore: lose the record (fixture)")
+    ended(repo, RunEnd(None, "running", fields=FIELDS))
+    assert record(repo, "run-1") == started(repo, "run-1", executor="strands", **FIELDS)
+
+
+def test_a_paused_record_is_never_noted_as_running(change: Callable[..., Path]) -> None:
+    repo = running(change)
+    ended(repo, RunEnd("paused-limit", "paused-limit", paused_reason="turn-limit"))
+    edit(repo, lambda p: (p["nodes"][0].update(status="running"), p["nodes"][0].pop("pausedReason")))  # by hand
+    with pytest.raises(RefusedError, match="run-1 is paused-limit, not running"):
+        ended(repo, RunEnd(None, "running"))
+
+
+def test_another_runs_record_under_the_run_id_is_never_reopened(change: Callable[..., Path]) -> None:
+    repo = running(change)
+    ended(repo, RunEnd("paused-limit", "paused-limit", paused_reason="turn-limit"))
+    other = {**record(repo, "run-1"), "node": "N02-requirements"}
+    (repo / RUNS / "run-1.json").write_text(json.dumps(other))
+    git(repo, "commit", "-qam", "chore: another node's record (fixture)")
+    with pytest.raises(RefusedError, match="never overwritten"):
+        reopen_run(repo, "N01-clarify", "run-1", catalogue=CATALOGUE, now=at(60))
+
+
+def test_a_claim_with_no_start_time_ends_or_reopens_without_a_record(change: Callable[..., Path]) -> None:
+    repo = running(change)
+    (repo / RUNS / "run-1.json").unlink()
+    git(repo, "commit", "-qam", "chore: lose the record (fixture)")
+    edit(repo, lambda p: p["nodes"][0]["claim"].pop("claimedAt"))
+    ended(repo, RunEnd(None, "running", spend_usd=0.1))
+    ended(repo, RunEnd("paused-limit", "paused-limit", paused_reason="turn-limit"))
+    reopen_run(repo, "N01-clarify", "run-1", catalogue=CATALOGUE, now=at(60))
+    assert not (repo / RUNS / "run-1.json").exists()
+    assert node(repo, "N01-clarify")["status"] == "running"
