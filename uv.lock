@@ -959,12 +959,14 @@ name = "sdlc-runtime"
 version = "0.0.0"
 source = { editable = "backend/sdlc_runtime" }
 dependencies = [
+    { name = "opentelemetry-api" },
     { name = "sdlc-policy" },
     { name = "strands-agents" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "opentelemetry-api", specifier = "==1.46.2" },
     { name = "sdlc-policy", editable = "backend/sdlc_policy" },
     { name = "strands-agents", specifier = "==1.69.0" },
 ]

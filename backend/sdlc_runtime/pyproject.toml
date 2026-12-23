@@ -4,6 +4,7 @@ version = "0.0.0"
 description = "The only package that imports strands: agent builder, adapters, model, sandboxes, sessions."
 requires-python = "==3.12.*"
 dependencies = [
+    "opentelemetry-api==1.46.2",  # one span per policy decision (the 5b ledger's carried m07e cases); Strands' own version
     "sdlc-policy",  # the engine the plugin adapts (SDD §9.1)
     "strands-agents==1.69.0",  # the Strands pin (REQ-RUN-001; M01's spike pin); strands-harness waits for M06
 ]
