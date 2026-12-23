@@ -3,7 +3,10 @@ name = "sdlc-runtime"
 version = "0.0.0"
 description = "The only package that imports strands: agent builder, adapters, model, sandboxes, sessions."
 requires-python = "==3.12.*"
-dependencies = []
+dependencies = [
+    "sdlc-policy",  # the engine the plugin adapts (SDD §9.1)
+    "strands-agents==1.69.0",  # the Strands pin (REQ-RUN-001; M01's spike pin); strands-harness waits for M06
+]
 
 [build-system]
 requires = ["hatchling==1.33.0"]
