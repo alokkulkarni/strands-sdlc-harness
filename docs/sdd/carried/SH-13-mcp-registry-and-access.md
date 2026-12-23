@@ -117,7 +117,8 @@ Tools with risk `destructive` are **never granted in v1**.
 Every call to a granted `write` tool reaches policy step 4: a person decides in lite and regulated,
 and in smart the classifier looks first and a person decides what it flags (SDD §9.4, D-59). A grant
 may add read tools in `ask`, a list of the grant's tools or `all`; `ask` only adds, and a name the
-grant does not give fails validation. If any grant that gives a tool asks about it, its calls are asked.
+grant does not give fails validation. If any grant that gives an agent a tool asks about it, that agent's
+calls to it are asked.
 
 ```text
 client tools for an agent  = grant(role or agent) ∩ agent.mcp/mcpOptional          (generated)
