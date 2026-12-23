@@ -705,3 +705,29 @@ def test_a_nested_repository_inside_a_declared_submodule_is_still_refused(lab: L
     with pytest.raises(GitBoundaryError, match="nested git repository"):
         commit_submodule(lab.git_dir, lab.work_tree, "sub", message="x")
     assert lab.fired() == []
+
+
+# M06 (security review of the port, 2026-12-23): the worker checked a submodule's folder and then ran git on it, so a
+# process still running in the sandbox could swap the folder for a symlink in between and make git stage host files.
+# The boundary refuses a symlink anywhere in a submodule's path, pointing inside the worktree or not; the worker also
+# freezes the sandbox while it writes (the commit tool's tests).
+@pytest.mark.parametrize("inside", [True, False], ids=["link-inside-the-worktree", "link-outside"])
+def test_a_declared_submodule_whose_path_holds_a_symlink_is_refused(lab: Lab, inside: bool) -> None:
+    sub = declared_submodule(lab)
+    elsewhere = lab.work_tree / "other" if inside else lab.root / "host"
+    sub.rename(elsewhere)
+    (elsewhere / "f").write_text("host data\n")
+    sub.symlink_to(elsewhere, target_is_directory=True)
+    before = gitlink(lab, "sub")
+    with pytest.raises(GitBoundaryError, match="symlink"):
+        commit_submodule(lab.git_dir, lab.work_tree, "sub", message="through a link")
+    assert gitlink(lab, "sub") == before
+
+
+def test_a_submodule_path_through_a_symlinked_parent_is_refused(lab: Lab, tmp_path: Path) -> None:
+    host = tmp_path / "host-dir"
+    host.mkdir()
+    (lab.work_tree / "vendor").symlink_to(host, target_is_directory=True)
+    with pytest.raises(GitBoundaryError, match="symlink"):
+        register_submodule(lab.git_dir, lab.work_tree, "vendor/lib", source=lab.git_dir)
+    assert not (host / "lib").exists()
