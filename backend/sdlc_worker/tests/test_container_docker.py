@@ -15,7 +15,6 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-
 from sdlc_worker.container import DockerCli, DockerError, Limits, RunContainer, RunSpec
 from sdlc_worker.git_boundary import init_git_dir, run_git
 
@@ -210,3 +209,19 @@ def test_the_worker_commits_through_the_boundary_while_the_container_is_frozen(r
             assert done.returncode == 0, done.stderr
     log = run_git(["log", "--format=%s"], git_dir=run.spec.git_dir, work_tree=run.spec.worktree)
     assert log.stdout.split() == ["note"]
+
+
+def test_the_run_cannot_reach_the_host_through_its_networks_gateway(run: RunContainer) -> None:
+    """The run's network is isolated: its bridge has no host-side address (security review, 2026-12-23). The control
+    is a plain internal network, whose gateway answers."""
+    gateway = docker("network", "inspect", "--format", "{{range .IPAM.Config}}{{.Gateway}}{{end}}", run.spec.network)
+    assert gateway.stdout.strip() == ""
+    control = f"sdlc-test-control-{uuid.uuid4().hex[:8]}"
+    docker("network", "create", "--internal", control)
+    try:
+        address = docker("network", "inspect", "--format", "{{range .IPAM.Config}}{{.Gateway}}{{end}}", control)
+        probe = f"ping -c1 -W1 {address.stdout.strip()} >/dev/null && echo reachable"
+        reached = docker("run", "--rm", "--network", control, RUN_IMAGE, "sh", "-c", probe, check=False)
+        assert reached.stdout.strip() == "reachable"
+    finally:
+        docker("network", "rm", control, check=False)
