@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fake_web_route import WebRoute, serve_pages
+from fake_web_route import HeaderDrip, WebRoute, serve_pages
 from policy_bundles import approved_bundle
 from scripted_model import ScriptedModel, Text, ToolCall
 from sdlc_policy.audit import MemorySink
@@ -110,7 +110,7 @@ def results_text(model: ScriptedModel, index: int = 1) -> str:
 def fetch_agent(
     bundle: Bundle,
     tmp_path: Path,
-    route: WebRoute,
+    route: WebRoute | HeaderDrip,
     *turns: list[Any],
     summarizer: ScriptedModel | None = None,
     password: str = PASSWORD,
@@ -327,3 +327,22 @@ def test_markup_is_stripped_in_one_pass() -> None:
     assert _strip_markup("a< >b<p>c</p><STYLE x>s{}</style>d<script>e").split() == ["a", "b", "c", "d"]
     assert _strip_markup("<>x<br/>y").split() == ["x", "y"]
     assert len(_strip_markup(("w" * 100 + "<b>") * (MAX_CHARS // 50))) < 2 * MAX_CHARS  # stops once enough is read
+
+
+def test_headers_that_drip_are_cut_off_at_the_deadline(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """Security review of e46d178: the deadline covers the status line and headers too, not only the body."""
+    drip = HeaderDrip()
+    try:
+        agent, model, _ = fetch_agent(
+            bundle,
+            tmp_path,
+            drip,
+            [ToolCall("web_fetch", {"url": "http://docs.example.com/x"})],
+            deadline=1.0,
+        )
+        started = time.monotonic()
+        agent("read it")
+        assert time.monotonic() - started < 4.0  # the headers take 10 s
+        assert "did not arrive within 1 s" in results_text(model)
+    finally:
+        drip.stop()

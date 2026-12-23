@@ -152,3 +152,42 @@ def serve_pages(
     server = ThreadingHTTPServer(("127.0.0.1", 0), Origin)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{server.server_address[1]}", server
+
+
+class HeaderDrip:
+    """A "proxy" that answers every request with a status line, then one header byte per `interval`, never ending the
+    headers: a per-read socket timeout never fires on it (security review of e46d178)."""
+
+    def __init__(self, interval: float = 0.05, seconds: float = 10.0) -> None:
+        self.interval, self.seconds = interval, seconds
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self._stopped = threading.Event()
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self._listener.getsockname()[1]}"
+
+    def _serve(self) -> None:
+        while not self._stopped.is_set():
+            try:
+                client, _ = self._listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._drip, args=(client,), daemon=True).start()
+
+    def _drip(self, client: socket.socket) -> None:
+        with client:
+            try:
+                client.recv(65536)
+                client.sendall(b"HTTP/1.0 200 OK\r\nX-Slow: ")
+                ends = time.monotonic() + self.seconds
+                while time.monotonic() < ends and not self._stopped.is_set():
+                    client.sendall(b"a")
+                    time.sleep(self.interval)
+            except OSError:
+                return
+
+    def stop(self) -> None:
+        self._stopped.set()
+        self._listener.close()
