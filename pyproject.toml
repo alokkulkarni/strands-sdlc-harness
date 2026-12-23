@@ -67,7 +67,12 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["backend", "tools/ci"]
 addopts = "--import-mode=importlib -p plan_fixtures"
-pythonpath = [".", "backend/sdlc_state/tests", "backend/sdlc_policy/tests"]  # shared helpers: init_files, policy_bundles
+pythonpath = [
+    ".",
+    "backend/sdlc_state/tests",
+    "backend/sdlc_policy/tests",
+    "backend/sdlc_runtime/tests",
+]  # shared test helpers: init_files, policy_bundles, scripted_model
 
 [tool.coverage.run]
 branch = true

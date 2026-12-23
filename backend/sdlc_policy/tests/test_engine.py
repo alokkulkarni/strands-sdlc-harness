@@ -916,3 +916,14 @@ def test_a_reason_the_record_keeps_is_capped_and_never_holds_a_secret(approved: 
     assert key not in "".join(reasons) and reasons[0].startswith("[withheld:")
     assert len(reasons[1]) <= 200
     assert reasons[2] == "ValueError"
+
+
+def test_refuse_records_a_deny_the_adapter_made(bundle: Bundle, sink: MemorySink) -> None:
+    """The plugin's own failures deny through the engine, so they are audited like any decision (REQ-POL-006, -007)."""
+    call = Call(tool="shell", arguments={"command": "ls"})
+    decision = PolicyEngine(bundle, sink=sink).refuse(call, run("sdlc-core/critic"), "the plugin failed: RuntimeError")
+    assert decision == Deny("the plugin failed: RuntimeError", "fail-closed")
+    assert [(r.tool, r.decision, r.step, r.rule) for r in sink.records] == [
+        ("shell", "deny", "fail-closed", "fail-closed")
+    ]
+    assert PolicyEngine(bundle, sink=FailingSink()).refuse(call, run("sdlc-core/critic"), "x").rule == "fail-closed"
