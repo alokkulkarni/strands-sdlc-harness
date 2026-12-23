@@ -349,7 +349,7 @@ now; the spend hook is now and pricing is M06's (D-33).
   enumeration over a built agent's real tools (here: the tools of a test agent).
 
 ## M05 exit (one PR, owner 2026-12-23)
-All of M05 lands as one PR: 5a, 5b and 5c (#36, #37, #39, to be closed in its favour) with their commits,
+All of M05 lands as one PR, #40: 5a, 5b and 5c (#36, #37, #39, closed in its favour) with their commits,
 `feature/spec-mcp-ask` merged in for D-59 (#38, with #22 under it, so this PR merges after both), and the last
 criterion:
 
