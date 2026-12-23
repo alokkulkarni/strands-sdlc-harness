@@ -190,7 +190,8 @@ def validate_mcp_access(
 ) -> Result:
     """The mcp-access schema checked against the registry and the agents (REQ-MCP-002): grants name registered
     servers, real tools and real agents; no destructive tool is granted; every server an agent lists is
-    registered. A registry that fails its own checks is reported under `registry`."""
+    registered; a grant's `ask` names only tools the grant gives (D-59). A registry that fails its own checks is
+    reported under `registry`."""
     schema = validate_schema("mcp-access", data)
     if not schema.ok:
         return schema
