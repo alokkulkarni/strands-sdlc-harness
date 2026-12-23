@@ -1676,6 +1676,16 @@ requires-dist = [{ name = "ruamel-yaml", specifier = "==0.19.1" }]
 name = "sdlc-tools"
 version = "0.0.0"
 source = { editable = "backend/sdlc_tools" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "sdlc-state" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = "==2.14.4" },
+    { name = "sdlc-state", editable = "backend/sdlc_state" },
+]
 
 [[package]]
 name = "sdlc-worker"
