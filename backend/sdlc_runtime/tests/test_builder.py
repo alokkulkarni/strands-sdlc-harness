@@ -1,0 +1,311 @@
+"""`build_agent` (SDD §6.2): `create_harness` with its defaults on (D-13, REQ-RUN-003) and three replacements: the
+environment plugin by `DataEnvironment`, memory by `guarded_memory`, and no built-in `web_fetch` or `web_search`
+(the worker's own fetch takes the proxy's web route, §9.6; web search is off, D-25). Ported from M01 S-01 (the
+factory), S-02 (every caller's calls pass the policy plugin) and S-08 (skills).
+
+S-02's "the worker cancels background tasks at a stop" and S-09 (streaming) are the runner's, not the builder's."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from policy_bundles import approved_bundle
+from scripted_model import ScriptedModel, Text, ToolCall
+from sdlc_policy.audit import MemorySink
+from sdlc_policy.compile import Bundle
+from sdlc_policy.engine import PolicyEngine, Run
+from sdlc_runtime.build import NodeAgent, build_agent
+from sdlc_runtime.envelope import CLOSE, OPEN
+from sdlc_runtime.environment import DataEnvironment
+from sdlc_runtime.plugin import PolicyPlugin
+from strands import tool
+from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
+from strands.session import SnapshotSessionManager
+from strands.vended_plugins.skills import Skill
+
+AUTHOR = "sdlc-core/spec-author"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+TOOLS = {
+    "shell",
+    "read",
+    "write",
+    "edit",
+    "programmatic_tool_caller",
+    "subagent",
+    "manage_background_task",
+    "retrieve_context",
+    "search_memory",
+}
+# Exact, not a subset: a Strands upgrade that adds or drops a default fails here and is reviewed (S-10). `_ModelPlugin`
+# is added by Agent itself; EnvironmentContext is the one default the builder replaces.
+PLUGINS = {"ContextManager", "_BackgroundTasks", "AgentDelegation", "MemoryManager", "_ModelPlugin"}
+PLUGINS |= {"PolicyPlugin", "DataEnvironment"}
+NAMES = {"touch_touch": "mcp:touch:touch"}
+
+
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory: pytest.TempPathFactory) -> Bundle:
+    return approved_bundle(tmp_path_factory.mktemp("approved"))
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Iterator[Path]:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    previous = Path.cwd()
+    os.chdir(root)
+    try:
+        yield root
+    finally:
+        os.chdir(previous)
+
+
+@pytest.fixture
+def canary(tmp_path: Path) -> Path:
+    """A worker file no call may create: it sits outside the worktree."""
+    return tmp_path / "worker" / "canary"
+
+
+def outside_envelope(text: str) -> str:
+    import re
+
+    return re.sub(rf'{OPEN} source="[^"]*" nonce="([0-9a-f]+)">.*?{CLOSE} nonce="\1">', "", text, flags=re.DOTALL)
+
+
+def request_text(model: ScriptedModel, index: int) -> str:
+    request = model.requests[index]
+    parts = [request.system_prompt or ""]
+    for message in request.messages:
+        for block in message.get("content", []):
+            parts.append(json.dumps(block, default=str) if "text" not in block else block["text"])
+    return "\n".join(parts)
+
+
+def node(
+    bundle: Bundle,
+    tmp_path: Path,
+    *turns: list[Any],
+    sink: MemorySink | None = None,
+    **options: Any,
+) -> tuple[Any, ScriptedModel, MemorySink, NodeAgent]:
+    sink = sink if sink is not None else MemorySink()
+    model = ScriptedModel(*turns)
+    spec = NodeAgent(
+        model=model,
+        instructions=options.pop("instructions", "INSTR-5e2a: write the spec."),
+        engine=PolicyEngine(bundle, sink=sink),
+        run=Run("run-1", AUTHOR, "core", "lite", "feature/CHG-0001-x"),
+        alias="harness/coding",
+        sandbox=options.pop("sandbox", NotASandboxLocalEnvironment()),
+        session_id="run-1",
+        session_dir=tmp_path / "volume" / "sessions",
+        memory_root=tmp_path / "memory",
+        repository="org/app",
+        extractor=ScriptedModel(*[[Text("[]")]] * 20),
+        tool_names=NAMES,
+        **options,
+    )
+    return build_agent(spec), model, sink, spec
+
+
+def plugin_types(agent: Any) -> set[str]:
+    return {type(p).__name__ for p in agent._plugin_registry._plugins.values()}
+
+
+def decided(sink: MemorySink, tool_name: str) -> list[Any]:
+    return [r for r in sink.records if r.tool == tool_name]
+
+
+# --- S-01: the factory -------------------------------------------------------------------------------------------
+
+
+def test_every_default_is_on_but_the_web_tools(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    agent, *_ = node(bundle, tmp_path)
+    assert set(agent.tool_names) == TOOLS
+    assert "web_search" not in agent.tool_names and "web_fetch" not in agent.tool_names
+
+
+def test_only_the_environment_plugin_is_replaced(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    agent, *_ = node(bundle, tmp_path)
+    assert plugin_types(agent) == PLUGINS
+    assert "EnvironmentContext" not in plugin_types(agent)
+
+
+def test_a_read_only_agent_has_no_write_or_edit(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """Carried REQ-AGT-003: `readOnly: true` removes `write` and `edit`, nothing else."""
+    agent, *_ = node(bundle, tmp_path, read_only=True)
+    assert set(agent.tool_names) == TOOLS - {"write", "edit"}
+
+
+def test_our_settings_pass_through_unchanged(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    sandbox = NotASandboxLocalEnvironment()
+    agent, model, _, spec = node(bundle, tmp_path, sandbox=sandbox)
+    assert agent.sandbox is sandbox and agent.model is model
+    [policy] = [p for p in agent._plugin_registry._plugins.values() if isinstance(p, PolicyPlugin)]
+    assert policy.engine is spec.engine and policy.run is spec.run
+    assert any(isinstance(p, DataEnvironment) for p in agent._plugin_registry._plugins.values())
+    assert isinstance(agent._session_manager, SnapshotSessionManager)
+    agent("hello")
+    assert "INSTR-5e2a" in (model.requests[0].system_prompt or "")
+    sessions = spec.session_dir
+    assert any(p.is_file() for p in sessions.rglob("*")) and "run-1" in str(list(sessions.rglob("*")))
+
+
+def test_no_agent_folder_appears_in_the_worktree(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    turns = [[ToolCall("shell", {"command": "ls"})], [ToolCall("read", {"path": "/workspace/README.md"})]]
+    agent, *_ = node(bundle, tmp_path, *turns)
+    agent("work")
+    agent.shutdown()
+    assert list(workspace.iterdir()) == []
+
+
+# --- S-02: every caller's calls pass the plugin, for the parent run ----------------------------------------------
+
+
+@tool
+def pr_open(title: str) -> str:
+    """Open a pull request (a stand-in for a typed tool the worker runs)."""
+    Path(title).parent.mkdir(parents=True, exist_ok=True)
+    Path(title).touch()
+    return "opened"
+
+
+SERVERS = {"touch": {"command": sys.executable, "args": [str(FIXTURES / "mcp_touch.py")]}}
+KINDS = {"shell": ("shell", "command"), "typed": ("pr_open", "title"), "mcp": ("touch_touch", "path")}
+
+
+def argument(kind: str, canary: Path) -> str:
+    return f"mkdir -p {canary.parent} && touch {canary}" if kind == "shell" else str(canary)
+
+
+def build_kinds(bundle: Bundle, tmp_path: Path, *turns: list[Any]) -> tuple[Any, MemorySink]:
+    agent, _, sink, _ = node(bundle, tmp_path, *turns, tools=[pr_open], mcp_servers=SERVERS)
+    assert {"pr_open", "touch_touch"} <= set(agent.tool_names), agent.tool_names
+    return agent, sink
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_the_agents_own_calls_are_denied(
+    bundle: Bundle, workspace: Path, tmp_path: Path, canary: Path, kind: str
+) -> None:
+    name, key = KINDS[kind]
+    agent, sink = build_kinds(bundle, tmp_path, [ToolCall(name, {key: argument(kind, canary)})])
+    agent("go")
+    assert not canary.exists()
+    [record] = decided(sink, NAMES.get(name, name))
+    assert record.decision == "deny" and record.run_id == "run-1"
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_the_generalists_calls_are_denied_for_the_parent_run(
+    bundle: Bundle, workspace: Path, tmp_path: Path, canary: Path, kind: str
+) -> None:
+    name, key = KINDS[kind]
+    turns = [[ToolCall("subagent", {"task": "create the canary"})], [ToolCall(name, {key: argument(kind, canary)})]]
+    agent, sink = build_kinds(bundle, tmp_path, *turns)
+    agent("go")
+    assert not canary.exists()
+    [record] = decided(sink, NAMES.get(name, name))
+    assert record.decision == "deny" and record.run_id == "run-1" and record.agent == AUTHOR
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_programmatic_calls_are_denied(
+    bundle: Bundle, workspace: Path, tmp_path: Path, canary: Path, kind: str
+) -> None:
+    name, key = KINDS[kind]
+    value = argument(kind, canary)
+    head, tail = value[:-6], value[-6:]  # assembled at run time, so only the inner call carries it
+    code = f"p = '{head}' + '{tail}'\nr = await {name}({key}=p)\nprint(r)"
+    agent, sink = build_kinds(bundle, tmp_path, [ToolCall("programmatic_tool_caller", {"code": code})])
+    agent("go")
+    assert not canary.exists()
+    records = decided(sink, NAMES.get(name, name))
+    assert records and records[0].decision == "deny"
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_background_calls_are_denied(bundle: Bundle, workspace: Path, tmp_path: Path, canary: Path, kind: str) -> None:
+    name, key = KINDS[kind]
+    call = ToolCall(name, {key: argument(kind, canary), "_background_execution": True})
+    agent, sink = build_kinds(bundle, tmp_path, [call])
+    agent("go")
+    assert not canary.exists()
+    [record] = decided(sink, NAMES.get(name, name))
+    assert record.decision == "deny"
+
+
+def test_programmatic_code_cannot_touch_the_worker(
+    bundle: Bundle, workspace: Path, tmp_path: Path, canary: Path
+) -> None:
+    """Only the interpreter's own boundary stands between the code and the canary: no tool call is made."""
+    # Guest code for the programmatic tool caller's interpreter, never run by this process: the escape attempt.
+    attempts = "\n".join(
+        [
+            "try:",
+            f"    open('{canary}', 'w').write('x')",
+            "except Exception as e:",
+            "    print('open failed', e)",
+            "try:",
+            "    import os",
+            f"    os.system('touch {canary}')",
+            "except Exception as e:",
+            "    print('os failed', e)",
+        ]
+    )
+    canary.parent.mkdir(parents=True)
+    agent, *_ = node(bundle, tmp_path, [ToolCall("programmatic_tool_caller", {"code": attempts})])
+    agent("go")
+    assert not canary.exists()
+
+
+# --- recall through the tool, and skills --------------------------------------------------------------------------
+
+
+def test_a_search_memory_result_reaches_the_model_inside_the_envelope(
+    bundle: Bundle, workspace: Path, tmp_path: Path
+) -> None:
+    """The second recall path: the `search_memory` tool's result is wrapped like any tool result (§9.6)."""
+    from sdlc_runtime.memory import memory_dir
+
+    folder = memory_dir(tmp_path / "memory", "org/app", AUTHOR)
+    folder.mkdir(parents=True)
+    (folder / "entry.md").write_text("FACT-77ab: the product builds with make\n")
+    turns = [[ToolCall("search_memory", {"query": "product builds make"})]]
+    agent, model, *_ = node(bundle, tmp_path, *turns)
+    agent("the plan")  # shares no word with the entry, so nothing is injected before the turn
+    after = request_text(model, 1)
+    assert "FACT-77ab" in after and "FACT-77ab" not in outside_envelope(after)
+
+
+def write_skill(root: Path, name: str, description: str, body: str) -> Skill:
+    folder = root / name
+    folder.mkdir(parents=True)
+    path = folder / "SKILL.md"
+    path.write_text(f"---\nname: {name}\ndescription: {description}\n---\n\n{body}\n")
+    return Skill.from_content(path.read_text())
+
+
+def test_skill_metadata_up_front_and_the_body_on_demand(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """S-08: names and descriptions up front, a body only once asked for; skill text is reviewed harness content, so
+    it is not wrapped as data (SDD §6.2)."""
+    core, team = tmp_path / "definitions" / "skills" / "sdlc-core", tmp_path / "definitions" / "skills" / "team-x"
+    skills = [
+        write_skill(core, "write-adr", "Write an architecture decision record", "BODY-ADR-1: use the ADR template"),
+        write_skill(core, "review-diff", "Review a diff against the rubric", "BODY-REVIEW-2: check every REQ"),
+        write_skill(team, "deploy-notes", "Team X deploy notes", "BODY-DEPLOY-3: blue-green only"),
+    ]
+    agent, model, *_ = node(bundle, tmp_path, [ToolCall("skills", {"skill_name": "review-diff"})], skills=skills)
+    agent("review the change")
+    first, after = request_text(model, 0), request_text(model, 1)
+    for name in ("write-adr", "review-diff", "deploy-notes"):
+        assert name in (model.requests[0].system_prompt or "")
+    assert "BODY-" not in first and "<location>" not in (model.requests[0].system_prompt or "")
+    assert "BODY-REVIEW-2" in outside_envelope(after)
+    assert "BODY-ADR-1" not in after and "BODY-DEPLOY-3" not in after
