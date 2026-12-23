@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -39,6 +39,44 @@ class RunWrites:
 
     paths: list[str]
     undo: Callable[[], None]
+
+
+@dataclass(frozen=True)
+class AgentRun:
+    """What the worker adds to a record when an agent run's turn ends (M06, SDD §6.1 step 6): the record's agent
+    fields (`model`, `definitionsCommit`, `strandsVersion`, `policyBundle`, `traceId`, `spanId`), the models served
+    in the turn and their spend, and the limit that paused it. A paused run reopens under its record, so the served
+    models and the spend add up across its turns."""
+
+    fields: Mapping[str, Any] = field(default_factory=dict)
+    served: Sequence[Mapping[str, Any]] = ()
+    spend_usd: float = 0.0
+    paused_reason: str | None = None
+
+
+_SUMMED = ("calls", "inputTokens", "outputTokens", "cacheReadTokens")
+
+
+def _with_agent(doc: dict[str, Any], agent: AgentRun) -> dict[str, Any]:
+    out = {**doc, **agent.fields}
+    served = [dict(s) for s in doc.get("served") or []]
+    for turn in agent.served:
+        same = next((s for s in served if (s["provider"], s["model"]) == (turn["provider"], turn["model"])), None)
+        if same is None:
+            served.append(dict(turn))
+            continue
+        for key in _SUMMED:
+            if key in same or key in turn:
+                same[key] = same.get(key, 0) + turn.get(key, 0)
+        same["costUsd"] = round(same["costUsd"] + turn["costUsd"], 6)
+    if served:
+        out["served"] = served
+    if agent.spend_usd or "spend" in doc:
+        spent = doc.get("spend", {}).get("costUsd", 0.0)
+        out["spend"] = {"costUsd": round(spent + agent.spend_usd, 6), "source": "tally"}
+    if agent.paused_reason is not None:
+        out["pausedReason"] = agent.paused_reason
+    return out
 
 
 def check_run_id(run_id: str) -> None:
@@ -154,10 +192,12 @@ def end_run(
     who: str,
     attempt: int | None = None,
     what: str = "claim",
+    agent: AgentRun | None = None,
 ) -> RunWrites:
-    """The run `claim` names ends on `node` with `status` at `at`. Its record carries on when it is valid and this
-    run's, running on this node; another valid record refuses; a missing or invalid one is written again from the claim
-    (its attempt `attempt`, or the node's attempts plus one), or not at all when the claim has no start time."""
+    """The run `claim` names ends on `node` with `status` at `at`, with the agent run's fields when the worker ends it.
+    Its record carries on when it is valid and this run's, running on this node; another valid record refuses; a
+    missing or invalid one is written again from the claim (its attempt `attempt`, or the node's attempts plus one),
+    or not at all when the claim has no start time."""
     run = claim.get("runId")
     if not isinstance(run, str) or not RUN_ID.fullmatch(run):
         raise RefusedError(
@@ -182,7 +222,53 @@ def end_run(
         base = _from_claim(a, node, claim, attempt or node.get("attempts", 0) + 1)
     end = max(at, start)  # a clock behind the claim's never gives a negative duration
     doc = {**base, "status": status, "endedAt": iso(end), "durationMs": (end - start) // timedelta(milliseconds=1)}
-    return RunWrites([path], _write(a, path, doc, who))
+    return RunWrites([path], _write(a, path, doc if agent is None else _with_agent(doc, agent), who))
+
+
+def _running_or_paused(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], statuses: tuple[str, ...]) -> Any:
+    """The record of the claim's run on `node` when its status is one of `statuses`; None when there is none (or it is
+    invalid); refused when it is another run's, or this run's in another status."""
+    run = claim["runId"]
+    path = run_path(a.change_id, run)
+    base = _on_disk(a, path)
+    if base and (base["runId"], base["changeId"], base["node"]) != (run, a.change_id, node["id"]):
+        raise _not_ours(path, base, run)
+    if base and base["status"] not in statuses:
+        raise RefusedError(f"run {run} is {base['status']}, not {' or '.join(statuses)}: {path} stays as it is")
+    return base
+
+
+def _again(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any]) -> dict[str, Any] | None:
+    """A missing or invalid record, written again from the claim; None when the claim has no start time."""
+    if instant(claim.get("claimedAt")) is None:
+        return None
+    return _from_claim(a, node, claim, node.get("attempts", 0) + 1)
+
+
+def note_run(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], agent: AgentRun, *, who: str) -> RunWrites:
+    """A running run's turn ended and the run goes on (a pending ask, §6.1 5a): its record gets the agent fields, and
+    stays running. A missing or invalid record is written again from the claim."""
+    path = run_path(a.change_id, claim["runId"])
+    no_link(a.root, path, who)
+    base = _running_or_paused(a, node, claim, ("running",)) or _again(a, node, claim)
+    if base is None:  # a claim taken before run records: there is no start to record
+        return RunWrites([], lambda: None)
+    return RunWrites([path], _write(a, path, _with_agent(base, agent), who))
+
+
+PAUSED = ("paused-budget", "paused-limit")
+
+
+def reopen_run_record(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], *, who: str) -> RunWrites:
+    """A paused run runs again under its run ID (owner, 2026-12-23): its record is running again, without its end and
+    the limit that paused it. A missing or invalid record is written again from the claim."""
+    path = run_path(a.change_id, claim["runId"])
+    no_link(a.root, path, who)
+    base = _running_or_paused(a, node, claim, PAUSED) or _again(a, node, claim)
+    if base is None:  # a claim taken before run records: there is no start to record
+        return RunWrites([], lambda: None)
+    doc = {k: v for k, v in base.items() if k not in ("endedAt", "durationMs", "pausedReason")}
+    return RunWrites([path], _write(a, path, {**doc, "status": "running"}, who))
 
 
 def together(writes: Sequence[RunWrites]) -> RunWrites:
