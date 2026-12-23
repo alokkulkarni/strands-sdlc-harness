@@ -303,6 +303,20 @@ def test_a_web_call_carrying_a_secret_in_its_url_denies(bundle: Bundle) -> None:
     assert decide(bundle, FakeState(), "web_fetch", {"url": "https://example.com/docs?q=cedar"}) == Allow()
 
 
+def test_a_percent_encoded_secret_in_a_web_url_denies(bundle: Bundle) -> None:
+    """Security review, 2026-12-23: the fetcher decodes percent-encoding, so the rule reads the decoded URL too."""
+    once = "".join(f"%{ord(char):02X}" for char in SECRET)
+    twice = once.replace("%", "%25")
+    for url in (f"https://example.com/{once}", f"https://example.com/s?q={once}", f"https://example.com/s?q={twice}"):
+        assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "deny-secrets", url
+    assert decide(bundle, FakeState(), "web_fetch", {"url": "https://example.com/a%20b?q=x%2By"}) == Allow()
+
+
+def test_a_web_url_encoded_past_the_bound_denies(bundle: Bundle) -> None:
+    url = "https://example.com/" + "%" + "25" * 4 + "41"  # %41 percent-encoded four more times
+    assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "web-destination"
+
+
 # M01 S-16 (SDD §9.6; owner 2026-12-23): a web call names a public host. The egress proxy's web route also refuses
 # private destinations by the address it resolves; the worker's web_fetch asks again at each redirect hop.
 INTERNAL_URLS = [

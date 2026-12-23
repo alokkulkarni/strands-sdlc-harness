@@ -311,6 +311,13 @@ def test_a_url_that_is_not_plain_ascii_has_no_destination(engine: PolicyEngine, 
     assert record.destination == ""
 
 
+def test_a_destination_is_withheld_when_the_decoded_url_holds_a_secret(engine: PolicyEngine, sink: MemorySink) -> None:
+    encoded = "".join(f"%{ord(char):02X}" for char in "AKIA" + "ABCDEFGHIJKLMNOP")
+    engine.decide(Call(tool="web_fetch", arguments={"url": f"https://docs.example.com/{encoded}"}), run(ORCH))
+    [record] = sink.records
+    assert record.destination == "(withheld: the URL holds a secret)"
+
+
 def test_the_context_holds_the_facts_the_policies_read() -> None:
     risk = {"mcp:github:get_issue": "read"}
     orchestrator = run("sdlc-core/orchestrator")
