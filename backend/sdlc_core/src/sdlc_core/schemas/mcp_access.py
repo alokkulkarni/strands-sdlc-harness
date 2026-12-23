@@ -31,6 +31,8 @@ class Grant(Strict):
     tools: Annotated[list[str], Field(min_length=1)] | Literal["all-read"]
     environments: Annotated[list[Literal["dev", "test", "staging", "none"]], Field(min_length=1)]
     reason: Opt[str] = None
+    # More of the grant's tools to reach policy step 4, whose write tools always do (D-59, SDD §9.4): names or all.
+    ask: Opt[Annotated[list[str], Field(min_length=1)] | Literal["all"]] = None
 
     @model_validator(mode="after")
     def _role_or_agent(self) -> Self:

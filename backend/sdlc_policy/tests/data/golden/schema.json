@@ -1,0 +1,2086 @@
+{
+ "": {
+  "actions": {
+   "chain_stamp": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "ci_dispatch": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "ci_status": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "commit": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "path-tools"
+     },
+     {
+      "id": "path-writers"
+     }
+    ]
+   },
+   "conformance_build": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "delivery_verify": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "dispatch_node": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "docs_render": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "edit": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     },
+     {
+      "id": "path-tools"
+     },
+     {
+      "id": "path-writers"
+     }
+    ]
+   },
+   "evidence_attach": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "evidence_build": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "feature_overlaps": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "feature_start": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "feature_status": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "feature_sync": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "freeze": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "gate_verify": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "harness-defaults": {},
+   "issue_comment": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "issue_create": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "issue_view": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "manage_background_task": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     }
+    ]
+   },
+   "mcp": {},
+   "mcp:atlassian": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:atlassian:addCommentToJiraIssue": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:createJiraIssue": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:editJiraIssue": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:getConfluencePage": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:getJiraIssue": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:getJiraIssueRemoteIssueLinks": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:getTransitionsForJiraIssue": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:searchConfluenceUsingCql": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:searchJiraIssuesUsingJql": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:atlassian:transitionJiraIssue": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:atlassian"
+     }
+    ]
+   },
+   "mcp:aws": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:aws:call_aws": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:aws"
+     }
+    ]
+   },
+   "mcp:aws:suggest_aws_commands": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:aws"
+     }
+    ]
+   },
+   "mcp:azure": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:azure:group_list": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:azure"
+     }
+    ]
+   },
+   "mcp:azure:subscription_list": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:azure"
+     }
+    ]
+   },
+   "mcp:code-intel": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:code-intel:callees": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:callers": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:cite": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:data_access": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:dependencies": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:dependents": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:endpoints": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:get_symbol": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:hotspots": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:remote_calls": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:rule": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:rules": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:screen": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:screens": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:code-intel:search_symbols": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:code-intel"
+     }
+    ]
+   },
+   "mcp:feature-flags": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:feature-flags:get_flag": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:feature-flags"
+     }
+    ]
+   },
+   "mcp:feature-flags:list_flags": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:feature-flags"
+     }
+    ]
+   },
+   "mcp:feature-flags:propose_flag_change": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:feature-flags"
+     }
+    ]
+   },
+   "mcp:figma": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:figma:add_code_connect_map": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:figma"
+     }
+    ]
+   },
+   "mcp:figma:create_frame": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:figma"
+     }
+    ]
+   },
+   "mcp:figma:get_code_connect_map": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:figma"
+     }
+    ]
+   },
+   "mcp:figma:get_design_context": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:figma"
+     }
+    ]
+   },
+   "mcp:figma:get_metadata": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:figma"
+     }
+    ]
+   },
+   "mcp:figma:get_screenshot": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:figma"
+     }
+    ]
+   },
+   "mcp:figma:get_variable_defs": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:figma"
+     }
+    ]
+   },
+   "mcp:figma:set_variables": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:figma"
+     }
+    ]
+   },
+   "mcp:github": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:github:add_issue_comment": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:github"
+     }
+    ]
+   },
+   "mcp:github:create_issue": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:github"
+     }
+    ]
+   },
+   "mcp:github:create_pull_request": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:github"
+     }
+    ]
+   },
+   "mcp:github:get_file_contents": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:github"
+     }
+    ]
+   },
+   "mcp:github:get_issue": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:github"
+     }
+    ]
+   },
+   "mcp:github:get_pull_request": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:github"
+     }
+    ]
+   },
+   "mcp:github:merge_pull_request": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:github"
+     }
+    ]
+   },
+   "mcp:github:search_issues": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:github"
+     }
+    ]
+   },
+   "mcp:model-tasks": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:model-tasks:classify": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:model-tasks"
+     }
+    ]
+   },
+   "mcp:model-tasks:compare": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:model-tasks"
+     }
+    ]
+   },
+   "mcp:model-tasks:extract_structured": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:model-tasks"
+     }
+    ]
+   },
+   "mcp:model-tasks:summarise": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:model-tasks"
+     }
+    ]
+   },
+   "mcp:playwright": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:playwright:browser_click": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:playwright"
+     }
+    ]
+   },
+   "mcp:playwright:browser_navigate": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:playwright"
+     }
+    ]
+   },
+   "mcp:playwright:browser_network_requests": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:playwright"
+     }
+    ]
+   },
+   "mcp:playwright:browser_snapshot": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:playwright"
+     }
+    ]
+   },
+   "mcp:playwright:browser_take_screenshot": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:playwright"
+     }
+    ]
+   },
+   "mcp:playwright:browser_type": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:playwright"
+     }
+    ]
+   },
+   "mcp:snyk": {
+    "memberOf": [
+     {
+      "id": "mcp"
+     }
+    ]
+   },
+   "mcp:snyk:snyk_code_scan": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:snyk"
+     }
+    ]
+   },
+   "mcp:snyk:snyk_container_scan": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:snyk"
+     }
+    ]
+   },
+   "mcp:snyk:snyk_iac_scan": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:snyk"
+     }
+    ]
+   },
+   "mcp:snyk:snyk_sbom_scan": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:snyk"
+     }
+    ]
+   },
+   "mcp:snyk:snyk_sca_scan": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "mcp:snyk"
+     }
+    ]
+   },
+   "merge_request": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "node_complete": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "path-tools": {},
+   "path-writers": {},
+   "plan_create": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "plan_extend": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "plan_md": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "plan_next": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "plan_reopen": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "plan_status": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "plan_validate": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "pr_comment": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "pr_edit": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "pr_open": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "pr_ready": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "pr_status": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "programmatic_tool_caller": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     }
+    ]
+   },
+   "push": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "read": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     },
+     {
+      "id": "path-tools"
+     }
+    ]
+   },
+   "record_gate": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "record_verdict": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "release_assemble": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "release_record": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "release_status": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "retrieve_context": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     }
+    ]
+   },
+   "rules_register": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "search_memory": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     }
+    ]
+   },
+   "shell": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "path-tools"
+     },
+     {
+      "id": "path-writers"
+     }
+    ]
+   },
+   "squad_status": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "subagent": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     }
+    ]
+   },
+   "trace_build": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "web_fetch": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     }
+    ]
+   },
+   "web_search": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": []
+   },
+   "write": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     },
+     {
+      "id": "path-tools"
+     },
+     {
+      "id": "path-writers"
+     }
+    ]
+   }
+  },
+  "commonTypes": {
+   "Context": {
+    "attributes": {
+     "branch": {
+      "type": "String"
+     },
+     "command": {
+      "type": "String"
+     },
+     "destination": {
+      "type": "String"
+     },
+     "pathAncestors": {
+      "element": {
+       "type": "String"
+      },
+      "type": "Set"
+     },
+     "pathRoots": {
+      "element": {
+       "type": "String"
+      },
+      "type": "Set"
+     },
+     "pathSegments": {
+      "element": {
+       "type": "String"
+      },
+      "type": "Set"
+     },
+     "paths": {
+      "element": {
+       "type": "String"
+      },
+      "type": "Set"
+     },
+     "risk": {
+      "type": "String"
+     }
+    },
+    "type": "Record"
+   }
+  },
+  "entityTypes": {
+   "Agent": {
+    "shape": {
+     "attributes": {
+      "profile": {
+       "type": "String"
+      },
+      "readOnly": {
+       "type": "Boolean"
+      },
+      "role": {
+       "type": "String"
+      },
+      "squad": {
+       "type": "String"
+      }
+     },
+     "type": "Record"
+    }
+   },
+   "Resource": {}
+  }
+ }
+}

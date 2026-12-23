@@ -1,0 +1,322 @@
+{
+ "agents": {
+  "sdlc-backend/dotnet-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "coder"
+  },
+  "sdlc-backend/java-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "coder"
+  },
+  "sdlc-core/critic": {
+   "arguments": {},
+   "gates": [
+    "critic-verdict"
+   ],
+   "readOnly": true,
+   "role": "reviewer"
+  },
+  "sdlc-core/orchestrator": {
+   "arguments": {
+    "evidence_attach": {
+     "kind": [
+      "scan-report",
+      "test-report"
+     ]
+    },
+    "rules_register": {
+     "subcommand": [
+      "confirm",
+      "review"
+     ]
+    }
+   },
+   "gates": [
+    "clarified"
+   ],
+   "readOnly": false,
+   "role": "orchestrator"
+  },
+  "sdlc-core/requirements-analyst": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "analyst"
+  },
+  "sdlc-core/security-reviewer": {
+   "arguments": {
+    "delivery_verify": {
+     "build_only": [
+      true
+     ]
+    }
+   },
+   "gates": [
+    "security"
+   ],
+   "readOnly": true,
+   "role": "reviewer"
+  },
+  "sdlc-core/spec-author": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "author"
+  },
+  "sdlc-core/validator": {
+   "arguments": {},
+   "gates": [
+    "citations",
+    "validator"
+   ],
+   "readOnly": true,
+   "role": "reviewer"
+  },
+  "sdlc-design/drawio-architect": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "designer"
+  },
+  "sdlc-design/ux-designer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "designer"
+  },
+  "sdlc-docs/okf-documenter": {
+   "arguments": {},
+   "gates": [
+    "docs-valid"
+   ],
+   "readOnly": false,
+   "role": "documenter"
+  },
+  "sdlc-mobile/flutter-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "coder"
+  },
+  "sdlc-mobile/kotlin-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "coder"
+  },
+  "sdlc-mobile/react-native-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "coder"
+  },
+  "sdlc-mobile/swift-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "coder"
+  },
+  "sdlc-modernise/characterisation-tester": {
+   "arguments": {},
+   "gates": [
+    "characterisation-green",
+    "equivalence"
+   ],
+   "readOnly": false,
+   "role": "tester"
+  },
+  "sdlc-modernise/migration-planner": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "author"
+  },
+  "sdlc-modernise/upgrade-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "coder"
+  },
+  "sdlc-platform/mcp-engineer": {
+   "arguments": {
+    "evidence_attach": {
+     "kind": [
+      "test-report"
+     ]
+    }
+   },
+   "gates": [
+    "tests-red-first"
+   ],
+   "readOnly": false,
+   "role": "coder"
+  },
+  "sdlc-quality/backend-qa": {
+   "arguments": {},
+   "gates": [
+    "tests-red-first"
+   ],
+   "readOnly": false,
+   "role": "tester"
+  },
+  "sdlc-quality/mobile-qa": {
+   "arguments": {},
+   "gates": [
+    "tests-red-first"
+   ],
+   "readOnly": false,
+   "role": "tester"
+  },
+  "sdlc-quality/web-qa": {
+   "arguments": {},
+   "gates": [
+    "tests-red-first"
+   ],
+   "readOnly": false,
+   "role": "tester"
+  },
+  "sdlc-release/release-manager": {
+   "arguments": {},
+   "gates": [
+    "delivery-valid"
+   ],
+   "readOnly": false,
+   "role": "release"
+  },
+  "sdlc-reverse/dependency-analyst": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "mapper"
+  },
+  "sdlc-reverse/repo-cartographer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "mapper"
+  },
+  "sdlc-reverse/rules-extractor": {
+   "arguments": {
+    "rules_register": {
+     "subcommand": [
+      "candidates",
+      "validate"
+     ]
+    }
+   },
+   "gates": [],
+   "readOnly": false,
+   "role": "mapper"
+  },
+  "sdlc-reverse/ui-reverse-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "designer"
+  },
+  "sdlc-web/react-engineer": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": false,
+   "role": "coder"
+  }
+ },
+ "generated": "by sdlc_policy.compile with bundle.cedar and schema.json; do not edit (SDD \u00a79.2, ADR-0008)",
+ "report": [
+  "sdlc-core/orchestrator: gh auth status (withdrawn: no credential in the sandbox)",
+  "sdlc-core/orchestrator: harness doctor (withdrawn: the worker checks its own health)",
+  "sdlc-core/orchestrator: harness plan claim (withdrawn: the worker claims the node (SDD \u00a76.1))",
+  "sdlc-core/orchestrator: harness plan heartbeat (withdrawn: the worker renews the lease)",
+  "sdlc-core/orchestrator: harness plan release (withdrawn: the worker releases the lease)",
+  "sdlc-core/orchestrator: harness plan worktree (withdrawn: the worker prepares the worktree)",
+  "sdlc-core/orchestrator: harness state commit (withdrawn: the state library commits; the worker pushes)",
+  "sdlc-platform/mcp-engineer: docker build (delivery sandbox (P-06): container work runs in the delivery sandbox; no Docker socket in the run sandbox)",
+  "sdlc-platform/mcp-engineer: harness mcp (no typed tool yet: `mcp_*` registry tools (platform-admin approval on GitHub))",
+  "sdlc-quality/backend-qa: docker compose (delivery sandbox (P-06): container work runs in the delivery sandbox; no Docker socket in the run sandbox)",
+  "sdlc-quality/web-qa: docker compose (delivery sandbox (P-06): container work runs in the delivery sandbox; no Docker socket in the run sandbox)"
+ ],
+ "risk": {
+  "mcp:atlassian:addCommentToJiraIssue": "write",
+  "mcp:atlassian:createJiraIssue": "write",
+  "mcp:atlassian:editJiraIssue": "write",
+  "mcp:atlassian:getConfluencePage": "read",
+  "mcp:atlassian:getJiraIssue": "read",
+  "mcp:atlassian:getJiraIssueRemoteIssueLinks": "read",
+  "mcp:atlassian:getTransitionsForJiraIssue": "read",
+  "mcp:atlassian:searchConfluenceUsingCql": "read",
+  "mcp:atlassian:searchJiraIssuesUsingJql": "read",
+  "mcp:atlassian:transitionJiraIssue": "write",
+  "mcp:aws:call_aws": "read",
+  "mcp:aws:suggest_aws_commands": "read",
+  "mcp:azure:group_list": "read",
+  "mcp:azure:subscription_list": "read",
+  "mcp:code-intel:callees": "read",
+  "mcp:code-intel:callers": "read",
+  "mcp:code-intel:cite": "read",
+  "mcp:code-intel:data_access": "read",
+  "mcp:code-intel:dependencies": "read",
+  "mcp:code-intel:dependents": "read",
+  "mcp:code-intel:endpoints": "read",
+  "mcp:code-intel:get_symbol": "read",
+  "mcp:code-intel:hotspots": "read",
+  "mcp:code-intel:remote_calls": "read",
+  "mcp:code-intel:rule": "read",
+  "mcp:code-intel:rules": "read",
+  "mcp:code-intel:screen": "read",
+  "mcp:code-intel:screens": "read",
+  "mcp:code-intel:search_symbols": "read",
+  "mcp:feature-flags:get_flag": "read",
+  "mcp:feature-flags:list_flags": "read",
+  "mcp:feature-flags:propose_flag_change": "write",
+  "mcp:figma:add_code_connect_map": "write",
+  "mcp:figma:create_frame": "write",
+  "mcp:figma:get_code_connect_map": "read",
+  "mcp:figma:get_design_context": "read",
+  "mcp:figma:get_metadata": "read",
+  "mcp:figma:get_screenshot": "read",
+  "mcp:figma:get_variable_defs": "read",
+  "mcp:figma:set_variables": "write",
+  "mcp:github:add_issue_comment": "write",
+  "mcp:github:create_issue": "write",
+  "mcp:github:create_pull_request": "write",
+  "mcp:github:get_file_contents": "read",
+  "mcp:github:get_issue": "read",
+  "mcp:github:get_pull_request": "read",
+  "mcp:github:merge_pull_request": "destructive",
+  "mcp:github:search_issues": "read",
+  "mcp:model-tasks:classify": "read",
+  "mcp:model-tasks:compare": "read",
+  "mcp:model-tasks:extract_structured": "read",
+  "mcp:model-tasks:summarise": "read",
+  "mcp:playwright:browser_click": "write",
+  "mcp:playwright:browser_navigate": "read",
+  "mcp:playwright:browser_network_requests": "read",
+  "mcp:playwright:browser_snapshot": "read",
+  "mcp:playwright:browser_take_screenshot": "read",
+  "mcp:playwright:browser_type": "write",
+  "mcp:snyk:snyk_code_scan": "read",
+  "mcp:snyk:snyk_container_scan": "read",
+  "mcp:snyk:snyk_iac_scan": "read",
+  "mcp:snyk:snyk_sbom_scan": "read",
+  "mcp:snyk:snyk_sca_scan": "read"
+ },
+ "scopes": {
+  "atlassian": [
+   "projects",
+   "confluenceSpaces"
+  ],
+  "aws": [
+   "accounts"
+  ],
+  "azure": [
+   "subscriptions"
+  ],
+  "github": [
+   "repos"
+  ]
+ }
+}
