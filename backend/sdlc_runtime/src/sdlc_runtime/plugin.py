@@ -26,6 +26,7 @@ plugin's state for the worker to end it `paused-limit`. Raising the node's limit
 
 import asyncio
 import json
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -120,6 +121,12 @@ class PolicyPlugin(Plugin):
         self._classifier, self._timeout, self._tally = classifier, classifier_timeout, tally
         self._tracer = tracer or get_tracer("sdlc.policy")
         self._root: object | None = None  # the run's own agent: the first the plugin is attached to
+        # Model calls in flight count toward the limits, and only the agent granted the one last call may make it
+        # (security review, 2026-12-23); none of this outlives the process, so a resume starts with none in flight.
+        self._lock = threading.RLock()
+        self._in_flight = 0
+        self._holder: int | None = None  # id() of the agent holding the one last call
+        self._cancelled: set[int] = set()  # agents whose call this plugin cancelled, so it is not counted
 
     def init_agent(self, agent: Any) -> None:
         if self._root is None:
@@ -139,25 +146,34 @@ class PolicyPlugin(Plugin):
 
     @hook
     def before_model_call(self, event: BeforeModelCallEvent) -> None:
+        caller = id(event.agent)
         try:
-            root = self._root if self._root is not None else event.agent
-            state = self._state(root)
-            reached = self._reached(state)
-            if reached is None:  # under both limits, or raised since: nothing pending
-                state["last"], state["limitAt"], state["limited"] = None, None, None
-            elif state["limitAt"] is None:  # the one last call, granted at this count of answered calls
-                state["last"], state["limitAt"] = reached, state["turns"]
-            elif state["turns"] > state["limitAt"]:  # the last call has answered: the run pauses
-                state["limited"], state["cancelled"] = state["last"], True
-                what = "turn" if state["last"] == "turn-limit" else "tool-call"
-                event.cancel = f"Paused at the run's {what} limit: a person resumes it by raising the node's limits."
-            # else: the last call again, after an attempt that failed and is retried
-            self._save(root, state)
+            with self._lock:
+                root = self._root if self._root is not None else event.agent
+                state = self._state(root)
+                reached = self._reached(state, in_flight=self._in_flight)
+                if reached is None:  # under both limits, or raised since: nothing pending
+                    state["last"], state["limitAt"], state["limited"], self._holder = None, None, None, None
+                elif state["limitAt"] is None:  # the one last call, granted at this count of answered calls
+                    state["last"], state["limitAt"], self._holder = reached, state["turns"], caller
+                elif state["turns"] == state["limitAt"] and self._holder in (None, caller):
+                    self._holder = caller  # the last call again: retried, or re-made after a restart
+                else:  # it has answered, or another agent holds it: the run pauses
+                    state["limited"] = state["last"]
+                    self._cancelled.add(caller)
+                    what = "turn" if state["last"] == "turn-limit" else "tool-call"
+                    event.cancel = (
+                        f"Paused at the run's {what} limit: a person resumes it by raising the node's limits."
+                    )
+                if not event.cancel:
+                    self._in_flight += 1
+                self._save(root, state)
         except Exception as error:  # fail closed: a call the plugin cannot count is not made
+            self._cancelled.add(caller)
             event.cancel = f"Model call refused by policy: the policy plugin failed: {type(error).__name__}"
 
-    def _reached(self, state: Mapping[str, Any]) -> str | None:
-        if state["turns"] >= self._limits.max_turns:
+    def _reached(self, state: Mapping[str, Any], *, in_flight: int = 0) -> str | None:
+        if state["turns"] + in_flight >= self._limits.max_turns:
             return "turn-limit"
         if state["toolCalls"] >= self._limits.max_tool_calls:
             return "tool-call-limit"
@@ -262,21 +278,23 @@ class PolicyPlugin(Plugin):
 
     @hook
     def after_model_call(self, event: AfterModelCallEvent) -> None:
-        if event.stop_response is None:
-            return  # a failed attempt is no model call; a retry makes it again
-        root = self._root if self._root is not None else event.agent
-        state = self._state(root)
-        if state["cancelled"]:  # the call this plugin cancelled at a limit was never made
-            state["cancelled"] = False
-        else:
+        with self._lock:
+            caller = id(event.agent)
+            if caller in self._cancelled:  # the call this plugin cancelled was never made: nothing to count
+                self._cancelled.discard(caller)
+                return
+            self._in_flight = max(0, self._in_flight - 1)
+            if event.stop_response is None:
+                return  # a failed attempt is no model call; a retry makes it again
+            root = self._root if self._root is not None else event.agent
+            state = self._state(root)
             state["turns"] += 1
-        self._save(root, state)
+            self._save(root, state)
         if self._tally is None:
             return
         usage: Mapping[str, object] = event.stop_response.message.get("metadata", {}).get("usage") or {}
         tokens = {key: value for key, value in usage.items() if isinstance(value, int)}
-        if tokens:
-            self._tally.add(self.run, self._alias, tokens)
+        self._tally.add(self.run, self._alias, tokens)  # Strands fills zeros when a provider sends no usage
 
     # --- after the turn --------------------------------------------------------------------------------------------
 
@@ -322,14 +340,14 @@ class PolicyPlugin(Plugin):
             "last": stored.get("last"),
             "limitAt": None if stored.get("limitAt") is None else int(stored["limitAt"]),
             "limited": stored.get("limited"),
-            "cancelled": bool(stored.get("cancelled", False)),
         }
 
     def _count_tool_call(self, agent: Any) -> None:
-        root = self._root if self._root is not None else agent
-        state = self._state(root)
-        state["toolCalls"] += 1
-        self._save(root, state)
+        with self._lock:
+            root = self._root if self._root is not None else agent
+            state = self._state(root)
+            state["toolCalls"] += 1
+            self._save(root, state)
 
     def _save(self, agent: Any, state: Mapping[str, Any]) -> None:
         agent.state.set(STATE_KEY, dict(state))

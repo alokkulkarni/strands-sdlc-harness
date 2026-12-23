@@ -650,6 +650,24 @@ def test_each_model_calls_usage_goes_to_the_runs_tally(bundle: Bundle) -> None:
     assert tally.added == [("run-1", "harness/coding", usage)] * 2
 
 
+class NoUsage(ScriptedModel):
+    """Answers with no usage metadata, as a provider may."""
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        async for event in super().stream(*args, **kwargs):
+            if "metadata" not in event:
+                yield event
+
+
+def test_an_answer_with_no_usage_counts_as_a_call_and_tallies_nothing_spent(bundle: Bundle) -> None:
+    """Strands fills a zero usage when the provider sends none, so the tally sees a call that cost nothing."""
+    tally = Tally()
+    built = build(bundle, model=NoUsage(), tally=tally)
+    built.agent("go")
+    assert tally.added == [("run-1", "harness/coding", {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0})]
+    assert built.plugin.limits()[0].count == 1
+
+
 def test_each_decision_is_one_span_with_no_reason_or_input(bundle: Bundle) -> None:
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
