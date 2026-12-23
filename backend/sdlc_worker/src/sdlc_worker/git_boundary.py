@@ -21,8 +21,9 @@ for the typed tools (``commit``, ``push``). Everything in the worktree is untrus
 Paths a typed tool passes must come after ``--``; the worker stages only paths policy has checked.
 
 The checks read the worktree before git runs, and a process still running in the sandbox could change it in between.
-The worker therefore freezes the run's container (``docker pause``) while it runs a git write through this module, and
-the submodule path refuses any symlink component (security review of the M06 port).
+Every write therefore takes the worker's ``Frozen`` handle on the run's paused container (``RunContainer.frozen``) and
+refuses without a held one, and a submodule path refuses any symlink component and any second spelling (security
+review of the M06 port).
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ import subprocess
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Protocol
 
 GIT = shutil.which("git") or "/usr/bin/git"
 """Resolved once from the worker's PATH; the child's PATH is fixed below."""
@@ -134,6 +136,23 @@ DENIED_KEYS = tuple(
 """Keys in the worker's own git config that name a program, pull in other config, redirect the
 worktree or the remote, or turn submodule recursion on. The worker never sets them; finding one means
 the git directory was tampered with, so ``run_git`` refuses."""
+
+
+WRITES = frozenset({"add", "rm", "commit", "checkout", "restore", "reset", "push", "fetch"})
+"""Subcommands that write the index, the worktree, the git directory or a remote: each needs the sandbox frozen."""
+
+
+class Frozen(Protocol):
+    """The worker's handle on the run's frozen sandbox (``RunContainer.frozen``): ``held`` while every process in the
+    sandbox is paused, so nothing there can change the worktree between a check here and git's run."""
+
+    @property
+    def held(self) -> bool: ...
+
+
+def _require_frozen(frozen: Frozen | None, what: str) -> None:
+    if frozen is None or not frozen.held:
+        raise GitBoundaryError(f"{what} needs the run's sandbox frozen: hold RunContainer.frozen() around it")
 
 
 class GitBoundaryError(RuntimeError):
@@ -300,13 +319,15 @@ def _check_config(git_dir: Path, work_tree: Path, empty_dir: Path) -> None:
 
 
 def run_git(
-    args: Sequence[str], *, git_dir: Path, work_tree: Path, timeout: float = 120.0
+    args: Sequence[str], *, git_dir: Path, work_tree: Path, frozen: Frozen | None = None, timeout: float = 120.0
 ) -> subprocess.CompletedProcess[str]:
     """Run ``git <args>`` for a typed tool against the worker's ``git_dir`` and the agent's
-    ``work_tree``. Raises ``GitBoundaryError`` when the call is not safe; returns the finished
-    process otherwise (the caller checks ``returncode``)."""
+    ``work_tree``. Raises ``GitBoundaryError`` when the call is not safe, a write included while ``frozen`` is not
+    held; returns the finished process otherwise (the caller checks ``returncode``)."""
     if not args or args[0].startswith("-") or args[0] not in SUBCOMMANDS:
         raise GitBoundaryError(f"git subcommand not allowed: {args[:1]}")
+    if args[0] in WRITES:
+        _require_frozen(frozen, f"git {args[0]}")
     git_dir, work_tree = git_dir.resolve(strict=True), work_tree.resolve(strict=True)
     if git_dir == work_tree or work_tree in git_dir.parents:
         raise GitBoundaryError("the git directory must live outside the worktree")
@@ -376,9 +397,9 @@ def _submodule_path(work_tree: Path, path: str) -> Path:
     points inside the worktree or not. This narrows the race a process still running in the sandbox could win by
     swapping the folder between this check and git's run; the worker closes it by freezing the sandbox while it
     writes (the commit tool)."""
-    parts = Path(path).parts
-    if not path or path.startswith("/") or ".." in parts or "." in parts:
-        raise GitBoundaryError(f"submodule path must be inside the worktree: {path!r}")
+    parts = tuple(path.split("/"))
+    if not path or "" in parts or "." in parts or ".." in parts:  # one spelling: no "/x", "x/", "a//b", "./x"
+        raise GitBoundaryError(f"submodule path must be inside the worktree, spelled plainly: {path!r}")
     target = work_tree
     for part in parts:
         target = target / part
@@ -392,11 +413,12 @@ def _set_gitlink(git_dir: Path, work_tree: Path, path: str, sha: str) -> None:
     _plumb(["update-index", "--skip-worktree", "--", path], git_dir=git_dir, work_tree=work_tree)
 
 
-def register_submodule(git_dir: Path, work_tree: Path, path: str, *, source: Path) -> str:
+def register_submodule(git_dir: Path, work_tree: Path, path: str, *, source: Path, frozen: Frozen | None) -> str:
     """Declare a submodule the trusted base carries: clone it into the worker's ``modules/<path>``, check
     its files out into the worktree folder, record the gitlink (skip-worktree) and list it in the registry.
     ``source`` stands in for the fetch (production fetches over https with the App token in the worker,
     never in the sandbox). Returns the gitlink's commit."""
+    _require_frozen(frozen, "register_submodule")
     git_dir, work_tree = git_dir.resolve(strict=True), work_tree.resolve(strict=True)
     folder = _submodule_path(work_tree, path)
     modules = git_dir / "modules" / path
@@ -438,16 +460,19 @@ def register_submodule(git_dir: Path, work_tree: Path, path: str, *, source: Pat
     return sha
 
 
-def commit_submodule(git_dir: Path, work_tree: Path, path: str, *, message: str) -> str:
+def commit_submodule(git_dir: Path, work_tree: Path, path: str, *, message: str, frozen: Frozen | None) -> str:
     """Commit the agent's changes inside a declared submodule through the same boundary (its own git dir,
     the folder as work tree, every check), then move the parent's gitlink to the new commit."""
+    _require_frozen(frozen, "commit_submodule")
     git_dir, work_tree = git_dir.resolve(strict=True), work_tree.resolve(strict=True)
     if path not in declared_submodules(git_dir):
         raise GitBoundaryError(f"not a declared submodule: {path}")
     folder = _submodule_path(work_tree, path)
+    if folder.resolve() != folder:  # defence in depth: the folder git gets is the one checked
+        raise GitBoundaryError(f"submodule path {path!r} does not resolve to itself")
     modules = git_dir / "modules" / path
     for args in (["add", "-A"], ["commit", "-q", "-m", message]):
-        done = run_git(args, git_dir=modules, work_tree=folder)
+        done = run_git(args, git_dir=modules, work_tree=folder, frozen=frozen)
         if done.returncode != 0:
             raise GitBoundaryError(f"git {args[0]} in submodule {path} failed: {done.stderr.strip()}")
     sha = _plumb(["rev-parse", "HEAD"], git_dir=modules, work_tree=folder).strip()
