@@ -37,7 +37,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | `spikes/tests/test_s01_factory.py` | 8 | `backend/sdlc_runtime/tests/test_builder.py`, `test_environment.py` | Four factory cases in the builder; the four `DataEnvironment` cases (and the strict-xfail default-environment finding) in `test_environment.py`. |
 | `spikes/tests/test_s02_hook_coverage.py` | 11 | `backend/sdlc_runtime/tests/test_builder.py` | Every caller (the agent, the generalist, programmatic tool calling, a background task) × shell, typed and MCP, with the real engine; the interpreter-escape case. "The worker cancels background tasks at a stop" goes to the runner's tests. |
 | `spikes/tests/test_s03_s04_resume.py` | 3 | `backend/sdlc_runtime/tests/test_sessions.py` | |
-| `spikes/tests/test_s05_s14_gateway.py`, `test_gateway_model.py` | 16 | `backend/sdlc_runtime/tests/test_gateway_model.py` | Fake model; live cases are the exit run. |
+| `spikes/tests/test_s05_s14_gateway.py`, `test_gateway_model.py` | 16 | `backend/sdlc_runtime/tests/test_gateway_model.py` | Against a fake gateway (`tests/fake_gateway.py`): the tags and trace on every call, what served it, the callback cap, a failed call, concurrent calls, the call id's restore. The key cases (out-of-grant model or MCP tool, the budget, a revoked key, bursts) wait for M07's key broker; the live path is the exit run. |
 | `spikes/tests/test_s15_memory.py` | 7 | `backend/sdlc_runtime/tests/test_memory.py` | All seven. The shell case runs against the real engine: Cedar's `forbid/path/outside-worktree` denies every path tool naming the memory folder, local mode included (owner 2026-12-23); in a container the folder is also never mounted. |
 | `spikes/tests/test_s16_web_tools.py` | 7 | `backend/sdlc_runtime/tests/test_web_fetch.py` | |
 | `spikes/tests/test_s17_result_envelope.py` | 10 | — | Already ported in M05 (`sdlc_runtime` envelope). |
@@ -80,5 +80,11 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   or later; after creating it the worker reads the gateway back and refuses a network that kept one. Stopping a run
   restarts its container unconditionally, and `remove()` deletes only what its own start made (`recover()` cleans up a
   lost run by its label).
+
+- **Gateway model** (found porting S-19): LiteLLM's success event for a non-streaming call (structured output) has
+  the request headers only in `complete_input_dict.extra_headers`, so the logger reads both places. That event is a
+  task on the agent's loop: the worker keeps one loop alive, and the spend tally waits for `served` without blocking
+  it. The worker installs an OpenTelemetry SDK provider at start-up; without one, no call carries a `traceparent`.
+  A gateway model refuses any model id that is not `harness/<alias>` (CLAUDE.md 17).
 
 The case-by-case rows are filled in as each unit lands.
