@@ -9,7 +9,7 @@
       "environments": ["none"],
       "ask": ["create_issue"]
     },
-    { "role": "release", "server": "atlassian", "tools": ["getJiraIssue"], "environments": ["none"], "ask": "all" },
-    { "agent": "validator", "server": "code-intel", "tools": "all-read", "environments": ["none"], "ask": "none" }
+    { "role": "release", "server": "atlassian", "tools": ["getJiraIssue"], "environments": ["none"], "ask": ["getJiraIssue"] },
+    { "agent": "validator", "server": "code-intel", "tools": "all-read", "environments": ["none"], "ask": "all" }
   ]
 }
