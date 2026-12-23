@@ -16,7 +16,7 @@ from typing import Any
 from sdlc_core.load import parse_yaml
 
 from sdlc_policy.paths import GIT, WORKTREE
-from sdlc_policy.state import Branches, Node, Spend
+from sdlc_policy.state import Branches, Limit, Node, Spend
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
 MAX_TEXT = 1024 * 1024  # bytes a commit may record for deny-secrets to read, within its 2 s budget
@@ -51,6 +51,7 @@ class RepoState:
         platform: Callable[[], Mapping[str, Any] | None] = lambda: None,
         changes: Callable[[], Path | None] = lambda: None,
         spend: Callable[[], Sequence[Spend]] = tuple,
+        limits: Callable[[], Sequence[Limit]] = tuple,
         verdicts: Callable[[], Iterable[str] | None] = lambda: None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -59,8 +60,10 @@ class RepoState:
         - `plan`, the change's plan (commits and pushes); `squad`, the run's squad file (scoped MCP calls);
         - `platform`, the squad's platform.yaml, which gives its repositories' owners;
         - `changes`, the change records' `.harness/changes` (what is frozen: every write and commit);
-        - `spend`, the runtime's spend tallies; `verdicts`, the runs the change's verdicts name."""
+        - `spend`, the runtime's spend tallies; `limits`, the run's counts against its limits;
+        - `verdicts`, the runs the change's verdicts name."""
         self._root = Path(root)
+        self._limits_reader = limits
         self._plan_reader, self._squad_reader, self._spend_reader, self._now = plan, squad, spend, now
         self._verdicts_reader, self._platform_reader, self._changes_reader = verdicts, platform, changes
         self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
@@ -227,6 +230,10 @@ class RepoState:
     def spend(self) -> Sequence[Spend]:
         """`State.spend`."""
         return tuple(self._spend_reader())
+
+    def limits(self) -> Sequence[Limit]:
+        """`State.limits`."""
+        return tuple(self._limits_reader())
 
     def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
         """`State.scope`."""

@@ -403,9 +403,13 @@ def _reads_only(view: View) -> bool:
     )
 
 
+def _read_or_state_tool(call: Call) -> bool:
+    return call.tool in _AT_BUDGET or call.tool.startswith(_STATE_PREFIXES)
+
+
 def cost_guard(call: Call, run: Run, view: View) -> Deny | None:
     """At the run or plan budget, only read and state tools (SDD §6.7). With nothing recorded, nothing denies."""
-    if call.tool in _AT_BUDGET or call.tool.startswith(_STATE_PREFIXES):
+    if _read_or_state_tool(call):
         return None
     spent = [s for s in view.state.spend() if s.budget is not None and s.spent >= s.budget]
     if not spent or (call.tool == "shell" and _reads_only(view)):
@@ -416,6 +420,22 @@ def cost_guard(call: Call, run: Run, view: View) -> Deny | None:
         "remain; record where you stopped and finish"
     )
     return Deny(reason, "cost-guard")
+
+
+def limit_guard(call: Call, run: Run, view: View) -> Deny | None:
+    """Past the run's turn or tool-call limit, only read and state tools, the same as at the budget (SDD §6.7, D-56):
+    the one last model call records where the run stopped. A count at its limit is not past it."""
+    if _read_or_state_tool(call):
+        return None
+    past = [limit for limit in view.state.limits() if limit.count > limit.limit]
+    if not past or (call.tool == "shell" and _reads_only(view)):
+        return None
+    first = past[0]
+    reason = (
+        f"the run is past its {first.what} limit ({first.count} of {first.limit}): only reads and state tools remain; "
+        "record where you stopped and finish"
+    )
+    return Deny(reason, "limit-guard")
 
 
 _GATE_TOOLS = ("record_gate", "record_verdict")
@@ -457,6 +477,7 @@ def typed_arguments(call: Call, run: Run, view: View) -> Deny | None:
 RULES: tuple[Rule, ...] = (
     typed_arguments,
     cost_guard,
+    limit_guard,
     mcp_allowlist,
     checkout_scope,
     deny_default_branch,

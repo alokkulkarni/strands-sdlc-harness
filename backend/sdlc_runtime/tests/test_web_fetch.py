@@ -92,6 +92,9 @@ class Running:
     def spend(self) -> tuple[()]:
         return ()
 
+    def limits(self) -> tuple[()]:
+        return ()
+
     def frozen(self) -> Mapping[str, str]:
         return {}
 

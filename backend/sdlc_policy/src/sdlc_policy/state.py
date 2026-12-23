@@ -35,6 +35,16 @@ class Spend:
     budget: float | None
 
 
+@dataclass(frozen=True)
+class Limit:
+    """One of the run's counts against its limit (SDD §6.7, D-56): `turn` (model calls) or `tool-call` (denied ones
+    included), counted across resumes by the policy plugin."""
+
+    what: str
+    count: int
+    limit: int
+
+
 class State(Protocol):
     def statuses(self) -> Mapping[str, str]:
         """Each plan node's status (node id → status), from the plan the worker holds. Raises when it cannot be read."""
@@ -51,6 +61,11 @@ class State(Protocol):
     def spend(self) -> Sequence[Spend]:
         """The spend tallies the runtime keeps for the run (SDD §6.7): the run's own from each model call's usage now,
         the plan's in M06. Empty when nothing is recorded. Raises when a tally cannot be read."""
+        ...
+
+    def limits(self) -> Sequence[Limit]:
+        """The run's turn and tool-call counts against its limits (SDD §6.7, D-56), from the policy plugin. Empty when
+        none are kept. Raises when they cannot be read."""
         ...
 
     def branch(self) -> str | None:
