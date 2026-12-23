@@ -8,8 +8,9 @@
    missing key is skipped silently, M01 S-07); the bundle and schema are parsed once, the principal once per run.
    A Cedar error denies, even when a permit matched.
 3. **Stateful rules** (SDD §9.3), only for calls Cedar allowed: a rule's deny is final.
-4. **People in the loop** (SDD §9.4): an MCP call to a `write` tool that passed 1 to 3 answers `AskPerson` (owner
-   2026-12-23: in every profile; built-in and typed tools never reach it). `decide` writes no record for it: the
+4. **People in the loop** (SDD §9.4): an MCP call that passed 1 to 3 answers `AskPerson` when its tool is a `write`
+   (`ask/write`) or one a grant giving it to the agent lists in `ask` or covers with `all` (`ask/grant`, D-59); owner
+   2026-12-23: in every profile, and built-in and typed tools never reach it. `decide` writes no record for it: the
    plugin reports step 4's outcome to `settle`, which records it once, so a call re-decided on resume is not recorded
    twice. Lite and regulated ask a person; smart asks the classifier first and a person for what it flags (D-24).
 

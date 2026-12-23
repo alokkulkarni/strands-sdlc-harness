@@ -66,6 +66,8 @@ Layer 12 M15 Kubernetes (needs M14)
 | REQ-RUN-013 | M01 (S-14 budgets, S-19 pricing), M06 (policy), M07 (gateway key) |
 | REQ-RUN-014 | M06 (rewrite), M10 (eval parity) |
 | REQ-RUN-016 | M10 (S-12, carried from M01) |
+| REQ-RUN-017 | M06 (policy, schemas), M10 (limits reviewed against eval traces) |
+| REQ-RUN-018 | M06 (policy, runtime, register), M07 (run key per route), M10 (economy evals) |
 | REQ-POL-001…007 | M05, M06 (wired into the runtime) |
 | REQ-POL-008 | M02 (check), M09 (editors) |
 | REQ-POL-009 | M01 (S-15…S-17), M05 (marking), M06 (contract, web tools through the proxy), M10 (injection evals) |

@@ -272,9 +272,12 @@ enumeration of built tools (REQ-POL-001).
   | allow | allow | 160 | |
   | allow | deny | 231 | stricter: default-deny 110 (forms in no grant), shell-unreadable 50, the typed tools' shell forms (`forbid/shell/gh` 32, `git push` 10, `git commit` 5, `sdlc …` 11), paths outside the worktree or in `.git` 11, MCP tools in no registry 2 (each counted by its first forbid) |
 
-  No call is looser than upstream, and the test holds it so: a write of `/workspace/.claude/settings.json`
+  No replayed call is looser than upstream, and the test holds it so: a write of `/workspace/.claude/settings.json`
   (m16-hooks.test.ts:356), upstream's deny and our allow, has no counterpart, since no Claude Code settings file
-  configures a Strands run. It is no longer replayed (owner 2026-12-23, M05's exit). Each ported case names the test that covers it, and each carried
+  configures a Strands run. It is no longer replayed (owner 2026-12-23, M05's exit). The inventory's `gap` marks and
+  notes describe each case as it was classed early in 5b; later 5b commits (typed arguments, runner forbids, the
+  symlink resolver) closed the under-denies some of them name. `calls.jsonl` holds the current answers, and the
+  remaining marks are over-denies or timing notes. Each ported case names the test that covers it, and each carried
   case is cited here. Most calls are decided by Cedar and the splitter, not the stateful rules: default-deny 468,
   forbids 386, shell-unreadable 358, allowed by a grant 160, fail-closed 22, read-only-shell-write 21, typed-arguments 9,
   deny-default-branch 3.
@@ -346,8 +349,9 @@ now; the spend hook is now and pricing is M06's (D-33).
   enumeration over a built agent's real tools (here: the tools of a test agent).
 
 ## M05 exit (one PR, owner 2026-12-23)
-All of M05 lands as one PR: 5a, 5b and 5c (#36, #37, #39, closed in its favour) with their commits, `feature/spec-mcp-ask`
-merged in for D-59 (#38, with #22 under it, so this PR merges after both), and the last criterion:
+All of M05 lands as one PR: 5a, 5b and 5c (#36, #37, #39, to be closed in its favour) with their commits,
+`feature/spec-mcp-ask` merged in for D-59 (#38, with #22 under it, so this PR merges after both), and the last
+criterion:
 
 - **Grant `ask` reads** (D-59, F-005; SDD §9.4, carried SH-13 §3). The compiler names each agent's asked tools in the
   manifest (`ask`), from every grant that gives the agent a tool and lists it in `ask` or covers it with `all`. Only
@@ -364,5 +368,5 @@ merged in for D-59 (#38, with #22 under it, so this PR merges after both), and t
 | In smart a Cedar or stateful-rule deny is never overridden; a classifier error or timeout denies | `test_plugin.py`: `test_in_smart_*` (a deny never reaches the classifier; error, timeout, a missing classifier or a non-verdict denies) |
 | Every result reaches the model inside the untrusted-data envelope | `test_envelope.py`; `test_plugin.py`: every result, a denied call's message, a source that cannot be read, the classifier's input |
 | A web call or memory write holding a planted secret is denied | `test_rules.py`: a URL carrying a secret, a memory write judged by deny-secrets; `test_secret_shapes.py` |
-| D-59: a write and an asked read pause in lite; an unasked read and a built-in or typed call do not; one asking grant is enough | `test_engine.py`: the D-59 section; `test_plugin.py`: `test_a_read_its_grant_asks_about_pauses_in_lite`; `test_compile.py`: the manifest and the refused `ask` |
+| D-59: a write and an asked read pause in lite; an unasked read and a built-in or typed call do not; one asking grant is enough | `test_engine.py`: the D-59 section (both grant orders; step 4's own MCP-only guard); `test_plugin.py`: `test_a_granted_mcp_write_pauses_for_a_person_in_lite_and_regulated`, `test_a_read_its_grant_asks_about_pauses_in_lite`; `test_compile.py`: the manifest and the refused `ask` |
 
