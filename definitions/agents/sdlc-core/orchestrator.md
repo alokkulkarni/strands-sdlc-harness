@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: orchestrator
 plugin: sdlc-core
 displayName: Orchestrator
@@ -11,12 +12,11 @@ mcp: [github, code-intel]
 mcpOptional: [atlassian]
 skills: [clarify-requirements, spec-freeze, task-dag, implementation-plan, git-pr-lifecycle, evidence-pack, jira-feature-sync, squad-coordination]
 invokes: [requirements-analyst, spec-author, critic, validator, security-reviewer, ux-designer, drawio-architect, java-engineer, dotnet-engineer, react-engineer, swift-engineer, kotlin-engineer, react-native-engineer, flutter-engineer, backend-qa, web-qa, mobile-qa, release-manager, okf-documenter, mcp-engineer, repo-cartographer, dependency-analyst, rules-extractor, ui-reverse-engineer, migration-planner, characterisation-tester, upgrade-engineer]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli]
 modes: [greenfield, brownfield, as-is, migration, upgrade]
 inputs: ["user request or issue", ".harness/config.yaml", ".harness/changes/<change-id>/plan.json (when resuming)"]
 outputs: [".harness/changes/<change-id>/clarifications.md", ".harness/changes/<change-id>/plan.json", ".harness/changes/<change-id>/evidence/", "pull request"]
 gates: { produces: [clarified] }
+limits: { maxTurns: 300, maxToolCalls: 1000 }
 version: 0.1.0
 ---
 

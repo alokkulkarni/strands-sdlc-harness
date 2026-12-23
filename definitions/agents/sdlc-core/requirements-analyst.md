@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: requirements-analyst
 plugin: sdlc-core
 displayName: Requirements analyst
@@ -8,12 +9,11 @@ model: harness/analyst
 tools: [Read, Grep, Glob, Write, WebFetch]
 mcpOptional: [atlassian]
 skills: [clarify-requirements, acceptance-criteria, intent-capture]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, migration]
 inputs: [".harness/changes/<change-id>/clarifications.md", ".harness/changes/<change-id>/feature.json", "Jira feature or request text", "docs/knowledge/index.md (if present)"]
 outputs: ["docs/specs/<change-id>/requirements.md"]
 gates: { mustPass: [critic-verdict] }
+limits: { maxTurns: 100, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

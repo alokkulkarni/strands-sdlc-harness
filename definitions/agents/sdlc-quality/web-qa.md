@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: web-qa
 plugin: sdlc-quality
 displayName: Web QA
@@ -9,12 +10,11 @@ tools: [Read, Grep, Glob, Edit, Write, Bash]
 bashAllow: ["pnpm ", "npm ", "npx ", "node ", "docker compose ", "git ", "harness plan status", "harness evidence attach", "harness gate record"]
 mcp: [playwright]
 skills: [tdd-loop, playwright-e2e, wcag-review, coding-standards]
-isolation: worktree
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, migration, upgrade]
 inputs: ["requirements with acceptance criteria (docs/specs/<change-id>/requirements.md)", "design doc", "contracts (docs/specs/<change-id>/contracts/, for API mocks)"]
 outputs: ["e2e/** and component tests", "reports in .harness/changes/<change-id>/evidence/tests/"]
 gates: { produces: [tests-red-first], mustPass: [critic-verdict] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 

@@ -92,7 +92,6 @@ def _not_bool(value: Any) -> Any:
     return value
 
 
-
 # `const: 1` and numeric enums. A `Literal` takes `True` for 1 (they hash alike); the schemas refuse it.
 NotBool = BeforeValidator(_not_bool)
 One = Annotated[Literal[1], NotBool]
@@ -103,6 +102,18 @@ JS_DOT = "[^\n\r\u2028\u2029]"
 
 # The profile enum of the carried schemas, with `smart` added (ADR-0011, D-45).
 Profile = Literal["lite", "regulated", "smart"]
+
+# D-56 (ADR-0013): which limit paused a run or a plan node.
+PausedReason = Literal["turn-limit", "tool-call-limit"]
+
+
+def check_paused_reason(status: str, reason: str | None) -> None:
+    """D-56: a run or node paused at a limit names the limit; nothing else carries a paused reason."""
+    if status == "paused-limit" and reason is None:
+        raise PydanticCustomError("required", "pausedReason is required when status is paused-limit")
+    if status != "paused-limit" and reason is not None:
+        raise PydanticCustomError("not", "pausedReason is only for status paused-limit")
+
 
 # agent-definition `$defs/gateId`: the single gate ID list, which other schemas reference.
 GateId = Literal[

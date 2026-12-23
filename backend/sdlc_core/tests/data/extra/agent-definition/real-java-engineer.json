@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 2,
   "id": "java-engineer",
   "plugin": "sdlc-backend",
   "displayName": "Java engineer",
@@ -37,14 +38,6 @@
   "invokes": [
     "backend-qa"
   ],
-  "isolation": "worktree",
-  "executors": [
-    "claude-code",
-    "claude-code-headless",
-    "copilot-ide",
-    "copilot-cli",
-    "copilot-cloud"
-  ],
   "modes": [
     "greenfield",
     "migration",
@@ -65,5 +58,9 @@
       "critic-verdict"
     ]
   },
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "limits": {
+    "maxTurns": 150,
+    "maxToolCalls": 500
+  }
 }

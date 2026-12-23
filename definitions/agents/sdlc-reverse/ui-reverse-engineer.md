@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: ui-reverse-engineer
 plugin: sdlc-reverse
 displayName: UI reverse engineer
@@ -10,12 +11,11 @@ bashAllow: ["harness re ui inventory", "harness re ui capture", "harness re ui c
 mcp: [playwright, code-intel]
 mcpOptional: [figma]
 skills: [ui-inventory, screen-capture, design-tokens, figma-write-frames, drawio-export, code-graph-queries]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, macos-host]
 modes: [brownfield, as-is, migration]
 inputs: [".harness/re/graph.jsonl", "app run instructions (compose profile or scripts)", "seed test data", "target Figma file (optional)"]
 outputs: [".harness/re/ui/screens.json", ".harness/re/ui/screenshots/", ".harness/re/ui/screen-flow.drawio", ".harness/re/ui/figma-frames.json", "docs/knowledge/as-is/screens/"]
 gates: { mustPass: [citations, critic-verdict] }
+limits: { maxTurns: 100, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: repo-cartographer
 plugin: sdlc-reverse
 displayName: Repo cartographer
@@ -10,12 +11,11 @@ bashAllow: ["harness re inventory", "harness re extract", "harness re update", "
 mcp: [code-intel, model-tasks]
 skills: [code-graph-queries, dependency-levels]
 invokes: [repo-cartographer]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli]
 modes: [brownfield, as-is, migration, upgrade]
 inputs: ["repo root (or workspace manifest)", ".harness/config.yaml"]
 outputs: [".harness/re/inventory.json", ".harness/re/history.json", ".harness/re/graph.jsonl", ".harness/re/modules/*.json", ".harness/re/system.json"]
 gates: { mustPass: [citations, critic-verdict] }
+limits: { maxTurns: 80, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

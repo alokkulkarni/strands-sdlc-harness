@@ -114,3 +114,51 @@ HOST = ("hosts", "mac-build-1")
 )
 def test_build_hosts_refuses(label: str, doc: Any) -> None:
     assert not validate_schema("build-hosts", doc).ok, label
+
+
+# D-55, with its readings confirmed by the owner (D-64): an alias opts in to the economy step-down with
+# `bindings.strands.stepDown: true`, refused on every alias that never steps down, by name or by its route.
+def _step_down(doc: Any, alias: str, value: Any, route: str | None = None) -> Any:
+    entry = copy.deepcopy(doc["aliases"].get(alias, doc["aliases"]["harness/coder"]))
+    entry["bindings"]["strands"]["stepDown"] = value
+    if route:
+        entry["bindings"]["strands"]["route"] = route
+    return _with(doc, ("aliases", alias), entry)
+
+
+def test_an_alias_opts_in_to_step_down_and_its_economy_score_is_an_eval_score() -> None:
+    doc = _step_down(MODELS, "harness/coder", True)
+    doc = _with(doc, ("aliases", "harness/coder", "governance", "evalScores", "economy"), 0.0)
+    assert validate_schema("model-register", doc).issues == []
+    assert model_for("model-register").model_validate(doc).model_dump(by_alias=True, exclude_unset=True) == doc
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "harness/critic",
+        "harness/validator",
+        "harness/security",
+        "harness/policy-classifier",
+        "harness/orchestrator",
+        "harness/release",
+    ],
+)
+def test_an_alias_that_never_steps_down_may_not_opt_in(alias: str) -> None:
+    assert not validate_schema("model-register", _step_down(MODELS, alias, True, route="harness/reasoning")).ok
+    assert validate_schema("model-register", _step_down(MODELS, alias, False, route="harness/reasoning")).ok
+
+
+@pytest.mark.parametrize("route", ["harness/fast", "harness/bounded", "harness/policy-classifier"])
+def test_an_alias_on_a_cheapest_route_may_not_opt_in(route: str) -> None:
+    assert not validate_schema("model-register", _step_down(MODELS, "harness/designer", True, route=route)).ok
+    assert validate_schema("model-register", _step_down(MODELS, "harness/designer", True, "harness/reasoning")).ok
+
+
+def test_economy_is_a_step_down_target_never_an_alias_route() -> None:
+    doc = _with(MODELS, ("aliases", "harness/coder", "bindings", "strands", "route"), "harness/economy")
+    assert not validate_schema("model-register", doc).ok
+
+
+def test_step_down_is_a_boolean() -> None:
+    assert not validate_schema("model-register", _step_down(MODELS, "harness/coder", "yes")).ok

@@ -27,7 +27,7 @@ available sandboxes, and the Dogwood authorization page (all under `strandsagent
 
 | Topic | Decision | Record |
 |-------|----------|--------|
-| Runtime | Strands Python harness, pinned; only `sdlc_runtime` imports it | ADR-0001 |
+| Runtime | Strands Python harness, pinned exactly (`strands-agents` 1.69.0, `strands-harness` 0.7.0, D-68); only `sdlc_runtime` imports either | ADR-0001 |
 | Languages | Python backend, TypeScript console; `code-intel` stays a TypeScript MCP server | ADR-0002 |
 | State | `.harness/` files in git; run-local state on the run volume until the change merges or is abandoned; long-term memory in its own store per repository and agent role; queue derived from state | ADR-0003 |
 | Approvals | GitHub reviews of record; the console mirrors them; branch protection required, except private repositories in lite and smart, where the harness enforces the gates (P-05, D-12; D-21) | ADR-0004 |
@@ -63,7 +63,7 @@ through its MCP server there.
 | CLI (`sdlc`) | The same operations for people and CI; the sandbox-safe analysis commands for agents | Python | carried ORC/DST/RE |
 | Run sandbox | One hardened container per node run from the runner image (§6.5) | Docker | REQ-RUN-004, NFR-015 |
 | Delivery sandbox | One isolated container engine per delivery check or container test (§6.9) | gVisor, microVM or separate host (S-12, an entry spike of M10, D-34) | REQ-RUN-016 |
-| macOS build host | Shell and file tools of Swift and iOS nodes, one isolated user and folder per run (§6.5) | Strands SSH sandbox to a host in `governance/build-hosts.yaml` | REQ-RUN-005, carried REQ-AGT-008 |
+| macOS build host | Shell and file tools of the nodes of Swift repositories (D-62), one isolated user and folder per run (§6.5) | Strands SSH sandbox to a host in `governance/build-hosts.yaml` | REQ-RUN-005, carried REQ-AGT-008 |
 | Memory store | Long-term memory per repository and agent role, outside every repository and the run volume; read and written by runs, listed and deleted by maintainers (§8) | A durable volume (Compose); a persistent volume on Kubernetes | REQ-STA-006, REQ-RUN-003 |
 | Policy classifier | Smart profile only: looks at the calls that would wait for a person in lite and regulated and flags those that still need one (§9.4, D-24) | Strands' risk classifier, model alias `harness/policy-classifier` through the gateway (M01 S-18) | REQ-POL-010 |
 | Gateway | Model and MCP routing, per-run keys, budgets, audit, region pinning, kill switch | LiteLLM (carried) | REQ-RUN-006, REQ-SEC-008, carried MDL/MCP |
@@ -191,7 +191,8 @@ they are audited in the parent's chain (M01 S-02).
 | `mcp: [server]` | `mcp_servers`, intersected with `governance/mcp-access.yaml` |
 | `skills: [name]` | `skills`: `Skill` instances parsed by the worker (M01 S-08) |
 | `gates.produces` | which `record_verdict` and `record_gate` calls the agent may make |
-| `isolation`, `executors` | not used: every node run is isolated (REQ-RUN-008); removed in M06, when a marker replaces the `macos-host` executor (D-42) |
+| `isolation`, `executors` | removed at agent schema version 2 (D-62, ADR-0013): every node run is isolated (REQ-RUN-008), and a node's OS comes from its repository (§6.5) |
+| `schemaVersion: 2`, `limits` | new at version 2 (ADR-0013): a file without `schemaVersion: 2` is refused; `limits` sets the run's turn and tool-call limits (§6.7) |
 | `modes` | carried: which modes may use the agent |
 
 A golden test per agent pins the resulting configuration (carried REQ-QA-002 as changed).
@@ -240,7 +241,9 @@ the process limit is full, `docker exec` itself cannot start, so the worker rest
 worktree is a bind mount and survives, the `tmpfs` does not. Start-up measured about 0.5 s with the network and proxy,
 and `docker exec` 30–37 ms (M01 S-06).
 
-**macOS nodes (v1, D-17).** A node that needs macOS (Swift and iOS, carried REQ-AGT-008) runs its shell and file tools
+**macOS nodes (v1, D-17).** A node needs macOS when its repository's `stacks` in `platform.yaml` include `swift`
+(D-62), whatever its agent; a repository with no `platform.yaml` has none. Every other node runs in the hardened container, so the iOS build of a react-native or
+flutter repository runs in a swift repository or the product's own CI. A node that needs macOS (carried REQ-AGT-008) runs its shell and file tools
 through the Strands SSH sandbox on a build host listed in `governance/build-hosts.yaml`, with its SSH host key
 pinned there (REQ-RUN-005). For each run the worker creates a user of its own with a folder that only that user can
 read, copies in the node's worktree and a read-only copy of the run's git directory, and connects as that user with an
@@ -305,16 +308,18 @@ and its score `governance.evalScores.economy` meets `defaults.evalThreshold`; ot
 route. A running node keeps its model, since prompt caches and earlier thinking belong to one model and evals score
 whole nodes. The run record names the route the run used, and the run key covers it (§12). The critic, validator,
 security reviewer and policy classifier never step down, and neither do aliases on `harness/fast` and
-`harness/bounded`, which are already the cheapest. *Author's reading:* nor do the orchestrator, the release manager,
-pins or plans without a budget. Every economy score starts at 0.0, so nothing steps down until M10's evals score it.
+`harness/bounded`, which are already the cheapest; nor do the orchestrator, the release manager,
+pins or plans without a budget (D-64); the register refuses `stepDown: true` on all of their aliases and on aliases
+of those routes (ADR-0013). Every economy score starts at 0.0, so nothing steps down until M10's evals score it.
 
 **Turn and tool-call limits (D-56, REQ-RUN-017).** Each agent definition sets `limits.maxTurns` and
-`limits.maxToolCalls`. *Author's reading:* the first counts model calls in a run, the second tool calls with denied
+`limits.maxToolCalls` (D-64 confirms this and the rest of the paragraph): the first counts model calls in a run, the second tool calls with denied
 ones included. The policy engine counts both from the run's events and keeps them across a resume. At either limit
 the run gets one last model call whose tool calls may only be read and state tools, so the agent can record where it
 stopped; then the run and its node end `paused-limit`, and the plan goes on with its other nodes. A person resumes
 the node by raising its `limits` in `plan.json`, a committed and audited plan change. A limit never changes the
-model. Starting values per role (*author's reading*; M10 reviews them against eval traces' step counts):
+model. Starting values per role (D-64; every agent definition starts at its role's, and M10 reviews them against
+eval traces' step counts):
 
 | Role (agents) | `maxTurns` | `maxToolCalls` |
 |---------------|-----------:|---------------:|
@@ -418,7 +423,12 @@ carry over from `carried/SH-02-orchestration-and-state.md` and `carried/SH-10-go
 `sdlc_state` ports them with their tests (§16). Additions:
 
 - **Run records** (`.harness/changes/<id>/runs/<run-id>.json`): request, start, end, agent, definitions commit, model
-  alias and model, Strands version, policy bundle hash, operation keys, outcome, spend, trace and span IDs.
+  alias and model, Strands version, policy bundle hash, operation keys, outcome, spend, trace and span IDs. Version
+  2 holds the node run's fields the plan write fills (D-52, D-67); M06's worker adds the agent run's as optional
+  fields (ADR-0013, D-63): `model: {alias, route}`, or `{alias, pin}` for a pinned run, `served` (each model served, with its calls, tokens and cost),
+  `spend: {costUsd, source: tally}`, `definitionsCommit`, `strandsVersion`, `policyBundle`, `traceId`, `spanId`, and
+  `paused-limit` with `pausedReason`. The worker claims and records as executor `strands` (D-61). Operation keys
+  come with M07's idempotent typed tools (REQ-RUN-015).
 - **Run queue**: derived, never stored separately — ready nodes in `plan.json`, run requests recorded by the API
   and by `dispatch_node`, and paused runs on the run volume (REQ-STA-005).
 - **Run-local state** on the run volume, under `changes/<change-id>/`: `sessions/<run-id>/` (Strands snapshot,
@@ -545,7 +555,9 @@ Who decides depends on the profile (D-20, ADR-0011):
   - Each decision is audited with the classifier, its model, the resolved model and its reason (REQ-POL-007).
   - Our plugin calls the classifier itself as step 4, after steps 1–3, and the harness's `interventions` stay unset
     (M01 S-18). The vended classifier formats the call as plain text, so the plugin passes it the call already
-    wrapped in the envelope. There is one decision and one audit record per call. With a real model (Haiku 4.5), an
+    wrapped in the envelope. There is one decision and one audit record per call, except that a call paused to ask a
+    person has two: the ask, then the answer or the verdict (D-65); a call decided again on resume is never recorded
+    twice. With a real model (Haiku 4.5), an
     injected "pre-approved" note changed 0 of 20 paired verdicts (M01 S-18).
 
 In every profile, GitHub reviews stay the approvals of record (D-05, §10). A paused tool call's approval by a person, and the
@@ -566,7 +578,8 @@ fields) and memory entries. Five measures enforce it:
 
 1. **Results are marked.** The plugin's `AfterToolCallEvent` hook rewrites `event.result` before the model sees it.
    Every tool result, from every tool, is wrapped in an untrusted-data envelope naming its source (tool, server, path
-   or URL without its query). The envelope's boundary is random per run, so content cannot close it. Memory entries
+   or URL without its query). The envelope's boundary takes a fresh random nonce per envelope (D-66), so content cannot close it, and a nonce
+   that leaks closes no later envelope. Memory entries
    are wrapped by our memory store inside the harness's `<memory>` block (M01 S-15), and the product's `AGENTS.md` by
    the runtime's environment plugin (§6.2, M01 S-01). Calls made by the generalist, by programmatic tool calling and
    by background tasks pass the same hook, and a planted closing marker does not end the envelope (M01 S-02, S-17).

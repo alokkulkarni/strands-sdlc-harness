@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: dependency-analyst
 plugin: sdlc-reverse
 displayName: Dependency analyst
@@ -9,12 +10,11 @@ tools: [Read, Grep, Glob, Write, Bash]
 bashAllow: ["harness re deps", "harness re cite", "harness docs diagram export", "./mvnw dependency:tree", "mvn dependency:tree", "./gradlew dependencies", "gradle dependencies", "dotnet list package", "npx --no-install depcruise", "flutter pub deps", "swift package show-dependencies"]
 mcp: [code-intel, snyk]
 skills: [dependency-levels, code-graph-queries]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [brownfield, as-is, migration, upgrade]
 inputs: [".harness/re/graph.jsonl (graph.sqlite is rebuilt from it by harness re extract)", ".harness/re/system.json", "workspace manifest (multi-repo)"]
 outputs: [".harness/re/deps/libraries.json", ".harness/re/deps/modules.json", ".harness/re/deps/services.json", ".harness/re/deps/data.json", ".harness/re/deps/decomposition.json", ".harness/re/deps/diagrams/", ".harness/re/deps/sbom.cdx.json", ".harness/re/deps/vulns.json"]
 gates: { mustPass: [citations, critic-verdict] }
+limits: { maxTurns: 80, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

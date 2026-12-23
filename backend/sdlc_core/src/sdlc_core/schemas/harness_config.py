@@ -9,7 +9,9 @@ from sdlc_core.schemas._base import Int, One, Opt, Profile, Strict, Unique, pres
 
 NAME = "harness-config"
 
-Executor = Literal["claude-code", "claude-code-headless", "copilot-ide", "copilot-cli", "copilot-cloud", "macos-host"]
+Executor = Literal[
+    "claude-code", "claude-code-headless", "copilot-ide", "copilot-cli", "copilot-cloud", "macos-host", "strands"
+]
 ModelAccess = Literal["gateway", "bedrock-oidc", "anthropic-api", "claude-subscription", "bedrock"]
 # `$defs/people`.
 People = Annotated[list[str], Field(min_length=1)]

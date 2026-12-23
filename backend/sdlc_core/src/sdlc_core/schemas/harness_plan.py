@@ -15,8 +15,10 @@ from sdlc_core.schemas._base import (
     One,
     Open,
     Opt,
+    PausedReason,
     Profile,
     Strict,
+    check_paused_reason,
     present,
     require,
 )
@@ -30,6 +32,8 @@ Executor = Literal[
     "copilot-cli",
     "copilot-cloud",
     "macos-host",
+    # ADR-0013 (D-61): M06's Strands worker.
+    "strands",
 ]
 
 
@@ -69,6 +73,19 @@ class Dispatch(Open):
     pr: Opt[Int] = None
 
 
+class NodeLimits(Strict):
+    """ADR-0013 (REQ-RUN-017): the limits a person raised to resume the node, each overriding its agent's."""
+
+    max_turns: Opt[Annotated[Int, Field(ge=1)]] = None
+    max_tool_calls: Opt[Annotated[Int, Field(ge=1)]] = None
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> Self:
+        if not self.model_fields_set:
+            raise PydanticCustomError("min_properties", "must have at least 1 property")
+        return self
+
+
 class Node(Strict):
     """`$defs/node`."""
 
@@ -96,7 +113,11 @@ class Node(Strict):
         "failed",
         "blocked",
         "paused-budget",
+        # ADR-0013 (D-56): paused at its turn or tool-call limit, with `pausedReason`.
+        "paused-limit",
     ]
+    paused_reason: Opt[PausedReason] = None
+    limits: Opt[NodeLimits] = None
     attempts: Opt[Annotated[Int, Field(ge=0)]] = None
     # The schema's `default: 3` is an annotation; validation does not apply it.
     max_attempts: Opt[Annotated[Int, Field(ge=1)]] = None
@@ -111,6 +132,7 @@ class Node(Strict):
 
     @model_validator(mode="after")
     def _by_kind(self) -> Self:
+        check_paused_reason(self.status, self.paused_reason)
         # `if: {properties: {kind: {const: agent}}}` has no `required`, so it would also hold with kind
         # absent; kind is required on a node, so testing its value is the whole conditional.
         if self.kind == "agent":

@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: spec-author
 plugin: sdlc-core
 displayName: Spec author
@@ -8,12 +9,11 @@ model: harness/spec
 tools: [Read, Grep, Glob, Write, Edit]
 mcp: [code-intel]
 skills: [spec-freeze, coding-standards]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, migration, upgrade]
 inputs: ["docs/specs/<change-id>/requirements.md", "docs/knowledge/", "existing contracts"]
 outputs: ["docs/specs/<change-id>/sdd.md", "docs/specs/<change-id>/contracts/*.openapi.yaml", "docs/specs/<change-id>/contracts/*.asyncapi.yaml", "docs/specs/<change-id>/adr/ADR-*.md"]
 gates: { mustPass: [critic-verdict] }
+limits: { maxTurns: 100, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

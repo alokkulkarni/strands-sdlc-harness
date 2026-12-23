@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: security-reviewer
 plugin: sdlc-core
 displayName: Security reviewer
@@ -10,12 +11,11 @@ bashAllow: ["semgrep ", "gitleaks ", "syft ", "grype ", "trivy ", "harness gate 
 mcp: [snyk]
 skills: [security-gates]
 readOnly: true
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, brownfield, migration, upgrade]
 inputs: ["PR diff", "repo", ".harness/config.yaml (security.blockOn)", "on a re-review: the previous verdict's path and its reviewedCommit", "in a plan with a delivery node: its report .harness/changes/<change-id>/evidence/delivery-report/<node-id>.json"]
 outputs: [".harness/changes/<change-id>/evidence/scan-report/", ".harness/changes/<change-id>/evidence/sbom/sbom.cdx.json", ".harness/changes/<change-id>/verdicts/<node>.security.json"]
 gates: { produces: [security] }
+limits: { maxTurns: 60, maxToolCalls: 200 }
 version: 0.1.0
 ---
 

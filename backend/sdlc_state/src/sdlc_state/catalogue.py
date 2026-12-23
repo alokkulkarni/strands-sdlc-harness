@@ -21,7 +21,8 @@ class Catalogue:
     unregulated: frozenset[str]
     # `definitions/templates/*.md` by file name (`plan.md`, `plan-node.md`): upstream's generated TEMPLATES
     templates: Mapping[str, str] = field(default_factory=dict)
-    # each agent's plugin and isolation (its definition's `plugin` and `isolation`), for the nodes plan extend adds
+    # each agent's plugin and the carried isolation of its nodes, for the nodes plan extend adds: agent schema version 2
+    # has no `isolation` (ADR-0013, D-62), so a coder's or tester's node is `worktree`, as every one of them was
     plugins: Mapping[str, str] = field(default_factory=dict)
     isolation: Mapping[str, str] = field(default_factory=dict)
     # agents whose command list grants `git commit` (carried DEV-170, `commits_itself`): they commit their own files
@@ -45,6 +46,10 @@ class Catalogue:
         return gate in self.required_gates.get(profile or "", (gate,))
 
 
+# The roles whose agents had `isolation: worktree` before agent schema version 2: all of them, and no other (D-62).
+WORKTREE_ROLES = frozenset({"coder", "tester"})
+
+
 def load_catalogue(definitions: Path) -> Catalogue:
     agents = {}
     plugins = {}
@@ -56,7 +61,7 @@ def load_catalogue(definitions: Path) -> Catalogue:
         gates = a.definition.get("gates") or {}
         agents[a.id] = AgentGates(tuple(gates.get("mustPass") or ()), tuple(gates.get("produces") or ()))
         plugins[a.id] = str(a.definition.get("plugin", ""))
-        isolation[a.id] = str(a.definition.get("isolation", "none"))
+        isolation[a.id] = "worktree" if a.definition.get("role") in WORKTREE_ROLES else "none"
         if commits_itself(a.definition.get("bashAllow")):
             committers.add(a.id)
         if isinstance(a.definition.get("model"), str):

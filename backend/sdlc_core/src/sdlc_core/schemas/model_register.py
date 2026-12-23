@@ -4,9 +4,10 @@ Version 1's per-tool bindings are replaced by one `strands` binding per alias, w
 route that picks the model; `defaults` and `governance` are as in version 1. Version 1 is refused.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from sdlc_core.schemas._base import Date, Int, NotBool, Opt, Strict, Uri
 
@@ -37,8 +38,24 @@ class Defaults(Strict):
     rate_limits: Opt[RateLimits] = None
 
 
+# D-55, its readings confirmed (D-64): the aliases that never step down to `harness/economy`, by name and by route.
+NEVER_STEP_DOWN = frozenset(
+    {
+        "harness/critic",
+        "harness/validator",
+        "harness/security",
+        "harness/policy-classifier",
+        "harness/orchestrator",
+        "harness/release",
+    }
+)
+CHEAPEST_ROUTES = frozenset({"harness/fast", "harness/bounded", "harness/policy-classifier"})
+
+
 class StrandsBinding(Strict):
     route: Route
+    # D-55: the alias opts in to the economy step-down near the plan budget, gated by `evalScores.economy`.
+    step_down: Opt[bool] = None
 
 
 class Bindings(Strict):
@@ -67,3 +84,13 @@ class Model(Strict):
     version: Annotated[Literal[2], NotBool]
     defaults: Defaults
     aliases: dict[Annotated[str, Field(pattern=r"^(harness|tasks)/[a-z][a-z0-9-]+$")], Alias]
+
+    @model_validator(mode="after")
+    def _step_down_only_where_allowed(self) -> Self:
+        for name, alias in self.aliases.items():
+            strands = alias.bindings.strands
+            if strands.step_down and (name in NEVER_STEP_DOWN or strands.route in CHEAPEST_ROUTES):
+                raise PydanticCustomError(
+                    "step_down", "alias {alias} never steps down, so it must not set stepDown: true", {"alias": name}
+                )
+        return self

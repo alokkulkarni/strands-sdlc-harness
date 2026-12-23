@@ -1,11 +1,16 @@
-"""agent-definition: the frontmatter of `definitions/agents/<plugin>/<agent>.md`."""
+"""agent-definition: the frontmatter of `definitions/agents/<plugin>/<agent>.md`, schema version 2 (ADR-0013).
+
+Version 2 (D-42, D-45): `isolation` and `executors`, which served Claude Code and Copilot, are gone, since every
+node run is isolated (REQ-RUN-008) and a node's OS comes from its repository (D-62); each agent sets its turn and
+tool-call limits (D-56, REQ-RUN-017). A file without `schemaVersion: 2` is refused.
+"""
 
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 from pydantic_core import PydanticCustomError
 
-from sdlc_core.schemas._base import SLUG, GateId, Opt, Strict, Unique, require
+from sdlc_core.schemas._base import SLUG, GateId, Int, NotBool, Opt, Strict, Unique, require
 
 NAME = "agent-definition"
 
@@ -19,7 +24,15 @@ class Gates(Strict):
     must_pass: Opt[list[GateId]] = None
 
 
+class Limits(Strict):
+    """D-56: model calls and tool calls (denied ones included) in one run, counted across resumes."""
+
+    max_turns: Annotated[Int, Field(ge=1)]
+    max_tool_calls: Annotated[Int, Field(ge=1)]
+
+
 class Model(Strict):
+    schema_version: Annotated[Literal[2], NotBool]
     id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{2,40}$")]
     plugin: Literal[
         "sdlc-core",
@@ -55,27 +68,12 @@ class Model(Strict):
     mcp_optional: Opt[Unique[list[Annotated[str, Field(pattern=MCP_ID)]]]] = None
     skills: Opt[Unique[list[Annotated[str, Field(pattern=SLUG)]]]] = None
     invokes: Opt[Unique[list[str]]] = None
-    # `default: none` is documentation: validation does not apply it.
-    isolation: Opt[Literal["none", "worktree"]] = None
-    executors: Opt[
-        Unique[
-            list[
-                Literal[
-                    "claude-code",
-                    "claude-code-headless",
-                    "copilot-ide",
-                    "copilot-cli",
-                    "copilot-cloud",
-                    "macos-host",
-                ]
-            ]
-        ]
-    ] = None
     modes: Opt[Unique[list[Literal["greenfield", "brownfield", "as-is", "migration", "upgrade"]]]] = None
     inputs: list[str]
     outputs: list[str]
     gates: Opt[Gates] = None
     read_only: Opt[bool] = None
+    limits: Limits
     version: Annotated[str, Field(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")]
 
     @model_validator(mode="after")
