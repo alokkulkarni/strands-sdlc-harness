@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: drawio-architect
 plugin: sdlc-design
 displayName: draw.io architect
@@ -9,12 +10,11 @@ tools: [Read, Grep, Glob, Write, Edit, Bash]
 bashAllow: ["harness docs diagram", "drawio ", "xvfb-run drawio "]
 mcp: [code-intel]
 skills: [solution-architecture, drawio-c4, drawio-export]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, brownfield, as-is, migration, upgrade]
 inputs: ["docs/specs/<change-id>/requirements.md and intent.md", "the existing docs/architecture/ (solution.md and its views)", "code-intel and harness re outputs (.harness/re/), docs/knowledge/as-is/ in brownfield", "existing diagrams in docs/knowledge/diagrams/"]
 outputs: ["docs/architecture/solution.md", "docs/architecture/drawio/<name>.drawio", "docs/architecture/png/<name>.png", "docs/architecture/pdf/<name>.pdf", "docs/knowledge/diagrams/<change-id>/ (views beyond the document's)", "docs/knowledge/diagrams/<name>.drawio with png/ and pdf/ (phase 8)", "docs/knowledge/as-is/diagrams/ (B5)"]
 gates: { mustPass: [critic-verdict] }
+limits: { maxTurns: 100, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

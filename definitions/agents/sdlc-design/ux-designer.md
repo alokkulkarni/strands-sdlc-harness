@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: ux-designer
 plugin: sdlc-design
 displayName: UI/UX designer
@@ -8,12 +9,11 @@ model: harness/designer
 tools: [Read, Grep, Glob, Write, Edit]
 mcp: [figma]
 skills: [figma-design-context, figma-write-frames, design-tokens, wcag-review]
-isolation: none
-executors: [claude-code, copilot-ide, copilot-cli]
 modes: [greenfield, migration]
 inputs: ["frozen spec (docs/specs/<change-id>/)", "Figma file URL(s) from config or issue", "existing design system / tokens", "UI catalogue from reverse engineering (migration)"]
 outputs: ["docs/design/<feature>.md", "design/tokens.json", "Figma frames in the target file"]
 gates: { mustPass: [critic-verdict] }
+limits: { maxTurns: 100, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

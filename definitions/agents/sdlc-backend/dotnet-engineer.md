@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: dotnet-engineer
 plugin: sdlc-backend
 displayName: .NET engineer
@@ -10,12 +11,11 @@ bashAllow: ["dotnet ", "git ", "harness plan status", "harness evidence attach"]
 mcp: [code-intel]
 skills: [stack-dotnet, coding-standards, tdd-loop, code-graph-queries, implementation-plan]
 invokes: [backend-qa]
-isolation: worktree
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, migration, upgrade]
 inputs: ["frozen spec sections for the node (docs/specs/<change-id>/sdd.md)", "contracts (docs/specs/<change-id>/contracts/)", "failing tests from backend-qa"]
 outputs: ["src/** for the node's project", "the project's Dockerfile and .dockerignore (when the frozen spec's delivery: line names its directory)", "commits on the node worktree"]
 gates: { mustPass: [critic-verdict] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 

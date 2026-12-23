@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: mobile-qa
 plugin: sdlc-quality
 displayName: Mobile QA
@@ -8,12 +9,11 @@ model: harness/tester
 tools: [Read, Grep, Glob, Edit, Write, Bash]
 bashAllow: ["xcodebuild ", "xcrun ", "swift ", "./gradlew ", "gradle ", "adb ", "flutter ", "npm ", "npx ", "maestro ", "git ", "harness plan status", "harness evidence attach", "harness gate record"]
 skills: [tdd-loop, mobile-ui-testing, wcag-review, coding-standards]
-isolation: worktree
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud, macos-host]
 modes: [greenfield, migration, upgrade]
 inputs: ["requirements with acceptance criteria (docs/specs/<change-id>/requirements.md)", "design doc", "contracts (docs/specs/<change-id>/contracts/)"]
 outputs: ["mobile test sources", "reports in .harness/changes/<change-id>/evidence/tests/"]
 gates: { produces: [tests-red-first], mustPass: [critic-verdict] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 

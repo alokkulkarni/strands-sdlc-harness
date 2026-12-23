@@ -23,7 +23,9 @@ from sdlc_core.schemas._base import (
 NAME = "evidence-pack"
 
 Count = Annotated[Int, Field(ge=0)]
-Executor = Literal["claude-code", "claude-code-headless", "copilot-ide", "copilot-cli", "copilot-cloud", "macos-host"]
+Executor = Literal[
+    "claude-code", "claude-code-headless", "copilot-ide", "copilot-cli", "copilot-cloud", "macos-host", "strands"
+]
 
 
 class Pr(Open):
@@ -45,7 +47,18 @@ class PlanNode(Open):
     agent: str
     executor: Executor
     attempts: Count
-    status: Literal["pending", "ready", "running", "awaiting-gates", "complete", "failed", "blocked", "paused-budget"]
+    # ADR-0013 (D-63): a pinned node paused at its turn or tool-call limit.
+    status: Literal[
+        "pending",
+        "ready",
+        "running",
+        "awaiting-gates",
+        "complete",
+        "failed",
+        "blocked",
+        "paused-budget",
+        "paused-limit",
+    ]
 
 
 class Plan(Open):

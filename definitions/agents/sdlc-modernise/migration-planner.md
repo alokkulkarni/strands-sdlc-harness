@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: migration-planner
 plugin: sdlc-modernise
 displayName: Migration planner
@@ -8,12 +9,11 @@ model: harness/migration
 tools: [Read, Grep, Glob, Write]
 mcp: [code-intel]
 skills: [migration-strategy, strangler-decomposition, numeric-semantics]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [migration, upgrade]
 inputs: [".harness/re/system.json", ".harness/re/deps/", ".harness/re/rules/register.json (sme-confirmed rules)", "target constraints from clarifications"]
 outputs: ["docs/migration/migration-plan.md", "docs/migration/target-spec-inputs.md"]
 gates: { mustPass: [critic-verdict] }
+limits: { maxTurns: 100, maxToolCalls: 300 }
 version: 0.1.0
 ---
 
