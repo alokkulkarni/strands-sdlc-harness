@@ -53,7 +53,9 @@ from sdlc_runtime.envelope import source_of, wrap
 STATE_KEY = "sdlc.policy"
 INTERRUPT = "sdlc-approval"
 CLASSIFIER_TIMEOUT = 10.0  # seconds (M01 S-18)
-TURN_ENDS = frozenset({"end_turn", "stop_sequence"})  # the agent chose to finish: only then the stop rules judge it
+# Not a finish: a pause for a person or a checkpoint, a worker's cancel, a limit. Any other end, a structured-output
+# `tool_use` and a reason Strands adds later included, is judged by the stop rules (fail closed).
+NOT_FINISHES = frozenset({"interrupt", "checkpoint", "cancelled"})
 
 
 def policy_engine(bundle: Bundle | None, *, sink: Sink, state: Callable[[Run], State]) -> PolicyEngine:
@@ -202,8 +204,8 @@ class PolicyPlugin(Plugin):
     def after_invocation(self, event: AfterInvocationEvent) -> None:
         if event.agent is not self._root:
             return  # a delegate's turn ends; the run goes on
-        if event.result is None or event.result.stop_reason not in TURN_ENDS:
-            return  # paused for a person, cancelled by the worker, failed or at a limit: the worker ends it, not us
+        if event.result is None or _not_a_finish(str(event.result.stop_reason)):
+            return  # failed, paused, cancelled or at a limit: the worker ends it, not the stop rules
         state = self._state(event.agent)
         decision = self.engine.after_turn(self.run, state["resumes"])
         if isinstance(decision, Resume):
@@ -256,3 +258,7 @@ def _arguments(given: object) -> dict[str, object]:
     if not isinstance(given, Mapping):
         raise TypeError(f"the tool input is a {type(given).__name__}, not a mapping")
     return dict(given)
+
+
+def _not_a_finish(stop_reason: str) -> bool:
+    return stop_reason in NOT_FINISHES or stop_reason.startswith("limit_")

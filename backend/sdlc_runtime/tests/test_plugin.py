@@ -664,9 +664,37 @@ class Answer(BaseModel):
 def test_a_structured_output_finish_is_judged_by_the_stop_rules(bundle: Bundle) -> None:
     """Security review of e27202d: Strands ends a structured-output turn with `tool_use`; it is still a finish, so the
     stop rules judge it. Only the known non-finishes (a pause, a cancel, a checkpoint, a limit) are skipped."""
+    held: list[bool] = []
+
+    def hold_once(run: Run, view: View) -> Deny | None:
+        held.append(True)
+        return Deny("node N01 is still running", "require-verdict") if len(held) == 1 else None
+
     sink = MemorySink()
+    engine = PolicyEngine(bundle, sink=sink, stop_rules=(hold_once,))
     names = {**NAMES, "Answer": "mcp:github:get_issue"}  # M06's builder names the output tool; here a granted read
-    built = build(bundle, [ToolCall("Answer", {"text": "done"})], sink=sink, engine=holding(bundle, sink), names=names)
+    turns = ([ToolCall("Answer", {"text": "early"})], [ToolCall("Answer", {"text": "done"})])
+    built = build(bundle, *turns, sink=sink, engine=engine, names=names)
     result = built.agent("go", structured_output_model=Answer)
     assert result.structured_output == Answer(text="done")
-    assert [r.decision for r in sink.records if r.tool == "after_turn"][:1] == ["resume"]
+    assert [r.decision for r in sink.records if r.tool == "after_turn"] == ["resume", "finish"]
+
+
+def test_every_strands_stop_reason_is_a_finish_but_a_pause_a_cancel_or_a_limit() -> None:
+    """Pinned to Strands 1.69.0's StopReason: an upgrade that adds a reason is judged by default (fail closed)."""
+    from typing import get_args
+
+    from sdlc_runtime.plugin import _not_a_finish
+    from strands.types.event_loop import StopReason
+
+    skipped = {reason for reason in get_args(StopReason) if _not_a_finish(reason)}
+    assert skipped == {
+        "interrupt",
+        "checkpoint",
+        "cancelled",
+        "limit_output_tokens",
+        "limit_structured_output_attempts",
+        "limit_total_tokens",
+        "limit_turns",
+    }
+    assert not _not_a_finish("a-reason-strands-adds-later")

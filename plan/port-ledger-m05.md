@@ -328,9 +328,10 @@ now; the spend hook is now and pricing is M06's (D-33).
   - the stop rules' timing on their real path: `test_the_runtimes_engine_runs_the_ported_rules_and_stop_rules`
     (process.test.ts:63).
   The run's identity comes from the plugin instance, never an event's payload (`test_a_delegates_turn_end_is_not_the_runs`).
-- **What ends a turn** (critic on 5c). The stop rules judge only a turn the model ended (`end_turn`,
-  `stop_sequence`). A pause for a person, a worker's cancel, a model failure or a limit records nothing and does not
-  end the run: the worker does (M06). A tool input that is not a mapping is refused and recorded. The person, stale
+- **What ends a turn** (critic on 5c; security review of e27202d). The stop rules judge every end but the known
+  non-finishes: a pause for a person or a checkpoint, a worker's cancel, a `limit_*` reason and a model failure
+  record nothing and do not end the run (the worker does, M06). Anything else is judged, a structured-output finish
+  (`tool_use`) and any reason a later Strands adds included; the list is pinned to 1.69.0's `StopReason`. A tool input that is not a mapping is refused and recorded. The person, stale
   and requester records name the approver by login, or `unnamed`; a secret-shaped approver is never recorded. A
   call changed while it waited (the pending tool use Strands resumes from) denies as a stale approval.
 - **Characterisation, not red first**: `test_a_result_that_cannot_be_audited_never_reaches_the_model` and
