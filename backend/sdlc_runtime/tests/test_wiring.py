@@ -47,6 +47,7 @@ def wired(bundle: Bundle, tmp_path: Path, *, run_budget: float | None = None) ->
         bundle,
         run=RUN,
         worktree=worktree,
+        git_dir=None,
         chain=chain,
         squad_session_id="sess-1",
         change_id="CHG-0001",
@@ -109,3 +110,35 @@ def test_a_run_never_writes_another_runs_chain(bundle: Bundle, tmp_path: Path) -
             tally=PricedTally(chain=CHAIN, run_budget=None, plan_spent=0.0, plan_budget=None),
             readers=Readers(),
         )
+
+
+def test_the_engine_reads_the_runs_git_directory_by_name(
+    bundle: Bundle, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker's git directory, given to every decision's `RepoState` (security review of 8f10dc8)."""
+    import sdlc_runtime.wiring as wiring
+
+    seen: list[object] = []
+    real = wiring.RepoState
+
+    def spy(*args: object, **kwargs: object) -> object:
+        seen.append(kwargs.get("git_dir"))
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(wiring, "RepoState", spy)
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    w = wire(
+        bundle,
+        run=RUN,
+        worktree=worktree,
+        git_dir=tmp_path / "run.git",
+        chain=RunChain.on_volume(tmp_path / "volume", "sess-1", RUN.run_id),
+        squad_session_id="sess-1",
+        change_id="CHG-0001",
+        tally=PricedTally(chain=CHAIN, run_budget=None, plan_spent=0.0, plan_budget=None),
+        readers=Readers(),
+    )
+    w.bind(Counts())
+    w.engine.decide(WRITE, RUN)
+    assert seen and set(seen) == {tmp_path / "run.git"}

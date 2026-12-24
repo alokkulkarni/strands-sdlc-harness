@@ -61,6 +61,7 @@ def test_a_new_run_fetches_its_branch_into_a_git_directory_of_its_own_and_starts
     git_dir = tmp_path / "volume" / "git" / "run-1.git"
     assert git(tmp_path, f"--git-dir={git_dir}", "symbolic-ref", "HEAD") == f"refs/heads/{BRANCH}"
     assert not (prepared.worktree / ".git").exists()  # the git directory is outside the worktree
+    assert prepared.git_dir == git_dir.resolve()  # the policy reads it by name
     assert getattr(prepared.sandbox, "container", None) == "sdlc-run-run-1"  # the run container's sandbox
     assert prepared.git is space
     verbs = [c[0] if c[0] != "network" else f"network {c[1]}" for c in docker.calls]
@@ -192,3 +193,34 @@ def test_a_resume_whose_container_does_not_start_keeps_its_worktree_and_git_dire
         workspace(tmp_path, origin, FakeDocker(fail={"run": 125})).prepare({"id": "N02-requirements"}, "run-1", BRANCH)
     assert (tmp_path / "volume" / "worktrees" / "run-1" / "README.md").is_file()
     assert (tmp_path / "volume" / "git" / "run-1.git").is_dir()
+
+
+def test_discard_or_stop_before_a_prepare_removes_nothing(
+    tmp_path: Path, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The CLI's working directory is the person's repository: an unprepared workspace names no folder to remove."""
+    keep = tmp_path / "keep.txt"
+    keep.write_text("mine\n")
+    monkeypatch.chdir(tmp_path)
+    space = workspace(tmp_path, origin)
+    space.stop()
+    space.discard()
+    assert keep.read_text() == "mine\n"
+
+
+def test_a_prepare_killed_before_it_finished_is_redone_never_resumed(tmp_path: Path, origin: Path) -> None:
+    """Only a prepare that checked out its branch marks the git directory; one without the mark is made again."""
+    half = tmp_path / "volume" / "git" / "run-1.git"
+    half.mkdir(parents=True)
+    (tmp_path / "volume" / "worktrees" / "run-1").mkdir(parents=True)
+    prepared = workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    assert (prepared.worktree / "README.md").read_text() == "# app\n"
+
+
+@pytest.mark.parametrize("bad", ["../escape", "a/b", "", "-x"])
+def test_a_run_id_that_names_no_folder_of_its_own_is_refused_before_anything_is_made(
+    tmp_path: Path, origin: Path, bad: str
+) -> None:
+    with pytest.raises(DockerError, match="no Docker name"):
+        workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, bad, BRANCH)
+    assert not (tmp_path / "volume").exists()

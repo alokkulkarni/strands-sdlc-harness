@@ -558,3 +558,28 @@ def test_a_real_commit_of_twenty_files_is_decided_within_its_budget(repo: Path) 
     engine = PolicyEngine(compile_bundle(REPO), sink=MemorySink(), rules=rules.RULES, state=lambda run: state)
     java = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", node, "", "CHG-0001", "N01-api")
     assert engine.decide(Call("commit", {"paths": paths, "message": "docs"}), java) == Allow()
+
+
+def test_with_the_runs_git_directory_a_git_planted_in_the_worktree_is_never_read(tmp_path: Path) -> None:
+    """The worker's git directory lives outside the worktree (SDD §6.6), so the policy reads it by name, never by
+    discovery: a `.git` the agent writes at the worktree's root, with a clean filter for every file, runs nothing on
+    the host and changes nothing the policy reads (security review of 8f10dc8)."""
+    git_dir, worktree = tmp_path / "run.git", tmp_path / "worktree"
+    (worktree / "docs").mkdir(parents=True)
+    real = ["--git-dir", str(git_dir), "--work-tree", str(worktree)]
+    subprocess.run([GIT, *real, "init", "-q", "-b", "feature/x"], check=True, capture_output=True)
+    (worktree / "docs/a.md").write_text("one\n")
+    subprocess.run([GIT, *real, "add", "docs/a.md"], check=True, capture_output=True)
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([GIT, *real, *who, "commit", "-q", "-m", "c"], check=True, capture_output=True)
+    marker = tmp_path / "ran"
+    planted = worktree / ".git"
+    subprocess.run([GIT, "init", "-q", "-b", "evil", str(worktree)], check=True, capture_output=True)
+    (planted / "config").write_text(f'[filter "x"]\n\tclean = touch {marker}\n\trequired = true\n')
+    (planted / "info").mkdir(exist_ok=True)
+    (planted / "info" / "attributes").write_text("* filter=x\n")
+    (worktree / "docs/a.md").write_text("one\ntwo\n")
+    state = RepoState(worktree, git_dir=git_dir)
+    assert state.committed(["docs"]) == {"docs/a.md": "one\ntwo\n"}
+    assert state.branch() == "feature/x"
+    assert not marker.exists()
