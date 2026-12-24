@@ -25,7 +25,7 @@ from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import heartbeat, release
 from sdlc_worker.run import Ports, Prepared, Setup, Started, run_node
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
-from test_plan_claim import CATALOGUE, node, plan, take
+from test_plan_claim import CATALOGUE, edit, node, plan, take
 from test_run_records import record
 
 pytestmark = pytest.mark.usefixtures("no_actor")
@@ -63,12 +63,14 @@ class Workspace:
     def __init__(self, root: Path, fails: bool = False) -> None:
         self.root, self.fails = root, fails
         self.prepared: list[str] = []
+        self.branches: list[str | None] = []  # the branch each workspace was prepared on
         self.ends: list[str] = []  # stop: the container goes, the worktree stays; discard: all goes
 
     def prepare(self, node: dict[str, Any], run_id: str) -> Prepared:
         if self.fails:
             raise OSError("the run container did not start")
         self.prepared.append(run_id)
+        self.branches.append(node.get("branch"))
         (self.root / "worktree").mkdir(parents=True, exist_ok=True)
         return Prepared(self.root / "worktree", NotASandboxLocalEnvironment())
 
@@ -79,7 +81,14 @@ class Workspace:
         self.ends.append("discard")
 
 
-def setup(repo: Path, tmp_path: Path, model: ScriptedModel, limits: Limits = AUTHOR) -> Setup:
+def setup(
+    repo: Path, tmp_path: Path, model: ScriptedModel, limits: Limits = AUTHOR, seen: list[str] | None = None
+) -> Setup:
+    def identity(run_id: str, branch: str) -> Run:
+        if seen is not None:
+            seen.append(branch)
+        return Run(run_id, "sdlc-core/spec-author", "core", "lite", branch)
+
     def agent(started: Started) -> NodeAgent:
         return NodeAgent(
             model=model,
@@ -98,7 +107,7 @@ def setup(repo: Path, tmp_path: Path, model: ScriptedModel, limits: Limits = AUT
         )
 
     return Setup(
-        run=lambda run_id: Run(run_id, "sdlc-core/spec-author", "core", "lite", "feature/CHG-0001-statements"),
+        run=identity,
         fields=FIELDS,
         chain=CHAIN,
         run_budget=10.0,
@@ -112,14 +121,14 @@ def setup(repo: Path, tmp_path: Path, model: ScriptedModel, limits: Limits = AUT
 
 def ran(repo: Path, tmp_path: Path, bundle: Bundle, model: ScriptedModel, **ports: Any) -> Any:
     keys, workspace = ports.pop("keys", Keys()), ports.pop("workspace", Workspace(tmp_path))
-    limits = ports.pop("limits", AUTHOR)
+    limits, seen = ports.pop("limits", AUTHOR), ports.pop("seen", None)
     result = run_node(
         repo,
-        "N01-clarify",
+        ports.pop("node_id", "N01-clarify"),
         catalogue=CATALOGUE,
         bundle=bundle,
         ports=Ports(keys, workspace, **ports),
-        setup=setup(repo, tmp_path, model, limits),
+        setup=setup(repo, tmp_path, model, limits, seen),
     )
     return result, keys, workspace
 
@@ -139,6 +148,42 @@ def test_a_finished_turn_ends_the_run_succeeded_and_its_node_awaiting_its_gates(
     assert node(repo, "N01-clarify")["status"] == "awaiting-gates"
     assert keys.revoked == keys.minted == [f"key-{result.run_id}"]
     assert (workspace.prepared, workspace.ends) == ([result.run_id], ["discard"])
+
+
+def first_text(model: ScriptedModel) -> str:
+    return str(model.requests[0].messages[0]["content"][0]["text"])
+
+
+def test_a_writer_node_of_a_three_level_plan_runs_on_its_node_branch_with_its_claims_notes_first(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Carried D-48 and D-51 (4): the claim cuts the node branch, the run works on it (its policy identity, its
+    workspace), and what the claim tells its agent to do first comes before the prompt."""
+    import sdlc_state.plan_claim as claiming
+
+    repo = change()
+    assert plan(repo)["branching"] == "three-level"
+    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == "N01-clarify").update(status="complete"))
+    real = claiming.cut_for_claim
+    told = "Merge the change branch into your node branch first."
+    monkeypatch.setattr(claiming, "cut_for_claim", lambda root, p, n: [*real(root, p, n), told])
+    model, seen = ScriptedModel([Text("done")]), []
+    result, _, workspace = ran(repo, tmp_path, bundle, model, node_id="N02-requirements", seen=seen)
+    branch = "feature/CHG-0001-statements--N02-requirements"
+    assert result.outcome.run == "succeeded"
+    assert node(repo, "N02-requirements")["branch"] == branch
+    assert seen == [branch] and workspace.branches == [branch]
+    assert first_text(model) == f"{told}\n\nWrite the spec for N01-clarify."
+
+
+def test_a_node_without_a_branch_of_its_own_runs_on_the_change_branch_with_the_prompt_as_composed(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    model, seen = ScriptedModel([Text("done")]), []
+    ran(repo, tmp_path, bundle, model, seen=seen)
+    assert seen == [plan(repo)["branch"]]
+    assert first_text(model) == "Write the spec for N01-clarify."
 
 
 def test_a_refused_claim_mints_no_key_and_prepares_nothing(
