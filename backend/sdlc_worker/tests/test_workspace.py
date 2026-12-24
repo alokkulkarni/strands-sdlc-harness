@@ -16,6 +16,7 @@ import pytest
 from sdlc_tools import ToolError
 from sdlc_worker.container import DockerError
 from sdlc_worker.git_boundary import GitBoundaryError
+from sdlc_worker.run import Pushed
 from sdlc_worker.workspace import DockerWorkspace, Remote
 from test_container import FakeDocker
 
@@ -91,13 +92,14 @@ def test_a_commit_is_made_through_the_git_boundary_while_the_container_is_frozen
     docker = FakeDocker()
     space = workspace(tmp_path, origin, docker)
     develop = git(origin, "rev-parse", "develop")
+    tip = git(origin, "rev-parse", BRANCH)
     prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     (prepared.worktree / "requirements.md").write_text("# Requirements\n")
     before = len(docker.calls)
     sha = space.commit(["requirements.md"], "docs(spec): the requirements", check=allow)
     assert [c[0] for c in docker.calls[before:]] == ["pause", "unpause"]
     assert git(origin, "rev-parse", BRANCH) != sha  # nothing reaches the repository before the push
-    assert space.push() == BRANCH
+    assert space.push() == Pushed(BRANCH, tip, sha)  # the move the hook records take: the tip it went on, what it sent
     assert git(origin, "rev-parse", BRANCH) == sha
     assert git(origin, "log", "-1", "--format=%s", BRANCH) == "docs(spec): the requirements"
     assert git(origin, "log", "-1", "--format=%(trailers:key=Harness-Node,valueonly)", BRANCH) == "N02-requirements"
@@ -325,7 +327,8 @@ def test_a_state_write_that_moved_the_branch_under_the_run_is_rebased_onto_never
     push_from(other_clone(tmp_path, origin), plan, '{"lease": 2}\n', "chore(state): heartbeat")
     state = git(origin, "rev-parse", BRANCH)
     before = len(docker.calls)
-    assert space.push() == BRANCH
+    pushed = space.push()
+    assert pushed == Pushed(BRANCH, state, git(origin, "rev-parse", BRANCH))  # from the state write, never before it
     assert [c[0] for c in docker.calls[before:]] == ["pause", "unpause"]
     assert git(origin, "rev-parse", f"{BRANCH}~1") == state  # the state write kept, the run's commit on top
     assert git(origin, "show", f"{BRANCH}:requirements.md") == "# Requirements"

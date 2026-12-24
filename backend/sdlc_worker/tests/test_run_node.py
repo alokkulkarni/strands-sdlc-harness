@@ -114,7 +114,7 @@ def setup(
         chain=CHAIN,
         run_budget=10.0,
         volume=tmp_path / "volume",
-        squad_session_id="sess-1",
+        squad_session_id="SQS-core-01JZ0000000000000000000000",
         readers=Readers(changes=lambda: repo / ".harness" / "changes"),
         agent=agent,
         prompt="Write the spec for N01-clarify.",
@@ -313,7 +313,7 @@ def test_every_decision_of_the_run_is_on_its_chain_on_the_run_volume(
     repo = change()
     model = ScriptedModel([ToolCall("read_file", {"path": "/workspace/README.md"})], [Text("done")])
     result, _, _ = ran(repo, tmp_path, bundle, model)
-    chain = tmp_path / "volume" / "audit" / "sess-1" / f"{result.run_id}.jsonl"
+    chain = tmp_path / "volume" / "audit" / "SQS-core-01JZ0000000000000000000000" / f"{result.run_id}.jsonl"
     tools = [json.loads(line)["tool"] for line in chain.read_text().splitlines()]
     assert "read_file" in tools
 
@@ -668,3 +668,32 @@ def test_only_a_paused_or_running_node_resumes(
     with pytest.raises(RefusedError, match=f"N01-clarify is {status}"):
         resumed(repo, tmp_path, bundle, ScriptedModel(), keys=keys)
     assert keys.minted == []
+
+
+def test_a_run_records_itself_and_its_node_for_the_review_readers(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Carried SDD 02 §5, D-27 (owner 2026-12-23): after its claim, the run's session and node records on the run
+    volume, which the review readers take with `sessions=` (review-authors.test.ts:137, m22b-hooks.test.ts:233)."""
+    from sdlc_state.hook_records import sessions_on_volume
+    from sdlc_state.review_sessions import attributed_runs, recorded_runs
+
+    repo = change()
+    result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]))
+    sessions = sessions_on_volume(tmp_path / "volume", "CHG-0001")
+    runs = recorded_runs(repo, "CHG-0001", sessions=sessions)
+    assert [(r["agent"], r["agentRunId"]) for r in runs] == [("orchestrator", result.run_id)]
+    assert runs[0]["squadSessionId"] == "SQS-core-01JZ0000000000000000000000"
+    assert attributed_runs(repo, "CHG-0001", {"id": "N01-clarify", "agent": "x"}, runs, sessions=sessions) == runs
+
+
+def test_a_run_whose_records_cannot_be_written_fails_and_sends_its_node_back(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Owner 2026-12-24: never silent; a run with no record of itself is not attributed later."""
+    repo = change()
+    (tmp_path / "volume").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "volume" / "changes").write_text("not a directory\n")
+    result, keys, _ = ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]))
+    assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert keys.revoked == keys.minted

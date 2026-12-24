@@ -54,7 +54,7 @@ def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGIS
         volume=tmp_path / "volume",
         memory_root=tmp_path / "memory",
         repository="org/app",
-        squad_session_id="sess-1",
+        squad_session_id="SQS-core-01JZ0000000000000000000000",
         readers=Readers(changes=lambda: repo / ".harness" / "changes"),
         prompt="Write the requirements.",
         **over,
@@ -78,8 +78,10 @@ class FakeGit:
         self.committed.append((list(paths), message))
         return "c" * 40
 
-    def push(self) -> str:
-        return "feature/x"
+    def push(self) -> Any:
+        from sdlc_worker.run import Pushed
+
+        return Pushed("feature/x", "a" * 40, "b" * 40)
 
 
 class FakeEngine:
@@ -237,7 +239,7 @@ def test_definitions_for_another_agent_than_the_nodes_are_refused(
             volume=tmp_path / "volume",
             memory_root=tmp_path / "memory",
             repository="org/app",
-            squad_session_id="sess-1",
+            squad_session_id="SQS-core-01JZ0000000000000000000000",
             readers=Readers(),
             prompt="Write the spec.",
         )
@@ -278,13 +280,55 @@ def test_the_commit_tools_git_decides_the_same_call_again_under_the_freeze(
     setup = composed(change(), tmp_path, bundle)
     run = setup.run("run-1", "feature/x")
     git, engine = FakeGit(), FakeEngine(Allow())
-    decided = Decided(git, cast(Any, engine), run)
+    decided = Decided(git, cast(Any, engine), run, hooks(tmp_path))
     assert decided.commit(["docs/a.md"], "docs: a") == "c" * 40 and decided.push() == "feature/x"
     assert engine.calls == [(Call("commit", {"paths": ["docs/a.md"], "message": "docs: a"}), run)]
     for refusal in (Deny("deny-secrets: an access key", rule="deny-secrets"), AskPerson("a person decides", "ask")):
         engine.decision = refusal
         with pytest.raises(ValueError, match=r"deny-secrets|a person decides"):  # the workspace makes it a ToolError
-            Decided(FakeGit(), cast(Any, engine), run).commit(["docs/a.md"], "docs: a")
+            Decided(FakeGit(), cast(Any, engine), run, hooks(tmp_path)).commit(["docs/a.md"], "docs: a")
+
+
+def hooks(volume: Path) -> Any:
+    from sdlc_state.hook_records import HookRecords
+
+    return HookRecords.on_volume(
+        volume, squad_session_id="SQS-core-01JZ0000000000000000000000", change_id="CHG-0001", agent="x", run_id="run-1"
+    )
+
+
+def moves(volume: Path) -> list[tuple[str, str]]:
+    path = volume / "changes" / "CHG-0001" / "sessions" / "commits" / "CHG-0001" / "run-1.jsonl"
+    return [(m["from"], m["to"]) for m in map(json.loads, path.read_text().splitlines())] if path.exists() else []
+
+
+def test_a_push_records_the_move_it_made_for_the_review_readers(tmp_path: Path) -> None:
+    """Owner decision 115, review-authors.test.ts:88: from the fetched tip to what was pushed; a push that sent
+    nothing records nothing."""
+    from sdlc_policy.engine import Allow
+    from sdlc_worker.compose import Decided
+    from sdlc_worker.run import Pushed
+
+    git = FakeGit()
+    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
+    assert decided.push() == "feature/x"
+    assert moves(tmp_path) == [("a" * 40, "b" * 40)]
+    git.push = lambda: Pushed("feature/x", "b" * 40, "b" * 40)  # type: ignore[method-assign]
+    decided.push()
+    assert moves(tmp_path) == [("a" * 40, "b" * 40)]
+
+
+def test_a_push_whose_record_cannot_be_written_fails_the_tool_call(tmp_path: Path) -> None:
+    """Owner 2026-12-24: the push is done, but the tool call says its record is not, so the run does not finish
+    believing its commits are attributed."""
+    from sdlc_policy.engine import Allow
+    from sdlc_tools import ToolError
+    from sdlc_worker.compose import Decided
+
+    (tmp_path / "changes").write_text("not a directory\n")
+    decided = Decided(FakeGit(), cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
+    with pytest.raises(ToolError, match="pushed feature/x, but"):
+        decided.push()
 
 
 def test_web_fetch_is_given_to_an_agent_that_lists_it_only_with_the_web_proxy(

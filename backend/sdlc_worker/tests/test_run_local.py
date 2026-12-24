@@ -25,9 +25,11 @@ from sdlc_core.schemas.model_register import Model
 from sdlc_policy.compile import Bundle
 from sdlc_runtime.build import EXTRACTOR
 from sdlc_state.audit import audit_verify
+from sdlc_state.hook_records import sessions_on_volume
 from sdlc_state.plan_claim import heartbeat
 from sdlc_state.plan_create import PlanCreateOptions, plan_create
 from sdlc_state.plan_dag import active_plan
+from sdlc_state.review_sessions import attributed_runs, commit_work, recorded_runs
 from sdlc_worker.compose import Definitions, Gateway, Identity, checkout_readers, compose
 from sdlc_worker.run import Ports, run_node
 from sdlc_worker.workspace import DockerWorkspace, Remote
@@ -134,7 +136,7 @@ def run_locally(repo: Path, tmp_path: Path, bundle: Bundle, node_id: str) -> tup
         volume=volume,
         memory_root=tmp_path / "memory",
         repository="org/app",
-        squad_session_id="sess-1",
+        squad_session_id="SQS-core-01JZ0000000000000000000000",
         readers=checkout_readers(repo),
         prompt="Write the requirements.",
         models=scripted,
@@ -170,6 +172,21 @@ def finished(repo: Path, tmp_path: Path, ran: Any, node_id: str, branch: str) ->
     assert next(n for n in final["nodes"] if n["id"] == node_id)["status"] == "awaiting-gates"
     report = audit_verify(repo, folder=tmp_path / "volume" / "audit")
     assert report.ok and report.records > 0, report.failures
+    attributed(origin, tmp_path / "volume", ran.run_id, node_id, branch)
+
+
+def attributed(origin: Path, volume: Path, run_id: str, node_id: str, branch: str) -> None:
+    """The review readers, given the run volume's records (`sessions=`), find the run, credit it to its node and
+    credit it exactly the commit on origin: neither the heartbeats it rebased onto nor the state writes after it."""
+    sessions = sessions_on_volume(volume, "CHG-0001")
+    runs = recorded_runs(origin, "CHG-0001", sessions=sessions)
+    assert [(r["agent"], r["agentRunId"]) for r in runs] == [("requirements-analyst", run_id)]
+    node = {"id": node_id, "agent": "requirements-analyst"}
+    assert attributed_runs(origin, "CHG-0001", node, runs, sessions=sessions) == runs
+    lines = git(origin, "log", "--format=%H %s", branch).splitlines()
+    mine = [line.split()[0] for line in lines if line.endswith(" docs(spec): the requirements")]
+    plan = {"baseBranch": "develop", "changeId": "CHG-0001"}
+    assert commit_work(origin, plan, lines[0].split()[0], sessions=sessions).commits_of(run_id) == mine
 
 
 def test_a_one_branch_writer_commits_pushes_past_a_heartbeat_and_ends_on_the_moved_branch(

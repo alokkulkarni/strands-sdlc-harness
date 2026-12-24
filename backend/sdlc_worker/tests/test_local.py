@@ -209,6 +209,12 @@ def test_a_local_run_claims_commits_pushes_and_ends_with_the_real_bundle(one_bra
     doc = json.loads(git(origin, "show", f"{BRANCH}:.harness/changes/CHG-0001/runs/{ran.run_id}.json"))
     assert doc["definitionsCommit"] == git(ROOT, "rev-parse", "HEAD")
     assert doc["agent"] == "requirements-analyst"
+    # the squad session sdlc_state mints for the checkout's squad (carried D-27), as its hook records name it
+    from sdlc_state.hook_records import sessions_on_volume
+    from sdlc_state.review_sessions import recorded_runs
+
+    runs = recorded_runs(origin, "CHG-0001", sessions=sessions_on_volume(tmp_path / "volume", "CHG-0001"))
+    assert [r["agentRunId"] for r in runs] == [ran.run_id] and runs[0]["squadSessionId"].startswith("SQS-default-")
 
 
 def test_a_paused_node_is_resumed_under_its_run(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
