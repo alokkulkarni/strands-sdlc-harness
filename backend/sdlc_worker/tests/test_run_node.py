@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import Run
 from sdlc_runtime.build import NodeAgent
 from sdlc_runtime.plugin import Limits
+from sdlc_runtime.routes import BUNDLED
 from sdlc_runtime.wiring import Readers
 from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import heartbeat, release
@@ -35,6 +37,7 @@ FIELDS = {
 }
 CHAIN = ["eu.anthropic.claude-sonnet-5-5"]
 AUTHOR = Limits(100, 300)  # SDD §6.7's author row
+PRICE = BUNDLED[CHAIN[0]]
 
 
 @pytest.fixture(scope="module")
@@ -160,14 +163,20 @@ def test_a_workspace_that_fails_to_start_fails_the_run_sends_its_node_back_and_r
 
 
 class Streaming(ScriptedModel):
-    """A model that writes for `seconds` (or until cancelled), and says when it has started."""
+    """A model that answers its scripted turns first, then writes for `seconds` (or until cancelled), and says when it
+    has started writing."""
 
-    def __init__(self, seconds: float = 10.0) -> None:
-        super().__init__()
+    def __init__(self, *turns: Any, seconds: float = 10.0) -> None:
+        super().__init__(*turns)
         self.seconds, self.started = seconds, threading.Event()
 
     async def stream(self, *args: Any, **kwargs: Any) -> Any:
         import asyncio
+
+        if self.turns:
+            async for event in super().stream(*args, **kwargs):
+                yield event
+            return
 
         yield {"messageStart": {"role": "assistant"}}
         yield {"contentBlockStart": {"start": {}}}
@@ -189,10 +198,17 @@ def test_a_run_that_loses_its_claim_is_cancelled_its_end_refused_and_reported_an
         release(root, node_id, run_id, catalogue=CATALOGUE)  # another worker's release, say, while the turn runs
         raise RefusedError(f"{node_id} is not running under {run_id}")
 
-    result, keys, workspace = ran(repo, tmp_path, bundle, Streaming(), heartbeat=lost, beat=0.05)
+    from scripted_model import ToolCall
+
+    model = Streaming([ToolCall("read_file", {"path": "/workspace/README.md"})])  # one priced call, then the long one
+    result, keys, workspace = ran(repo, tmp_path, bundle, model, heartbeat=lost, beat=0.3)
     assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
     assert result.problem is not None and "is not running under" in result.problem
-    assert result.taken.usd >= 0  # what the turn spent is reported, not dropped
+    # what the run spent is reported with the refused end, not dropped: the call that answered, the cancelled one
+    # (Strands reports it with no usage) and the memory extractor's after the turn
+    one_call = 3 * PRICE["input_cost_per_token"] + 2 * PRICE["output_cost_per_token"]
+    assert [(s["model"], s["calls"]) for s in result.taken.served] == [("harness/bounded", 1), ("harness/coding", 2)]
+    assert result.taken.usd == pytest.approx(2 * one_call)
     assert keys.revoked == keys.minted and workspace.removed == 1
 
 
@@ -294,3 +310,23 @@ def test_a_run_at_its_turn_limit_ends_paused_limit_and_its_node_keeps_the_claim(
     assert (doc["status"], doc["pausedReason"]) == ("paused-limit", "turn-limit")
     assert (n["status"], n["pausedReason"], n["claim"]["runId"]) == ("paused-limit", "turn-limit", result.run_id)
     assert keys.revoked == keys.minted and workspace.removed == 1
+
+
+def test_a_finished_turn_whose_own_last_call_reaches_the_budget_finishes_though_the_extractor_spends_after_it(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Owner 2026-12-23: a finish wins when the turn's last call takes the tally to the budget; the memory extractor's
+    call after the turn is not the turn's last call (advisor 2026-12-24)."""
+    repo = change()
+    one_call = 3 * PRICE["input_cost_per_token"] + 2 * PRICE["output_cost_per_token"]
+    run_setup = setup(repo, tmp_path, ScriptedModel([Text("done")]))
+    result = run_node(
+        repo,
+        "N01-clarify",
+        catalogue=CATALOGUE,
+        bundle=bundle,
+        ports=Ports(Keys(), Workspace(tmp_path)),
+        setup=replace(run_setup, run_budget=one_call / 2),
+    )
+    assert [s["model"] for s in result.taken.served] == ["harness/bounded", "harness/coding"]
+    assert (result.outcome.run, result.outcome.node) == ("succeeded", "awaiting-gates")

@@ -174,3 +174,15 @@ def test_a_tallied_model_adds_each_streamed_calls_usage_to_the_runs_tally() -> N
     asked = object()
     inner.structured_output = lambda *args, **kwargs: asked  # type: ignore[method-assign,assignment]
     assert model.structured_output(object, []) is asked  # passed through, untallied
+
+
+def test_a_side_call_after_the_runs_last_call_is_not_its_last_call_for_at_budget() -> None:
+    """The memory extractor spends after the turn: a finish whose own last call reached the budget still finishes."""
+    t = tally(run_budget=0.0001)
+    served = Served(None, "eu.anthropic.claude-opus-5-5", "bedrock")
+    t.add(RUN, "harness/reasoning", USAGE, served)  # the turn's last call takes the run to its budget
+    t.add(RUN, "harness/bounded", USAGE, side=True)  # the extractor, after it
+    assert not t.at_budget()
+    assert t.at_budget(refused=True)  # a refused last call: everything priced counts
+    t.add(RUN, "harness/reasoning", USAGE, served)  # a further call of the run's own: it worked at its budget
+    assert t.at_budget()
