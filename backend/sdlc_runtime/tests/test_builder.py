@@ -25,6 +25,7 @@ from sdlc_runtime.build import NodeAgent, build_agent
 from sdlc_runtime.envelope import CLOSE, OPEN
 from sdlc_runtime.environment import DataEnvironment
 from sdlc_runtime.plugin import Limits, PolicyPlugin
+from sdlc_runtime.turn import Turn
 from strands import tool
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 from strands.session import SnapshotSessionManager
@@ -434,3 +435,57 @@ def test_with_a_tally_the_memory_extractor_spends_on_it_under_the_bounded_alias(
     assert (model.model, model.tally, model.alias) == (spec.extractor, tally, "harness/bounded")
     node(bundle, tmp_path)
     assert given["model"] is not model and not isinstance(given["model"], Tallied)
+
+
+class Streaming(ScriptedModel):
+    """A model that writes until it is cancelled (10 s at most), and says when it has started."""
+
+    def __init__(self) -> None:
+        import threading
+
+        super().__init__()
+        self.started = threading.Event()
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        import asyncio
+
+        yield {"messageStart": {"role": "assistant"}}
+        yield {"contentBlockStart": {"start": {}}}
+        for _ in range(1000):
+            yield {"contentBlockDelta": {"delta": {"text": "."}}}
+            self.started.set()
+            await asyncio.sleep(0.01)
+        yield {"contentBlockStop": {}}
+        yield {"messageStop": {"stopReason": "end_turn"}}
+
+
+def test_a_turn_cancelled_from_another_thread_ends_cancelled(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """The worker cancels a turn whose claim it lost (the heartbeat) and outcome ends the run aborted."""
+    import threading
+
+    from sdlc_runtime.build import build
+    from sdlc_runtime.plugin import Ended
+    from sdlc_runtime.turn import cancel, run_turn
+
+    _, _, _, spec = node(bundle, tmp_path)
+    model = Streaming()
+    built = build(NodeAgent(**{**spec.__dict__, "model": model}))
+    threading.Thread(target=lambda: model.started.wait(5) and cancel(built)).start()
+    assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None)
+
+
+def test_ctrl_c_cancels_the_turn_and_waits_for_it_to_stop(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """Owner 2026-12-24: Ctrl-C in local mode ends the run aborted and its node pending; the turn stops first, so the
+    worker writes its end."""
+    import _thread
+    import threading
+
+    from sdlc_runtime.build import build
+    from sdlc_runtime.plugin import Ended
+    from sdlc_runtime.turn import run_turn
+
+    _, _, _, spec = node(bundle, tmp_path)
+    model = Streaming()
+    built = build(NodeAgent(**{**spec.__dict__, "model": model}))
+    threading.Thread(target=lambda: model.started.wait(5) and _thread.interrupt_main()).start()
+    assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None)
