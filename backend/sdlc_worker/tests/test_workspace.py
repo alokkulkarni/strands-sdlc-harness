@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sdlc_tools import ToolError
 from sdlc_worker.container import DockerError
 from sdlc_worker.workspace import DockerWorkspace, Remote
 from test_container import FakeDocker
@@ -37,6 +39,10 @@ def origin(tmp_path: Path) -> Path:
     bare = tmp_path / "origin.git"
     git(tmp_path, "clone", "-q", "--bare", str(seed), str(bare))
     return bare
+
+
+def allow() -> None:
+    """The policy's decision, run again under the freeze: here, allowed."""
 
 
 def workspace(tmp_path: Path, origin: Path, docker: FakeDocker | None = None, **over: Any) -> DockerWorkspace:
@@ -85,7 +91,7 @@ def test_a_commit_is_made_through_the_git_boundary_while_the_container_is_frozen
     prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
     (prepared.worktree / "requirements.md").write_text("# Requirements\n")
     before = len(docker.calls)
-    sha = space.commit(["requirements.md"], "docs(spec): the requirements")
+    sha = space.commit(["requirements.md"], "docs(spec): the requirements", check=allow)
     assert [c[0] for c in docker.calls[before:]] == ["pause", "unpause"]
     assert git(origin, "rev-parse", BRANCH) != sha  # nothing reaches the repository before the push
     assert space.push() == BRANCH
@@ -151,7 +157,7 @@ def test_the_remotes_auth_reaches_only_its_fetch_and_push_and_never_the_git_dire
     space = workspace(tmp_path, origin, remote=remote)
     prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
     (prepared.worktree / "a.md").write_text("a\n")
-    space.commit(["a.md"], "docs: a")
+    space.commit(["a.md"], "docs: a", check=allow)
     space.push()
     with_auth = [argv for argv, env in seen if any("secret-1" in v for v in env.values())]
     assert {next(a for a in argv if a in ("fetch", "push")) for argv in with_auth} == {"fetch", "push"}
@@ -162,14 +168,12 @@ def test_the_remotes_auth_reaches_only_its_fetch_and_push_and_never_the_git_dire
 
 
 def test_a_commit_or_push_that_git_refuses_is_the_tools_error(tmp_path: Path, origin: Path) -> None:
-    from sdlc_tools import ToolError
-
     space = workspace(tmp_path, origin)
     with pytest.raises(ToolError, match="not prepared"):
-        space.commit(["a.md"], "docs: a")
+        space.commit(["a.md"], "docs: a", check=allow)
     space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
     with pytest.raises(ToolError, match="git commit failed"):
-        space.commit([], "docs: nothing")  # nothing staged
+        space.commit([], "docs: nothing", check=allow)  # nothing staged
     seed = tmp_path / "other"
     git(tmp_path, "clone", "-q", "-b", BRANCH, str(origin), str(seed))
     (seed / "b.md").write_text("b\n")
@@ -177,7 +181,7 @@ def test_a_commit_or_push_that_git_refuses_is_the_tools_error(tmp_path: Path, or
     git(seed, "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-q", "-m", "someone else")
     git(seed, "push", "-q", "origin", BRANCH)
     (tmp_path / "volume" / "worktrees" / "run-1" / "a.md").write_text("a\n")
-    space.commit(["a.md"], "docs: a")
+    space.commit(["a.md"], "docs: a", check=allow)
     with pytest.raises(ToolError, match="git push failed"):
         space.push()  # not a fast-forward: never forced
 
@@ -224,3 +228,62 @@ def test_a_run_id_that_names_no_folder_of_its_own_is_refused_before_anything_is_
     with pytest.raises(DockerError, match="no Docker name"):
         workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, bad, BRANCH)
     assert not (tmp_path / "volume").exists()
+
+
+def staged(tmp_path: Path) -> str:
+    return git(tmp_path, f"--git-dir={tmp_path / 'volume' / 'git' / 'run-1.git'}", "diff", "--cached", "--name-only")
+
+
+def head(tmp_path: Path) -> str:
+    return git(tmp_path, f"--git-dir={tmp_path / 'volume' / 'git' / 'run-1.git'}", "rev-parse", "HEAD")
+
+
+@dataclass
+class LateWriter(FakeDocker):
+    """A background process the agent left running: it rewrites the file just before the container is paused, after
+    the policy allowed the commit (security review of 8f10dc8)."""
+
+    target: Path | None = None
+
+    def __call__(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        if args[0] == "pause" and self.target is not None:
+            self.target.write_text("AKIA-a-secret\n")
+        return super().__call__(*args, check=check)
+
+
+def test_the_policy_decides_again_on_what_is_staged_while_the_container_is_frozen(tmp_path: Path, origin: Path) -> None:
+    """SDD §6.6: staged only after policy has checked them, and the staged diff checked before committing. A refusal
+    commits nothing and leaves the index as HEAD has it."""
+    docker = LateWriter()
+    space = workspace(tmp_path, origin, docker)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    target = prepared.worktree / "requirements.md"
+    target.write_text("# Requirements\n")
+    docker.target = target
+    before = head(tmp_path)
+    seen: list[str] = []
+
+    def deny_secrets() -> None:
+        seen.append(docker.calls[-1][0])  # the last docker call: the pause
+        if "AKIA" in target.read_text():
+            raise ValueError("deny-secrets: an access key")
+
+    with pytest.raises(ToolError, match="the policy refused the commit: deny-secrets"):
+        space.commit(["requirements.md"], "docs(spec): the requirements", check=deny_secrets)
+    assert seen == ["pause"] and docker.calls[-1][0] == "unpause"
+    assert head(tmp_path) == before and staged(tmp_path) == ""
+
+
+def test_what_was_staged_before_a_commit_never_rides_along(tmp_path: Path, origin: Path) -> None:
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    (prepared.worktree / "a.md").write_text("a\n")
+    (prepared.worktree / "b.md").write_text("b\n")
+    git_dir = tmp_path / "volume" / "git" / "run-1.git"
+    git(prepared.worktree, f"--git-dir={git_dir}", f"--work-tree={prepared.worktree}", "add", "b.md")
+    space.commit(["a.md"], "docs: a", check=allow)
+    assert git(tmp_path, f"--git-dir={git_dir}", "show", "--name-only", "--format=", "HEAD") == "a.md"
+    assert staged(tmp_path) == ""
+    with pytest.raises(ToolError, match="git commit failed"):
+        space.commit(["a.md"], "docs: again", check=allow)  # nothing changed: git refuses
+    assert staged(tmp_path) == ""
