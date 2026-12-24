@@ -522,6 +522,34 @@ def test_a_resume_without_a_sound_record_of_its_run_is_refused_before_anything_i
     assert keys.minted == []
 
 
+def test_a_record_the_claims_fetch_changed_is_read_again_and_a_changed_model_fails_the_run_before_its_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan write fetches first: the record the turn starts from is read again after it (security review
+    2026-12-24). One whose model changed fails the run, its node back to pending, and no key is minted."""
+    import sdlc_worker.run as worker
+    from sdlc_state.run_records import run_path
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)
+    real = worker.claim
+
+    def fetched(*args: Any, **kwargs: Any) -> Any:
+        claimed = real(*args, **kwargs)
+        path = repo / run_path("CHG-0001", "run-1")
+        doc = json.loads(path.read_text())
+        path.write_text(json.dumps({**doc, "model": {"alias": "harness/coding", "route": "harness/economy"}}))
+        return claimed
+
+    monkeypatch.setattr(worker, "claim", fetched)
+    keys = Keys()
+    with pytest.raises(RefusedError, match="not the record's harness/economy"):
+        resumed(repo, tmp_path, bundle, ScriptedModel(), keys=keys)
+    assert keys.minted == []
+    assert node(repo, "N01-clarify")["status"] == "pending" and "claim" not in node(repo, "N01-clarify")
+    assert record(repo, "run-1")["status"] == "failed"
+
+
 @pytest.mark.parametrize("status", ["pending", "awaiting-gates"])
 def test_only_a_paused_or_running_node_resumes(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle, status: str

@@ -309,3 +309,64 @@ def test_a_running_or_missing_record_takes_no_late_spend(change: Callable[..., P
     with pytest.raises(RefusedError, match="no record of run run-9"):
         add_lost_spend(repo, "run-9", (SERVED,), 0.25, catalogue=CATALOGUE)
     assert plan(repo).get("spentUsd", 0) == 0
+
+
+# --- a resumable record (security review 2026-12-24) ------------------------------------------------------------------
+
+
+def test_a_resumable_record_is_the_valid_record_of_the_run_on_its_node_and_change(change: Callable[..., Path]) -> None:
+    from sdlc_state.plan_dag import active_plan
+    from sdlc_state.run_records import resumable_record
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", now=at(0), fields=FIELDS)
+    doc = resumable_record(active_plan(repo), "N01-clarify", "run-1", statuses=("running",))
+    assert doc == record(repo, "run-1")
+
+
+@pytest.mark.parametrize(
+    ("broken", "why"),
+    [
+        (lambda doc: {**doc, "node": "N02-requirements"}, "not N01-clarify's"),
+        (lambda doc: {**doc, "changeId": "CHG-0002"}, "not N01-clarify's"),
+        (lambda doc: {**doc, "runId": "run-2"}, "not N01-clarify's"),
+        (lambda doc: {**doc, "status": "succeeded"}, "is succeeded"),
+        (lambda doc: {k: v for k, v in doc.items() if k != "model"}, "names no model"),
+        (lambda doc: {**doc, "spend": {"costUsd": float("inf"), "source": "tally"}}, "no valid record"),
+        (lambda doc: {**doc, "attempt": 0}, "no valid record"),
+    ],
+)
+def test_a_record_that_is_not_the_runs_valid_one_does_not_resume(
+    change: Callable[..., Path], broken: Callable[[dict[str, Any]], dict[str, Any]], why: str
+) -> None:
+    from sdlc_state.plan_dag import active_plan
+    from sdlc_state.run_records import resumable_record
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", now=at(0), fields=FIELDS)
+    path = repo / RUNS / "run-1.json"
+    path.write_text(json.dumps(broken(record(repo, "run-1"))))
+    with pytest.raises(RefusedError, match=why):
+        resumable_record(active_plan(repo), "N01-clarify", "run-1", statuses=("running",))
+
+
+def test_a_linked_or_missing_record_does_not_resume_and_a_run_id_never_leaves_runs(
+    change: Callable[..., Path], tmp_path: Path
+) -> None:
+    from sdlc_state.errors import UsageError
+    from sdlc_state.plan_dag import active_plan
+    from sdlc_state.run_records import resumable_record
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", now=at(0), fields=FIELDS)
+    path = repo / RUNS / "run-1.json"
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text(path.read_text())
+    path.unlink()
+    with pytest.raises(RefusedError, match="no valid record"):
+        resumable_record(active_plan(repo), "N01-clarify", "run-1", statuses=("running",))
+    path.symlink_to(elsewhere)
+    with pytest.raises(RefusedError, match="no valid record"):
+        resumable_record(active_plan(repo), "N01-clarify", "run-1", statuses=("running",))
+    with pytest.raises(UsageError, match="one path segment"):
+        resumable_record(active_plan(repo), "N01-clarify", "../run-1", statuses=("running",))
