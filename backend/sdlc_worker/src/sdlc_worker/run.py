@@ -43,7 +43,6 @@ from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 from sdlc_state.run_records import PAUSED, resumable_record
-from sdlc_tools import GitPort
 
 EXECUTOR = "strands"
 
@@ -55,6 +54,15 @@ class Keys(Protocol):
     def revoke(self, key: str) -> None: ...
 
 
+class CheckedGit(Protocol):
+    """The worker's git for the run's worktree. `commit` takes the policy's decision on the call as `check`, which it
+    runs again while the sandbox is frozen (SDD §6.6), so no caller commits what policy did not see; the typed tools'
+    `GitPort` is made from it where the engine is in hand."""
+
+    def commit(self, paths: Sequence[str], message: str, *, check: Callable[[], None]) -> str: ...
+    def push(self) -> str: ...
+
+
 @dataclass(frozen=True)
 class Prepared:
     """The run's worktree on the host, the sandbox its agent's shell and file tools run in, the worker's git for the
@@ -63,7 +71,7 @@ class Prepared:
 
     worktree: Path
     sandbox: Any
-    git: GitPort | None = None
+    git: CheckedGit | None = None
     git_dir: Path | None = None
 
 

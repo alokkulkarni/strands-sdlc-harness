@@ -6,7 +6,8 @@ port of `run_node`, and its git, the `GitPort` of the `commit` and `push` typed 
   branch; the git directory stays outside the worktree. A resume finds both and reuses them as they are: it never
   fetches or resets, so the agent's work in progress is there (§6.1 5a). The run's container is started after
   removing any the worker lost track of (`RunContainer.recover`). A prepare that fails removes what it made.
-- **Git port.** `commit` goes through the git boundary while the container is frozen; `push` sends the run's branch,
+- **Git port.** `commit` goes through the git boundary while the container is frozen, and the policy decides again
+  on what it staged before git commits it; `push` sends the run's branch,
   and only it, to its repository. The worker's own fetch and push are the only git calls that reach the repository;
   they get the transport the repository needs (`file` for a local bare repository, `https` otherwise) and the
   remote's auth (a test GitHub App token's header for a test-organisation repository, owner 2026-12-24) as git
@@ -107,13 +108,29 @@ class DockerWorkspace:
         sandbox = run_sandbox(container.name, user=RUN_USER)
         return Prepared(worktree.resolve(), sandbox, git=self, git_dir=git_dir.resolve())
 
-    def commit(self, paths: Sequence[str], message: str) -> str:
+    def commit(self, paths: Sequence[str], message: str, *, check: Callable[[], None]) -> str:
+        """Commit `paths` while the container is frozen: the index made HEAD's, the paths staged, then `check` (the
+        policy's decision on this call, made again now that nothing in the sandbox can change the files: SDD §6.6),
+        then the commit. A refusal or a failure commits nothing and leaves the index as HEAD has it."""
         container, (git_dir, worktree) = self._started()
+
+        def git(args: list[str]) -> None:
+            done = run_git(args, git_dir=git_dir, work_tree=worktree, frozen=held)
+            if done.returncode != 0:
+                raise ToolError(f"git {args[0]} failed: {(done.stderr or done.stdout).strip()}")
+
         with container.frozen() as held:
-            for args in (["add", "--", *paths], ["commit", "-q", "-m", message]):
-                done = run_git(args, git_dir=git_dir, work_tree=worktree, frozen=held)
-                if done.returncode != 0:
-                    raise ToolError(f"git {args[0]} failed: {(done.stderr or done.stdout).strip()}")
+            git(["reset", "-q"])  # nothing staged before rides along: git commits the whole index
+            try:
+                git(["add", "--", *paths])
+                try:
+                    check()
+                except Exception as refused:  # fail closed: an error in the check refuses too (rule 21)
+                    raise ToolError(f"the policy refused the commit: {refused}") from None
+                git(["commit", "-q", "-m", message])
+            except BaseException:
+                git(["reset", "-q"])
+                raise
         return run_git(["rev-parse", "HEAD"], git_dir=git_dir, work_tree=worktree).stdout.strip()
 
     def push(self) -> str:
