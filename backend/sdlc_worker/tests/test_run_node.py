@@ -64,13 +64,15 @@ class Workspace:
         self.root, self.fails = root, fails
         self.prepared: list[str] = []
         self.branches: list[str] = []  # the branch each workspace was prepared on
+        self.bases: list[str] = []  # and the base branch it fetched for the policy's config (owner 2026-12-24)
         self.ends: list[str] = []  # stop: the container goes, the worktree stays; discard: all goes
 
-    def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared:
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
         if self.fails:
             raise OSError("the run container did not start")
         self.prepared.append(run_id)
         self.branches.append(branch)
+        self.bases.append(base)
         (self.root / "worktree").mkdir(parents=True, exist_ok=True)
         return Prepared(self.root / "worktree", NotASandboxLocalEnvironment())
 
@@ -183,6 +185,7 @@ def test_a_node_without_a_branch_of_its_own_runs_on_the_change_branch_with_the_p
     model, seen = ScriptedModel([Text("done")]), list[str]()
     _, _, workspace = ran(repo, tmp_path, bundle, model, seen=seen)
     assert seen == [plan(repo)["branch"]] and workspace.branches == seen
+    assert workspace.bases == [plan(repo)["baseBranch"]]
     assert first_text(model) == "Write the spec for N01-clarify."
 
 
@@ -316,7 +319,7 @@ def test_every_decision_of_the_run_is_on_its_chain_on_the_run_volume(
 
 
 class Interrupted(Workspace):
-    def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared:
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
         raise KeyboardInterrupt
 
 

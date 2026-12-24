@@ -29,7 +29,7 @@ def test_the_sandbox_writes_as_the_run_user_and_the_worker_commits_and_pushes_it
         proxy=proxy,
         read_only=False,
     )
-    prepared = space.prepare({"id": "N02-requirements"}, "run-ws-1", BRANCH)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-ws-1", BRANCH, "develop")
     try:
         sandbox = prepared.sandbox
         asyncio.run(sandbox.write_text("/workspace/requirements.md", "# Requirements\n"))

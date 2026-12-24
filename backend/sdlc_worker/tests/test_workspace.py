@@ -61,13 +61,15 @@ def test_a_new_run_fetches_its_branch_into_a_git_directory_of_its_own_and_starts
 ) -> None:
     docker = FakeDocker()
     space = workspace(tmp_path, origin, docker)
-    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     assert prepared.worktree == (tmp_path / "volume" / "worktrees" / "run-1").resolve()
     assert (prepared.worktree / "README.md").read_text() == "# app\n"
     git_dir = tmp_path / "volume" / "git" / "run-1.git"
     assert git(tmp_path, f"--git-dir={git_dir}", "symbolic-ref", "HEAD") == f"refs/heads/{BRANCH}"
     assert not (prepared.worktree / ".git").exists()  # the git directory is outside the worktree
     assert prepared.git_dir == git_dir.resolve()  # the policy reads it by name
+    base = git(tmp_path, f"--git-dir={git_dir}", "rev-parse", "refs/remotes/origin/develop")
+    assert base == git(origin, "rev-parse", "develop")  # the policy's config comes from the base branch
     assert getattr(prepared.sandbox, "container", None) == "sdlc-run-run-1"  # the run container's sandbox
     assert prepared.git is space
     verbs = [c[0] if c[0] != "network" else f"network {c[1]}" for c in docker.calls]
@@ -76,7 +78,7 @@ def test_a_new_run_fetches_its_branch_into_a_git_directory_of_its_own_and_starts
 
 def test_a_read_only_agents_worktree_is_mounted_read_only(tmp_path: Path, origin: Path) -> None:
     docker = FakeDocker()
-    workspace(tmp_path, origin, docker, read_only=True).prepare({"id": "N09-critic"}, "run-1", BRANCH)
+    workspace(tmp_path, origin, docker, read_only=True).prepare({"id": "N09-critic"}, "run-1", BRANCH, "develop")
     run = next(c for c in docker.calls if c[0] == "run")
     mounts = [run[i + 1] for i, a in enumerate(run) if a == "--mount"]
     assert any("target=/workspace" in m and "readonly" in m for m in mounts)
@@ -88,7 +90,7 @@ def test_a_commit_is_made_through_the_git_boundary_while_the_container_is_frozen
     docker = FakeDocker()
     space = workspace(tmp_path, origin, docker)
     develop = git(origin, "rev-parse", "develop")
-    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     (prepared.worktree / "requirements.md").write_text("# Requirements\n")
     before = len(docker.calls)
     sha = space.commit(["requirements.md"], "docs(spec): the requirements", check=allow)
@@ -103,19 +105,19 @@ def test_a_commit_is_made_through_the_git_boundary_while_the_container_is_frozen
 def test_a_resume_reuses_its_worktree_and_git_directory_without_fetching_again(tmp_path: Path, origin: Path) -> None:
     docker = FakeDocker()
     space = workspace(tmp_path, origin, docker)
-    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     (prepared.worktree / "draft.md").write_text("half done\n")
     space.stop()
     assert prepared.worktree.is_dir() and (tmp_path / "volume" / "git" / "run-1.git").is_dir()
     assert ("rm", "--force") == next(c for c in reversed(docker.calls) if c[0] == "rm")[:2]
     git(origin, "branch", "-D", BRANCH)  # a fetch would fail now: the resume must not fetch
-    again = workspace(tmp_path, origin, docker).prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    again = workspace(tmp_path, origin, docker).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     assert (again.worktree / "draft.md").read_text() == "half done\n"
 
 
 def test_discard_removes_the_container_the_worktree_and_the_git_directory(tmp_path: Path, origin: Path) -> None:
     space = workspace(tmp_path, origin)
-    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     space.discard()
     assert not prepared.worktree.exists() and not (tmp_path / "volume" / "git" / "run-1.git").exists()
 
@@ -125,7 +127,7 @@ def test_a_container_that_does_not_start_undoes_a_new_runs_git_directory_and_wor
 ) -> None:
     space = workspace(tmp_path, origin, FakeDocker(fail={"run": 125}))
     with pytest.raises(DockerError):
-        space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+        space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     assert not (tmp_path / "volume" / "worktrees" / "run-1").exists()
     assert not (tmp_path / "volume" / "git" / "run-1.git").exists()
 
@@ -136,7 +138,7 @@ def test_a_branch_the_repository_does_not_have_fails_the_prepare_and_leaves_noth
     from sdlc_worker.git_boundary import GitBoundaryError
 
     with pytest.raises(GitBoundaryError, match="fetch"):
-        workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", "feature/nothing")
+        workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", "feature/nothing", "develop")
     assert not (tmp_path / "volume" / "git" / "run-1.git").exists()
 
 
@@ -155,7 +157,7 @@ def test_the_remotes_auth_reaches_only_its_fetch_and_push_and_never_the_git_dire
     monkeypatch.setattr(subprocess, "run", spy)
     remote = Remote(str(origin.resolve()), "file", lambda: {"http.extraHeader": "X-Test: secret-1"})
     space = workspace(tmp_path, origin, remote=remote)
-    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     (prepared.worktree / "a.md").write_text("a\n")
     space.commit(["a.md"], "docs: a", check=allow)
     space.push()
@@ -171,7 +173,7 @@ def test_a_commit_or_push_that_git_refuses_is_the_tools_error(tmp_path: Path, or
     space = workspace(tmp_path, origin)
     with pytest.raises(ToolError, match="not prepared"):
         space.commit(["a.md"], "docs: a", check=allow)
-    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     with pytest.raises(ToolError, match="git commit failed"):
         space.commit([], "docs: nothing", check=allow)  # nothing staged
     seed = tmp_path / "other"
@@ -190,11 +192,13 @@ def test_a_resume_whose_container_does_not_start_keeps_its_worktree_and_git_dire
     tmp_path: Path, origin: Path
 ) -> None:
     space = workspace(tmp_path, origin)
-    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     space.stop()
     space.stop()  # a second stop has nothing to remove
     with pytest.raises(DockerError):
-        workspace(tmp_path, origin, FakeDocker(fail={"run": 125})).prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+        workspace(tmp_path, origin, FakeDocker(fail={"run": 125})).prepare(
+            {"id": "N02-requirements"}, "run-1", BRANCH, "develop"
+        )
     assert (tmp_path / "volume" / "worktrees" / "run-1" / "README.md").is_file()
     assert (tmp_path / "volume" / "git" / "run-1.git").is_dir()
 
@@ -217,7 +221,7 @@ def test_a_prepare_killed_before_it_finished_is_redone_never_resumed(tmp_path: P
     half = tmp_path / "volume" / "git" / "run-1.git"
     half.mkdir(parents=True)
     (tmp_path / "volume" / "worktrees" / "run-1").mkdir(parents=True)
-    prepared = workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    prepared = workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     assert (prepared.worktree / "README.md").read_text() == "# app\n"
 
 
@@ -226,7 +230,7 @@ def test_a_run_id_that_names_no_folder_of_its_own_is_refused_before_anything_is_
     tmp_path: Path, origin: Path, bad: str
 ) -> None:
     with pytest.raises(DockerError, match="no Docker name"):
-        workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, bad, BRANCH)
+        workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, bad, BRANCH, "develop")
     assert not (tmp_path / "volume").exists()
 
 
@@ -256,7 +260,7 @@ def test_the_policy_decides_again_on_what_is_staged_while_the_container_is_froze
     commits nothing and leaves the index as HEAD has it."""
     docker = LateWriter()
     space = workspace(tmp_path, origin, docker)
-    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     target = prepared.worktree / "requirements.md"
     target.write_text("# Requirements\n")
     docker.target = target
@@ -276,7 +280,7 @@ def test_the_policy_decides_again_on_what_is_staged_while_the_container_is_froze
 
 def test_what_was_staged_before_a_commit_never_rides_along(tmp_path: Path, origin: Path) -> None:
     space = workspace(tmp_path, origin)
-    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     (prepared.worktree / "a.md").write_text("a\n")
     (prepared.worktree / "b.md").write_text("b\n")
     git_dir = tmp_path / "volume" / "git" / "run-1.git"
@@ -287,3 +291,84 @@ def test_what_was_staged_before_a_commit_never_rides_along(tmp_path: Path, origi
     with pytest.raises(ToolError, match="git commit failed"):
         space.commit(["a.md"], "docs: again", check=allow)  # nothing changed: git refuses
     assert staged(tmp_path) == ""
+
+
+def other_clone(tmp_path: Path, origin: Path) -> Path:
+    clone = tmp_path / "other"
+    git(tmp_path, "clone", "-q", "-b", BRANCH, str(origin), str(clone))
+    return clone
+
+
+def push_from(clone: Path, path: str, text: str, message: str) -> None:
+    (clone / path).parent.mkdir(parents=True, exist_ok=True)
+    (clone / path).write_text(text)
+    git(clone, "add", path)
+    git(clone, "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-q", "-m", message)
+    git(clone, "push", "-q", "origin", BRANCH)
+
+
+def test_a_state_write_that_moved_the_branch_under_the_run_is_rebased_onto_never_forced(
+    tmp_path: Path, origin: Path
+) -> None:
+    """Owner 2026-12-24: in a one-branch plan the heartbeat pushes the plan to the change branch while the run works;
+    the push fetches the tip and rebases the run's own commits onto it, under the freeze. Work not yet committed
+    stays in the worktree."""
+    docker = FakeDocker()
+    space = workspace(tmp_path, origin, docker)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "requirements.md").write_text("# Requirements\n")
+    space.commit(["requirements.md"], "docs(spec): the requirements", check=allow)
+    (prepared.worktree / "draft.md").write_text("not yet\n")
+    plan = ".harness/changes/CHG-0001/plan.json"
+    push_from(other_clone(tmp_path, origin), plan, '{"lease": 2}\n', "chore(state): heartbeat")
+    state = git(origin, "rev-parse", BRANCH)
+    before = len(docker.calls)
+    assert space.push() == BRANCH
+    assert [c[0] for c in docker.calls[before:]] == ["pause", "unpause"]
+    assert git(origin, "rev-parse", f"{BRANCH}~1") == state  # the state write kept, the run's commit on top
+    assert git(origin, "show", f"{BRANCH}:requirements.md") == "# Requirements"
+    assert (prepared.worktree / plan).read_text() == '{"lease": 2}\n'  # the worktree at the rebased HEAD
+    assert (prepared.worktree / "draft.md").read_text() == "not yet\n"
+
+
+def test_commits_that_do_not_rebase_onto_the_moved_branch_refuse_the_push_and_change_nothing(
+    tmp_path: Path, origin: Path
+) -> None:
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "README.md").write_text("# the run's\n")
+    sha = space.commit(["README.md"], "docs: the run's readme", check=allow)
+    push_from(other_clone(tmp_path, origin), "README.md", "# someone else's\n", "docs: theirs")
+    theirs = git(origin, "rev-parse", BRANCH)
+    with pytest.raises(ToolError, match="do not rebase onto"):
+        space.push()
+    assert git(origin, "rev-parse", BRANCH) == theirs
+    assert head(tmp_path) == sha and staged(tmp_path) == ""
+    assert (prepared.worktree / "README.md").read_text() == "# the run's\n"
+
+
+def test_the_real_policy_allows_a_writers_commit_and_push_in_the_runs_workspace(tmp_path: Path, origin: Path) -> None:
+    """The integration probe of 2026-12-24: with only the run's branch in its git directory, every commit and push
+    was denied (the base branch's config could not be read). The engine, the bundle and every rule, as the run has
+    them."""
+    from sdlc_policy import rules
+    from sdlc_policy.audit import MemorySink
+    from sdlc_policy.compile import compile_bundle
+    from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
+    from sdlc_policy.repo_state import RepoState
+    from test_repo_state import NOW, REPO, planned
+
+    node = "feature/CHG-0001-x--N01-api"
+    git(origin, "branch", node, "develop")
+    prepared = workspace(tmp_path, origin).prepare({"id": "N01-api"}, "run-1", node, "develop")
+    (prepared.worktree / "docs").mkdir()
+    (prepared.worktree / "docs" / "a.md").write_text("a line of prose\n")
+    changes = tmp_path / "changes"
+    changes.mkdir()
+    state = RepoState(
+        prepared.worktree, git_dir=prepared.git_dir, plan=planned("develop"), changes=lambda: changes, now=lambda: NOW
+    )
+    engine = PolicyEngine(compile_bundle(REPO), sink=MemorySink(), rules=rules.RULES, state=lambda run: state)
+    java = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", node, "", "CHG-0001", "N01-api")
+    assert engine.decide(Call("commit", {"paths": ["docs/a.md"], "message": "docs: a"}), java) == Allow()
+    assert engine.decide(Call("push", {}), java) == Allow()
