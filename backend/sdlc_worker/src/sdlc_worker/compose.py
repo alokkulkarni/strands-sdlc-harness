@@ -122,8 +122,10 @@ def compose(
     change: str | None = None,
     model: Mapping[str, Any] | None = None,
     web: WebProxy | None = None,
+    models: Callable[[str, int], Any] | None = None,
 ) -> Setup:
-    """The setup of `node_id`'s run; `model` is the record's on a resume, `web` the egress proxy's web route."""
+    """The setup of `node_id`'s run; `model` is the record's on a resume, `web` the egress proxy's web route. `models`
+    gives the model for a gateway alias and its max_tokens in place of the gateway's (a test's scripted model)."""
     a = active_plan(root, change)
     node = by_id(a.plan, node_id)
     agent = definitions.agent
@@ -161,7 +163,9 @@ def compose(
     def built(started: Started) -> NodeAgent:
         raised = started.node.get("limits") or {}
 
-        def on_gateway(name: str, max_tokens: int) -> GatewayModel:
+        def on_gateway(name: str, max_tokens: int) -> Any:
+            if models is not None:
+                return models(name, max_tokens)
             return GatewayModel(
                 name,
                 base_url=gateway.base_url,
@@ -194,7 +198,7 @@ def compose(
 
     writer = is_writer_node(a.plan, node)
 
-    def tools(started: Started, on_gateway: Callable[[str, int], GatewayModel]) -> list[Any]:
+    def tools(started: Started, on_gateway: Callable[[str, int], Any]) -> list[Any]:
         git = started.prepared.git
         granted = ["plan_status", *(["commit", "push"] if writer and git is not None else [])]
         context = Context(Path(root), a.change_id, Decided(git, started.engine, started.run) if git else _NoGit())
@@ -222,6 +226,21 @@ def compose(
         prompt=prompt,
         prices=prices(gateway.rules),
     )
+
+
+def checkout_readers(root: Path | str, change: str | None = None) -> Readers:
+    """What the policy reads from the person's checkout (SDD §9.3): the change's plan, read again at every decision
+    (deny-default-branch reads the node's lease, which the heartbeat renews, against now), and its change records,
+    never the worktree's. A plan that cannot be read is None: what needs it denies. The squad file, platform and
+    verdicts come with MCP and the reviewers' runs; until then what needs them denies."""
+
+    def plan() -> Mapping[str, Any] | None:
+        try:
+            return active_plan(root, change).plan
+        except Exception:  # fail closed (rule 21): the rules that need the plan deny
+            return None
+
+    return Readers(plan=plan, changes=lambda: Path(root) / ".harness" / "changes")
 
 
 def _run_budget(root: Path, node: Mapping[str, Any]) -> float | None:

@@ -320,9 +320,9 @@ def test_the_checkouts_plan_reader_reads_the_plan_as_it_is_now(change: Callable[
 
     repo = change()
     readers = checkout_readers(repo)
-    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == NODE).update(claim={"leaseUntil": "2099-01-01"}))
+    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == NODE).update(budgetUsd=2.0))  # a later write
     plan_now = readers.plan()
     assert plan_now is not None
-    assert next(n for n in plan_now["nodes"] if n["id"] == NODE)["claim"] == {"leaseUntil": "2099-01-01"}
+    assert next(n for n in plan_now["nodes"] if n["id"] == NODE)["budgetUsd"] == 2.0
     assert readers.changes() == repo / ".harness" / "changes"
     assert checkout_readers(tmp_path / "nowhere").plan() is None  # unreadable: what needs it denies
