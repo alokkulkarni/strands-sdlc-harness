@@ -181,7 +181,17 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 - **Rule 10 disclosure** (for the PR): `042ba90` dropped the `deny` half of a red assertion in
   `test_engine.py::test_a_destination_holding_a_secret_is_withheld`, since that fixture's engine runs no stateful
   rule (`PolicyEngine(rules=())`); the deny is covered by `test_rules.py::test_a_web_call_carrying_a_secret_in_its_url_denies`
-  and `test_web_fetch.py::test_a_url_holding_a_secret_is_denied` with the runtime's engine.
+  and `test_web_fetch.py::test_a_url_holding_a_secret_is_denied` with the runtime's engine. Hook records and relay
+  (2026-12-24): `abca916` changed the worker fixtures' squad session from `sess-1` to an SQS ID (the readers take only
+  that pattern) and the workspace push assertions to compare `Pushed`; `7fc6a1f` made the docker workspace push
+  assertion the whole move (`Pushed(branch, tip, sha)`, stronger); `f55b393` renamed the failed-record case, changed
+  its expected message from "pushed feature/x, but" to "did not push" with no push, and gave `FakeGit.push` the record
+  (the ordering change below); `26d5001` changed "no relay, no callback handler" from `is None` to Strands' own
+  `null_callback_handler`, which Strands puts in place of None (the case still proves nothing prints). Commit messages
+  of `f55b393` and `f9c3fb2` cite `a3c403a`: that is `7fc6a1f` before its message was amended.
+- **Owner check pending** (for the PR): the owner's "a failed record fails the tool call" was given as "the push is
+  done, but the tool call says its record is not". After the security review of `7fc6a1f` the move is recorded before
+  the transfer, so a failed record sends nothing; a recorded move may then never land (it attributes nothing).
 - **CI** (owner 2026-12-23): the M05 parity replay runs with a generous decision budget (answers, not time; the
   budget keeps its own tests), committed on #40 and merged up.
 - **Container**: the internal run network is created with `gateway_mode_ipv4=isolated`, which needs Docker Engine 28
@@ -336,7 +346,8 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   thread-safe bounded buffer: the turn never waits, a full relay drops its oldest event and counts it. It keeps text
   deltas, a tool's start (name and ID, once, not once per streamed delta) and the stop; never a tool's input or
   result. `run_turn` closes it when the turn ends, an error included. Added cases: the projection, the drop, the end,
-  a failing turn, and no relay meaning Strands' silent handler. The worker hands no relay yet: M07 gives each run one
-  where its API reads it.
+  a failing turn, a real tool call, and no relay meaning Strands' silent handler. The close is final: each run builds
+  its agent once and runs one turn (`run.py`; a resume is a new worker run). The worker hands no relay yet: M07 gives
+  each run one where its API reads it.
 
 The case-by-case rows are filled in as each unit lands.
