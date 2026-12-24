@@ -1,0 +1,165 @@
+"""The run's workspace on Docker (SDD §6.1 step 3, §6.5, §6.6; REQ-RUN-004, REQ-RUN-007, NFR-015), the `Workspace`
+port of `run_node`, and its git, the `GitPort` of the `commit` and `push` typed tools.
+
+- **Prepare.** A new run gets a git directory of its own on the run volume (`git/<run>.git`, so it sees no other
+  run's branches), fetched from the run's repository, and its worktree (`worktrees/<run>`) checked out on the run's
+  branch; the git directory stays outside the worktree. A resume finds both and reuses them as they are: it never
+  fetches or resets, so the agent's work in progress is there (§6.1 5a). The run's container is started after
+  removing any the worker lost track of (`RunContainer.recover`). A prepare that fails removes what it made.
+- **Git port.** `commit` goes through the git boundary while the container is frozen; `push` sends the run's branch,
+  and only it, to its repository. The worker's own fetch and push are the only git calls that reach the repository;
+  they get the transport the repository needs (`file` for a local bare repository, `https` otherwise) and the
+  remote's auth (a test GitHub App token's header for a test-organisation repository, owner 2026-12-24) as git
+  config for that one call, in its environment: never in argv, never in the run's git directory, which the
+  container sees read-only.
+- **End.** `stop` removes the container and keeps the worktree and git directory for the resume; `discard` removes
+  all three.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from sdlc_runtime.sandbox import run_sandbox
+from sdlc_tools import ToolError
+
+from sdlc_worker.container import RUN_USER, Docker, Limits, RunContainer, RunSpec
+from sdlc_worker.git_boundary import GitBoundaryError, init_git_dir, invocation, run_git
+from sdlc_worker.run import Prepared
+
+TRANSFER_SECONDS = 600.0
+
+
+def _no_auth() -> Mapping[str, str]:
+    return {}
+
+
+@dataclass(frozen=True)
+class Remote:
+    """The run's repository as the worker fetches from and pushes to it; `auth` gives the git config one call needs
+    (asked per call: an installation token expires)."""
+
+    url: str
+    protocol: Literal["file", "https"]
+    auth: Callable[[], Mapping[str, str]] = field(default=_no_auth)
+
+    @staticmethod
+    def local(path: Path) -> Remote:
+        return Remote(str(path.resolve(strict=True)), "file")
+
+
+class DockerWorkspace:
+    """One run's workspace; `prepare` once per process, then `stop` or `discard`."""
+
+    def __init__(
+        self,
+        docker: Docker,
+        *,
+        volume: Path,
+        remote: Remote,
+        image: str,
+        proxy: str,
+        read_only: bool,
+        limits: Limits | None = None,
+    ) -> None:
+        self.docker, self.volume, self.remote = docker, volume, remote
+        self.image, self.proxy, self.read_only = image, proxy, read_only
+        self.limits = limits or Limits()
+        self._container: RunContainer | None = None
+        self._git_dir = self._worktree = Path()
+        self._branch = ""
+
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared:
+        git_dir, worktree = self.volume / "git" / f"{run_id}.git", self.volume / "worktrees" / run_id
+        self._git_dir, self._worktree, self._branch = git_dir, worktree, branch
+        fresh = not git_dir.exists()
+        try:
+            if fresh:
+                git_dir.parent.mkdir(parents=True, exist_ok=True)
+                worktree.mkdir(parents=True)
+                init_git_dir(git_dir)
+                self._transfer(["fetch", "--no-tags", self.remote.url, f"+refs/heads/{branch}:refs/heads/{branch}"])
+                self._git(["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
+                self._git(["checkout", "-q", "-f", branch])
+            spec = RunSpec(run_id, self.image, worktree, git_dir, self.read_only, self.proxy, self.limits)
+            RunContainer.recover(self.docker, spec)
+            container = RunContainer(self.docker, spec)
+            container.start()
+        except BaseException:
+            if fresh:
+                shutil.rmtree(git_dir, ignore_errors=True)
+                shutil.rmtree(worktree, ignore_errors=True)
+            raise
+        self._container = container
+        return Prepared(worktree.resolve(), run_sandbox(container.name, user=RUN_USER), git=self)
+
+    def commit(self, paths: Sequence[str], message: str) -> str:
+        container = self._started()
+        with container.frozen() as held:
+            for args in (["add", "--", *paths], ["commit", "-q", "-m", message]):
+                done = run_git(args, git_dir=self._git_dir, work_tree=self._worktree, frozen=held)
+                if done.returncode != 0:
+                    raise ToolError(f"git {args[0]} failed: {(done.stderr or done.stdout).strip()}")
+        return run_git(["rev-parse", "HEAD"], git_dir=self._git_dir, work_tree=self._worktree).stdout.strip()
+
+    def push(self) -> str:
+        self._started()
+        ref = f"refs/heads/{self._branch}"
+        try:
+            self._transfer(["push", "--porcelain", self.remote.url, f"{ref}:{ref}"])
+        except GitBoundaryError as error:
+            raise ToolError(str(error)) from None
+        return self._branch
+
+    def stop(self) -> None:
+        if self._container is not None:
+            self._container.remove()
+            self._container = None
+
+    def discard(self) -> None:
+        self.stop()
+        shutil.rmtree(self._worktree, ignore_errors=True)
+        shutil.rmtree(self._git_dir, ignore_errors=True)
+
+    def _started(self) -> RunContainer:
+        if self._container is None:
+            raise ToolError("the run's workspace is not prepared")
+        return self._container
+
+    def _transfer(self, args: list[str]) -> None:
+        """A fetch or push of the run's repository: its transport allowed for this call only, its auth with it."""
+        protocol = self.remote.protocol
+        self._git(["-c", f"protocol.{protocol}.allow=always", *args], protocol=protocol, auth=self.remote.auth())
+
+    def _git(self, args: list[str], *, protocol: str | None = None, auth: Mapping[str, str] | None = None) -> str:
+        """A worker-side git call with the boundary's settings and environment (nothing runs a program)."""
+        with tempfile.TemporaryDirectory(prefix="sdlc-git-") as scratch:
+            empty_dir = Path(scratch)
+            command, env = invocation(args, git_dir=self._git_dir, work_tree=self._worktree, empty_dir=empty_dir)
+            if protocol is not None:
+                env["GIT_ALLOW_PROTOCOL"] = protocol
+            pairs = list((auth or {}).items())
+            if pairs:
+                env["GIT_CONFIG_COUNT"] = str(len(pairs))
+                for i, (key, value) in enumerate(pairs):
+                    env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = key, value
+            done = subprocess.run(  # noqa: S603 - an argument list, never a shell
+                command,
+                env=env,
+                cwd=empty_dir,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=TRANSFER_SECONDS,
+                check=False,
+            )
+        verb = next(a for a in args if not a.startswith("-") and "=" not in a)
+        if done.returncode != 0:
+            raise GitBoundaryError(f"git {verb} failed: {done.stderr.strip()}")
+        return done.stdout

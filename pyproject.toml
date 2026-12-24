@@ -74,7 +74,8 @@ pythonpath = [
     "backend/sdlc_state/tests",
     "backend/sdlc_policy/tests",
     "backend/sdlc_runtime/tests",
-]  # shared test helpers: init_files, policy_bundles, scripted_model
+    "backend/sdlc_worker/tests",
+]  # shared test helpers: init_files, policy_bundles, scripted_model, the fake Docker
 
 [tool.coverage.run]
 branch = true

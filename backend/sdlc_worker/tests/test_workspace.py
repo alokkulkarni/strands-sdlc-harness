@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 from sdlc_worker.container import DockerError
 from sdlc_worker.workspace import DockerWorkspace, Remote
-from strands.sandbox.docker import DockerSandbox
 from test_container import FakeDocker
 
 BRANCH = "feature/CHG-0001-statements--N02-requirements"
@@ -62,7 +61,7 @@ def test_a_new_run_fetches_its_branch_into_a_git_directory_of_its_own_and_starts
     git_dir = tmp_path / "volume" / "git" / "run-1.git"
     assert git(tmp_path, f"--git-dir={git_dir}", "symbolic-ref", "HEAD") == f"refs/heads/{BRANCH}"
     assert not (prepared.worktree / ".git").exists()  # the git directory is outside the worktree
-    assert isinstance(prepared.sandbox, DockerSandbox) and prepared.sandbox.container == "sdlc-run-run-1"
+    assert getattr(prepared.sandbox, "container", None) == "sdlc-run-run-1"  # the run container's sandbox
     assert prepared.git is space
     verbs = [c[0] if c[0] != "network" else f"network {c[1]}" for c in docker.calls]
     assert verbs.index("ps") < verbs.index("network create") < verbs.index("run")  # recovered first, then started
@@ -81,6 +80,7 @@ def test_a_commit_is_made_through_the_git_boundary_while_the_container_is_frozen
 ) -> None:
     docker = FakeDocker()
     space = workspace(tmp_path, origin, docker)
+    develop = git(origin, "rev-parse", "develop")
     prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
     (prepared.worktree / "requirements.md").write_text("# Requirements\n")
     before = len(docker.calls)
@@ -90,7 +90,7 @@ def test_a_commit_is_made_through_the_git_boundary_while_the_container_is_frozen
     assert space.push() == BRANCH
     assert git(origin, "rev-parse", BRANCH) == sha
     assert git(origin, "log", "-1", "--format=%s", BRANCH) == "docs(spec): the requirements"
-    assert git(origin, "branch", "--list", "develop") == "develop"  # untouched
+    assert git(origin, "rev-parse", "develop") == develop  # untouched
 
 
 def test_a_resume_reuses_its_worktree_and_git_directory_without_fetching_again(tmp_path: Path, origin: Path) -> None:
@@ -138,25 +138,57 @@ def test_the_remotes_auth_reaches_only_its_fetch_and_push_and_never_the_git_dire
 ) -> None:
     """A test-organisation token (SDD §6.4) is git config for one call, in its environment: never argv, never the
     run's git directory, which the container sees."""
-    import sdlc_worker.workspace as module
-
     seen: list[tuple[list[str], Mapping[str, str]]] = []
-    real = module.subprocess.run
+    real = subprocess.run
 
     def spy(argv: list[str], **kwargs: Any) -> Any:
         seen.append((list(argv), dict(kwargs.get("env") or {})))
         return real(argv, **kwargs)
 
-    monkeypatch.setattr(module.subprocess, "run", spy)
+    monkeypatch.setattr(subprocess, "run", spy)
     remote = Remote(str(origin.resolve()), "file", lambda: {"http.extraHeader": "X-Test: secret-1"})
     space = workspace(tmp_path, origin, remote=remote)
     prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
     (prepared.worktree / "a.md").write_text("a\n")
     space.commit(["a.md"], "docs: a")
     space.push()
-    with_auth = [argv for argv, env in seen if "secret-1" in env.values()]
+    with_auth = [argv for argv, env in seen if any("secret-1" in v for v in env.values())]
     assert {next(a for a in argv if a in ("fetch", "push")) for argv in with_auth} == {"fetch", "push"}
     assert not any("secret-1" in " ".join(argv) for argv, _ in seen)
     git_dir = tmp_path / "volume" / "git" / "run-1.git"
     assert "secret-1" not in (git_dir / "config").read_text()
     assert not any("secret-1" in p.read_text(errors="ignore") for p in git_dir.rglob("*") if p.is_file())
+
+
+def test_a_commit_or_push_that_git_refuses_is_the_tools_error(tmp_path: Path, origin: Path) -> None:
+    from sdlc_tools import ToolError
+
+    space = workspace(tmp_path, origin)
+    with pytest.raises(ToolError, match="not prepared"):
+        space.commit(["a.md"], "docs: a")
+    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    with pytest.raises(ToolError, match="git commit failed"):
+        space.commit([], "docs: nothing")  # nothing staged
+    seed = tmp_path / "other"
+    git(tmp_path, "clone", "-q", "-b", BRANCH, str(origin), str(seed))
+    (seed / "b.md").write_text("b\n")
+    git(seed, "add", "b.md")
+    git(seed, "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-q", "-m", "someone else")
+    git(seed, "push", "-q", "origin", BRANCH)
+    (tmp_path / "volume" / "worktrees" / "run-1" / "a.md").write_text("a\n")
+    space.commit(["a.md"], "docs: a")
+    with pytest.raises(ToolError, match="git push failed"):
+        space.push()  # not a fast-forward: never forced
+
+
+def test_a_resume_whose_container_does_not_start_keeps_its_worktree_and_git_directory(
+    tmp_path: Path, origin: Path
+) -> None:
+    space = workspace(tmp_path, origin)
+    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    space.stop()
+    space.stop()  # a second stop has nothing to remove
+    with pytest.raises(DockerError):
+        workspace(tmp_path, origin, FakeDocker(fail={"run": 125})).prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    assert (tmp_path / "volume" / "worktrees" / "run-1" / "README.md").is_file()
+    assert (tmp_path / "volume" / "git" / "run-1.git").is_dir()
