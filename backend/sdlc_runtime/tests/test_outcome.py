@@ -46,8 +46,10 @@ def test_a_run_at_its_limit_and_its_node_end_paused_limit_naming_it(limit: str) 
     assert outcome("end_turn", Ended(limited=limit)) == Outcome("paused-limit", "paused-limit", paused_reason=limit)
 
 
-def test_a_run_at_its_budget_and_its_node_end_paused_budget_though_it_finished() -> None:
-    """§6.7: at the budget only reads and state tools run, the agent records where it stopped, the run pauses."""
+def test_a_run_that_worked_at_its_budget_and_its_node_end_paused_budget() -> None:
+    """§6.7: at the budget only reads and state tools run, the agent records where it stopped, the run pauses.
+    `at_budget` is the tally at the run's or plan's budget before the turn's last model call: a last call that takes
+    it there lets a finished turn finish (owner 2026-12-23)."""
     assert outcome("end_turn", Ended(), at_budget=True) == Outcome("paused-budget", "paused-budget")
 
 
@@ -58,15 +60,15 @@ def test_a_hold_past_its_bound_fails_the_run_and_blocks_its_node_with_the_reason
 
 
 def test_signals_together_end_the_run_by_the_first_that_applies() -> None:
-    """An error, the plugin's failure and a cancel end the run; a pending ask waits; then the budget, the limit,
-    the hold (owner's reading to confirm: the budget before the limit, both pauses a person lifts)."""
+    """An error, the plugin's failure and a cancel end the run; a pending ask waits; then the limit, the budget, the
+    hold (owner 2026-12-23: with both reached the limit pauses it, and the budget pauses it again once reopened)."""
     every = Ended(limited="turn-limit", blocked="held", failed="the policy plugin failed on a model call: X")
     assert outcome("end_turn", every, error=ValueError(), at_budget=True).reason == "the run raised ValueError"
     assert outcome("cancelled", every, at_budget=True).run == "failed"
     assert outcome("cancelled", Ended(limited="turn-limit"), at_budget=True).run == "aborted"
     assert outcome("interrupt", Ended(limited="turn-limit"), at_budget=True).run is None
-    assert outcome("end_turn", Ended(limited="turn-limit", blocked="held"), at_budget=True).run == "paused-budget"
-    assert outcome("end_turn", Ended(limited="turn-limit", blocked="held")).run == "paused-limit"
+    assert outcome("end_turn", Ended(limited="turn-limit", blocked="held"), at_budget=True).run == "paused-limit"
+    assert outcome("end_turn", Ended(blocked="held"), at_budget=True).run == "paused-budget"
 
 
 @pytest.mark.parametrize("reason", sorted(set(get_args(StopReason)) - FINISHES - {"interrupt", "cancelled"}))
