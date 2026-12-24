@@ -709,6 +709,17 @@ def test_gate_record_reads_a_persons_approval_from_a_pull_request_without_stdin(
 
 
 # audit.test.ts 34, 41, 56
+def test_audit_verify_dir_checks_a_worker_runs_chains_on_the_run_volume(tmp_path: Path) -> None:
+    """Owner 2026-12-23: a worker run's chain is on the run volume; `--dir` names its audit folder."""
+    from sdlc_state.audit import RunChain
+
+    repo, _ = scratch(tmp_path)
+    volume = tmp_path / "volume"
+    RunChain.on_volume(volume, "SQS-1", "run-7").append({"event": "decision"})
+    ok = sdlc(repo, "audit", "verify", "--dir", str(volume / "audit"))
+    assert (ok.code, ok.out) == (0, "audit verify: ok (1 records in 1 files)")
+
+
 def test_audit_verify_says_ok_with_the_counts_and_names_each_broken_link_with_exit_1(tmp_path: Path) -> None:
     repo, _ = recorded(tmp_path)
     ok = sdlc(repo, "audit", "verify")

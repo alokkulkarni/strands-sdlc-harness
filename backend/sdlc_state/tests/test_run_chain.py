@@ -78,3 +78,34 @@ def test_fields_never_set_the_chains_own_keys(tmp_path: Path) -> None:
     for key in ("seq", "prevHash", "hash"):
         with pytest.raises(ValueError, match="the chain sets them"):
             chain.append({key: 1})
+
+
+# --- a worker run's chain, on the run volume (owner 2026-12-23) ------------------------------------------------------
+
+
+def test_a_worker_runs_chain_is_on_the_run_volume_beside_its_sessions_and_verify_reads_it_there(
+    tmp_path: Path,
+) -> None:
+    """A run's git directory is its own (§6.1), so its chain is at `<run volume>/audit/<squadSessionId>/<agentRunId>
+    .jsonl`, never mounted into a container; `audit verify` given the folder checks only what is there."""
+    volume = tmp_path / "volume"
+    chain = RunChain.on_volume(volume, SQS, "run-7")
+    chain.append({"event": "decision", "tool": "read", "decision": "allow"})
+    chain.append({"event": "decision", "tool": "shell", "decision": "deny"})
+    path = volume / "audit" / SQS / "run-7.jsonl"
+    assert [r["seq"] for r in lines(path)] == [1, 2]
+    assert RunChain.on_volume(volume, SQS, "run-7").append({"event": "decision"}) == 3
+    report = audit_verify(tmp_path, folder=volume / "audit")
+    assert (report.failures, report.files, report.records) == ([], 1, 3)
+    first, *rest = path.read_text().splitlines()
+    path.write_text("\n".join([*rest, first]) + "\n")
+    assert audit_verify(tmp_path, folder=volume / "audit").failures
+
+
+def test_a_linked_audit_folder_on_the_run_volume_is_refused(tmp_path: Path) -> None:
+    volume, elsewhere = tmp_path / "volume", tmp_path / "elsewhere"
+    volume.mkdir()
+    elsewhere.mkdir()
+    (volume / "audit").symlink_to(elsewhere)
+    with pytest.raises(RefusedError, match="audit is a symbolic link"):
+        RunChain.on_volume(volume, SQS, "run-7")
