@@ -34,6 +34,7 @@ FIELDS = {
     "policyBundle": "b" * 64,
 }
 CHAIN = ["eu.anthropic.claude-sonnet-5-5"]
+AUTHOR = Limits(100, 300)  # SDD §6.7's author row
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +72,7 @@ class Workspace:
         self.removed += 1
 
 
-def setup(repo: Path, tmp_path: Path, model: ScriptedModel) -> Setup:
+def setup(repo: Path, tmp_path: Path, model: ScriptedModel, limits: Limits = AUTHOR) -> Setup:
     def agent(started: Started) -> NodeAgent:
         return NodeAgent(
             model=model,
@@ -85,7 +86,7 @@ def setup(repo: Path, tmp_path: Path, model: ScriptedModel) -> Setup:
             memory_root=tmp_path / "memory",
             repository="org/app",
             extractor=ScriptedModel(*[[Text("[]")]] * 20),
-            limits=Limits(100, 300),
+            limits=limits,
             tally=started.tally,
         )
 
@@ -104,13 +105,14 @@ def setup(repo: Path, tmp_path: Path, model: ScriptedModel) -> Setup:
 
 def ran(repo: Path, tmp_path: Path, bundle: Bundle, model: ScriptedModel, **ports: Any) -> Any:
     keys, workspace = ports.pop("keys", Keys()), ports.pop("workspace", Workspace(tmp_path))
+    limits = ports.pop("limits", AUTHOR)
     result = run_node(
         repo,
         "N01-clarify",
         catalogue=CATALOGUE,
         bundle=bundle,
         ports=Ports(keys, workspace, **ports),
-        setup=setup(repo, tmp_path, model),
+        setup=setup(repo, tmp_path, model, limits),
     )
     return result, keys, workspace
 
@@ -272,3 +274,23 @@ def test_a_key_that_cannot_be_minted_fails_the_run_and_prepares_nothing(
     assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
     assert result.outcome.reason == "the run raised ConnectionError"  # by type: an error's text stays off the record
     assert (keys.revoked, workspace.prepared, workspace.removed) == ([], [], 0)
+
+
+def test_a_run_at_its_turn_limit_ends_paused_limit_and_its_node_keeps_the_claim(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """M06's exit row: the real plugin and engine; the one last call is made, the next is cancelled."""
+    from scripted_model import ToolCall
+
+    repo = change()
+    model = ScriptedModel(*[[ToolCall("read_file", {"path": "/workspace/README.md"})]] * 4, [Text("done")])
+    result, keys, workspace = ran(repo, tmp_path, bundle, model, limits=Limits(2, 300))
+    assert (result.outcome.run, result.outcome.node, result.outcome.paused_reason) == (
+        "paused-limit",
+        "paused-limit",
+        "turn-limit",
+    )
+    doc, n = record(repo, result.run_id), node(repo, "N01-clarify")
+    assert (doc["status"], doc["pausedReason"]) == ("paused-limit", "turn-limit")
+    assert (n["status"], n["pausedReason"], n["claim"]["runId"]) == ("paused-limit", "turn-limit", result.run_id)
+    assert keys.revoked == keys.minted and workspace.removed == 1
