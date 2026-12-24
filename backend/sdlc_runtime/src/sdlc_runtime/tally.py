@@ -54,7 +54,7 @@ class PricedTally:
     plan_budget: float | None
     earlier: float = 0.0
     prices: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: PRICES)
-    _calls: list[tuple[str, str, Mapping[str, int], float]] = field(default_factory=list, init=False)
+    _calls: list[tuple[str, str, Mapping[str, int], float, bool]] = field(default_factory=list, init=False)
     _taken: int = field(default=0, init=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
 
@@ -63,13 +63,16 @@ class PricedTally:
         if missing or not self.chain:
             raise ValueError(f"the price map has no price for {', '.join(missing) or 'an empty chain'}")
 
-    def add(self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None) -> None:
+    def add(
+        self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None, *, side: bool = False
+    ) -> None:
+        """`side`: a call no policy plugin sees (`Tallied`), never the run's own last call for `at_budget`."""
         if served is not None and served.model is not None and served.model in self.prices:
-            entry = (served.provider or "gateway", served.model, usage, _cost(self.prices[served.model], usage))
+            entry = (served.provider or "gateway", served.model, usage, _cost(self.prices[served.model], usage), side)
         else:  # not reported, or not priced: the dearest of the chain (D-33)
             dearest = max(_cost(self.prices[m], usage) for m in self.chain)
             named = served.model if served is not None and served.model is not None else alias
-            entry = ((served.provider if served else None) or "gateway", named, usage, dearest)
+            entry = ((served.provider if served else None) or "gateway", named, usage, dearest, side)
         with self._lock:
             self._calls.append(entry)
 
@@ -86,10 +89,13 @@ class PricedTally:
         )
 
     def at_budget(self, *, refused: bool = False) -> bool:
-        """The run's or the plan's tally was at its budget before the run's last call: the last this tally priced,
-        or, when the gateway `refused` the last call, one that priced nothing."""
+        """The run's or the plan's tally was at its budget before the run's last call: its own last call this tally
+        priced (side calls after it, such as the memory extractor's, are not its last call), or, when the gateway
+        `refused` the last call, one that priced nothing."""
         with self._lock:
-            before = sum(call[3] for call in (self._calls if refused else self._calls[:-1]))
+            own = [i for i, call in enumerate(self._calls) if not call[4]]
+            calls = self._calls if refused or not own else self._calls[: own[-1]]
+            before = sum(call[3] for call in calls)
         reached = [
             (self.earlier + before, self.run_budget),
             (self.plan_spent + before, self.plan_budget),
@@ -108,9 +114,9 @@ class PricedTally:
         return Taken(_served(calls), sum(call[3] for call in calls))
 
 
-def _served(calls: Sequence[tuple[str, str, Mapping[str, int], float]]) -> list[dict[str, Any]]:
+def _served(calls: Sequence[tuple[str, str, Mapping[str, int], float, bool]]) -> list[dict[str, Any]]:
     by: dict[tuple[str, str], dict[str, Any]] = {}
-    for provider, model, usage, usd in calls:
+    for provider, model, usage, usd, _ in calls:
         s = by.setdefault(
             (provider, model),
             {"provider": provider, "model": model, "calls": 0, "inputTokens": 0, "outputTokens": 0, "costUsd": 0.0},
@@ -136,7 +142,9 @@ class Tally(Protocol):
     """The run's spend tally: each model call's token counts, the alias it used and, when the gateway reported it, the
     model that served it (SDD §6.7, D-33)."""
 
-    def add(self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None) -> None: ...
+    def add(
+        self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None, *, side: bool = False
+    ) -> None: ...
 
 
 class Tallied(Model):
@@ -159,5 +167,5 @@ class Tallied(Model):
     async def stream(self, *args: Any, **kwargs: Any) -> AsyncGenerator[Any, None]:
         async for event in self.model.stream(*args, **kwargs):
             if isinstance(event, Mapping) and "metadata" in event:
-                self.tally.add(self.run, self.alias, *usage_of(event["metadata"].get("usage") or {}))
+                self.tally.add(self.run, self.alias, *usage_of(event["metadata"].get("usage") or {}), side=True)
             yield event

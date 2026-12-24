@@ -426,7 +426,7 @@ def test_with_a_tally_the_memory_extractor_spends_on_it_under_the_bounded_alias(
     monkeypatch.setattr("sdlc_runtime.build.guarded_memory", capture)
 
     class Tally:
-        def add(self, *args: Any) -> None: ...
+        def add(self, *args: Any, **kwargs: Any) -> None: ...
 
     tally = Tally()
     _, _, _, spec = node(bundle, tmp_path, tally=tally)
