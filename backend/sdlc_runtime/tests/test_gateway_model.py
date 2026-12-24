@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from sdlc_runtime import gateway
 from sdlc_runtime.gateway import BudgetRefused, GatewayModel, Served
 from strands import Agent, ModelRetryStrategy
+from strands.hooks import AfterModelCallEvent
 from strands.types.exceptions import ModelThrottledException
 
 # Without an SDK provider the global one is a no-op and `propagate.inject` writes no `traceparent` (M01 S-05). The
@@ -114,6 +115,21 @@ def test_a_failed_call_reports_nothing_rather_than_the_previous_calls_model(fake
         ask(m)
     assert m.wait_served(timeout=0.5) is None
     assert not [cid for cid, w in gateway._router()._waiting.items() if w is m], "a failed call left a waiter"
+
+
+def test_each_calls_usage_names_the_model_that_served_that_call(fake: FakeGateway) -> None:
+    """D-33: the tally prices each call at the model that served it. Delegates share a model, so the served model rides
+    in the call's own usage, never read back from the model's last call."""
+    agent = Agent(model=model(fake), callback_handler=None)
+    usages: list[dict[str, object]] = []
+    agent.hooks.add_callback(
+        AfterModelCallEvent,
+        lambda e: usages.append(dict(e.stop_response.message["metadata"]["usage"])) if e.stop_response else None,
+    )
+    agent("hi")
+    assert usages and usages[-1]["servedModel"] == "eu.anthropic.claude-sonnet-5-5"
+    assert usages[-1]["servedProvider"] == "bedrock"
+    assert usages[-1]["inputTokens"] == 3
 
 
 def test_a_call_the_gateway_refuses_over_budget_is_retried_then_raised_as_budget_refused(fake: FakeGateway) -> None:

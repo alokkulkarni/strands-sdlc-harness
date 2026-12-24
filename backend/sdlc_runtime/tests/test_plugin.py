@@ -28,6 +28,7 @@ from sdlc_policy.engine import Call, Deny, PolicyEngine, Run, View, call_digest
 from sdlc_policy.state import Limit
 from sdlc_runtime.classifier import ClassifierRequest, Verdict
 from sdlc_runtime.envelope import CLOSE, OPEN
+from sdlc_runtime.gateway import Served
 from sdlc_runtime.plugin import STATE_KEY, Ended, Limits, PolicyPlugin, policy_engine
 from strands import Agent, ModelRetryStrategy, tool
 from strands.session.file_session_manager import FileSessionManager
@@ -88,9 +89,11 @@ class FakeClassifier:
 @dataclass
 class Tally:
     added: list[tuple[str, str, Mapping[str, int]]] = field(default_factory=list)
+    served: list[Served | None] = field(default_factory=list)
 
-    def add(self, run: Run, alias: str, usage: Mapping[str, int]) -> None:
+    def add(self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None) -> None:
         self.added.append((run.run_id, alias, dict(usage)))
+        self.served.append(served)
 
 
 @dataclass
@@ -698,6 +701,30 @@ class NoUsage(ScriptedModel):
         async for event in super().stream(*args, **kwargs):
             if "metadata" not in event:
                 yield event
+
+
+class ServedBy(ScriptedModel):
+    """Answers with the served model in its usage, as the gateway model's calls do."""
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        async for event in super().stream(*args, **kwargs):
+            if "metadata" in event:
+                usage = {**event["metadata"]["usage"], "servedModel": "eu.anthropic.claude-sonnet-4-6"}
+                event = {"metadata": {**event["metadata"], "usage": {**usage, "servedProvider": "bedrock"}}}
+            yield event
+
+
+def test_the_tally_is_handed_the_model_that_served_each_call_and_only_its_token_counts(bundle: Bundle) -> None:
+    tally = Tally()
+    build(bundle, model=ServedBy(), tally=tally).agent("go")
+    assert tally.served == [Served(None, "eu.anthropic.claude-sonnet-4-6", "bedrock")]
+    assert tally.added[0][2] == {"inputTokens": 3, "outputTokens": 2, "totalTokens": 5}
+
+
+def test_a_call_with_no_served_model_hands_the_tally_none(bundle: Bundle) -> None:
+    tally = Tally()
+    build(bundle, tally=tally).agent("go")
+    assert tally.served == [None]
 
 
 def test_an_answer_with_no_usage_counts_as_a_call_and_tallies_nothing_spent(bundle: Bundle) -> None:
