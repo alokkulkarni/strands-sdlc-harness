@@ -482,8 +482,9 @@ def resumed(repo: Path, tmp_path: Path, bundle: Bundle, model: ScriptedModel, **
     keys, workspace = ports.pop("keys", Keys()), ports.pop("workspace", Workspace(tmp_path))
     run_setup = setup(repo, tmp_path, model, ports.pop("limits", AUTHOR))
     run_setup = replace(run_setup, **ports.pop("setup", {}))
+    node_id = ports.pop("node_id", "N01-clarify")
     result = resume_node(
-        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=Ports(keys, workspace, **ports), setup=run_setup
+        repo, node_id, catalogue=CATALOGUE, bundle=bundle, ports=Ports(keys, workspace, **ports), setup=run_setup
     )
     return result, keys, workspace
 
@@ -610,6 +611,26 @@ def test_a_record_the_claims_fetch_changed_is_read_again_and_fails_the_run_befor
     assert keys.minted == []
     assert node(repo, "N01-clarify")["status"] == "pending" and "claim" not in node(repo, "N01-clarify")
     assert record(repo, "run-1")["status"] == "failed"  # the end writes the record it finds valid, else a new one
+
+
+def test_an_asked_writer_nodes_resume_puts_what_its_renewed_claim_tells_it_first(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Advisor 2026-12-24: the renewed claim checks the fork again (carried D-51 (4)); a parent phase that merged while
+    the run waited for its answer gives a note its session never saw."""
+    import sdlc_state.plan_claim as claiming
+    from sdlc_state.branching import cut_for_claim as real
+
+    repo = change()
+    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == "N01-clarify").update(status="complete"))
+    take(repo, "N02-requirements", run_id="run-1", executor="strands", fields=FIELDS)  # asked: still running
+    told = "Merge the change branch into your node branch first."
+    monkeypatch.setattr(claiming, "cut_for_claim", lambda root, p, n: [*real(root, p, n), told])
+    model = ScriptedModel([Text("done")])
+    result, _, workspace = resumed(repo, tmp_path, bundle, model, node_id="N02-requirements")
+    assert (result.run_id, result.outcome.run) == ("run-1", "succeeded")
+    assert workspace.branches == ["feature/CHG-0001-statements--N02-requirements"]
+    assert first_text(model) == f"{told}\n\nWrite the spec for N01-clarify."
 
 
 @pytest.mark.parametrize("status", ["pending", "awaiting-gates"])
