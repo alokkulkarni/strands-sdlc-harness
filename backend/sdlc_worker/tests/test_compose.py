@@ -61,10 +61,38 @@ def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGIS
     )
 
 
-def started(setup: Any, tmp_path: Path, node: dict[str, Any]) -> Started:
+def started(setup: Any, tmp_path: Path, node: dict[str, Any], *, git: Any = None, engine: Any = None) -> Started:
     run = setup.run("run-1", "feature/CHG-0001-statements--N02-requirements")
-    prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment())
-    return Started(run, node, prepared, "key-run-1", cast(Any, object()), cast(Any, None), setup.fields)
+    prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment(), git=git)
+    return Started(run, node, prepared, "key-run-1", engine or cast(Any, object()), cast(Any, None), setup.fields)
+
+
+class FakeGit:
+    """The worker's git port: runs the check it is given, as the workspace does under the freeze."""
+
+    def __init__(self) -> None:
+        self.committed: list[tuple[list[str], str]] = []
+
+    def commit(self, paths: Any, message: str, *, check: Callable[[], None]) -> str:
+        check()
+        self.committed.append((list(paths), message))
+        return "c" * 40
+
+    def push(self) -> str:
+        return "feature/x"
+
+
+class FakeEngine:
+    def __init__(self, decision: Any) -> None:
+        self.decision, self.calls = decision, list[Any]()
+
+    def decide(self, call: Any, run: Any) -> Any:
+        self.calls.append((call, run))
+        return self.decision
+
+
+def names(agent: Any) -> set[str]:
+    return {getattr(t, "tool_name", None) or t.__name__ for t in agent.tools}
 
 
 def stepping_down() -> Model:
@@ -213,3 +241,62 @@ def test_definitions_for_another_agent_than_the_nodes_are_refused(
             readers=Readers(),
             prompt="Write the spec.",
         )
+
+
+def test_every_agent_gets_plan_status_and_a_writer_node_commit_and_push(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """SDD §7: `plan_status` all, `commit` and `push` writer nodes (carried D-48's writer: an output outside the
+    change's state)."""
+    repo = change()
+    setup = composed(repo, tmp_path, bundle)
+    assert names(setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit()))) == {
+        "plan_status",
+        "commit",
+        "push",
+    }
+    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == NODE).update(outputs=[".harness/changes/CHG-0001/x"]))
+    reader = composed(repo, tmp_path, bundle)
+    assert names(reader.agent(started(reader, tmp_path, {"id": NODE}, git=FakeGit()))) == {"plan_status"}
+
+
+def test_a_writer_without_the_workers_git_gets_no_commit_or_push(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    setup = composed(change(), tmp_path, bundle)
+    assert names(setup.agent(started(setup, tmp_path, {"id": NODE}))) == {"plan_status"}
+
+
+def test_the_commit_tools_git_decides_the_same_call_again_under_the_freeze(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Security review of 8f10dc8: the port's check is the engine's decision on this commit, for this run; anything
+    but Allow refuses."""
+    from sdlc_policy.engine import Allow, AskPerson, Call, Deny
+    from sdlc_worker.compose import Decided
+
+    setup = composed(change(), tmp_path, bundle)
+    run = setup.run("run-1", "feature/x")
+    git, engine = FakeGit(), FakeEngine(Allow())
+    decided = Decided(git, cast(Any, engine), run)
+    assert decided.commit(["docs/a.md"], "docs: a") == "c" * 40 and decided.push() == "feature/x"
+    assert engine.calls == [(Call("commit", {"paths": ["docs/a.md"], "message": "docs: a"}), run)]
+    for refusal in (Deny("deny-secrets: an access key", rule="deny-secrets"), AskPerson("a person decides", "ask")):
+        engine.decision = refusal
+        with pytest.raises(ValueError, match=r"deny-secrets|a person decides"):  # the workspace makes it a ToolError
+            Decided(FakeGit(), cast(Any, engine), run).commit(["docs/a.md"], "docs: a")
+
+
+def test_web_fetch_is_given_to_an_agent_that_lists_it_only_with_the_web_proxy(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """§9.6, S-16: the worker's own fetch through the egress proxy's web route; its summarizer on harness/bounded,
+    tallied (owner 2026-12-24). Without the proxy the tool is left out: nothing else reaches the web."""
+    from sdlc_runtime.web import WebProxy
+
+    repo = change()
+    without = composed(repo, tmp_path, bundle)
+    assert "web_fetch" not in names(without.agent(started(without, tmp_path, {"id": NODE}, git=FakeGit())))
+    proxy = WebProxy("http://egress-proxy:3129", "worker", "a-test-password")
+    setup = composed(repo, tmp_path, bundle, web=proxy)
+    assert "web_fetch" in names(setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit())))
