@@ -338,7 +338,8 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   commits to no run. A record that fails sends nothing ("did not push: its commit record could not be written"); a
   transfer that fails after the record leaves a move the readers do not count, since its commits are not in
   base..reviewedCommit. A session or node record that cannot be written fails the run and sends the node back to
-  `pending`. Local mode names the checkout's squad
+  `pending`. The run builds its records once and hands them to its push tool on `Started`, so a push appends to the
+  records the run wrote. Local mode names the checkout's squad
   session (`squad_session`), as a person's hooks do. Stays carried: the `gate record` and conformance-build call
   records (m05e, conformance-build-record, m04e-review :141, :251), which wait for the reviewer runs; m04e-review :51
   (the change read from the branch name) has no counterpart, since the claim gives the change.
