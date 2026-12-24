@@ -276,9 +276,23 @@ def test_remove_after_a_failed_network_create_removes_nothing(tmp_path: Path) ->
     assert [key(c) for c in docker.calls] == ["network create"]
 
 
+@dataclass
+class Removing(FakeDocker):
+    """A daemon whose `rm` removes the container from what `ps` lists, unless `stays`."""
+
+    stays: bool = False
+
+    def __call__(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        done = super().__call__(*args, check=check)
+        if args[0] == "rm" and not self.stays:
+            self.out["ps"] = ""
+        return done
+
+
 def test_recover_after_a_worker_restart_finds_the_run_by_its_run_label(tmp_path: Path) -> None:
-    """The explicit recovery of a run the worker lost track of: found by the run's label, never by name."""
-    docker = FakeDocker(out={"ps": "old-ctr\n", "network ls": "old-net\n"})
+    """The explicit recovery of a run the worker lost track of: found by the run's label, never by name; then listed
+    again, so a container that did not go is never taken as gone."""
+    docker = Removing(out={"ps": "old-ctr\n", "network ls": "old-net\n"})
     RunContainer.recover(docker, spec(tmp_path))
     assert docker.calls == [
         ("ps", "--all", "--quiet", "--filter", "label=sdlc.run=RUN-1"),
@@ -286,7 +300,15 @@ def test_recover_after_a_worker_restart_finds_the_run_by_its_run_label(tmp_path:
         ("network", "ls", "--quiet", "--filter", "label=sdlc.run=RUN-1"),
         ("network", "disconnect", "--force", "old-net", "egress-proxy"),
         ("network", "rm", "old-net"),
+        ("ps", "--all", "--quiet", "--filter", "label=sdlc.run=RUN-1"),
     ]
+
+
+def test_a_container_that_recover_cannot_remove_fails_it(tmp_path: Path) -> None:
+    """Security review of 0ca6036: recover's removals do not check, so it lists again; one still there could write the
+    worktree while the worker works on it (fail closed)."""
+    with pytest.raises(DockerError, match="still there"):
+        RunContainer.recover(Removing(out={"ps": "old-ctr\n"}, stays=True), spec(tmp_path))
 
 
 def test_the_wall_time_runs_from_the_start(tmp_path: Path) -> None:

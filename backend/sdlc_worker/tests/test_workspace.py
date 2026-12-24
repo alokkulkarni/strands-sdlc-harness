@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -407,7 +407,9 @@ def test_a_resume_after_a_worker_died_mid_rebase_clears_it_and_keeps_the_work(tm
     )  # fmt: skip
     assert done.returncode != 0 and (git_dir / "rebase-merge").is_dir()  # stopped at the conflict, as a kill leaves it
     space.stop()
-    workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    watching = Watching(git_dir=git_dir)
+    workspace(tmp_path, origin, watching).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    assert watching.seen and all(watching.seen)  # recover's listings came before the abort
     assert not (git_dir / "rebase-merge").exists() and head(tmp_path) == sha
     assert (prepared.worktree / "README.md").read_text() == "# the run's\n"
     assert (prepared.worktree / "draft.md").read_text() == "not yet\n"
@@ -437,3 +439,37 @@ def test_the_pushs_rebase_runs_no_hook_planted_in_the_runs_git_directory(tmp_pat
     (control / ".git" / "hooks" / "pre-rebase").chmod(0o755)
     git(control, "-c", "user.name=t", "-c", "user.email=t@invalid", "rebase", "-q", "--force-rebase", "HEAD~1")
     assert marker.read_text() == "pre-rebase\n"  # the positive control: plain git runs it
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "docs: a\n\nHarness-Node: N09-other\r\r",  # git's cleanup strips the \r: the line would name N09
+        "docs: a\n\nHarness-Node: N09-other\r ",
+        "docs: a\rHarness-Node: N09-other",
+        "docs: a\x00",
+        "docs: a\x1b[2J",
+    ],
+)
+def test_a_message_with_a_control_character_is_refused(tmp_path: Path, origin: Path, message: str) -> None:
+    """Security review of 0ca6036: the message git records must be the message checked; only newline and tab pass."""
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "a.md").write_text("a\n")
+    before = head(tmp_path)
+    with pytest.raises(ToolError, match=r"control character|Harness-Node"):
+        space.commit(["a.md"], message, check=allow)
+    assert head(tmp_path) == before
+
+
+@dataclass
+class Watching(FakeDocker):
+    """Records, at each `ps`, whether the kept git directory still held the rebase: the abort waits for recover."""
+
+    git_dir: Path | None = None
+    seen: list[bool] = field(default_factory=list)
+
+    def __call__(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        if args[0] == "ps" and self.git_dir is not None:
+            self.seen.append((self.git_dir / "rebase-merge").is_dir())
+        return super().__call__(*args, check=check)
