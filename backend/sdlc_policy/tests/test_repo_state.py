@@ -331,7 +331,7 @@ NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 def planned(base: str = "main", **node: object) -> Callable[[], Mapping[str, Any] | None]:
     entry = {"id": "N01-api", "agent": "java-engineer", "status": "running", **node}
     entry.setdefault("claim", {"leaseUntil": "2026-12-22T13:00:00Z"})
-    return lambda: {"baseBranch": base, "branch": "feature/CHG-0001-x", "nodes": [entry]}
+    return lambda: {"baseBranch": base, "branch": "feature/CHG-0001-x", "branching": "three-level", "nodes": [entry]}
 
 
 def test_branch_is_the_checked_out_branch_or_none_when_detached(repo: Path) -> None:
@@ -446,6 +446,15 @@ def test_node_reads_the_plan_the_runtime_gives(repo: Path) -> None:
     assert named.node("N01-api") is not None and named.node("N01-api").branch == "feature/own"  # type: ignore[union-attr]
     with pytest.raises(ValueError, match="plan cannot be read"):
         RepoState(repo).node("N01-api")
+
+
+def test_a_one_branch_plans_node_works_on_the_change_branch(repo: Path) -> None:
+    """Carried D-48: a plan that is not three-level has one change branch for every writer, the branch the worker
+    checks out (agent-git.ts:8 keeps the node-branch rule to three-level changes); a node's own branch still wins."""
+    one = {"baseBranch": "main", "branch": "feature/CHG-0001-x", "nodes": [{"id": "N01-api", "status": "running"}]}
+    assert RepoState(repo, plan=lambda: one, now=lambda: NOW).node("N01-api").branch == "feature/CHG-0001-x"  # type: ignore[union-attr]
+    one["nodes"][0]["branch"] = "feature/own"  # type: ignore[index]
+    assert RepoState(repo, plan=lambda: one, now=lambda: NOW).node("N01-api").branch == "feature/own"  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize(
