@@ -194,6 +194,22 @@ def test_a_record_model_with_neither_or_both_of_route_and_pin_is_no_choice(model
         choice_of(model)
 
 
+@pytest.mark.parametrize(
+    "choice",
+    [Choice("harness/coder", "harness/coding", None), Choice("harness/coder", None, "harness/pin/claude-opus-5-5")],
+)
+def test_a_resumed_choice_whose_alias_is_disabled_or_gone_is_not_routed(choice: Choice) -> None:
+    """Security review 2026-12-24: the kill switch holds on a resume too, which routes the record's choice without
+    route_for."""
+    data = read_data(ROOT / "governance/models.yaml")
+    data["aliases"]["harness/coder"]["disabled"] = True
+    with pytest.raises(KeyError, match="alias harness/coder is disabled"):
+        routed(choice, RULES, Model.model_validate(data))
+    del data["aliases"]["harness/coder"]
+    with pytest.raises(KeyError, match="the register holds no alias harness/coder"):
+        routed(choice, RULES, Model.model_validate(data))
+
+
 def test_a_route_with_no_chain_is_not_routed() -> None:
     with pytest.raises(KeyError, match="no chain"):
         routed(Choice("harness/bounded", "harness/bounded", None), RULES, REGISTER)
