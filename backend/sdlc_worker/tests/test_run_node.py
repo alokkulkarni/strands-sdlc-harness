@@ -426,3 +426,71 @@ def test_a_lost_spend_that_cannot_be_written_is_reported_with_the_refusal(change
     repo = change()  # run-9 has no record
     problem = _lost(repo, "run-9", Taken([], 0.5), "refused", catalogue=CATALOGUE, change=None)
     assert problem.startswith("refused; its spend (0.500000 USD) was not written either: no record of run run-9")
+
+
+# --- resume: a paused or asked run runs again under its run ID (owner 2026-12-23; SDD §6.1 5a, §6.7) ----------------
+
+
+def resumed(repo: Path, tmp_path: Path, bundle: Bundle, model: ScriptedModel, **ports: Any) -> Any:
+    from sdlc_worker.run import resume_node
+
+    keys, workspace = ports.pop("keys", Keys()), ports.pop("workspace", Workspace(tmp_path))
+    run_setup = setup(repo, tmp_path, model, ports.pop("limits", AUTHOR))
+    run_setup = replace(run_setup, **ports.pop("setup", {}))
+    result = resume_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=Ports(keys, workspace, **ports), setup=run_setup
+    )
+    return result, keys, workspace
+
+
+def test_a_run_paused_at_its_limit_reopened_with_raised_limits_finishes_under_its_run_id(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """M06's exit row: "raising the node's limits resumes it". The same run, its served models and spend adding up."""
+    from scripted_model import ToolCall
+
+    repo = change()
+    reads = ScriptedModel(*[[ToolCall("read_file", {"path": "/workspace/README.md"})]] * 4)
+    first, _, _ = ran(repo, tmp_path, bundle, reads, limits=Limits(2, 300))
+    assert first.outcome.run == "paused-limit"
+    second, keys, workspace = resumed(repo, tmp_path, bundle, ScriptedModel([Text("done")]), limits=Limits(10, 300))
+    assert (second.run_id, second.outcome.run, second.outcome.node) == (first.run_id, "succeeded", "awaiting-gates")
+    doc = record(repo, first.run_id)
+    assert (doc["status"], doc["attempt"], "pausedReason" in doc) == ("succeeded", 1, False)
+    assert doc["spend"]["costUsd"] == round(first.taken.usd + second.taken.usd, 6)
+    assert plan(repo)["spentUsd"] == round(first.taken.usd + second.taken.usd, 6)
+    assert keys.revoked == keys.minted == [f"key-{first.run_id}"] and workspace.ends == ["discard"]
+
+
+def test_a_resumed_run_keeps_its_records_agent_fields_whatever_the_setup_says(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The record's model, above all: a run reopened past the plan's step-down point never changes model mid-session
+    (D-55: a running node keeps its model)."""
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)  # an asked run: still running
+    seen: list[Any] = []
+    economy = {**FIELDS, "model": {"alias": "harness/coding", "route": "harness/economy"}}
+    run_setup = setup(repo, tmp_path, ScriptedModel([Text("done")]))
+
+    def agent(started: Started) -> NodeAgent:
+        seen.append(started.fields)
+        return run_setup.agent(started)
+
+    result, _, _ = resumed(repo, tmp_path, bundle, ScriptedModel(), setup={"fields": economy, "agent": agent})
+    assert (result.run_id, result.outcome.run) == ("run-1", "succeeded")
+    assert seen == [FIELDS]
+    assert record(repo, "run-1")["model"] == FIELDS["model"]
+
+
+@pytest.mark.parametrize("status", ["pending", "awaiting-gates"])
+def test_only_a_paused_or_running_node_resumes(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, status: str
+) -> None:
+    repo = change()
+    if status == "awaiting-gates":
+        ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]))
+    keys = Keys()
+    with pytest.raises(RefusedError, match=f"N01-clarify is {status}"):
+        resumed(repo, tmp_path, bundle, ScriptedModel(), keys=keys)
+    assert keys.minted == []
