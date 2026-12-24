@@ -311,3 +311,24 @@ def test_a_node_repository_the_platform_does_not_declare_is_refused(one_branch: 
     save(one_branch, p, "chore: a node of another repository (fixture)")
     with pytest.raises(RefusedError, match="elsewhere"):
         local(one_branch, tmp_path)
+
+
+def test_a_plan_that_moves_its_base_to_a_lite_branch_is_refused(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    """Security review of 07c23c4: plan.json is the change's own, so the base comes from the change's record on the
+    state branch (`governance`, carried D-35); a plan naming another base is refused before the claim."""
+    from test_branches import save
+
+    clone = tmp_path / "clone"
+    git(tmp_path, "clone", "-q", "-b", "develop", str(one_branch.parent / "origin.git"), str(clone))
+    git(clone, "push", "-q", "origin", "develop:lite")  # a branch whose config still says lite
+    config_file = clone / ".harness/config.yaml"
+    config_file.write_text(config_file.read_text().replace("profile: lite", "profile: regulated"))
+    git(clone, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-am", "regulated")
+    git(clone, "push", "-q", "origin", "develop")
+    p = active_plan(one_branch, None).plan
+    p["baseBranch"] = "lite"
+    save(one_branch, p, "chore: the plan names another base (fixture)")
+    before = state(one_branch)
+    with pytest.raises(RefusedError, match="cannot move its base"):
+        local(one_branch, tmp_path)
+    assert state(one_branch) == before
