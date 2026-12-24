@@ -283,14 +283,16 @@ class RepoState:
         return owner
 
     def node(self, node_id: str) -> Node | None:
-        """`State.node`: its branch is the node's own, or the plan's branch with `--<node>` (three-level branching)."""
+        """`State.node`: its branch is the node's own, else the plan's branch with `--<node>` in a three-level plan, or
+        the plan's branch itself in a one-branch plan (carried D-48), the branch the worker checks out."""
         plan = self._plan()
         for entry in plan.get("nodes") or []:
             if isinstance(entry, Mapping) and entry.get("id") == node_id:
                 claim = entry.get("claim")
                 until = claim.get("leaseUntil") if isinstance(claim, Mapping) else None
                 live = isinstance(until, str) and datetime.fromisoformat(until) > self._now()
-                branch = str(entry.get("branch") or f"{plan['branch']}--{node_id}")
+                three = plan.get("branching") == "three-level"
+                branch = str(entry.get("branch") or (f"{plan['branch']}--{node_id}" if three else plan["branch"]))
                 status = str(entry.get("status"))
                 draft = status == "complete" and live and _REFREEZE.search(branch) is not None
                 return Node(status, str(entry.get("agent") or ""), branch, live, draft)
