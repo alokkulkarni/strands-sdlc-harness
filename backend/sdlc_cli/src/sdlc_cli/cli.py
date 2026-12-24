@@ -491,7 +491,7 @@ class _Command:
 
     def audit_verify(self) -> int:
         folder = getattr(self.args, "dir", None)
-        r = audit_verify(self.root(), folder=Path(self.root(), folder)) if folder else audit_verify(self.root())
+        r = audit_verify(self.root(), folder=Path(self.cwd, folder)) if folder else audit_verify(self.root())
         if r.failures:
             return self.failed(
                 {"files": r.files, "records": r.records, "failures": r.failures}, [f"✗ {f}" for f in r.failures]

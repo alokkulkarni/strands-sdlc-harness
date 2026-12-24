@@ -220,7 +220,13 @@ def audit_verify(checkout: Path | str, *, folder: Path | str | None = None) -> A
     top = Path(folder) if folder is not None else audit_dir(checkout)[1]
     label = "audit" if folder is not None else AUDIT
     report = AuditReport()
+    if folder is not None and (top.is_symlink() or not top.is_dir()):  # a named folder with nothing to check fails
+        what = "a symbolic link" if top.is_symlink() else "not a folder" if top.exists() else "missing"
+        report.failures.append(f"{_printable(label)} ({top}) is {what}: nothing to verify")
+        return report
     names = _files_in(top, report.failures)
+    if folder is not None and not any(n.endswith(".jsonl") for n in names) and not report.failures:
+        report.failures.append(f"{_printable(label)} ({top}) holds no run chain: nothing to verify")
     for name in names:
         if name.endswith(".jsonl"):
             _add(report, _check_chain(_read(top / name), _printable(f"{label}/{name}")))
