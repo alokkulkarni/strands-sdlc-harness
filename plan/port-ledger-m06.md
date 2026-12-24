@@ -323,7 +323,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   fetched to the rebased HEAD it pushes; nothing when the two are equal), so a commit the push rebased onto is never
   the run's. Every name is checked as a path segment and the squad session against the SQS pattern before anything is
   written. Owner 2026-12-24: a move that cannot be recorded fails the typed push. It is recorded before the push sends
-  anything (security review of a3c403a): recorded after, a push that landed left its retry nothing to move, and its
+  anything (security review of 7fc6a1f): recorded after, a push that landed left its retry nothing to move, and its
   commits to no run. A record that fails sends nothing ("did not push: its commit record could not be written"); a
   transfer that fails after the record leaves a move the readers do not count, since its commits are not in
   base..reviewedCommit. A session or node record that cannot be written fails the run and sends the node back to

@@ -323,7 +323,7 @@ def test_a_push_records_the_move_it_made_for_the_review_readers(tmp_path: Path) 
 
 def test_a_push_whose_record_cannot_be_written_fails_the_tool_call_and_sends_nothing(tmp_path: Path) -> None:
     """Owner 2026-12-24: a record not written fails the tool call. It is written before the push sends anything
-    (security review of a3c403a), so a retry after the failure still records the move: a push that had already
+    (security review of 7fc6a1f), so a retry after the failure still records the move: a push that had already
     landed would find nothing left to move and leave its commits to no run."""
     from sdlc_policy.engine import Allow
     from sdlc_tools import ToolError

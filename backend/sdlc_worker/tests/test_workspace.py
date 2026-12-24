@@ -89,7 +89,7 @@ def test_a_read_only_agents_worktree_is_mounted_read_only(tmp_path: Path, origin
 def test_a_push_hands_its_move_to_the_record_before_origin_moves_and_a_failed_record_sends_nothing(
     tmp_path: Path, origin: Path
 ) -> None:
-    """Security review of a3c403a: the move is recorded before the transfer, so a record that fails leaves origin as
+    """Security review of 7fc6a1f: the move is recorded before the transfer, so a record that fails leaves origin as
     it was and a retry records the move again; a transfer that fails after it leaves a move no reader counts (its
     commits are not in base..reviewedCommit)."""
     space = workspace(tmp_path, origin, FakeDocker())

@@ -162,7 +162,7 @@ class DockerWorkspace:
         plan's heartbeat): the tip is fetched and the run's own commits rebased onto it while the container is frozen,
         uncommitted work stashed and restored; commits that do not rebase refuse the push and change nothing. The move
         (the tip as fetched, the commit to push) goes to `record` before anything is sent, so a record that fails
-        sends nothing (security review of a3c403a); it is returned too."""
+        sends nothing (security review of 7fc6a1f); it is returned too."""
         container, (git_dir, worktree) = self._started()
         ref, tip = f"refs/heads/{self._branch}", _remote(self._branch)
         with container.frozen() as held:
