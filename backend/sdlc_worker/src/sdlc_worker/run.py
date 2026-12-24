@@ -1,0 +1,237 @@
+"""A node's run over the worker's ports (SDD §6.1 steps 2-6; owner 2026-12-23 and 24).
+
+1. Claim the node, the start record naming the agent run's fields (REQ-RUN-002). A refused claim raises: nothing
+   else happens.
+2. Mint the run's gateway key and prepare its workspace (git directory, worktree, container).
+3. Wire the run's engine (its tally, its plugin's counts, its chain on the run volume), build the agent and run its
+   turn under a heartbeat that renews the lease; a heartbeat that fails cancels the turn (the claim is lost).
+4. End the run and its node as `outcome` says, with the turn's served models and spend. An end the plan refuses (the
+   claim was lost) is reported in `Ran.problem`, never raised, so step 5 runs.
+5. Revoke the key and remove the workspace, whatever happened.
+
+An error before or during the turn is the turn's error: the run ends `failed` and its node goes back to `pending`.
+Ctrl-C ends it `aborted` (owner 2026-12-24).
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from sdlc_policy.compile import Bundle
+from sdlc_policy.engine import PolicyEngine, Run
+from sdlc_runtime.build import Built, NodeAgent, build
+from sdlc_runtime.gateway import BudgetRefused
+from sdlc_runtime.outcome import Outcome, outcome
+from sdlc_runtime.plugin import Ended
+from sdlc_runtime.routes import BUNDLED
+from sdlc_runtime.tally import PricedTally, Taken
+from sdlc_runtime.turn import Turn, cancel, run_turn
+from sdlc_runtime.wiring import Readers, wire
+from sdlc_state.audit import RunChain
+from sdlc_state.catalogue import Catalogue
+from sdlc_state.node_run import RunEnd, end_agent_run
+from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
+from sdlc_state.plan_dag import active_plan
+
+EXECUTOR = "strands"
+
+
+class Keys(Protocol):
+    """The run's gateway key (SDD §12): minted for the run, revoked at its end."""
+
+    def mint(self, run_id: str) -> str: ...
+    def revoke(self, key: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """The run's worktree on the host and the sandbox its agent's shell and file tools run in."""
+
+    worktree: Path
+    sandbox: Any
+
+
+class Workspace(Protocol):
+    """The run's git directory, worktree and container (SDD §6.1 step 3, §6.5)."""
+
+    def prepare(self, node: dict[str, Any], run_id: str) -> Prepared: ...
+    def remove(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class Ports:
+    keys: Keys
+    workspace: Workspace
+    heartbeat: Callable[..., Any] = heartbeat
+    beat: float = 300.0  # seconds between lease renewals; the lease is LEASE_MINUTES
+
+
+@dataclass(frozen=True)
+class Started:
+    """What the agent factory builds the node's agent from."""
+
+    run: Run
+    node: dict[str, Any]
+    prepared: Prepared
+    key: str
+    engine: PolicyEngine
+    tally: PricedTally
+
+
+@dataclass(frozen=True)
+class Setup:
+    """What the caller composes for one node's run."""
+
+    run: Callable[[str], Run]  # the run's policy identity, from its run ID
+    fields: Mapping[str, Any]  # the record's agent fields (run_records.AGENT_FIELDS)
+    chain: Sequence[str]  # the route's models, best first, for the tally
+    run_budget: float | None
+    volume: Path  # the run volume: sessions, and the run's audit chain
+    squad_session_id: str
+    readers: Readers
+    agent: Callable[[Started], NodeAgent]
+    prompt: Any
+    prices: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: BUNDLED)  # routes.prices(rules) in a run
+    lease_minutes: int = LEASE_MINUTES
+
+
+@dataclass(frozen=True)
+class Ran:
+    """How the run ended: its outcome, what its turn spent, and why its end could not be written, if it could not."""
+
+    run_id: str
+    outcome: Outcome
+    taken: Taken
+    problem: str | None = None
+
+
+class _Heartbeat:
+    """Renews the lease every `every` seconds until stopped; a renewal that fails cancels the turn."""
+
+    def __init__(self, renew: Callable[[], Any], every: float, lost: Callable[[], None]) -> None:
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, args=(renew, every, lost), name="heartbeat", daemon=True)
+
+    def _run(self, renew: Callable[[], Any], every: float, lost: Callable[[], None]) -> None:
+        while not self._stop.wait(every):
+            try:
+                renew()
+            except Exception:
+                lost()
+                return
+
+    def __enter__(self) -> _Heartbeat:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        self._thread.join()  # no plan write of the heartbeat's races the run's end
+
+
+def run_node(
+    root: Path | str,
+    node_id: str,
+    *,
+    catalogue: Catalogue,
+    bundle: Bundle | None,
+    ports: Ports,
+    setup: Setup,
+    change: str | None = None,
+) -> Ran:
+    claimed = claim(
+        root,
+        node_id,
+        catalogue=catalogue,
+        change=change,
+        executor=EXECUTOR,
+        lease_minutes=setup.lease_minutes,
+        fields=setup.fields,
+    )
+    run_id = claimed["claim"]["runId"]
+    a = active_plan(root, change)
+    tally = PricedTally(
+        chain=setup.chain,
+        run_budget=setup.run_budget,
+        plan_spent=float(a.plan.get("spentUsd", 0.0)),
+        plan_budget=a.plan.get("budgetUsd"),
+        prices=setup.prices,
+    )
+    key: str | None = None
+    prepared = False
+    try:
+        try:
+            key = ports.keys.mint(run_id)
+            where = ports.workspace.prepare(claimed, run_id)
+            prepared = True
+            run = setup.run(run_id)
+            chain = RunChain.on_volume(setup.volume, setup.squad_session_id, run_id)
+            wired = wire(
+                bundle,
+                run=run,
+                worktree=where.worktree,
+                chain=chain,
+                squad_session_id=setup.squad_session_id,
+                change_id=a.change_id,
+                tally=tally,
+                readers=setup.readers,
+            )
+            built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally)))
+            wired.bind(built.plugin)
+            turn = _turn(root, node_id, run_id, built, catalogue=catalogue, change=change, ports=ports, setup=setup)
+        except KeyboardInterrupt:
+            turn = Turn("cancelled", Ended(), None)
+        except Exception as error:
+            turn = Turn(None, Ended(), error)
+        return _end(root, node_id, run_id, turn, tally, catalogue=catalogue, change=change, setup=setup)
+    finally:
+        if key is not None:
+            ports.keys.revoke(key)
+        if prepared:
+            ports.workspace.remove()
+
+
+def _turn(
+    root: Path | str,
+    node_id: str,
+    run_id: str,
+    built: Built,
+    *,
+    catalogue: Catalogue,
+    change: str | None,
+    ports: Ports,
+    setup: Setup,
+) -> Turn:
+    def renew() -> Any:
+        return ports.heartbeat(
+            root, node_id, run_id, catalogue=catalogue, change=change, lease_minutes=setup.lease_minutes
+        )
+
+    with _Heartbeat(renew, ports.beat, lambda: cancel(built)):
+        return run_turn(built, setup.prompt)
+
+
+def _end(
+    root: Path | str,
+    node_id: str,
+    run_id: str,
+    turn: Turn,
+    tally: PricedTally,
+    *,
+    catalogue: Catalogue,
+    change: str | None,
+    setup: Setup,
+) -> Ran:
+    taken = tally.take()
+    refused = isinstance(turn.error, BudgetRefused)
+    out = outcome(turn.stop_reason, turn.ended, error=turn.error, at_budget=tally.at_budget(refused=refused))
+    end = RunEnd(out.run, out.node, out.paused_reason, out.reason, setup.fields, taken.served, taken.usd)
+    try:
+        end_agent_run(root, node_id, run_id, end, catalogue=catalogue, change=change)
+    except Exception as error:  # reported: the key and workspace are still cleaned up
+        return Ran(run_id, out, taken, str(error))
+    return Ran(run_id, out, taken)

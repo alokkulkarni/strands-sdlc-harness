@@ -124,8 +124,9 @@ def test_a_finished_turn_ends_the_run_succeeded_and_its_node_awaiting_its_gates(
     doc = record(repo, result.run_id)
     assert doc["status"] == "succeeded"
     assert {key: doc[key] for key in FIELDS} == FIELDS
-    assert [(s["model"], s["calls"]) for s in doc["served"]] == [("harness/coding", 1)]
-    assert doc["spend"]["costUsd"] == pytest.approx(result.taken.usd) and result.taken.usd > 0
+    # the turn's one call, and the memory extractor's after it (owner 2026-12-24: tallied under harness/bounded)
+    assert [(s["model"], s["calls"]) for s in doc["served"]] == [("harness/bounded", 1), ("harness/coding", 1)]
+    assert doc["spend"]["costUsd"] == round(result.taken.usd, 6) and result.taken.usd > 0  # USD to 6 places
     assert node(repo, "N01-clarify")["status"] == "awaiting-gates"
     assert keys.revoked == keys.minted == [f"key-{result.run_id}"]
     assert (workspace.prepared, workspace.removed) == ([result.run_id], 1)
@@ -235,8 +236,8 @@ def test_every_decision_of_the_run_is_on_its_chain_on_the_run_volume(
     from scripted_model import ToolCall
 
     repo = change()
-    model = ScriptedModel([ToolCall("t1", "read_file", {"path": "/workspace/README.md"})], [Text("done")])
+    model = ScriptedModel([ToolCall("read_file", {"path": "/workspace/README.md"})], [Text("done")])
     result, _, _ = ran(repo, tmp_path, bundle, model)
     chain = tmp_path / "volume" / "audit" / "sess-1" / f"{result.run_id}.jsonl"
     tools = [json.loads(line)["tool"] for line in chain.read_text().splitlines()]
-    assert tools and all(t for t in tools)
+    assert "read_file" in tools
