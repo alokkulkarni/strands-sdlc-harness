@@ -135,8 +135,9 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   upstream's :57 shows (non-Claude Bedrock models through Converse, not the Messages format), which bears on the bounded
   question below. Teams, keys and general settings (:217, :242, :260, :279) and the MCP reconcile are M07's.
 - **max_tokens** (SDD §6.7: "each alias sets a realistic `max_tokens`"): `GatewayModel` takes it per run, but register
-  v2 has no field for it and the render no longer carries the spike's 400. The runner passes one; where its value
-  comes from is a question for the spec (a register field would be a schema change).
+  v2 has no field for it and the render no longer carries the spike's 400. Owner 2026-12-23: a `max_tokens` map per
+  route in `governance/router-rules.json` (`routes.max_tokens_for`), rendered into the model list; the values (fast
+  and bounded 4096, the policy classifier 1024, reasoning, coding and economy 16000) are starting values to confirm.
 - **Concurrency at a limit** (security review, 2026-12-23): calls in flight count toward the limits, and only the agent
   granted the one last call may make or retry it; reservations, the holder and cancel marks are in memory (a resume
   starts with none in flight), the counts in the session.
@@ -191,5 +192,19 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   task on the agent's loop: the worker keeps one loop alive, and the spend tally waits for `served` without blocking
   it. The worker installs an OpenTelemetry SDK provider at start-up; without one, no call carries a `traceparent`.
   A gateway model refuses any model id that is not `harness/<alias>` (CLAUDE.md 17).
+- **Spend tally** (SDD §6.7, D-33; `sdlc_runtime.tally.PricedTally`): each call is priced at the model the gateway
+  says served it (`GatewayModel` adds `servedModel` and `servedProvider` to the call's own usage, waiting up to 2 s
+  for LiteLLM's success event), else at the dearest of the run's chain; the plugin hands it the served model. It
+  feeds `State.spend` (the run's, with its earlier turns, and the plan's), `take()` hands each turn's served models
+  and spend to the run record and the plan once (an interrupt then a finish does not count twice), and `at_budget`
+  is the tally at a budget before the run's last call. Security review 2026-12-24: prices come from the map bundled
+  in LiteLLM 1.106.12 (`tally.PRICES`), not `litellm.model_cost`, which LiteLLM fetches from its main branch at import
+  (7769 entries against the pin's 4242), so a budget's prices no longer move under the pin; and when the gateway
+  refused the last call (`BudgetRefused`), which priced nothing, `at_budget(refused=True)` counts every call priced,
+  so a refusal after the call that reached the budget pauses the run rather than fails it. The gateway's own map is
+  the proxy's (M07 sets `LITELLM_LOCAL_MODEL_COST_MAP` there; noted for the proposal).
+- **Turn runner** (the seam; only `sdlc_runtime` imports Strands): `build` gives the node's agent and its policy
+  plugin, and `turn.run_turn` reports one invocation's stop reason, the plugin's `Ended`, any error and a paused
+  turn's interrupts. A plugin that cannot say how the turn ended is reported as the error (fail closed).
 
 The case-by-case rows are filled in as each unit lands.
