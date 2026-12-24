@@ -232,7 +232,12 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   extractor's, the `web_fetch` summarizer's), and `at_budget` measures before the run's own last call, so a finish
   whose own last call reached the budget still finishes when the extractor spends after it (advisor 2026-12-24). `sdlc_worker` now depends on `sdlc-policy`, `sdlc-runtime` and `sdlc-state` (for the PR's dependency line).
   `resume_node` runs a paused run (reopened once its limits or budget are raised) or an asked one (its claim renewed)
-  under the same run ID, with its record's agent fields (D-55: a running node keeps its model) and spend so far; the
+  under the same run ID and its record's spend so far. Security review 2026-12-24: it fails closed. The record must
+  parse, be the run's and name its model, and the setup must be composed for that model (D-55: a running node keeps
+  its model; the setup's chain prices the run), or nothing is written. The resumed turn's end records the setup's
+  fields, so the record names the definitions and bundle of its last turn. Open, for M07's ask lease: a running
+  (asked) run resumes under its renewed claim while its lease is live, so two resumes of one asked run could both
+  run; local mode has one operator. The
   exit row "raising the node's limits resumes it" passes through it. The workspace port stops a run that goes on
   (paused, asked, quit), keeping its worktree for the resume (§6.1 5a), and discards an ended one's. Spend is kept to
   6 places per write, so a run's turns sum within 1e-6 USD a write. Still to come: the real ports (Docker container,
