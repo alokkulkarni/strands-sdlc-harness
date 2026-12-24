@@ -15,7 +15,7 @@ from sdlc_runtime.build import EXTRACTOR
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_dag import active_plan
-from sdlc_worker.local import ENV, LocalConfig, StaticKey, local_origin, run_local
+from sdlc_worker.local import ENV, LocalConfig, StaticKey, default_prompt, local_origin, run_local
 from test_branches import BRANCH, CATALOGUE
 from test_run_local import OUTPUT, ROOT, Racing, bundle, git, one_branch, scripted  # noqa: F401
 
@@ -241,3 +241,16 @@ def set_limit(repo: Path, node_id: str, calls: int) -> None:
 
 def test_the_catalogue_loads_from_the_harness_definitions() -> None:
     assert load_catalogue(ROOT / "definitions").is_regulated("regulated")
+
+
+def test_a_repository_never_onboarded_is_refused(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    (one_branch / ".harness/config.yaml").unlink()
+    with pytest.raises(UsageError, match="sdlc init"):
+        local(one_branch, tmp_path)
+
+
+def test_the_default_prompt_names_the_node_and_what_it_has() -> None:
+    assert default_prompt({"id": "N01-x", "inputs": [], "outputs": []}) == "Run plan node N01-x."
+    assert default_prompt({"id": "N01-x", "description": "Write it.", "inputs": ["a.md"], "outputs": ["b.md"]}) == (
+        "Run plan node N01-x.\nWrite it.\nInputs: a.md\nOutputs: b.md"
+    )
