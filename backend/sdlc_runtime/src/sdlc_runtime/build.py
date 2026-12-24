@@ -31,6 +31,7 @@ from strands_harness.types.agent import BuiltinToolName
 
 from sdlc_runtime.classifier import Classifier
 from sdlc_runtime.environment import DataEnvironment
+from sdlc_runtime.events import EventRelay
 from sdlc_runtime.memory import guarded_memory
 from sdlc_runtime.plugin import Limits, PolicyPlugin
 from sdlc_runtime.tally import Tallied, Tally
@@ -74,6 +75,7 @@ class NodeAgent:
     tool_names: Mapping[str, str] = field(default_factory=dict)
     classifier: Classifier | None = None
     tally: Tally | None = None
+    relay: EventRelay | None = None  # the turn's progress for a reader (S-09); none: no callback handler
 
 
 def builtin_tools_for(read_only: bool) -> list[BuiltinToolName]:
@@ -86,6 +88,7 @@ class Built:
 
     agent: Agent
     plugin: PolicyPlugin
+    relay: EventRelay | None = None
 
 
 def build_agent(node: NodeAgent) -> Agent:
@@ -117,6 +120,8 @@ def build(node: NodeAgent) -> Built:
         background_tasks=True,
         interventions=None,  # step 4 of the policy is the plugin's (§9.4, S-18)
         sandbox=node.sandbox,
-        callback_handler=None,
+        callback_handler=node.relay.handler
+        if node.relay is not None
+        else None,  # None: Strands' default prints to stdout
     )
-    return Built(agent, policy)
+    return Built(agent, policy, node.relay)

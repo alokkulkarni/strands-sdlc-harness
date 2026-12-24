@@ -527,10 +527,12 @@ def test_events_reach_the_reader_within_two_seconds(bundle: Bundle, workspace: P
     ticks: list[float] = []
     stop = threading.Event()
     reader, beat = threading.Thread(target=read), threading.Thread(target=heartbeat, args=(ticks, stop))
-    reader.start(), beat.start()
+    reader.start()
+    beat.start()
     turn = run_turn(built, "write the spec")
     reader.join(5)
-    stop.set(), beat.join()
+    stop.set()
+    beat.join()
     assert turn.stop_reason == "end_turn" and not reader.is_alive()
     assert set(model.emitted) <= set(received)
     assert max(received[c] - model.emitted[c] for c in model.emitted) < 2.0
@@ -560,7 +562,8 @@ def test_a_stalled_reader_neither_blocks_the_turn_nor_grows_memory(
     started = time.monotonic()
     run_turn(built, "write the spec")
     elapsed = time.monotonic() - started
-    stop.set(), beat.join()
+    stop.set()
+    beat.join()
     assert elapsed < 8 * 0.3 + 2.0
     assert len(relay) <= 5 and relay.dropped > 0
     assert max_gap(ticks) < 0.5
@@ -581,12 +584,14 @@ def test_a_turn_that_fails_still_ends_its_relay(bundle: Bundle, workspace: Path,
 
 
 def test_a_node_without_a_relay_has_no_callback_handler(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
-    """No relay, no handler: Strands' default would print the turn to the worker's stdout."""
+    """No relay, no handler: Strands' default would print the turn to the worker's stdout; given None, Strands uses
+    its silent handler."""
     from sdlc_runtime.build import build
+    from strands.handlers.callback_handler import null_callback_handler
 
     _, _, _, spec = node(bundle, tmp_path)
     built = build(spec)
-    assert built.relay is None and built.agent.callback_handler is None
+    assert built.relay is None and built.agent.callback_handler is null_callback_handler
 
 
 def test_a_turn_cancelled_from_another_thread_ends_cancelled(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:

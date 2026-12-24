@@ -51,6 +51,8 @@ def run_turn(built: Built, prompt: Any) -> Turn:
         except Exception as error:
             box["error"] = error
         finally:
+            if built.relay is not None:
+                built.relay.close()  # the reader's loop ends with the turn, an error included
             done.set()
 
     threading.Thread(target=invoke, name="turn", daemon=True).start()

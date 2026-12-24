@@ -43,7 +43,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | `spikes/tests/test_s17_result_envelope.py` | 10 | — | Already ported in M05 (`sdlc_runtime` envelope). |
 | `spikes/tests/test_s18_classifier.py` | 8 | — | Already ported in M05. |
 | `spikes/tests/test_s07_cedar_timing.py` | 4 | — | Already ported in M05 (`sdlc_policy`). |
-| `spikes/tests/test_s08_skills.py`, `test_s09_streaming.py` | 3 | `backend/sdlc_runtime/tests/test_builder.py`; S-09 the runner's | S-08 in the builder; S-09's two cases (the event relay) with the runner. |
+| `spikes/tests/test_s08_skills.py`, `test_s09_streaming.py` | 3 | `backend/sdlc_runtime/tests/test_builder.py`; S-09's also `test_events.py` | S-08 in the builder; S-09's two cases against `build()` and `run_turn`: the turn runs on a thread of its own, so the spike's asyncio heartbeat is a thread's. |
 | `spikes/tests/test_s11_code_intel.py` | 8 | `backend/sdlc_worker/tests/test_container.py` | `docker`. |
 | `spikes/tests/test_router_rules.py` | 8 | `backend/sdlc_core/tests/test_router_rules.py` | Reads `governance/router-rules.json`. |
 | `spikes/tests/test_real_models.py`, `test_signer.py` | 20 | — | Live AWS; stay in the spike (the exit run covers the path). |
@@ -331,7 +331,12 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   session (`squad_session`), as a person's hooks do. Stays carried: the `gate record` and conformance-build call
   records (m05e, conformance-build-record, m04e-review :141, :251), which wait for the reviewer runs; m04e-review :51
   (the change read from the branch name) has no counterpart, since the claim gives the change.
-- **Event relay** (owner 2026-12-24): built in M06 as a seam on the Strands callback handler, with S-09's two cases;
-  no reader until M07 (REQ-RUN-010), and `--local` does not print it.
+- **Event relay** (`sdlc_runtime.events`; owner 2026-12-24): built in M06 as a seam on the Strands callback handler
+  (`NodeAgent.relay`), with S-09's two cases; no reader until M07 (REQ-RUN-010), and `--local` does not print it. A
+  thread-safe bounded buffer: the turn never waits, a full relay drops its oldest event and counts it. It keeps text
+  deltas, a tool's start (name and ID, once, not once per streamed delta) and the stop; never a tool's input or
+  result. `run_turn` closes it when the turn ends, an error included. Added cases: the projection, the drop, the end,
+  a failing turn, and no relay meaning Strands' silent handler. The worker hands no relay yet: M07 gives each run one
+  where its API reads it.
 
 The case-by-case rows are filled in as each unit lands.

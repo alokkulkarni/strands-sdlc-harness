@@ -67,6 +67,11 @@ def test_a_waiting_reader_gets_an_event_from_the_turns_thread() -> None:
     got: list[dict[str, Any]] = []
     reader = threading.Thread(target=lambda: got.extend(relay.events()), daemon=True)
     reader.start()
-    threading.Thread(target=lambda: (relay.handler(data="x"), relay.close())).start()
+
+    def turn() -> None:
+        relay.handler(data="x")
+        relay.close()
+
+    threading.Thread(target=turn).start()
     reader.join(2)
     assert not reader.is_alive() and got == [{"type": "text", "data": "x"}]
