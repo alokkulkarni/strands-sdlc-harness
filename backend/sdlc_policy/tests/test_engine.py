@@ -149,6 +149,24 @@ def test_state_changing_sdlc_commands_are_typed_tools_never_shell(engine: Policy
     assert denied(engine.decide(shell("sdlc plan create"), orchestrator)).rule == "forbid/shell/sdlc plan create"
 
 
+def test_every_agent_reads_plan_status_and_one_not_read_only_commits_and_pushes(engine: PolicyEngine) -> None:
+    """SDD §7 (owner 2026-12-24): `plan_status` all, `commit` and `push` writer nodes. Cedar sees no plan node, so every
+    agent that is not readOnly holds them (the worker gives them only to a writer node's run), and a readOnly agent's
+    are forbidden whatever it is granted. The four agents with no bashAllow were denied all three before."""
+    for agent in (
+        "sdlc-core/spec-author",
+        "sdlc-core/requirements-analyst",
+        "sdlc-design/ux-designer",
+        "sdlc-modernise/migration-planner",
+    ):
+        for tool in ("commit", "push", "plan_status"):
+            assert engine.decide(Call(tool=tool, arguments={}), run(agent)) == Allow(), (agent, tool)
+    critic = run("sdlc-core/critic")
+    assert engine.decide(Call(tool="plan_status", arguments={}), critic) == Allow()
+    for tool in ("commit", "push"):
+        assert denied(engine.decide(Call(tool=tool, arguments={}), critic)).rule == "forbid/read-only/file-writes"
+
+
 def test_an_agent_without_a_grant_is_denied(engine: PolicyEngine) -> None:
     author = run("sdlc-core/spec-author")
     for call in (
