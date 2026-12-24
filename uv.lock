@@ -1701,6 +1701,7 @@ dependencies = [
     { name = "sdlc-policy" },
     { name = "sdlc-runtime" },
     { name = "sdlc-state" },
+    { name = "sdlc-tools" },
 ]
 
 [package.metadata]
@@ -1708,6 +1709,7 @@ requires-dist = [
     { name = "sdlc-policy", editable = "backend/sdlc_policy" },
     { name = "sdlc-runtime", editable = "backend/sdlc_runtime" },
     { name = "sdlc-state", editable = "backend/sdlc_state" },
+    { name = "sdlc-tools", editable = "backend/sdlc_tools" },
 ]
 
 [[package]]

@@ -7,6 +7,7 @@ dependencies = [
     "sdlc-policy",  # the run's identity and the engine's readers (SDD §9.1, §9.3)
     "sdlc-runtime",  # builds and runs the node's agent (SDD §6.1 steps 4-5); the only importer of strands
     "sdlc-state",  # the claim, heartbeat, run records and run end (SDD §6.1 steps 2 and 6)
+    "sdlc-tools",  # the typed tools' ports the worker implements, and their grants (SDD §7)
 ]
 
 [build-system]

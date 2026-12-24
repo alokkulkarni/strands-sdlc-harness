@@ -43,6 +43,7 @@ from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 from sdlc_state.run_records import PAUSED, resumable_record
+from sdlc_tools import GitPort
 
 EXECUTOR = "strands"
 
@@ -56,10 +57,12 @@ class Keys(Protocol):
 
 @dataclass(frozen=True)
 class Prepared:
-    """The run's worktree on the host and the sandbox its agent's shell and file tools run in."""
+    """The run's worktree on the host, the sandbox its agent's shell and file tools run in, and the worker's git for
+    the worktree (the `commit` and `push` typed tools'; None where no tool needs it)."""
 
     worktree: Path
     sandbox: Any
+    git: GitPort | None = None
 
 
 class Workspace(Protocol):
@@ -67,7 +70,7 @@ class Workspace(Protocol):
     the worktree on the run volume, for a run that goes on (paused, asked, or quit): it resumes there (§6.1 5a).
     `discard` removes both, for a run that ended."""
 
-    def prepare(self, node: dict[str, Any], run_id: str) -> Prepared: ...
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared: ...
     def stop(self) -> None: ...
     def discard(self) -> None: ...
 
@@ -300,9 +303,10 @@ def _run(
     try:
         try:
             key = ports.keys.mint(run_id)
-            where = ports.workspace.prepare(claimed, run_id)
+            branch = claimed.get("branch") or a.plan["branch"]  # carried D-48: its node branch, else the change's
+            where = ports.workspace.prepare(claimed, run_id, branch)
             prepared = True
-            run = setup.run(run_id, claimed.get("branch") or a.plan["branch"])  # carried D-48: its node branch
+            run = setup.run(run_id, branch)
             chain = RunChain.on_volume(setup.volume, setup.squad_session_id, run_id)
             wired = wire(
                 bundle,
