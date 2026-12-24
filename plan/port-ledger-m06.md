@@ -246,7 +246,8 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   three-level writer node, else the change branch; `Setup.run` is given it, and the workspace is prepared from the
   claimed node. What the claim tells the agent to do first (carried D-51 (4)) comes before the prompt, on a resume too: an asked
   run's renewed claim checks the fork again, and a parent phase that merged while it waited gives a note its session
-  never saw (advisor 2026-12-24). A paused run's reopen cuts nothing and checks no fork: its PR's branching check
-  (gate verify, PR 7c) is what catches a merge it missed.
+  never saw (advisor 2026-12-24). Open, for the owner: a paused run's reopen cuts nothing and checks no fork, so a
+  parent phase that merged while it was paused gives no note; no later check was found that catches the missed
+  merge.
 
 The case-by-case rows are filled in as each unit lands.
