@@ -19,6 +19,7 @@ The spike's key broker (per-run keys with models, MCP tools and a budget) is M07
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import threading
 import uuid
@@ -61,6 +62,19 @@ def _refusal(error: BaseException) -> BudgetRefused | None:
     ):
         return None
     return BudgetRefused("the gateway refused the call: budget_exceeded")
+
+
+SERVED_WAIT = 2.0  # seconds a call's end waits for LiteLLM's logging to say what served it
+
+
+def _with_served(event: dict[str, Any], served: Served | None) -> dict[str, Any]:
+    """The metadata event with `servedModel` and `servedProvider` in its usage, when the gateway reported them."""
+    if served is None or served.model is None:
+        return event
+    usage = {**event["metadata"].get("usage", {}), "servedModel": served.model}
+    if served.provider is not None:
+        usage["servedProvider"] = served.provider
+    return {**event, "metadata": {**event["metadata"], "usage": usage}}
 
 
 @dataclass(frozen=True)
@@ -163,10 +177,19 @@ class GatewayModel(LiteLLMModel):
         return call_id, _CALL.set(call_id)
 
     async def stream(self, *args: Any, **kwargs: Any) -> AsyncGenerator[Any, None]:
+        """The call's events; its usage, held to the end, names the model that served this call (D-33), as delegates
+        share a model and the tally must price each call at its own."""
         call_id, token = self._begin()
         try:
+            held: Any = None  # the metadata event
             async for event in super().stream(*args, **kwargs):
+                if "metadata" in event and held is None:
+                    held = event
+                    continue
                 yield event
+            if held is not None:
+                served = await asyncio.to_thread(self._served_for, call_id, SERVED_WAIT)
+                yield _with_served(held, served)
         except BaseException as error:
             self._router.forget(call_id)
             refused = _refusal(error)
@@ -189,6 +212,11 @@ class GatewayModel(LiteLLMModel):
             raise
         finally:
             _reset(token)
+
+    def _served_for(self, call_id: str, timeout: float) -> Served | None:
+        with self._served_cond:
+            self._served_cond.wait_for(lambda: call_id in self.served_calls, timeout)
+            return self.served_calls.get(call_id)
 
     def _record_served(self, call_id: str, served: Served) -> None:
         with self._served_cond:

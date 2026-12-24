@@ -65,6 +65,7 @@ from strands.plugins import Plugin, hook
 
 from sdlc_runtime.classifier import Classifier, ClassifierRequest, Verdict
 from sdlc_runtime.envelope import source_of, wrap
+from sdlc_runtime.gateway import Served
 
 STATE_KEY = "sdlc.policy"
 INTERRUPT = "sdlc-approval"
@@ -84,9 +85,10 @@ def policy_engine(bundle: Bundle | None, *, sink: Sink, state: Callable[[Run], S
 
 
 class Tally(Protocol):
-    """The run's spend tally: each model call's usage and the alias it used (SDD §6.7; pricing is M06's, D-33)."""
+    """The run's spend tally: each model call's token counts, the alias it used and, when the gateway reported it, the
+    model that served it (SDD §6.7, D-33)."""
 
-    def add(self, run: Run, alias: str, usage: Mapping[str, int]) -> None: ...
+    def add(self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -313,8 +315,12 @@ class PolicyPlugin(Plugin):
         if self._tally is None:
             return
         usage: Mapping[str, object] = event.stop_response.message.get("metadata", {}).get("usage") or {}
-        tokens = {key: value for key, value in usage.items() if isinstance(value, int)}
-        self._tally.add(self.run, self._alias, tokens)  # Strands fills zeros when a provider sends no usage
+        tokens = {key: value for key, value in usage.items() if isinstance(value, int) and not isinstance(value, bool)}
+        model, provider = usage.get("servedModel"), usage.get("servedProvider")
+        served = (
+            Served(None, model, provider if isinstance(provider, str) else None) if isinstance(model, str) else None
+        )
+        self._tally.add(self.run, self._alias, tokens, served)  # Strands fills zeros when a provider sends no usage
 
     # --- after the turn --------------------------------------------------------------------------------------------
 
