@@ -6,12 +6,12 @@ import litellm
 import pytest
 from sdlc_policy.engine import Run
 from sdlc_runtime.gateway import Served
-from sdlc_runtime.tally import PricedTally
+from sdlc_runtime.tally import PRICES, PricedTally
 
 RUN = Run("run-1", "sdlc-core/spec-author", "core", "lite", "b" * 64)
 CHAIN = ["eu.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-sonnet-4-6"]
-OPUS = litellm.model_cost["eu.anthropic.claude-opus-5-5"]
-SONNET_46 = litellm.model_cost["eu.anthropic.claude-sonnet-4-6"]
+OPUS = PRICES["eu.anthropic.claude-opus-5-5"]
+SONNET_46 = PRICES["eu.anthropic.claude-sonnet-4-6"]
 USAGE = {"inputTokens": 1000, "outputTokens": 200, "totalTokens": 1200}
 
 
@@ -45,7 +45,7 @@ def test_a_call_the_gateway_did_not_report_is_priced_at_the_dearest_model_of_the
     t = tally()
     t.add(RUN, "harness/reasoning", USAGE)
     t.add(RUN, "harness/reasoning", USAGE, Served(None, "eu.example.unpriced", "bedrock"))
-    dearest = max(cost(litellm.model_cost[m], USAGE) for m in CHAIN)
+    dearest = max(cost(PRICES[m], USAGE) for m in CHAIN)
     assert dearest == pytest.approx(cost(OPUS, USAGE))
     assert t.total() == pytest.approx(2 * dearest)
     assert [(s["provider"], s["model"], s["calls"]) for s in t.served()] == [
@@ -116,3 +116,24 @@ def test_with_no_call_made_at_budget_reads_what_the_run_and_plan_had_spent() -> 
 def test_a_chain_model_with_no_price_is_refused_when_the_tally_is_made() -> None:
     with pytest.raises(ValueError, match=r"no price for eu\.example\.nothing"):
         tally(chain=["eu.example.nothing"])
+
+
+def test_prices_are_the_map_bundled_at_litellms_pin_never_one_fetched_at_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """LiteLLM fetches its map from its main branch at import unless told not to: a budget's prices would move under
+    the pin (security review 2026-12-24)."""
+    monkeypatch.setitem(litellm.model_cost, "eu.anthropic.claude-opus-5-5", {"input_cost_per_token": 1.0})
+    t = tally()
+    t.add(RUN, "harness/reasoning", USAGE, Served(None, "eu.anthropic.claude-opus-5-5", "bedrock"))
+    assert t.total() == pytest.approx(cost(OPUS, USAGE))
+
+
+def test_a_refused_call_is_the_last_call_so_at_budget_counts_every_call_priced() -> None:
+    """The gateway refused the call after the one that took the tally to its budget: that call priced nothing, so
+    the run worked at its budget (security review 2026-12-24)."""
+    t = tally(run_budget=0.0001)
+    t.add(RUN, "harness/reasoning", USAGE, Served(None, "eu.anthropic.claude-opus-5-5", "bedrock"))
+    assert not t.at_budget()
+    assert t.at_budget(refused=True)
+    assert not tally(run_budget=1000.0).at_budget(refused=True)
