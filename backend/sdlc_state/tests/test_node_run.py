@@ -12,7 +12,7 @@ import pytest
 from scratch import git
 from sdlc_core.schemas import validate_schema
 from sdlc_state.errors import RefusedError
-from sdlc_state.node_run import RunEnd, end_agent_run, reopen_run
+from sdlc_state.node_run import RunEnd, add_lost_spend, end_agent_run, reopen_run
 from sdlc_state.plan_complete import complete
 from test_plan_claim import CATALOGUE, PLAN, edit, node, plan, take
 from test_plan_complete import put_verdict, shown
@@ -283,3 +283,29 @@ def test_a_claim_takes_only_the_agent_fields_and_writes_nothing_else(change: Cal
         take(repo, "N01-clarify", run_id="run-1", executor="strands", now=at(0), fields={**FIELDS, field: "x"})
     assert node(repo, "N01-clarify")["status"] == "pending"
     assert git(repo, "status", "--porcelain") == ""
+
+
+# --- a lost claim's spend (owner 2026-12-24): on the ended record, as a late addition, and on the plan --------------
+
+
+def test_a_lost_runs_spend_goes_on_its_ended_record_and_the_plan_in_one_write(change: Callable[..., Path]) -> None:
+    from sdlc_state.plan_claim import release
+
+    repo = running(change)
+    release(repo, "N01-clarify", "run-1", catalogue=CATALOGUE, now=at(5))
+    before = record(repo, "run-1")
+    add_lost_spend(repo, "run-1", (SERVED,), 0.25, catalogue=CATALOGUE)
+    assert record(repo, "run-1") == {**before, "served": [SERVED], "spend": {"costUsd": 0.25, "source": "tally"}}
+    assert validate_schema("run-record", record(repo, "run-1")).ok
+    assert plan(repo)["spentUsd"] == 0.25
+    assert sorted(shown(repo)) == sorted([PLAN, f"{RUNS}/run-1.json"])
+    assert git(repo, "status", "--porcelain") == ""
+
+
+def test_a_running_or_missing_record_takes_no_late_spend(change: Callable[..., Path]) -> None:
+    repo = running(change)
+    with pytest.raises(RefusedError, match="run-1 is running"):
+        add_lost_spend(repo, "run-1", (SERVED,), 0.25, catalogue=CATALOGUE)
+    with pytest.raises(RefusedError, match="no record of run run-9"):
+        add_lost_spend(repo, "run-9", (SERVED,), 0.25, catalogue=CATALOGUE)
+    assert plan(repo).get("spentUsd", 0) == 0

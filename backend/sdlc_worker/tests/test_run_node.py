@@ -25,7 +25,7 @@ from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import heartbeat, release
 from sdlc_worker.run import Ports, Prepared, Setup, Started, run_node
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
-from test_plan_claim import CATALOGUE, node, take
+from test_plan_claim import CATALOGUE, node, plan, take
 from test_run_records import record
 
 pytestmark = pytest.mark.usefixtures("no_actor")
@@ -210,6 +210,11 @@ def test_a_run_that_loses_its_claim_is_cancelled_its_end_refused_and_reported_an
     one_call = 3 * PRICE["input_cost_per_token"] + 2 * PRICE["output_cost_per_token"]
     assert [(s["model"], s["calls"]) for s in result.taken.served] == [("harness/bounded", 1), ("harness/coding", 2)]
     assert result.taken.usd == pytest.approx(2 * one_call)
+    # owner 2026-12-24: it goes on the ended record, as a late addition, and on the plan
+    doc = record(repo, result.run_id)
+    assert (doc["status"], doc["spend"]["costUsd"]) == ("released", round(result.taken.usd, 6))
+    assert [(s["model"], s["calls"]) for s in doc["served"]] == [("harness/bounded", 1), ("harness/coding", 2)]
+    assert plan(repo)["spentUsd"] == round(result.taken.usd, 6)
     assert keys.revoked == keys.minted and workspace.removed == 1
 
 
