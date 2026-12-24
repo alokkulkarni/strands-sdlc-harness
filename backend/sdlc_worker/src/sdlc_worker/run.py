@@ -18,6 +18,7 @@ expire (owner 2026-12-24).
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -38,9 +39,11 @@ from sdlc_runtime.wiring import Readers, wire
 from sdlc_state.audit import RunChain
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
-from sdlc_state.node_run import RunEnd, add_lost_spend, end_agent_run
+from sdlc_state.node_run import RunEnd, add_lost_spend, end_agent_run, reopen_run
 from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
 from sdlc_state.plan_dag import active_plan
+from sdlc_state.plan_write import by_id
+from sdlc_state.run_records import AGENT_FIELDS, PAUSED, run_path
 
 EXECUTOR = "strands"
 
@@ -91,6 +94,7 @@ class Started:
     key: str
     engine: PolicyEngine
     tally: PricedTally
+    fields: Mapping[str, Any]  # the record's agent fields: its model, above all, is the model to build
 
 
 @dataclass(frozen=True)
@@ -164,6 +168,7 @@ def run_node(
     setup: Setup,
     change: str | None = None,
 ) -> Ran:
+    """A new run of `node_id`: claimed with the setup's agent fields."""
     claimed = claim(
         root,
         node_id,
@@ -173,6 +178,81 @@ def run_node(
         lease_minutes=setup.lease_minutes,
         fields=setup.fields,
     )
+    return _run(
+        root,
+        node_id,
+        claimed,
+        setup.fields,
+        0.0,
+        catalogue=catalogue,
+        bundle=bundle,
+        ports=ports,
+        setup=setup,
+        change=change,
+    )
+
+
+def resume_node(
+    root: Path | str,
+    node_id: str,
+    *,
+    catalogue: Catalogue,
+    bundle: Bundle | None,
+    ports: Ports,
+    setup: Setup,
+    change: str | None = None,
+) -> Ran:
+    """The run `node_id` holds, again under its run ID (owner 2026-12-23): a paused one reopened once its limits or
+    budget were raised, an asked one (still running, §6.1 5a) under its renewed claim. It keeps its record's agent
+    fields, whatever `setup.fields` says (D-55: a running node keeps its model), and its record's spend so far."""
+    a = active_plan(root, change)
+    n = by_id(a.plan, node_id)
+    held = (n.get("claim") or {}).get("runId")
+    if n["status"] in PAUSED and held:
+        reopen_run(root, node_id, held, catalogue=catalogue, change=change, lease=setup.lease_minutes)
+        claimed = by_id(active_plan(root, change).plan, node_id)
+    elif n["status"] == "running" and held:
+        claimed = claim(
+            root,
+            node_id,
+            catalogue=catalogue,
+            change=change,
+            run_id=held,
+            executor=EXECUTOR,
+            lease_minutes=setup.lease_minutes,
+        )
+    else:
+        raise RefusedError(f"{node_id} is {n['status']}: only a paused or running node resumes under its run")
+    doc = json.loads((Path(root) / run_path(a.change_id, held)).read_text())
+    fields = {key: doc[key] for key in sorted(AGENT_FIELDS) if key in doc}
+    earlier = float((doc.get("spend") or {}).get("costUsd", 0.0))
+    return _run(
+        root,
+        node_id,
+        claimed,
+        fields,
+        earlier,
+        catalogue=catalogue,
+        bundle=bundle,
+        ports=ports,
+        setup=setup,
+        change=change,
+    )
+
+
+def _run(
+    root: Path | str,
+    node_id: str,
+    claimed: dict[str, Any],
+    fields: Mapping[str, Any],
+    earlier: float,
+    *,
+    catalogue: Catalogue,
+    bundle: Bundle | None,
+    ports: Ports,
+    setup: Setup,
+    change: str | None,
+) -> Ran:
     run_id = claimed["claim"]["runId"]
     a = active_plan(root, change)
     tally = PricedTally(
@@ -180,6 +260,7 @@ def run_node(
         run_budget=setup.run_budget,
         plan_spent=float(a.plan.get("spentUsd", 0.0)),
         plan_budget=a.plan.get("budgetUsd"),
+        earlier=earlier,
         prices=setup.prices,
     )
     key: str | None = None
@@ -202,7 +283,7 @@ def run_node(
                 tally=tally,
                 readers=setup.readers,
             )
-            built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally)))
+            built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields)))
             wired.bind(built.plugin)
             turn = _turn(root, node_id, run_id, built, catalogue=catalogue, change=change, ports=ports, setup=setup)
         except Quit:
@@ -211,7 +292,7 @@ def run_node(
             turn = Turn("cancelled", Ended(), None)
         except Exception as error:
             turn = Turn(None, Ended(), error)
-        ran = _end(root, node_id, run_id, turn, tally, catalogue=catalogue, change=change, setup=setup)
+        ran = _end(root, node_id, run_id, turn, tally, fields, catalogue=catalogue, change=change)
         goes_on = ran.problem is None and ran.outcome.node in GOES_ON
         return ran
     finally:
@@ -247,15 +328,15 @@ def _end(
     run_id: str,
     turn: Turn,
     tally: PricedTally,
+    fields: Mapping[str, Any],
     *,
     catalogue: Catalogue,
     change: str | None,
-    setup: Setup,
 ) -> Ran:
     taken = tally.take()
     refused = isinstance(turn.error, BudgetRefused)
     out = outcome(turn.stop_reason, turn.ended, error=turn.error, at_budget=tally.at_budget(refused=refused))
-    end = RunEnd(out.run, out.node, out.paused_reason, out.reason, setup.fields, taken.served, taken.usd)
+    end = RunEnd(out.run, out.node, out.paused_reason, out.reason, fields, taken.served, taken.usd)
     try:
         end_agent_run(root, node_id, run_id, end, catalogue=catalogue, change=change)
     except Exception as error:  # reported: the key and workspace are still cleaned up

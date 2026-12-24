@@ -457,8 +457,8 @@ def test_a_run_paused_at_its_limit_reopened_with_raised_limits_finishes_under_it
     assert (second.run_id, second.outcome.run, second.outcome.node) == (first.run_id, "succeeded", "awaiting-gates")
     doc = record(repo, first.run_id)
     assert (doc["status"], doc["attempt"], "pausedReason" in doc) == ("succeeded", 1, False)
-    assert doc["spend"]["costUsd"] == round(first.taken.usd + second.taken.usd, 6)
-    assert plan(repo)["spentUsd"] == round(first.taken.usd + second.taken.usd, 6)
+    both = round(round(first.taken.usd, 6) + second.taken.usd, 6)  # each write keeps USD to 6 places
+    assert doc["spend"]["costUsd"] == both and plan(repo)["spentUsd"] == both
     assert keys.revoked == keys.minted == [f"key-{first.run_id}"] and workspace.ends == ["discard"]
 
 
