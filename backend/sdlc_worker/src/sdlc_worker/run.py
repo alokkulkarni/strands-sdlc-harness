@@ -43,7 +43,7 @@ from sdlc_state.node_run import RunEnd, add_lost_spend, end_agent_run, reopen_ru
 from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
-from sdlc_state.run_records import AGENT_FIELDS, PAUSED, run_path
+from sdlc_state.run_records import PAUSED, run_path
 
 EXECUTOR = "strands"
 
@@ -94,7 +94,7 @@ class Started:
     key: str
     engine: PolicyEngine
     tally: PricedTally
-    fields: Mapping[str, Any]  # the record's agent fields: its model, above all, is the model to build
+    fields: Mapping[str, Any]  # the run's agent fields; its model (on a resume, the record's) is the model to build
 
 
 @dataclass(frozen=True)
@@ -203,15 +203,27 @@ def resume_node(
     change: str | None = None,
 ) -> Ran:
     """The run `node_id` holds, again under its run ID (owner 2026-12-23): a paused one reopened once its limits or
-    budget were raised, an asked one (still running, §6.1 5a) under its renewed claim. It keeps its record's agent
-    fields, whatever `setup.fields` says (D-55: a running node keeps its model), and its record's spend so far."""
+    budget were raised, an asked one (still running, §6.1 5a) under its renewed claim. Its record must be sound and
+    name its model, and the setup must be composed for that model (D-55: a running node keeps its model; the setup's
+    chain prices it): anything else is refused before anything is written. The resumed turn's end records the
+    setup's fields, so the record names the definitions and bundle of the run's last turn; the tally starts from the
+    record's spend."""
     a = active_plan(root, change)
     n = by_id(a.plan, node_id)
     held = (n.get("claim") or {}).get("runId")
-    if n["status"] in PAUSED and held:
+    if not held or (n["status"] not in PAUSED and n["status"] != "running"):
+        raise RefusedError(f"{node_id} is {n['status']}: only a paused or running node resumes under its run")
+    doc = _record(Path(root), a.change_id, held)
+    composed, recorded = setup.fields.get("model") or {}, doc["model"]
+    if composed != recorded:
+        raise RefusedError(
+            f"run {held}'s setup is composed for {_model(composed)}, not the record's {_model(recorded)}: a running "
+            "node keeps its model (D-55)"
+        )
+    if n["status"] in PAUSED:
         reopen_run(root, node_id, held, catalogue=catalogue, change=change, lease=setup.lease_minutes)
         claimed = by_id(active_plan(root, change).plan, node_id)
-    elif n["status"] == "running" and held:
+    else:
         claimed = claim(
             root,
             node_id,
@@ -221,16 +233,12 @@ def resume_node(
             executor=EXECUTOR,
             lease_minutes=setup.lease_minutes,
         )
-    else:
-        raise RefusedError(f"{node_id} is {n['status']}: only a paused or running node resumes under its run")
-    doc = json.loads((Path(root) / run_path(a.change_id, held)).read_text())
-    fields = {key: doc[key] for key in sorted(AGENT_FIELDS) if key in doc}
     earlier = float((doc.get("spend") or {}).get("costUsd", 0.0))
     return _run(
         root,
         node_id,
         claimed,
-        fields,
+        setup.fields,
         earlier,
         catalogue=catalogue,
         bundle=bundle,
@@ -238,6 +246,22 @@ def resume_node(
         setup=setup,
         change=change,
     )
+
+
+def _model(model: Mapping[str, Any]) -> str:
+    return str(model.get("route") or model.get("pin") or model.get("alias") or "no model")
+
+
+def _record(root: Path, change_id: str, run_id: str) -> dict[str, Any]:
+    """The run's record, sound enough to resume from (fail closed): it parses, is this run's and names its model."""
+    path = root / run_path(change_id, run_id)
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise RefusedError(f"run {run_id} has no readable record at {path}: it cannot resume") from error
+    if not isinstance(doc, dict) or doc.get("runId") != run_id or not isinstance(doc.get("model"), dict):
+        raise RefusedError(f"{path} is not run {run_id}'s record naming its model: it cannot resume")
+    return doc
 
 
 def _run(
