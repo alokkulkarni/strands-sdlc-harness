@@ -63,14 +63,14 @@ class Workspace:
     def __init__(self, root: Path, fails: bool = False) -> None:
         self.root, self.fails = root, fails
         self.prepared: list[str] = []
-        self.branches: list[str | None] = []  # the branch each workspace was prepared on
+        self.branches: list[str] = []  # the branch each workspace was prepared on
         self.ends: list[str] = []  # stop: the container goes, the worktree stays; discard: all goes
 
-    def prepare(self, node: dict[str, Any], run_id: str) -> Prepared:
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared:
         if self.fails:
             raise OSError("the run container did not start")
         self.prepared.append(run_id)
-        self.branches.append(node.get("branch"))
+        self.branches.append(branch)
         (self.root / "worktree").mkdir(parents=True, exist_ok=True)
         return Prepared(self.root / "worktree", NotASandboxLocalEnvironment())
 
@@ -181,8 +181,8 @@ def test_a_node_without_a_branch_of_its_own_runs_on_the_change_branch_with_the_p
 ) -> None:
     repo = change()
     model, seen = ScriptedModel([Text("done")]), list[str]()
-    ran(repo, tmp_path, bundle, model, seen=seen)
-    assert seen == [plan(repo)["branch"]]
+    _, _, workspace = ran(repo, tmp_path, bundle, model, seen=seen)
+    assert seen == [plan(repo)["branch"]] and workspace.branches == seen
     assert first_text(model) == "Write the spec for N01-clarify."
 
 
@@ -316,7 +316,7 @@ def test_every_decision_of_the_run_is_on_its_chain_on_the_run_volume(
 
 
 class Interrupted(Workspace):
-    def prepare(self, node: dict[str, Any], run_id: str) -> Prepared:
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared:
         raise KeyboardInterrupt
 
 
