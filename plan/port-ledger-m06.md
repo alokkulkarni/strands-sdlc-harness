@@ -241,7 +241,17 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   exit row "raising the node's limits resumes it" passes through it. The workspace port stops a run that goes on
   (paused, asked, quit), keeping its worktree for the resume (§6.1 5a), and discards an ended one's. Spend is kept to
   6 places per write, so a run's turns sum within 1e-6 USD a write. Still to come: the real ports (Docker container,
-  git boundary, gateway key), one composer for `Setup` from the run's route choice, and `sdlc run --node --local`.
+  git boundary, gateway key) and `sdlc run --node --local`. `compose` (`sdlc_worker.compose`) is the one composer
+  of a node's `Setup`: the run's model choice is made once (`route_for` for a new run, the record's `model` for a
+  resume, so a resume never steps down after the fact, D-55), and `routes.routed` gives from it the record's
+  `model`, the gateway model and its max_tokens, the tally's chain and the route spend is tallied under; only the
+  record's alias differs from the route after a step-down (advisor 2026-12-24). The start fields add the definitions
+  commit, `STRANDS_VERSION` and the bundle's hash; the agent's instructions, skills (`skill_of`), read-only and
+  limits come from its definition, a node's raised limits each overriding its agent's; the extractor runs on
+  `harness/bounded` at its own max_tokens. Not yet: the instructions' rewrite and the node's inputs (REQ-RUN-014),
+  typed tools, MCP servers, `web_fetch` with its summarizer tallied. Open, for the owner: a pinned run's max_tokens
+  (`compose` refuses a pin until then), and the run budget's default when the node sets none (SDD §6.7 says "default
+  per agent", and the agent schema has no budget; `compose` takes the run budget from its caller).
   A run works on the branch its plan gives it (carried D-48): the claimed node's branch, which the claim cuts for a
   three-level writer node, else the change branch; `Setup.run` is given it, and the workspace is prepared from the
   claimed node. What the claim tells the agent to do first (carried D-51 (4)) comes before the prompt, on a resume too: an asked
