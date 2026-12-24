@@ -9,6 +9,7 @@ the turn and waits for it to stop at its next safe point: the turn ends `cancell
 end (owner 2026-12-24: aborted, its node pending). `cancel` is the same stop, for the worker's other threads.
 """
 
+import contextvars
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any
@@ -35,7 +36,7 @@ def cancel(built: Built) -> None:
 def run_turn(built: Built, prompt: Any) -> Turn:
     """`prompt`: the node's task, a reopened run's note, or a paused run's interrupt responses."""
     with ThreadPoolExecutor(1, thread_name_prefix="turn") as pool:
-        future: Future[Any] = pool.submit(built.agent, prompt)
+        future: Future[Any] = pool.submit(contextvars.copy_context().run, built.agent, prompt)  # the caller's trace
         while not future.done():
             try:
                 wait([future], timeout=WAIT)  # in slices: a blocked wait never sees a pending Ctrl-C
