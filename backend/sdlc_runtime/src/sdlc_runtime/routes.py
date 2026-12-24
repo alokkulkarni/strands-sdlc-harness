@@ -52,6 +52,14 @@ def chains(rules: Mapping[str, Any]) -> dict[str, list[str]]:
     return {route: by_rule[rule] for route, rule in rules["litellm_aliases"].items() if rule in by_rule}
 
 
+def max_tokens_for(route: str, rules: Mapping[str, Any]) -> int:
+    """The most a call of `route` writes (SDD §6.7; owner 2026-12-23: per route, beside the router's rules)."""
+    value = rules.get("max_tokens", {}).get(route)
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise KeyError(f"no max_tokens for {route} in the router's rules")
+    return value
+
+
 def _price(models: list[str]) -> dict[str, float]:
     missing = [m for m in models if m not in litellm.model_cost]
     if missing:
@@ -67,11 +75,14 @@ def model_list(register: Model, rules: Mapping[str, Any], *, api_base: str) -> l
     if unruled:
         raise ValueError(f"no router rule for {', '.join(unruled)}")
 
-    def entry(name: str, model: str, priced: list[str]) -> dict[str, Any]:
+    def entry(name: str, model: str, priced: list[str], **more: Any) -> dict[str, Any]:
         params = {"model": f"anthropic/{model}", "api_base": api_base, "api_key": KEY_PLACEHOLDER, **_price(priced)}
-        return {"model_name": name, "litellm_params": params}
+        return {"model_name": name, "litellm_params": {**params, **more}}
 
-    entries = [entry(route, rules["litellm_aliases"][route], chain_of[route]) for route in routes]
+    entries = [
+        entry(route, rules["litellm_aliases"][route], chain_of[route], max_tokens=max_tokens_for(route, rules))
+        for route in routes
+    ]
     entries += [entry(pin, f"{rules['target']}/{model}", [model]) for pin, model in sorted(rules["pins"].items())]
     anthropic = rules["anthropic"]
     entries += [
