@@ -567,11 +567,25 @@ def test_a_resume_without_a_sound_record_of_its_run_is_refused_before_anything_i
     assert keys.minted == []
 
 
-def test_a_record_the_claims_fetch_changed_is_read_again_and_a_changed_model_fails_the_run_before_its_turn(
-    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("fetched_as", "why"),
+    [
+        (lambda doc: {**doc, "model": {"alias": "harness/coding", "route": "harness/economy"}}, "not the record's"),
+        (lambda doc: {**doc, "attempt": 0}, "no valid record"),  # invalid
+        (lambda doc: None, "no valid record"),  # gone
+    ],
+)
+def test_a_record_the_claims_fetch_changed_is_read_again_and_fails_the_run_before_its_turn(
+    change: Callable[..., Path],
+    tmp_path: Path,
+    bundle: Bundle,
+    monkeypatch: pytest.MonkeyPatch,
+    fetched_as: Callable[[dict[str, Any]], Any],
+    why: str,
 ) -> None:
     """The plan write fetches first: the record the turn starts from is read again after it (security review
-    2026-12-24). One whose model changed fails the run, its node back to pending, and no key is minted."""
+    2026-12-24). One whose model changed, or that is no longer valid, fails the run: its node back to pending with
+    no claim, no key minted, and the refusal reported."""
     import sdlc_worker.run as worker
     from sdlc_state.plan_claim import claim as real
     from sdlc_state.run_records import run_path
@@ -582,17 +596,20 @@ def test_a_record_the_claims_fetch_changed_is_read_again_and_a_changed_model_fai
     def fetched(*args: Any, **kwargs: Any) -> Any:
         claimed = real(*args, **kwargs)
         path = repo / run_path("CHG-0001", "run-1")
-        doc = json.loads(path.read_text())
-        path.write_text(json.dumps({**doc, "model": {"alias": "harness/coding", "route": "harness/economy"}}))
+        doc = fetched_as(json.loads(path.read_text()))
+        if doc is None:
+            path.unlink()
+        else:
+            path.write_text(json.dumps(doc))
         return claimed
 
     monkeypatch.setattr(worker, "claim", fetched)
     keys = Keys()
-    with pytest.raises(RefusedError, match="not the record's harness/economy"):
+    with pytest.raises(RefusedError, match=why):
         resumed(repo, tmp_path, bundle, ScriptedModel(), keys=keys)
     assert keys.minted == []
     assert node(repo, "N01-clarify")["status"] == "pending" and "claim" not in node(repo, "N01-clarify")
-    assert record(repo, "run-1")["status"] == "failed"
+    assert record(repo, "run-1")["status"] == "failed"  # the end writes the record it finds valid, else a new one
 
 
 @pytest.mark.parametrize("status", ["pending", "awaiting-gates"])
