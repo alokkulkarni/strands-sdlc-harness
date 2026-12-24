@@ -11,7 +11,8 @@
 5. Revoke the key and remove the workspace, whatever happened.
 
 An error before or during the turn is the turn's error: the run ends `failed` and its node goes back to `pending`.
-Ctrl-C ends it `aborted` (owner 2026-12-24).
+Ctrl-C ends it `aborted`; a second Ctrl-C quits after step 5, writing no end, so the node waits for its lease to
+expire (owner 2026-12-24).
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from sdlc_runtime.outcome import Outcome, outcome
 from sdlc_runtime.plugin import Ended
 from sdlc_runtime.routes import BUNDLED
 from sdlc_runtime.tally import PricedTally, Taken
-from sdlc_runtime.turn import Turn, cancel, run_turn
+from sdlc_runtime.turn import Quit, Turn, cancel, run_turn
 from sdlc_runtime.wiring import Readers, wire
 from sdlc_state.audit import RunChain
 from sdlc_state.catalogue import Catalogue
@@ -196,6 +197,8 @@ def run_node(
             built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally)))
             wired.bind(built.plugin)
             turn = _turn(root, node_id, run_id, built, catalogue=catalogue, change=change, ports=ports, setup=setup)
+        except Quit:
+            raise  # a second Ctrl-C: clean up, write no end; the lease expires (owner 2026-12-24)
         except KeyboardInterrupt:
             turn = Turn("cancelled", Ended(), None)
         except Exception as error:

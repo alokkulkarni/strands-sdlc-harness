@@ -523,3 +523,22 @@ def test_the_turn_runs_in_the_callers_context_so_its_trace_reaches_each_model_ca
     marker.set("the worker's span")
     run_turn(build(NodeAgent(**{**spec.__dict__, "model": Looking([Text("done")])})), "write the spec")
     assert seen == ["the worker's span"]
+
+
+def test_a_finished_turn_whose_plugin_cannot_say_how_it_ended_is_reported_as_the_error(
+    bundle: Bundle, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fail closed: never a finish the plugin cannot vouch for."""
+    from sdlc_runtime.build import build
+    from sdlc_runtime.plugin import Ended
+    from sdlc_runtime.turn import run_turn
+
+    _, _, _, spec = node(bundle, tmp_path, [Text("done")])
+    built = build(spec)
+
+    def unreadable() -> Ended:
+        raise ValueError("the run's counts cannot be read")
+
+    monkeypatch.setattr(built.plugin, "ended", unreadable)
+    turn = run_turn(built, "write the spec")
+    assert (turn.stop_reason, turn.ended, type(turn.error)) == (None, Ended(), ValueError)

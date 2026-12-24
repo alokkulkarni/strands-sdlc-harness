@@ -4,13 +4,15 @@
 (`Ended`), and any error, for `outcome` to map to the run's and node's status. A plugin state that cannot be read
 after the turn is an error (fail closed), never a finish.
 
-The invocation runs on a thread of its own and the caller waits for it, so Ctrl-C there (`KeyboardInterrupt`) cancels
-the turn and waits for it to stop at its next safe point: the turn ends `cancelled` and the worker writes the run's
-end (owner 2026-12-24: aborted, its node pending). `cancel` is the same stop, for the worker's other threads.
+The invocation runs on a daemon thread of its own and the caller waits for it, so Ctrl-C there (`KeyboardInterrupt`)
+cancels the turn and waits for it to stop at its next safe point: the turn ends `cancelled` and the worker writes the
+run's end (owner 2026-12-24: aborted, its node pending). A second Ctrl-C raises `Quit` at once, without waiting for a
+turn a long tool holds; the worker cleans up and writes no end (owner 2026-12-24). `cancel` is the first stop, for
+the worker's other threads.
 """
 
 import contextvars
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+import threading
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,20 +35,41 @@ def cancel(built: Built) -> None:
     built.agent.cancel(cancel_background_tasks=True)
 
 
+class Quit(KeyboardInterrupt):
+    """A second Ctrl-C: the caller quits without waiting for the turn to stop."""
+
+
 def run_turn(built: Built, prompt: Any) -> Turn:
     """`prompt`: the node's task, a reopened run's note, or a paused run's interrupt responses."""
-    with ThreadPoolExecutor(1, thread_name_prefix="turn") as pool:
-        future: Future[Any] = pool.submit(contextvars.copy_context().run, built.agent, prompt)  # the caller's trace
-        while not future.done():
-            try:
-                wait([future], timeout=WAIT)  # in slices: a blocked wait never sees a pending Ctrl-C
-            except KeyboardInterrupt:
-                cancel(built)  # wait on: the turn ends cancelled
+    done = threading.Event()
+    box: dict[str, Any] = {}
+    context = contextvars.copy_context()  # the caller's trace reaches each model call
+
+    def invoke() -> None:
         try:
-            result = future.result()
-            ended = built.plugin.ended()
+            box["result"] = context.run(built.agent, prompt)
         except Exception as error:
-            return Turn(None, _ended(built), error)
+            box["error"] = error
+        finally:
+            done.set()
+
+    threading.Thread(target=invoke, name="turn", daemon=True).start()
+    cancelled = False
+    while not done.is_set():
+        try:
+            done.wait(WAIT)  # in slices: a blocked wait never sees a pending Ctrl-C
+        except KeyboardInterrupt:
+            if cancelled:
+                raise Quit from None
+            cancelled = True
+            cancel(built)  # wait on: the turn ends cancelled
+    if "error" in box:
+        return Turn(None, _ended(built), box["error"])
+    try:
+        ended = built.plugin.ended()
+    except Exception as error:
+        return Turn(None, _ended(built), error)
+    result = box["result"]
     return Turn(str(result.stop_reason), ended, None, tuple(result.interrupts or ()))
 
 
