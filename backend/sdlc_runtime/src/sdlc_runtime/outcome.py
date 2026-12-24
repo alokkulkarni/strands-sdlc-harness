@@ -9,8 +9,8 @@ The first row that applies decides:
 | the plugin failed on a model call | `failed` | `pending` |
 | the worker cancelled it (wall time) | `aborted` | `pending` |
 | a pending ask (interrupt) | goes on | `running` |
-| the run's tally at its run or plan budget | `paused-budget` | `paused-budget` |
 | the run at a turn or tool-call limit | `paused-limit` | `paused-limit`, with the limit |
+| the run's tally at its run or plan budget before its last call | `paused-budget` | `paused-budget` |
 | a stop rule's hold past its bound | `failed` | `blocked`, with the hold |
 | a finished turn (`end_turn`, `stop_sequence`) | `succeeded` | `awaiting-gates` |
 | any other stop reason | `failed` | `pending` |
@@ -45,7 +45,9 @@ class Outcome:
 def outcome(
     stop_reason: str | None, ended: Ended, *, error: BaseException | None = None, at_budget: bool = False
 ) -> Outcome:
-    """The outcome of a turn that stopped for `stop_reason` (None when it raised `error`), as the plugin saw it end."""
+    """The outcome of a turn that stopped for `stop_reason` (None when it raised `error`), as the plugin saw it end.
+    `at_budget`: the run's tally was at its run's or plan's budget before the turn's last model call, so the run worked
+    at its budget; a last call that takes it there lets a finished turn finish (owner 2026-12-23)."""
     if isinstance(error, BudgetRefused) and at_budget:  # the gateway's cut-off at the run's own budget (§6.7)
         return Outcome("paused-budget", "paused-budget")
     if error is not None:  # by its type: an exception's text can hold what a record must not
@@ -56,10 +58,10 @@ def outcome(
         return Outcome("aborted", "pending", reason="the worker cancelled the run")
     if stop_reason == "interrupt":
         return Outcome(None, "running", reason="waiting for a person's answer")
+    if ended.limited is not None:  # before the budget (owner 2026-12-23): reopened, the budget pauses it again
+        return Outcome("paused-limit", "paused-limit", paused_reason=ended.limited)
     if at_budget:
         return Outcome("paused-budget", "paused-budget")
-    if ended.limited is not None:
-        return Outcome("paused-limit", "paused-limit", paused_reason=ended.limited)
     if ended.blocked is not None:
         return Outcome("failed", "blocked", reason=ended.blocked)
     if stop_reason in FINISHES:
