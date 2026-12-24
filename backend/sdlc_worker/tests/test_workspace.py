@@ -176,16 +176,18 @@ def test_a_commit_or_push_that_git_refuses_is_the_tools_error(tmp_path: Path, or
     space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     with pytest.raises(ToolError, match="git commit failed"):
         space.commit([], "docs: nothing", check=allow)  # nothing staged
-    seed = tmp_path / "other"
-    git(tmp_path, "clone", "-q", "-b", BRANCH, str(origin), str(seed))
-    (seed / "b.md").write_text("b\n")
-    git(seed, "add", "b.md")
-    git(seed, "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-q", "-m", "someone else")
-    git(seed, "push", "-q", "origin", BRANCH)
     (tmp_path / "volume" / "worktrees" / "run-1" / "a.md").write_text("a\n")
     space.commit(["a.md"], "docs: a", check=allow)
-    with pytest.raises(ToolError, match="git push failed"):
-        space.push()  # not a fast-forward: never forced
+    objects = origin / "objects"
+    modes = {p: p.stat().st_mode for p in [objects, *objects.rglob("*")] if p.is_dir()}
+    for p in modes:
+        p.chmod(0o555)  # the repository takes no objects: the push is refused there
+    try:
+        with pytest.raises(ToolError, match="git push failed"):
+            space.push()
+    finally:
+        for p, mode in modes.items():
+            p.chmod(mode)
 
 
 def test_a_resume_whose_container_does_not_start_keeps_its_worktree_and_git_directory(

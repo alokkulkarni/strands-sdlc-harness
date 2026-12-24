@@ -80,7 +80,7 @@ class Workspace(Protocol):
     the worktree on the run volume, for a run that goes on (paused, asked, or quit): it resumes there (§6.1 5a).
     `discard` removes both, for a run that ended."""
 
-    def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared: ...
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared: ...
     def stop(self) -> None: ...
     def discard(self) -> None: ...
 
@@ -314,7 +314,7 @@ def _run(
         try:
             key = ports.keys.mint(run_id)
             branch = claimed.get("branch") or a.plan["branch"]  # carried D-48: its node branch, else the change's
-            where = ports.workspace.prepare(claimed, run_id, branch)
+            where = ports.workspace.prepare(claimed, run_id, branch, a.plan["baseBranch"])  # base: policy's config
             prepared = True
             run = setup.run(run_id, branch)
             chain = RunChain.on_volume(setup.volume, setup.squad_session_id, run_id)

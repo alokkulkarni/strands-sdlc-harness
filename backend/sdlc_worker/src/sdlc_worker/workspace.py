@@ -40,6 +40,12 @@ PREPARED = "sdlc-prepared"
 did not finish (a killed worker), made again, never resumed into a worktree it never filled."""
 
 
+def _remote(branch: str) -> str:
+    """Where the run's git directory keeps a branch as its repository has it: the policy reads the base's config
+    there (`RepoState.branches`), and the push rebases onto the run's own."""
+    return f"refs/remotes/origin/{branch}"
+
+
 def _no_auth() -> Mapping[str, str]:
     return {}
 
@@ -79,7 +85,7 @@ class DockerWorkspace:
         self._paths: tuple[Path, Path] | None = None  # (git directory, worktree), once prepare names them
         self._branch = ""
 
-    def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared:
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
         check_run_id(run_id)  # before any folder is named from it
         git_dir, worktree = self.volume / "git" / f"{run_id}.git", self.volume / "worktrees" / run_id
         self._paths, self._branch = (git_dir, worktree), branch
@@ -91,7 +97,8 @@ class DockerWorkspace:
                 git_dir.parent.mkdir(parents=True, exist_ok=True)
                 worktree.mkdir(parents=True)
                 init_git_dir(git_dir)
-                self._transfer(["fetch", "--no-tags", self.remote.url, f"+refs/heads/{branch}:refs/heads/{branch}"])
+                own, config = f"+refs/heads/{branch}:refs/heads/{branch}", f"+refs/heads/{base}:{_remote(base)}"
+                self._transfer(["fetch", "--no-tags", self.remote.url, own, config])
                 self._git(["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
                 self._git(["checkout", "-q", "-f", branch])
                 (git_dir / PREPARED).write_text(f"{branch}\n")
@@ -134,12 +141,21 @@ class DockerWorkspace:
         return run_git(["rev-parse", "HEAD"], git_dir=git_dir, work_tree=worktree).stdout.strip()
 
     def push(self) -> str:
-        self._started()
-        ref = f"refs/heads/{self._branch}"
-        try:
-            self._transfer(["push", "--porcelain", self.remote.url, f"{ref}:{ref}"])
-        except GitBoundaryError as error:
-            raise ToolError(str(error)) from None
+        """Push the run's branch, never forced. A state write may have moved it since the run fetched it (a one-branch
+        plan's heartbeat): the tip is fetched and the run's own commits rebased onto it while the container is frozen,
+        uncommitted work stashed and restored; commits that do not rebase refuse the push and change nothing."""
+        container, (git_dir, worktree) = self._started()
+        ref, tip = f"refs/heads/{self._branch}", _remote(self._branch)
+        with container.frozen() as held:
+            try:
+                self._transfer(["fetch", "--no-tags", self.remote.url, f"+{ref}:{tip}"])
+                done = run_git(["rebase", "-q", "--autostash", tip], git_dir=git_dir, work_tree=worktree, frozen=held)
+                if done.returncode != 0:
+                    run_git(["rebase", "--abort"], git_dir=git_dir, work_tree=worktree, frozen=held)
+                    raise ToolError(f"the run's commits do not rebase onto {self._branch} as it is now: {done.stdout}")
+                self._transfer(["push", "--porcelain", self.remote.url, f"{ref}:{ref}"])
+            except GitBoundaryError as error:
+                raise ToolError(str(error)) from None
         return self._branch
 
     def stop(self) -> None:

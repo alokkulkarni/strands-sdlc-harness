@@ -58,6 +58,7 @@ SUBCOMMANDS = frozenset(
         "checkout",
         "restore",
         "reset",
+        "rebase",  # the worker's push onto a branch a state write moved (owner 2026-12-24)
         "push",
         "fetch",
     }
@@ -138,7 +139,7 @@ worktree or the remote, or turn submodule recursion on. The worker never sets th
 the git directory was tampered with, so ``run_git`` refuses."""
 
 
-WRITES = frozenset({"add", "rm", "commit", "checkout", "restore", "reset", "push", "fetch"})
+WRITES = frozenset({"add", "rm", "commit", "checkout", "restore", "reset", "rebase", "push", "fetch"})
 """Subcommands that write the index, the worktree, the git directory or a remote: each needs the sandbox frozen."""
 
 
