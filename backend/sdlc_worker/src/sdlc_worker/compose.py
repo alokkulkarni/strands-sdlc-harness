@@ -94,15 +94,16 @@ class Decided:
         return self.git.commit(paths, message, check=check)
 
     def push(self) -> str:
-        pushed = self.git.push()
-        if pushed.start != pushed.to:  # a push that sent nothing moved nothing
-            try:
-                self.hooks.moved(pushed.start, pushed.to)
-            except (OSError, ValueError) as error:
-                raise ToolError(
-                    f"pushed {pushed.branch}, but its commit record could not be written: {error}"
-                ) from None
-        return pushed.branch
+        return self.git.push(self._record).branch
+
+    def _record(self, start: str, to: str) -> None:
+        """Written before the push sends anything: a push that had landed would leave its retry nothing to move."""
+        if start == to:  # a push that sends nothing moves nothing
+            return
+        try:
+            self.hooks.moved(start, to)
+        except (OSError, ValueError) as error:
+            raise ToolError(f"did not push: its commit record could not be written: {error}") from None
 
 
 class _NoGit:

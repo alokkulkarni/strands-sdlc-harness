@@ -157,11 +157,12 @@ class DockerWorkspace:
                 raise
         return run_git(["rev-parse", "HEAD"], git_dir=git_dir, work_tree=worktree).stdout.strip()
 
-    def push(self) -> Pushed:
+    def push(self, record: Callable[[str, str], None] | None = None) -> Pushed:
         """Push the run's branch, never forced. A state write may have moved it since the run fetched it (a one-branch
         plan's heartbeat): the tip is fetched and the run's own commits rebased onto it while the container is frozen,
-        uncommitted work stashed and restored; commits that do not rebase refuse the push and change nothing. Returns
-        the move: the tip as fetched and the commit pushed."""
+        uncommitted work stashed and restored; commits that do not rebase refuse the push and change nothing. The move
+        (the tip as fetched, the commit to push) goes to `record` before anything is sent, so a record that fails
+        sends nothing (security review of a3c403a); it is returned too."""
         container, (git_dir, worktree) = self._started()
         ref, tip = f"refs/heads/{self._branch}", _remote(self._branch)
         with container.frozen() as held:
@@ -175,6 +176,8 @@ class DockerWorkspace:
                     run_git(["rev-parse", r], git_dir=git_dir, work_tree=worktree, frozen=held).stdout.strip()
                     for r in (tip, "HEAD")
                 )
+                if record:
+                    record(start, to)
                 self._transfer(["push", "--porcelain", self.remote.url, f"{ref}:{ref}"])
             except GitBoundaryError as error:
                 raise ToolError(str(error)) from None
