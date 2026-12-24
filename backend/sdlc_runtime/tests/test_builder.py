@@ -570,6 +570,25 @@ def test_a_stalled_reader_neither_blocks_the_turn_nor_grows_memory(
     assert len(list(relay.events())) <= 5  # closed: the reader's loop ends
 
 
+def test_a_real_turn_relays_one_start_per_tool_and_never_its_input_or_result(
+    bundle: Bundle, workspace: Path, tmp_path: Path
+) -> None:
+    """The projection against Strands 1.69.0's own callback events (advisor 2026-12-24): a tool call's streamed input
+    and what the tool returned stay off the relay; the call is one start."""
+    from sdlc_runtime.build import build
+    from sdlc_runtime.events import EventRelay
+    from sdlc_runtime.turn import run_turn
+
+    (workspace / "INPUT-7f3a.md").write_text("RESULT-91c2\n")
+    _, model, _, spec = node(bundle, tmp_path, [ToolCall("shell", {"command": "grep 91c2 INPUT-7f3a.md"})])
+    relay = EventRelay()
+    run_turn(build(NodeAgent(**{**spec.__dict__, "relay": relay})), "write the spec")
+    assert "RESULT-91c2" in json.dumps(model.requests[1].tool_results())  # the tool ran and returned it
+    events = list(relay.events())
+    assert [e["data"]["name"] for e in events if e["type"] == "tool"] == ["shell"]
+    assert "INPUT-7f3a" not in json.dumps(events) and "RESULT-91c2" not in json.dumps(events)
+
+
 def test_a_turn_that_fails_still_ends_its_relay(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
     """A turn that raises never reaches Strands' result event; its end closes the relay all the same."""
     from sdlc_runtime.build import build

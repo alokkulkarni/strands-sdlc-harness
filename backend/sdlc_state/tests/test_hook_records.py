@@ -104,6 +104,25 @@ def test_two_pushes_append_two_moves(repo: Path, tmp_path: Path) -> None:
     assert sorted(work.commits_of("run-a1")) == sorted([first, second])
 
 
+def test_a_move_recorded_for_a_push_that_never_landed_attributes_nothing(repo: Path, tmp_path: Path) -> None:
+    """Security review of 7fc6a1f: the move is recorded before the push sends anything, so a transfer that then fails
+    leaves a move whose commit origin never got. It gives the run no commit; the run's retry, recorded again, gives it
+    the commits that landed. A run with only such a move is `elsewhere` to review_sessions (it moved, nothing in
+    range), where an empty record was `silent`: both refuse a review that has no author (gate_record)."""
+    volume = tmp_path / "volume"
+    plan = {"baseBranch": "develop", "changeId": CHANGE}
+    base = git(repo, "rev-parse", "HEAD")
+    r = records(volume)
+    r.started()
+    r.moved(base, "e" * 40)  # what the run was about to push, rebased again before its retry
+    landed = commit(repo, "requirements.md")
+    work = commit_work(repo, plan, landed, sessions=r.root)
+    assert work.moved("run-a1") and work.commits_of("run-a1") == []
+    r.moved(base, landed)
+    work = commit_work(repo, plan, landed, sessions=r.root)
+    assert work.commits_of("run-a1") == [landed]
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
