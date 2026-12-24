@@ -109,3 +109,18 @@ def test_a_linked_audit_folder_on_the_run_volume_is_refused(tmp_path: Path) -> N
     (volume / "audit").symlink_to(elsewhere)
     with pytest.raises(RefusedError, match="audit is a symbolic link"):
         RunChain.on_volume(volume, SQS, "run-7")
+
+
+@pytest.mark.parametrize("kind", ["missing", "linked", "a file", "empty"])
+def test_a_named_folder_that_is_missing_linked_not_a_folder_or_empty_fails_verify(tmp_path: Path, kind: str) -> None:
+    """Security review 2026-12-24: a folder a person names is checked, so one with nothing to check fails closed."""
+    folder = tmp_path / "audit"
+    if kind == "linked":
+        (tmp_path / "elsewhere").mkdir()
+        folder.symlink_to(tmp_path / "elsewhere")
+    elif kind == "a file":
+        folder.write_text("")
+    elif kind == "empty":
+        folder.mkdir()
+    failures = audit_verify(tmp_path, folder=folder).failures
+    assert failures and "audit" in failures[0]

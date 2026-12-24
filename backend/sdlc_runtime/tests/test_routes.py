@@ -178,7 +178,7 @@ def test_a_route_only_disabled_aliases_bind_is_left_out() -> None:
 
 
 def test_every_route_has_a_realistic_max_tokens_and_its_entry_carries_it() -> None:
-    """SDD §6.7: the gateway reserves calls in flight × max_tokens against the run key, so each route sets one; kept
+    """SDD §6.7: the gateway reserves calls in flight times max_tokens against the run key, so each route sets one; kept
     beside the rules, not in them, which are AgentCore's shapes (owner 2026-12-23: per route, rendered too)."""
     routes = {*RULES["litellm_aliases"], "harness/bounded"}
     assert set(RULES["max_tokens"]) == routes

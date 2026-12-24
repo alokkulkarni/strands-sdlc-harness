@@ -718,6 +718,12 @@ def test_audit_verify_dir_checks_a_worker_runs_chains_on_the_run_volume(tmp_path
     RunChain.on_volume(volume, "SQS-1", "run-7").append({"event": "decision"})
     ok = sdlc(repo, "audit", "verify", "--dir", str(volume / "audit"))
     assert (ok.code, ok.out) == (0, "audit verify: ok (1 records in 1 files)")
+    inside = repo / "sub"
+    inside.mkdir()
+    RunChain.on_volume(inside, "SQS-1", "run-8").append({"event": "decision"})
+    rel = run(["--cwd", str(inside), "audit", "verify", "--dir", "audit"], out=(lines := []).append, github=FakeHub())
+    assert (rel, lines) == (0, ["audit verify: ok (1 records in 1 files)"])  # relative to --cwd, as --file is
+    assert sdlc(repo, "audit", "verify", "--dir", str(tmp_path / "nothing")).code == 1
 
 
 def test_audit_verify_says_ok_with_the_counts_and_names_each_broken_link_with_exit_1(tmp_path: Path) -> None:
