@@ -137,7 +137,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 - **max_tokens** (SDD §6.7: "each alias sets a realistic `max_tokens`"): `GatewayModel` takes it per run, but register
   v2 has no field for it and the render no longer carries the spike's 400. Owner 2026-12-23: a `max_tokens` map per
   route in `governance/router-rules.json` (`routes.max_tokens_for`), rendered into the model list; the values (fast
-  and bounded 4096, the policy classifier 1024, reasoning, coding and economy 16000) are starting values to confirm.
+  and bounded 4096, the policy classifier 1024, reasoning, coding and economy 16000) were confirmed by the owner on 2026-12-24.
 - **Concurrency at a limit** (security review, 2026-12-23): calls in flight count toward the limits, and only the agent
   granted the one last call may make or retry it; reservations, the holder and cancel marks are in memory (a resume
   starts with none in flight), the counts in the session.
@@ -162,7 +162,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   the tally at the budget before the turn's last call); `plan release` gives up a paused run (its record `released`,
   its node `pending`). A gateway `budget_exceeded` (S-14) is `BudgetRefused`, retried by Strands' retry strategy, and
   pauses the run only at its own budget (D-33). `max_tokens` is per route beside the router's rules, rendered into the
-  model list (starting values for the owner to confirm; M10 reviews them). A worker run's chain is on the run volume,
+  model list (values confirmed by the owner 2026-12-24; M10 reviews them). A worker run's chain is on the run volume,
   `<run volume>/audit/<squadSessionId>/<agentRunId>.jsonl` (`RunChain.on_volume`), never mounted; `sdlc audit verify
   --dir` checks it and fails closed on a folder with nothing to check (security review 2026-12-24); M07 ships it.
   `harness/bounded` gets a Converse path in M06 (owner: not a Claude stand-in). The plugin's `Ended.failed` is new:
