@@ -99,6 +99,7 @@ def test_a_commit_is_made_through_the_git_boundary_while_the_container_is_frozen
     assert space.push() == BRANCH
     assert git(origin, "rev-parse", BRANCH) == sha
     assert git(origin, "log", "-1", "--format=%s", BRANCH) == "docs(spec): the requirements"
+    assert git(origin, "log", "-1", "--format=%(trailers:key=Harness-Node,valueonly)", BRANCH) == "N02-requirements"
     assert git(origin, "rev-parse", "develop") == develop  # untouched
 
 
@@ -374,3 +375,65 @@ def test_the_real_policy_allows_a_writers_commit_and_push_in_the_runs_workspace(
     java = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", node, "", "CHG-0001", "N01-api")
     assert engine.decide(Call("commit", {"paths": ["docs/a.md"], "message": "docs: a"}), java) == Allow()
     assert engine.decide(Call("push", {}), java) == Allow()
+
+
+def test_a_message_that_names_a_node_itself_is_refused(tmp_path: Path, origin: Path) -> None:
+    """The worker writes the node's `Harness-Node` line (carried: a node's commits carry it, pr_levels); a line the
+    agent wrote could credit its commit to another node."""
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "a.md").write_text("a\n")
+    before = head(tmp_path)
+    with pytest.raises(ToolError, match="Harness-Node"):
+        space.commit(["a.md"], "docs: a\n\nHarness-Node: N09-other", check=allow)
+    assert head(tmp_path) == before and staged(tmp_path) == ""
+
+
+def test_a_resume_after_a_worker_died_mid_rebase_clears_it_and_keeps_the_work(tmp_path: Path, origin: Path) -> None:
+    """A worker killed inside push's rebase leaves the rebase and its autostash in the kept git directory: the resume's
+    prepare aborts it, so the run's work and later pushes are as they were (advisor 2026-12-24)."""
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "README.md").write_text("# the run's\n")
+    sha = space.commit(["README.md"], "docs: the run's readme", check=allow)
+    (prepared.worktree / "draft.md").write_text("not yet\n")
+    push_from(other_clone(tmp_path, origin), "README.md", "# someone else's\n", "docs: theirs")
+    git_dir = tmp_path / "volume" / "git" / "run-1.git"
+    real = [f"--git-dir={git_dir}", f"--work-tree={prepared.worktree}"]
+    git(tmp_path, *real, "fetch", "-q", str(origin), f"+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}")
+    done = subprocess.run(
+        ["git", *real, "-c", "user.name=t", "-c", "user.email=t@invalid", "rebase", "--autostash", f"origin/{BRANCH}"],  # noqa: S607
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert done.returncode != 0 and (git_dir / "rebase-merge").is_dir()  # stopped at the conflict, as a kill leaves it
+    space.stop()
+    workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    assert not (git_dir / "rebase-merge").exists() and head(tmp_path) == sha
+    assert (prepared.worktree / "README.md").read_text() == "# the run's\n"
+    assert (prepared.worktree / "draft.md").read_text() == "not yet\n"
+
+
+def test_the_pushs_rebase_runs_no_hook_planted_in_the_runs_git_directory(tmp_path: Path, origin: Path) -> None:
+    """SDD §6.6's planted-hook cases, for the rebase the push runs: `pre-rebase` and `post-rewrite` in the git
+    directory's hooks, with a positive control that plain git runs them."""
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    git_dir = tmp_path / "volume" / "git" / "run-1.git"
+    marker = tmp_path / "ran"
+    for name in ("pre-rebase", "post-rewrite"):
+        hook = git_dir / "hooks" / name
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\necho {name} >> {marker}\n")
+        hook.chmod(0o755)
+    (prepared.worktree / "a.md").write_text("a\n")
+    space.commit(["a.md"], "docs: a", check=allow)
+    push_from(other_clone(tmp_path, origin), "b.md", "b\n", "docs: b")
+    space.push()
+    assert not marker.exists()
+    control = tmp_path / "control"
+    git(tmp_path, "clone", "-q", "-b", BRANCH, str(origin), str(control))
+    (control / ".git" / "hooks").mkdir(exist_ok=True)
+    (control / ".git" / "hooks" / "pre-rebase").write_text(f"#!/bin/sh\necho pre-rebase >> {marker}\n")
+    (control / ".git" / "hooks" / "pre-rebase").chmod(0o755)
+    git(control, "-c", "user.name=t", "-c", "user.email=t@invalid", "rebase", "-q", "--force-rebase", "HEAD~1")
+    assert marker.read_text() == "pre-rebase\n"  # the positive control: plain git runs it
