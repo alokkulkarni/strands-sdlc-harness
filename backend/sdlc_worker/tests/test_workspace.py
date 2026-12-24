@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from sdlc_tools import ToolError
 from sdlc_worker.container import DockerError
+from sdlc_worker.git_boundary import GitBoundaryError
 from sdlc_worker.workspace import DockerWorkspace, Remote
 from test_container import FakeDocker
 
@@ -136,8 +137,6 @@ def test_a_container_that_does_not_start_undoes_a_new_runs_git_directory_and_wor
 def test_a_branch_the_repository_does_not_have_fails_the_prepare_and_leaves_nothing(
     tmp_path: Path, origin: Path
 ) -> None:
-    from sdlc_worker.git_boundary import GitBoundaryError
-
     with pytest.raises(GitBoundaryError, match="fetch"):
         workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", "feature/nothing", "develop")
     assert not (tmp_path / "volume" / "git" / "run-1.git").exists()
@@ -473,3 +472,12 @@ class Watching(FakeDocker):
         if args[0] == "ps" and self.git_dir is not None:
             self.seen.append((self.git_dir / "rebase-merge").is_dir())
         return super().__call__(*args, check=check)
+
+
+def test_a_rebase_left_that_git_cannot_abort_fails_the_resume(tmp_path: Path, origin: Path) -> None:
+    space = workspace(tmp_path, origin)
+    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    space.stop()
+    (tmp_path / "volume" / "git" / "run-1.git" / "rebase-apply").write_text("not a rebase\n")  # a file, not its folder
+    with pytest.raises(GitBoundaryError, match="rebase --abort failed"):
+        workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")

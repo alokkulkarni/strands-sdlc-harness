@@ -22,6 +22,7 @@ port of `run_node`, and its git, the `GitPort` of the `commit` and `push` typed 
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,11 +35,12 @@ from sdlc_runtime.sandbox import run_sandbox
 from sdlc_state.node_trailer import nodes_named
 from sdlc_tools import ToolError
 
-from sdlc_worker.container import RUN_USER, Docker, Limits, RunContainer, RunSpec, check_run_id
+from sdlc_worker.container import RUN_USER, Docker, Held, Limits, RunContainer, RunSpec, check_run_id
 from sdlc_worker.git_boundary import GitBoundaryError, init_git_dir, invocation, run_git
 from sdlc_worker.run import Prepared
 
 TRANSFER_SECONDS = 600.0
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # every control character but tab and newline
 PREPARED = "sdlc-prepared"
 """Written in the run's git directory once its branch is checked out: a git directory without it is a prepare that
 did not finish (a killed worker), made again, never resumed into a worktree it never filled."""
@@ -106,10 +108,14 @@ class DockerWorkspace:
                 self._git(["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
                 self._git(["checkout", "-q", "-f", branch])
                 (git_dir / PREPARED).write_text(f"{branch}\n")
-            elif any((git_dir / d).exists() for d in ("rebase-merge", "rebase-apply")):
-                self._git(["rebase", "--abort"])  # a worker killed in push's rebase: its work and autostash back
             spec = RunSpec(run_id, self.image, worktree, git_dir, self.read_only, self.proxy, self.limits)
-            RunContainer.recover(self.docker, spec)
+            RunContainer.recover(self.docker, spec)  # raises unless no container of the run is left
+            if any((git_dir / d).exists() for d in ("rebase-merge", "rebase-apply")):
+                gone = Held()
+                gone.held = True  # no sandbox runs: recover left none, and this one has not started
+                done = run_git(["rebase", "--abort"], git_dir=git_dir, work_tree=worktree, frozen=gone)
+                if done.returncode != 0:  # a worker killed in push's rebase: its work and autostash back
+                    raise GitBoundaryError(f"git rebase --abort failed: {done.stderr.strip()}")
             container = RunContainer(self.docker, spec)
             container.start()
         except BaseException:
@@ -126,6 +132,8 @@ class DockerWorkspace:
         policy's decision on this call, made again now that nothing in the sandbox can change the files: SDD §6.6),
         then the commit. A refusal or a failure commits nothing and leaves the index as HEAD has it."""
         container, (git_dir, worktree) = self._started()
+        if _CONTROL.search(message):  # git's cleanup would change what was checked (a trailing \r, say)
+            raise ToolError("the commit message holds a control character: only newlines and tabs")
         if nodes_named(message):
             raise ToolError("the worker writes the commit's Harness-Node line: leave it out of the message")
         message = f"{message.rstrip()}\n\nHarness-Node: {self._node}"  # carried: a node's commits carry it

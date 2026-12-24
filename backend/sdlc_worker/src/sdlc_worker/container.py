@@ -283,10 +283,13 @@ class RunContainer:
     @staticmethod
     def recover(docker: Docker, spec: RunSpec) -> None:
         """After a worker restart, remove a run the worker lost track of, found by the run's label (never by a name):
-        its containers, the proxy's connection and its networks."""
+        its containers, the proxy's connection and its networks; then list again, and fail if a container is left."""
         label = f"label=sdlc.run={spec.run_id}"
         for container in docker("ps", "--all", "--quiet", "--filter", label, check=False).stdout.split():
             docker("rm", "--force", container, check=False)
         for network in docker("network", "ls", "--quiet", "--filter", label, check=False).stdout.split():
             docker("network", "disconnect", "--force", network, spec.proxy, check=False)
             docker("network", "rm", network, check=False)
+        left = docker("ps", "--all", "--quiet", "--filter", label, check=False)
+        if left.returncode != 0 or left.stdout.split():  # fail closed: one still there could write the worktree
+            raise DockerError(f"a container of run {spec.run_id} is still there after recovery")
