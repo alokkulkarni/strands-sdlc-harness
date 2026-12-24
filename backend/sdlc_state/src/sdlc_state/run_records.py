@@ -54,6 +54,7 @@ class AgentRun:
     paused_reason: str | None = None
 
 
+AGENT_FIELDS = frozenset({"model", "definitionsCommit", "strandsVersion", "policyBundle", "traceId", "spanId"})
 PAUSED = ("paused-budget", "paused-limit")
 _SUMMED = ("calls", "inputTokens", "outputTokens", "cacheReadTokens")
 
@@ -165,15 +166,26 @@ def _write(a: ActivePlan, path: str, doc: dict[str, Any], who: str) -> Callable[
     return undo
 
 
-def start_run(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], *, who: str) -> RunWrites:
-    """The run `claim` names starts on `node`: running, its attempt the node's attempts so far plus one. The same run
-    claiming again goes on under its record; a run that has ended never claims again."""
+def check_agent_fields(fields: Mapping[str, Any]) -> None:
+    other = sorted(set(fields) - AGENT_FIELDS)
+    if other:
+        raise ValueError(f"only an agent run's fields start a record ({', '.join(sorted(AGENT_FIELDS))}), not {other}")
+
+
+def start_run(
+    a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], *, who: str, fields: Mapping[str, Any] | None = None
+) -> RunWrites:
+    """The run `claim` names starts on `node`: running, its attempt the node's attempts so far plus one, with the agent
+    run's `fields` (SDD §6.1 step 2). The same run claiming again goes on under its record; a run that has ended never
+    claims again."""
+    check_agent_fields(fields or {})
     run = claim["runId"]
     path = run_path(a.change_id, run)
     no_link(a.root, path, who)
     old = _on_disk(a, path)
     if old is None:
-        return RunWrites([path], _write(a, path, _from_claim(a, node, claim, node.get("attempts", 0) + 1), who))
+        doc = {**_from_claim(a, node, claim, node.get("attempts", 0) + 1), **(fields or {})}
+        return RunWrites([path], _write(a, path, doc, who))
     if old["runId"] != run:
         raise _not_ours(path, old, run)
     if old["status"] != "running":
