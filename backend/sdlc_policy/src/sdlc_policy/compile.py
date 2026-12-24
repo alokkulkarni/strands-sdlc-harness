@@ -9,6 +9,8 @@ needs (each agent's role and `readOnly`, each MCP tool's risk class, and a repor
 - **Harness defaults** (D-13; owner 2026-12-22): every agent gets the default built-in tools, `retrieve_context`,
   `search_memory` and `skills` included and `web_search` excluded (D-25), and the shell commands `grep`, `find` and
   `ls` that stand in for Grep and Glob (SDD §6.2). `tools:` narrows nothing; `readOnly` removes `write` and `edit`.
+- **Typed defaults** (SDD §7, owner 2026-12-24): every agent gets `plan_status`, `commit` and `push`; `readOnly`
+  removes `commit` and `push`, and the worker gives those two only to a writer node's run.
 - **`bashAllow`**, through the command map: a sandbox command becomes a command grant (`harness …` as `sdlc …`); a
   typed-tool command a grant of its tools; a writer's `git ` the typed `commit` and `push` plus the reads SDD §6
   names (`git status`, `diff`, `log`, `show`). Withdrawn and delivery-sandbox commands are reported, not compiled.
@@ -61,6 +63,10 @@ HARNESS_DEFAULTS = (
     "web_fetch",
     "write",
 )
+TYPED_DEFAULTS = ("commit", "plan_status", "push")
+"""SDD §7's typed tools for every agent, in its own typed grant: `plan_status` all, `commit` and `push` writer nodes,
+which Cedar cannot tell from the plan, so every agent not read-only holds them (`forbid/read-only/file-writes` is
+the backstop), and the worker gives them only to a writer node's run."""
 BUILT_IN = (*HARNESS_DEFAULTS, "shell", "web_search")  # web_search is off (D-25): an action, never granted
 PATH_TOOLS = ("commit", "edit", "read", "shell", "write")
 PATH_WRITERS = ("commit", "edit", "shell", "write")
@@ -315,6 +321,8 @@ def compile_bundle(root: Path) -> Bundle:
     for agent in sorted(agents, key=lambda a: (a.plugin, a.id)):
         who = f"{agent.plugin}/{agent.id}"
         grants = _bash_grants(rows, who, agent.definition.get("bashAllow") or [], report)
+        read_only = bool(agent.definition.get("readOnly"))  # SDD §7: forbidden below too, whatever it is granted
+        grants.typed.update(t for t in TYPED_DEFAULTS if not (read_only and t in ("commit", "push")))
         manifest_agents[who] = {
             "role": agent.definition["role"],
             "readOnly": bool(agent.definition.get("readOnly")),

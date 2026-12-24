@@ -29,7 +29,7 @@ permit(principal == Agent::"sdlc-backend/java-engineer", action == Action::"shel
   || (context.command == "mvn" || context.command like "mvn *") };
 
 @id("grant/sdlc-core/critic/typed")
-permit(principal == Agent::"sdlc-core/critic", action in [Action::"record_gate", Action::"record_verdict"], resource);
+permit(principal == Agent::"sdlc-core/critic", action in [Action::"plan_status", Action::"record_gate", Action::"record_verdict"], resource);
 
 @id("grant/sdlc-core/critic/shell")
 permit(principal == Agent::"sdlc-core/critic", action == Action::"shell", resource)
@@ -50,8 +50,11 @@ permit(principal == Agent::"sdlc-core/orchestrator", action == Action::"shell", 
   || (context.command == "sdlc conformance verify" || context.command like "sdlc conformance verify *")
   || (context.command == "sdlc docs diagram export --check" || context.command like "sdlc docs diagram export --check *") };
 
+@id("grant/sdlc-core/requirements-analyst/typed")
+permit(principal == Agent::"sdlc-core/requirements-analyst", action in [Action::"commit", Action::"plan_status", Action::"push"], resource);
+
 @id("grant/sdlc-core/security-reviewer/typed")
-permit(principal == Agent::"sdlc-core/security-reviewer", action in [Action::"delivery_verify", Action::"evidence_attach", Action::"gate_verify", Action::"record_gate", Action::"record_verdict"], resource);
+permit(principal == Agent::"sdlc-core/security-reviewer", action in [Action::"delivery_verify", Action::"evidence_attach", Action::"gate_verify", Action::"plan_status", Action::"record_gate", Action::"record_verdict"], resource);
 
 @id("grant/sdlc-core/security-reviewer/shell")
 permit(principal == Agent::"sdlc-core/security-reviewer", action == Action::"shell", resource)
@@ -63,8 +66,11 @@ permit(principal == Agent::"sdlc-core/security-reviewer", action == Action::"she
   || (context.command == "syft" || context.command like "syft *")
   || (context.command == "trivy" || context.command like "trivy *") };
 
+@id("grant/sdlc-core/spec-author/typed")
+permit(principal == Agent::"sdlc-core/spec-author", action in [Action::"commit", Action::"plan_status", Action::"push"], resource);
+
 @id("grant/sdlc-core/validator/typed")
-permit(principal == Agent::"sdlc-core/validator", action in [Action::"conformance_build", Action::"gate_verify", Action::"record_gate", Action::"record_verdict", Action::"trace_build"], resource);
+permit(principal == Agent::"sdlc-core/validator", action in [Action::"conformance_build", Action::"gate_verify", Action::"plan_status", Action::"record_gate", Action::"record_verdict", Action::"trace_build"], resource);
 
 @id("grant/sdlc-core/validator/shell")
 permit(principal == Agent::"sdlc-core/validator", action == Action::"shell", resource)
@@ -75,14 +81,20 @@ permit(principal == Agent::"sdlc-core/validator", action == Action::"shell", res
   || (context.command == "sdlc re citations" || context.command like "sdlc re citations *")
   || (context.command == "sdlc re cite" || context.command like "sdlc re cite *") };
 
+@id("grant/sdlc-design/drawio-architect/typed")
+permit(principal == Agent::"sdlc-design/drawio-architect", action in [Action::"commit", Action::"plan_status", Action::"push"], resource);
+
 @id("grant/sdlc-design/drawio-architect/shell")
 permit(principal == Agent::"sdlc-design/drawio-architect", action == Action::"shell", resource)
   when { (context.command == "drawio" || context.command like "drawio *")
   || (context.command == "sdlc docs diagram" || context.command like "sdlc docs diagram *")
   || (context.command == "xvfb-run drawio" || context.command like "xvfb-run drawio *") };
 
+@id("grant/sdlc-design/ux-designer/typed")
+permit(principal == Agent::"sdlc-design/ux-designer", action in [Action::"commit", Action::"plan_status", Action::"push"], resource);
+
 @id("grant/sdlc-docs/okf-documenter/typed")
-permit(principal == Agent::"sdlc-docs/okf-documenter", action in [Action::"commit", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
+permit(principal == Agent::"sdlc-docs/okf-documenter", action in [Action::"commit", Action::"plan_status", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
 
 @id("grant/sdlc-docs/okf-documenter/shell")
 permit(principal == Agent::"sdlc-docs/okf-documenter", action == Action::"shell", resource)
@@ -165,6 +177,9 @@ permit(principal == Agent::"sdlc-modernise/characterisation-tester", action == A
   || (context.command == "sdlc characterise diff" || context.command like "sdlc characterise diff *")
   || (context.command == "sdlc characterise run" || context.command like "sdlc characterise run *") };
 
+@id("grant/sdlc-modernise/migration-planner/typed")
+permit(principal == Agent::"sdlc-modernise/migration-planner", action in [Action::"commit", Action::"plan_status", Action::"push"], resource);
+
 @id("grant/sdlc-modernise/upgrade-engineer/typed")
 permit(principal == Agent::"sdlc-modernise/upgrade-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"push"], resource);
 
@@ -181,7 +196,7 @@ permit(principal == Agent::"sdlc-modernise/upgrade-engineer", action == Action::
   || (context.command == "upgrade-assistant" || context.command like "upgrade-assistant *") };
 
 @id("grant/sdlc-platform/mcp-engineer/typed")
-permit(principal == Agent::"sdlc-platform/mcp-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"pr_open", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
+permit(principal == Agent::"sdlc-platform/mcp-engineer", action in [Action::"commit", Action::"evidence_attach", Action::"plan_status", Action::"pr_open", Action::"push", Action::"record_gate", Action::"record_verdict"], resource);
 
 @id("grant/sdlc-platform/mcp-engineer/shell")
 permit(principal == Agent::"sdlc-platform/mcp-engineer", action == Action::"shell", resource)
@@ -250,7 +265,7 @@ permit(principal == Agent::"sdlc-quality/web-qa", action == Action::"shell", res
   || (context.command == "pnpm" || context.command like "pnpm *") };
 
 @id("grant/sdlc-release/release-manager/typed")
-permit(principal == Agent::"sdlc-release/release-manager", action in [Action::"ci_dispatch", Action::"ci_status", Action::"commit", Action::"delivery_verify", Action::"evidence_attach", Action::"gate_verify", Action::"pr_edit", Action::"pr_open", Action::"pr_status", Action::"push", Action::"record_gate", Action::"record_verdict", Action::"release_assemble", Action::"release_record", Action::"release_status"], resource);
+permit(principal == Agent::"sdlc-release/release-manager", action in [Action::"ci_dispatch", Action::"ci_status", Action::"commit", Action::"delivery_verify", Action::"evidence_attach", Action::"gate_verify", Action::"plan_status", Action::"pr_edit", Action::"pr_open", Action::"pr_status", Action::"push", Action::"record_gate", Action::"record_verdict", Action::"release_assemble", Action::"release_record", Action::"release_status"], resource);
 
 @id("grant/sdlc-release/release-manager/shell")
 permit(principal == Agent::"sdlc-release/release-manager", action == Action::"shell", resource)
@@ -258,6 +273,9 @@ permit(principal == Agent::"sdlc-release/release-manager", action == Action::"sh
   || (context.command == "git log" || context.command like "git log *")
   || (context.command == "git show" || context.command like "git show *")
   || (context.command == "git status" || context.command like "git status *") };
+
+@id("grant/sdlc-reverse/dependency-analyst/typed")
+permit(principal == Agent::"sdlc-reverse/dependency-analyst", action in [Action::"commit", Action::"plan_status", Action::"push"], resource);
 
 @id("grant/sdlc-reverse/dependency-analyst/shell")
 permit(principal == Agent::"sdlc-reverse/dependency-analyst", action == Action::"shell", resource)
@@ -273,6 +291,9 @@ permit(principal == Agent::"sdlc-reverse/dependency-analyst", action == Action::
   || (context.command == "sdlc re deps" || context.command like "sdlc re deps *")
   || (context.command == "swift package show-dependencies" || context.command like "swift package show-dependencies *") };
 
+@id("grant/sdlc-reverse/repo-cartographer/typed")
+permit(principal == Agent::"sdlc-reverse/repo-cartographer", action in [Action::"commit", Action::"plan_status", Action::"push"], resource);
+
 @id("grant/sdlc-reverse/repo-cartographer/shell")
 permit(principal == Agent::"sdlc-reverse/repo-cartographer", action == Action::"shell", resource)
   when { (context.command == "git log" || context.command like "git log *")
@@ -286,12 +307,15 @@ permit(principal == Agent::"sdlc-reverse/repo-cartographer", action == Action::"
   || (context.command == "sdlc re update" || context.command like "sdlc re update *") };
 
 @id("grant/sdlc-reverse/rules-extractor/typed")
-permit(principal == Agent::"sdlc-reverse/rules-extractor", action in [Action::"rules_register"], resource);
+permit(principal == Agent::"sdlc-reverse/rules-extractor", action in [Action::"commit", Action::"plan_status", Action::"push", Action::"rules_register"], resource);
 
 @id("grant/sdlc-reverse/rules-extractor/shell")
 permit(principal == Agent::"sdlc-reverse/rules-extractor", action == Action::"shell", resource)
   when { (context.command == "git log" || context.command like "git log *")
   || (context.command == "sdlc re cite" || context.command like "sdlc re cite *") };
+
+@id("grant/sdlc-reverse/ui-reverse-engineer/typed")
+permit(principal == Agent::"sdlc-reverse/ui-reverse-engineer", action in [Action::"commit", Action::"plan_status", Action::"push"], resource);
 
 @id("grant/sdlc-reverse/ui-reverse-engineer/shell")
 permit(principal == Agent::"sdlc-reverse/ui-reverse-engineer", action == Action::"shell", resource)
