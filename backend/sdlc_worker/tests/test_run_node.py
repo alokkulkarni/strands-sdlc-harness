@@ -528,11 +528,11 @@ def test_a_record_the_claims_fetch_changed_is_read_again_and_a_changed_model_fai
     """The plan write fetches first: the record the turn starts from is read again after it (security review
     2026-12-24). One whose model changed fails the run, its node back to pending, and no key is minted."""
     import sdlc_worker.run as worker
+    from sdlc_state.plan_claim import claim as real
     from sdlc_state.run_records import run_path
 
     repo = change()
     take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)
-    real = worker.claim
 
     def fetched(*args: Any, **kwargs: Any) -> Any:
         claimed = real(*args, **kwargs)

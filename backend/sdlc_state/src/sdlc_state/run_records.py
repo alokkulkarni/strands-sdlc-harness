@@ -286,6 +286,23 @@ def late_spend(a: ActivePlan, run_id: str, agent: AgentRun, *, who: str) -> RunW
     )
 
 
+def resumable_record(a: ActivePlan, node_id: str, run_id: str, *, statuses: Sequence[str]) -> dict[str, Any]:
+    """The record a resume of `run_id` on `node_id` starts from (fail closed): a regular file in the repository, valid
+    by its schema, the run's on this node and change, in one of `statuses`, naming its model and a finite spend."""
+    check_run_id(run_id)
+    path = run_path(a.change_id, run_id)
+    doc = _on_disk(a, path)
+    if doc is None:
+        raise RefusedError(f"run {run_id} has no valid record at {path}: it cannot resume")
+    if (doc["runId"], doc["changeId"], doc["node"]) != (run_id, a.change_id, node_id):
+        raise RefusedError(f"{path} is not {node_id}'s record of run {run_id} in {a.change_id}: it cannot resume")
+    if doc["status"] not in statuses:
+        raise RefusedError(f"run {run_id} is {doc['status']}: only a {' or '.join(statuses)} run resumes")
+    if not isinstance(doc.get("model"), dict):
+        raise RefusedError(f"run {run_id}'s record names no model: a running node keeps its model (D-55)")
+    return doc
+
+
 def reopen_run_record(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], *, who: str) -> RunWrites:
     """A paused run runs again under its run ID (owner, 2026-12-23): its record is running again, without its end and
     the limit that paused it. A missing or invalid record is written again from the claim."""

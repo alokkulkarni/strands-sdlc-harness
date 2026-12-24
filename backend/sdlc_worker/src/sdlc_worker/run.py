@@ -18,7 +18,6 @@ expire (owner 2026-12-24).
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -43,7 +42,7 @@ from sdlc_state.node_run import RunEnd, add_lost_spend, end_agent_run, reopen_ru
 from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
-from sdlc_state.run_records import PAUSED, run_path
+from sdlc_state.run_records import PAUSED, resumable_record
 
 EXECUTOR = "strands"
 
@@ -73,6 +72,7 @@ class Workspace(Protocol):
     def discard(self) -> None: ...
 
 
+CHANGED = "its record changed under its claim"  # a resume whose record the claim's fetch changed
 GOES_ON = ("running", "paused-limit", "paused-budget")  # the node of a run that resumes under its run ID
 
 
@@ -213,13 +213,7 @@ def resume_node(
     held = (n.get("claim") or {}).get("runId")
     if not held or (n["status"] not in PAUSED and n["status"] != "running"):
         raise RefusedError(f"{node_id} is {n['status']}: only a paused or running node resumes under its run")
-    doc = _record(Path(root), a.change_id, held)
-    composed, recorded = setup.fields.get("model") or {}, doc["model"]
-    if composed != recorded:
-        raise RefusedError(
-            f"run {held}'s setup is composed for {_model(composed)}, not the record's {_model(recorded)}: a running "
-            "node keeps its model (D-55)"
-        )
+    _same_model(setup, resumable_record(a, node_id, held, statuses=(n["status"],)), held)  # refused: nothing written
     if n["status"] in PAUSED:
         reopen_run(root, node_id, held, catalogue=catalogue, change=change, lease=setup.lease_minutes)
         claimed = by_id(active_plan(root, change).plan, node_id)
@@ -233,6 +227,14 @@ def resume_node(
             executor=EXECUTOR,
             lease_minutes=setup.lease_minutes,
         )
+    try:  # the plan write fetched first: the turn starts from the record as it is now
+        doc = resumable_record(active_plan(root, change), node_id, held, statuses=("running",))
+        _same_model(setup, doc, held)
+    except RefusedError:
+        end_agent_run(
+            root, node_id, held, RunEnd("failed", "pending", reason=CHANGED), catalogue=catalogue, change=change
+        )
+        raise
     earlier = float((doc.get("spend") or {}).get("costUsd", 0.0))
     return _run(
         root,
@@ -248,20 +250,17 @@ def resume_node(
     )
 
 
+def _same_model(setup: Setup, doc: Mapping[str, Any], run_id: str) -> None:
+    composed, recorded = setup.fields.get("model") or {}, doc["model"]
+    if composed != recorded:
+        raise RefusedError(
+            f"run {run_id}'s setup is composed for {_model(composed)}, not the record's {_model(recorded)}: a running "
+            "node keeps its model (D-55)"
+        )
+
+
 def _model(model: Mapping[str, Any]) -> str:
     return str(model.get("route") or model.get("pin") or model.get("alias") or "no model")
-
-
-def _record(root: Path, change_id: str, run_id: str) -> dict[str, Any]:
-    """The run's record, sound enough to resume from (fail closed): it parses, is this run's and names its model."""
-    path = root / run_path(change_id, run_id)
-    try:
-        doc = json.loads(path.read_text())
-    except (OSError, ValueError) as error:
-        raise RefusedError(f"run {run_id} has no readable record at {path}: it cannot resume") from error
-    if not isinstance(doc, dict) or doc.get("runId") != run_id or not isinstance(doc.get("model"), dict):
-        raise RefusedError(f"{path} is not run {run_id}'s record naming its model: it cannot resume")
-    return doc
 
 
 def _run(
