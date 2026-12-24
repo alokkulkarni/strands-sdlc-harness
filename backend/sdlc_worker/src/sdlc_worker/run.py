@@ -9,7 +9,7 @@
 4. End the run and its node as `outcome` says, with the turn's served models and spend. An end the plan refuses (the
    claim was lost) is reported in `Ran.problem`, never raised, so step 5 runs; what the run spent then goes on its
    ended record and the plan (owner 2026-12-24).
-5. Revoke the key and remove the workspace, whatever happened.
+5. Revoke the key and stop the workspace (a run that goes on keeps its worktree) or discard it, whatever happened.
 
 An error before or during the turn is the turn's error: the run ends `failed` and its node goes back to `pending`.
 Ctrl-C ends it `aborted`; a second Ctrl-C quits after step 5, writing no end, so the node waits for its lease to
@@ -61,10 +61,16 @@ class Prepared:
 
 
 class Workspace(Protocol):
-    """The run's git directory, worktree and container (SDD §6.1 step 3, §6.5)."""
+    """The run's git directory, worktree and container (SDD §6.1 step 3, §6.5). `stop` removes the container and keeps
+    the worktree on the run volume, for a run that goes on (paused, asked, or quit): it resumes there (§6.1 5a).
+    `discard` removes both, for a run that ended."""
 
     def prepare(self, node: dict[str, Any], run_id: str) -> Prepared: ...
-    def remove(self) -> None: ...
+    def stop(self) -> None: ...
+    def discard(self) -> None: ...
+
+
+GOES_ON = ("running", "paused-limit", "paused-budget")  # the node of a run that resumes under its run ID
 
 
 @dataclass(frozen=True)
@@ -178,6 +184,7 @@ def run_node(
     )
     key: str | None = None
     prepared = False
+    goes_on = True  # until the run's end is written: a quit leaves it to its lease
     try:
         try:
             key = ports.keys.mint(run_id)
@@ -204,12 +211,14 @@ def run_node(
             turn = Turn("cancelled", Ended(), None)
         except Exception as error:
             turn = Turn(None, Ended(), error)
-        return _end(root, node_id, run_id, turn, tally, catalogue=catalogue, change=change, setup=setup)
+        ran = _end(root, node_id, run_id, turn, tally, catalogue=catalogue, change=change, setup=setup)
+        goes_on = ran.problem is None and ran.outcome.node in GOES_ON
+        return ran
     finally:
         if key is not None:
             ports.keys.revoke(key)
         if prepared:
-            ports.workspace.remove()
+            (ports.workspace.stop if goes_on else ports.workspace.discard)()
 
 
 def _turn(
