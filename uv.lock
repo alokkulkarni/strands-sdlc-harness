@@ -1609,6 +1609,12 @@ source = { editable = "backend/sdlc_api" }
 name = "sdlc-cli"
 version = "0.0.0"
 source = { editable = "backend/sdlc_cli" }
+dependencies = [
+    { name = "sdlc-worker" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "sdlc-worker", editable = "backend/sdlc_worker" }]
 
 [[package]]
 name = "sdlc-core"

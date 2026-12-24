@@ -1,5 +1,7 @@
 """The `sdlc` command (D-50, D-51; SDD §5): `init`, `plan status|validate|md|reopen|abandon`, `gate verify|record` and
-`audit verify`, each a thin wrapper over the `sdlc_state` function of the same name.
+`audit verify`, each a thin wrapper over the `sdlc_state` function of the same name; and `run --node <id> --local`
+(SDD §6.4), the worker in-process (`sdlc_worker.local`, imported only by that command), configured from the
+environment (`.env.example`), whose exit code is 0 only when the run succeeded.
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/cli.ts` (`run`, `out`, `fail` and these commands' actions),
 `bin.ts` and `index.ts`. `run` returns the exit code: 0 ok, 1 refused (a rule, a failed gate or check, git), 2 invalid
@@ -14,8 +16,8 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, NoReturn, Protocol
 
@@ -46,6 +48,17 @@ EXECUTORS = ("claude-code", "claude-code-headless", "copilot-ide", "copilot-cli"
 
 class Hub(GitHub, RepoReads, Protocol):
     """GitHub as the command reaches it: the state library's reads and init's."""
+
+
+@dataclass(frozen=True)
+class LocalSeams:
+    """What `sdlc run --local` is given in place of the environment, the Docker daemon, the gateway's models and the
+    harness checkout's bundle (a test's); None takes the real one."""
+
+    env: Mapping[str, str] | None = None
+    docker: Any = None
+    models: Any = None
+    bundle: Any = None
 
 
 class _ExitError(Exception):
@@ -86,7 +99,9 @@ def _parser(out: Callable[[str], None]) -> _Parser:
     common.add_argument("--cwd", default=argparse.SUPPRESS, help="repository to work in (default: here)")
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="machine-readable output")
     p = parser_class(prog="sdlc", description="State, plans and gates of a change (D-51).", parents=[common])
-    cmds = p.add_subparsers(dest="command", required=True, metavar="{init,plan,gate,audit}", parser_class=parser_class)
+    cmds = p.add_subparsers(
+        dest="command", required=True, metavar="{init,plan,gate,audit,run}", parser_class=parser_class
+    )
 
     def sub(group: Any, name: str, help_: str, **kw: Any) -> Any:
         return group.add_parser(name, help=help_, description=help_, parents=[common], **kw)
@@ -142,6 +157,11 @@ def _parser(out: Callable[[str], None]) -> _Parser:
     ac = audit.add_subparsers(dest="audit_command", required=True, metavar="{verify}")
     av = sub(ac, "verify", "check the hash chain of every run's audit records")
     av.add_argument("--dir", help="check the chains below this folder instead: a worker's run volume's audit/")
+
+    r = with_change(sub(cmds, "run", "run a plan node's agent: local mode only until the API runs nodes (SDD §6.4)"))
+    r.add_argument("--node", required=True, help="node ID; a paused node resumes under its run")
+    r.add_argument("--local", action="store_true", help="in this process, on a local bare origin, with the test key")
+    r.add_argument("--prompt", help="what the run is asked (default: the node, its description, inputs and outputs)")
     return p
 
 
@@ -177,8 +197,10 @@ class _Command:
         out: Callable[[str], None],
         github: Hub | None,
         stdin: Callable[[], str] | None,
+        local: LocalSeams | None = None,
     ) -> None:
         self.args = args
+        self.local = local or LocalSeams()
         self.json = bool(getattr(args, "json", False))
         self.cwd = Path(getattr(args, "cwd", None) or os.getcwd()).resolve()
         self.write = out
@@ -500,6 +522,43 @@ class _Command:
             {"files": r.files, "records": r.records}, [f"audit verify: ok ({r.records} records in {r.files} files)"]
         )
 
+    # --- run ----------------------------------------------------------------------------------------------------------
+
+    def run_node(self) -> int:
+        a = self.args
+        if not a.local:
+            raise UsageError("sdlc run needs --local: until the API runs nodes, a node runs only in local mode (§6.4)")
+        from sdlc_worker.local import LocalConfig, run_local  # the worker only for this command
+
+        seams = self.local
+        ran = run_local(
+            self.root(),
+            a.node,
+            harness=_definitions().parent,
+            config=LocalConfig.from_env(os.environ if seams.env is None else seams.env),
+            catalogue=self.catalogue,
+            change=a.change,
+            prompt=a.prompt,
+            docker=seams.docker,
+            models=seams.models,
+            bundle=seams.bundle,
+        )
+        o = ran.outcome
+        data = {
+            "node": a.node,
+            "runId": ran.run_id,
+            "run": o.run,
+            "nodeStatus": o.node,
+            "pausedReason": o.paused_reason,
+            "reason": o.reason,
+            "problem": ran.problem,
+        }
+        lines = [f"{a.node}: run {o.run}; node {o.node} ({ran.run_id})"]
+        lines += [f"  {why}" for why in (o.paused_reason, o.reason, ran.problem) if why]
+        if o.run == "succeeded" and ran.problem is None:
+            return self.out(data, lines)
+        return self.failed(data, lines)
+
 
 def run(
     argv: Sequence[str],
@@ -507,8 +566,10 @@ def run(
     out: Callable[[str], None] | None = None,
     github: Hub | None = None,
     stdin: Callable[[], str] | None = None,
+    local: LocalSeams | None = None,
 ) -> int:
-    """Runs `sdlc` with `argv` (no program name) and returns its exit code. `github` defaults to the person's `gh`."""
+    """Runs `sdlc` with `argv` (no program name) and returns its exit code. `github` defaults to the person's `gh`,
+    `local` to the environment, the Docker daemon and the gateway."""
     write = out or print
     as_json = "--json" in argv
 
@@ -521,12 +582,13 @@ def run(
 
     try:
         args = _parser(write).parse_args(list(argv))
-        cmd = _Command(args, write, github, stdin)
+        cmd = _Command(args, write, github, stdin, local)
         action: Callable[[], int] = {
             "init": cmd.init,
             "plan": lambda: getattr(cmd, f"plan_{args.plan}")(),
             "gate": lambda: getattr(cmd, f"gate_{args.gate_command}")(),
             "audit": lambda: getattr(cmd, f"audit_{args.audit_command}")(),
+            "run": cmd.run_node,
         }[args.command]
         return action()
     except _ExitError as done:
