@@ -12,11 +12,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-import litellm
+from litellm.litellm_core_utils.get_model_cost_map import GetModelCostMap
 from sdlc_policy.engine import Run
 from sdlc_policy.state import Spend
 
 from sdlc_runtime.gateway import Served
+
+PRICES: Mapping[str, Mapping[str, Any]] = GetModelCostMap.load_local_model_cost_map()
+"""The price map bundled in LiteLLM at its exact pin. `litellm.model_cost` is fetched from LiteLLM's main branch at
+import unless told otherwise, so its prices could move under the pin."""
 
 _RATES = (
     ("inputTokens", "input_cost_per_token"),
@@ -27,7 +31,7 @@ _RATES = (
 
 
 def _cost(model: str, usage: Mapping[str, int]) -> float:
-    price = litellm.model_cost[model]
+    price = PRICES[model]
     return sum(usage.get(tokens, 0) * float(price.get(rate) or 0.0) for tokens, rate in _RATES)
 
 
@@ -54,12 +58,12 @@ class PricedTally:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
 
     def __post_init__(self) -> None:
-        missing = [m for m in self.chain if m not in litellm.model_cost]
+        missing = [m for m in self.chain if m not in PRICES]
         if missing or not self.chain:
             raise ValueError(f"LiteLLM's price map has no price for {', '.join(missing) or 'an empty chain'}")
 
     def add(self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None) -> None:
-        if served is not None and served.model is not None and served.model in litellm.model_cost:
+        if served is not None and served.model is not None and served.model in PRICES:
             entry = (served.provider or "gateway", served.model, usage, _cost(served.model, usage))
         else:  # not reported, or not priced: the dearest of the chain (D-33)
             dearest = max(_cost(m, usage) for m in self.chain)
@@ -80,10 +84,11 @@ class PricedTally:
             "plan", self.plan_spent + total, self.plan_budget
         )
 
-    def at_budget(self) -> bool:
-        """The run's or the plan's tally was at its budget before the last call this tally priced."""
+    def at_budget(self, *, refused: bool = False) -> bool:
+        """The run's or the plan's tally was at its budget before the run's last call: the last this tally priced,
+        or, when the gateway `refused` the last call, one that priced nothing."""
         with self._lock:
-            before = sum(call[3] for call in self._calls[:-1])
+            before = sum(call[3] for call in (self._calls if refused else self._calls[:-1]))
         reached = [
             (self.earlier + before, self.run_budget),
             (self.plan_spent + before, self.plan_budget),

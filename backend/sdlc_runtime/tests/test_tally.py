@@ -2,6 +2,9 @@
 the run's route's chain, from LiteLLM's price map at its exact pin; what the record and the plan get, and the budgets
 `cost-guard` reads."""
 
+from collections.abc import Mapping
+from typing import Any
+
 import litellm
 import pytest
 from sdlc_policy.engine import Run
@@ -20,8 +23,9 @@ def tally(**over: object) -> PricedTally:
     return PricedTally(**{**options, **over})  # type: ignore[arg-type]
 
 
-def cost(price: dict[str, float], usage: dict[str, int]) -> float:
-    return usage["inputTokens"] * price["input_cost_per_token"] + usage["outputTokens"] * price["output_cost_per_token"]
+def cost(price: Mapping[str, Any], usage: dict[str, int]) -> float:
+    rates = float(price["input_cost_per_token"]), float(price["output_cost_per_token"])
+    return usage["inputTokens"] * rates[0] + usage["outputTokens"] * rates[1]
 
 
 def test_a_call_is_priced_at_the_model_that_served_it() -> None:
