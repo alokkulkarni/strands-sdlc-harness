@@ -13,6 +13,9 @@ port of `run_node`, and its git, the `GitPort` of the `commit` and `push` typed 
   remote's auth (a test GitHub App token's header for a test-organisation repository, owner 2026-12-24) as git
   config for that one call, in its environment: never in argv, never in the run's git directory, which the
   container sees read-only.
+- **Node.** Every commit ends with the node's `Harness-Node` line (carried: a node's commits carry it, `pr_levels`);
+  a message with a line of its own is refused. A resume whose git directory holds a rebase a killed worker left aborts
+  it first.
 - **End.** `stop` removes the container and keeps the worktree and git directory for the resume; `discard` removes
   all three.
 """
@@ -28,6 +31,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from sdlc_runtime.sandbox import run_sandbox
+from sdlc_state.node_trailer import nodes_named
 from sdlc_tools import ToolError
 
 from sdlc_worker.container import RUN_USER, Docker, Limits, RunContainer, RunSpec, check_run_id
@@ -83,12 +87,12 @@ class DockerWorkspace:
         self.limits = limits or Limits()
         self._container: RunContainer | None = None
         self._paths: tuple[Path, Path] | None = None  # (git directory, worktree), once prepare names them
-        self._branch = ""
+        self._branch = self._node = ""
 
     def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
         check_run_id(run_id)  # before any folder is named from it
         git_dir, worktree = self.volume / "git" / f"{run_id}.git", self.volume / "worktrees" / run_id
-        self._paths, self._branch = (git_dir, worktree), branch
+        self._paths, self._branch, self._node = (git_dir, worktree), branch, str(node["id"])
         fresh = not (git_dir / PREPARED).is_file()
         try:
             if fresh:
@@ -102,6 +106,8 @@ class DockerWorkspace:
                 self._git(["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
                 self._git(["checkout", "-q", "-f", branch])
                 (git_dir / PREPARED).write_text(f"{branch}\n")
+            elif any((git_dir / d).exists() for d in ("rebase-merge", "rebase-apply")):
+                self._git(["rebase", "--abort"])  # a worker killed in push's rebase: its work and autostash back
             spec = RunSpec(run_id, self.image, worktree, git_dir, self.read_only, self.proxy, self.limits)
             RunContainer.recover(self.docker, spec)
             container = RunContainer(self.docker, spec)
@@ -120,6 +126,9 @@ class DockerWorkspace:
         policy's decision on this call, made again now that nothing in the sandbox can change the files: SDD §6.6),
         then the commit. A refusal or a failure commits nothing and leaves the index as HEAD has it."""
         container, (git_dir, worktree) = self._started()
+        if nodes_named(message):
+            raise ToolError("the worker writes the commit's Harness-Node line: leave it out of the message")
+        message = f"{message.rstrip()}\n\nHarness-Node: {self._node}"  # carried: a node's commits carry it
 
         def git(args: list[str]) -> None:
             done = run_git(args, git_dir=git_dir, work_tree=worktree, frozen=held)
