@@ -241,7 +241,10 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   exit row "raising the node's limits resumes it" passes through it. The workspace port stops a run that goes on
   (paused, asked, quit), keeping its worktree for the resume (§6.1 5a), and discards an ended one's. Spend is kept to
   6 places per write, so a run's turns sum within 1e-6 USD a write. Still to come: the real ports (Docker container,
-  git boundary, gateway key), a three-level plan's claim notes and node branch, one composer for `Setup` from the
-  run's route choice, and `sdlc run --node --local`.
+  git boundary, gateway key), one composer for `Setup` from the run's route choice, and `sdlc run --node --local`.
+  A run works on the branch its plan gives it (carried D-48): the claimed node's branch, which the claim cuts for a
+  three-level writer node, else the change branch; `Setup.run` is given it, and the workspace is prepared from the
+  claimed node. What the claim tells the agent to do first (carried D-51 (4)) comes before the prompt; a resume's
+  session already holds it.
 
 The case-by-case rows are filled in as each unit lands.
