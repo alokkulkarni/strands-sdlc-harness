@@ -68,20 +68,24 @@ def started(setup: Any, tmp_path: Path, node: dict[str, Any], *, git: Any = None
 
 
 class FakeGit:
-    """The worker's git port: runs the check it is given, as the workspace does under the freeze."""
+    """The worker's git port: runs the check it is given, as the workspace does under the freeze, and hands its push's
+    move to the record before anything is sent."""
 
     def __init__(self) -> None:
         self.committed: list[tuple[list[str], str]] = []
+        self.move, self.pushes = ("a" * 40, "b" * 40), 0
 
     def commit(self, paths: Any, message: str, *, check: Callable[[], None]) -> str:
         check()
         self.committed.append((list(paths), message))
         return "c" * 40
 
-    def push(self) -> Any:
+    def push(self, record: Callable[[str, str], None]) -> Any:
         from sdlc_worker.run import Pushed
 
-        return Pushed("feature/x", "a" * 40, "b" * 40)
+        record(*self.move)
+        self.pushes += 1
+        return Pushed("feature/x", *self.move)
 
 
 class FakeEngine:
@@ -307,28 +311,33 @@ def test_a_push_records_the_move_it_made_for_the_review_readers(tmp_path: Path) 
     nothing records nothing."""
     from sdlc_policy.engine import Allow
     from sdlc_worker.compose import Decided
-    from sdlc_worker.run import Pushed
 
     git = FakeGit()
     decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
     assert decided.push() == "feature/x"
     assert moves(tmp_path) == [("a" * 40, "b" * 40)]
-    git.push = lambda: Pushed("feature/x", "b" * 40, "b" * 40)  # type: ignore[method-assign]
+    git.move = ("b" * 40, "b" * 40)
     decided.push()
-    assert moves(tmp_path) == [("a" * 40, "b" * 40)]
+    assert moves(tmp_path) == [("a" * 40, "b" * 40)] and git.pushes == 2
 
 
-def test_a_push_whose_record_cannot_be_written_fails_the_tool_call(tmp_path: Path) -> None:
-    """Owner 2026-12-24: the push is done, but the tool call says its record is not, so the run does not finish
-    believing its commits are attributed."""
+def test_a_push_whose_record_cannot_be_written_fails_the_tool_call_and_sends_nothing(tmp_path: Path) -> None:
+    """Owner 2026-12-24: a record not written fails the tool call. It is written before the push sends anything
+    (security review of a3c403a), so a retry after the failure still records the move: a push that had already
+    landed would find nothing left to move and leave its commits to no run."""
     from sdlc_policy.engine import Allow
     from sdlc_tools import ToolError
     from sdlc_worker.compose import Decided
 
     (tmp_path / "changes").write_text("not a directory\n")
-    decided = Decided(FakeGit(), cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
-    with pytest.raises(ToolError, match="pushed feature/x, but"):
+    git = FakeGit()
+    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
+    with pytest.raises(ToolError, match="did not push: its commit record could not be written"):
         decided.push()
+    assert git.pushes == 0
+    (tmp_path / "changes").unlink()
+    assert decided.push() == "feature/x"
+    assert moves(tmp_path) == [("a" * 40, "b" * 40)] and git.pushes == 1
 
 
 def test_web_fetch_is_given_to_an_agent_that_lists_it_only_with_the_web_proxy(
