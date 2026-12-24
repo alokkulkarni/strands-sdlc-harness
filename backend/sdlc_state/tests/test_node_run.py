@@ -264,3 +264,22 @@ def test_plan_release_gives_up_a_paused_run_and_its_node_goes_back_to_pending(
     assert validate_schema("run-record", r).ok
     n = node(repo, "N01-clarify")
     assert (n["status"], "claim" in n, "pausedReason" in n) == ("pending", False, False)
+
+
+# --- the start record's agent fields (SDD §6.1 step 2, REQ-RUN-002): a run that dies mid-turn still names them -------
+
+
+def test_a_claim_with_agent_fields_starts_the_record_with_them(change: Callable[..., Path]) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", now=at(0), fields=FIELDS)
+    assert record(repo, "run-1") == started(repo, "run-1", executor="strands", **FIELDS)
+    assert validate_schema("run-record", record(repo, "run-1")).ok
+
+
+@pytest.mark.parametrize("field", ["status", "spend", "served", "runId", "pausedReason"])
+def test_a_claim_takes_only_the_agent_fields_and_writes_nothing_else(change: Callable[..., Path], field: str) -> None:
+    repo = change()
+    with pytest.raises(ValueError, match=field):
+        take(repo, "N01-clarify", run_id="run-1", executor="strands", now=at(0), fields={**FIELDS, field: "x"})
+    assert node(repo, "N01-clarify")["status"] == "pending"
+    assert git(repo, "status", "--porcelain") == ""
