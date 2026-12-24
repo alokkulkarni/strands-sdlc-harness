@@ -16,9 +16,9 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 - **Route chains and prices:** `spikes/gateway/router_rules.json` becomes `governance/router-rules.json`, with the
   economy rule added. Prices come from LiteLLM's built-in price map at an exact pin (`litellm==1.106.12`, as the
   spike): a route's price is the dearest model of its chain (D-33 a), and the tally prices the served model (D-33 b).
-- **Hook records in the worker:** the worker writes the hook records to the run volume's `changes/<id>/` folder,
-  which is never mounted in a container. `sdlc_state`'s session readers take a root parameter and, when given it,
-  read only that folder.
+- **Hook records in the worker:** the worker writes the hook records to the run volume's `changes/<id>/sessions/`
+  folder, in the agent-session hook's own layout, which is never mounted in a container. `sdlc_state`'s session
+  readers take `sessions=` and, when given it, read only that folder.
 - **Plan spend:** at a run's end the worker adds its tally to `plan.spentUsd`, in the same plan write as the run
   record.
 - **Gateway config:** only the model half of upstream `gateway-config` is ported (LiteLLM's model list from the
@@ -52,6 +52,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | upstream `docker/test/docker.test.mjs` | 39 | `docker/tests/` (`docker`) | |
 | upstream `docker/test/compose.test.mjs` | 17 | `docker/tests/` (`docker`) | Only the egress proxy and the gateway services. |
 | upstream `packages/gateway-config/test/render.test.ts` | 20 | `backend/sdlc_core/tests/test_gateway_render.py` | Model list only; teams and keys go to M07. |
+| upstream `review-authors.test.ts`, `m22b-hooks.test.ts`, `m04e-review.test.ts` | 6 | `backend/sdlc_state/tests/test_hook_records.py`; the worker's in `test_run_node.py`, `test_compose.py`, `test_run_local.py` | review-authors :88, :106, :137, :184; m22b-hooks :233; m04e-review :173. Below. |
 | upstream prompt-text cases (generator, hooks-runtime) | ~96 | `backend/sdlc_core/tests/test_prompts.py` | The rewritten wording. |
 
 ## Additions to the ported cases
@@ -174,7 +175,8 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   `harness/bounded` (owner 2026-12-23), so the paid exit run needs it. `model_list` refuses the register until a rule
   exists, and `test_every_route_the_register_binds_has_a_rule_but_bounded` breaks when it lands.
 - **SDD re-freeze proposal, collected** (for the PR; SDD is frozen): §9.3/§9.6 `web-destination` and the security
-  narrowing (above); §8 hook records at the run volume's `changes/<id>/hooks/`, beside `sessions/<run-id>/`; §12 the
+  narrowing (above); §8 hook records at the run volume's `changes/<id>/sessions/`, in the hook's layout, apart from the run's session
+  store at `sessions/<run-id>/`; §12 the
   router rules at `governance/router-rules.json`, checked by `test_routes.py`, in place of the spike's file.; §6.1 step 6 and §6.7 the owner's rows for how a turn ends its run and node (finish → `awaiting-gates`, failure → `pending`, a paused run reopened under its run ID, the limit before the budget, a finish at the last call wins, `plan release` takes a paused run), §6.7 `max_tokens` per route beside the router's rules, §9.5 a worker run's chain on the run volume
 - **Rule 10 disclosure** (for the PR): `042ba90` dropped the `deny` half of a red assertion in
   `test_engine.py::test_a_destination_holding_a_secret_is_withheld`, since that fixture's engine runs no stateful
@@ -315,5 +317,21 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   servers and the reviewer runs land; the plan and change records are the checkout's, live.
 - **The fork note's merge** (carried D-51 (4)) has no typed tool yet: a three-level writer told to merge its phase
   branch cannot do so through `commit` and `push`; open for the M06 prompt rewrite.
+- **Hook records** (`sdlc_state.hook_records`; owner decision 115, carried D-27): a run writes, once each, its
+  session record (`<squad session>/<change>/<agent>/<run>`) and its node record (`nodes/<change>/<node>/<run>`) after
+  the workspace is prepared, and each push appends its move (`commits/<change>/<run>.jsonl`: from the branch's tip as
+  fetched to the rebased HEAD it pushes; nothing when the two are equal), so a commit the push rebased onto is never
+  the run's. Every name is checked as a path segment and the squad session against the SQS pattern before anything is
+  written. Owner 2026-12-24: a move that cannot be recorded fails the typed push. It is recorded before the push sends
+  anything (security review of a3c403a): recorded after, a push that landed left its retry nothing to move, and its
+  commits to no run. A record that fails sends nothing ("did not push: its commit record could not be written"); a
+  transfer that fails after the record leaves a move the readers do not count, since its commits are not in
+  base..reviewedCommit. A session or node record that cannot be written fails the run and sends the node back to
+  `pending`. Local mode names the checkout's squad
+  session (`squad_session`), as a person's hooks do. Stays carried: the `gate record` and conformance-build call
+  records (m05e, conformance-build-record, m04e-review :141, :251), which wait for the reviewer runs; m04e-review :51
+  (the change read from the branch name) has no counterpart, since the claim gives the change.
+- **Event relay** (owner 2026-12-24): built in M06 as a seam on the Strands callback handler, with S-09's two cases;
+  no reader until M07 (REQ-RUN-010), and `--local` does not print it.
 
 The case-by-case rows are filled in as each unit lands.
