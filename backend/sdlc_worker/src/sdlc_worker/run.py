@@ -119,6 +119,7 @@ class Started:
     engine: PolicyEngine
     tally: PricedTally
     fields: Mapping[str, Any]  # the run's agent fields; its model (on a resume, the record's) is the model to build
+    hooks: HookRecords  # the review readers' records the run wrote once prepared; its pushes append their moves
 
 
 @dataclass(frozen=True)
@@ -349,7 +350,7 @@ def _run(
                 tally=tally,
                 readers=setup.readers,
             )
-            built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields)))
+            built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields, hooks)))
             wired.bind(built.plugin)
             prompt = "\n\n".join(["\n".join(notes), setup.prompt]) if notes else setup.prompt
             turn = _turn(

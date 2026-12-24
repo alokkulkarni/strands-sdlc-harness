@@ -212,15 +212,8 @@ def compose(
     def tools(started: Started, on_gateway: Callable[[str, int], Any]) -> list[Any]:
         git = started.prepared.git
         granted = ["plan_status", *(["commit", "push"] if writer and git is not None else [])]
-        hooks = HookRecords.on_volume(
-            volume,
-            squad_session_id=squad_session_id,
-            change_id=a.change_id,
-            agent=agent.id,
-            run_id=started.run.run_id,
-        )
         context = Context(
-            Path(root), a.change_id, Decided(git, started.engine, started.run, hooks) if git else _NoGit()
+            Path(root), a.change_id, Decided(git, started.engine, started.run, started.hooks) if git else _NoGit()
         )
         given = [as_strands_tool(typed, context) for typed in typed_tools_for(granted)]
         if web is not None and "WebFetch" in (agent.definition.get("tools") or []):
