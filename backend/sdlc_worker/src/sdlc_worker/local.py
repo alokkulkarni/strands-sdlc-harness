@@ -3,8 +3,9 @@
 Two checkouts: the harness one gives the policy bundle, the agent and skill definitions and the commit they are read
 at, the model register and the router's rules; the product one (`root`) gives the plan, the config, the platform and
 squad files `sdlc init` wrote, and the person's git for the state writes (D-50). The run's identity is what those
-record (M07 makes it real): the squad file's id, the profile the config on origin's base branch commits, the plan's
-requester. The memory store keys a repository by GitHub's `owner/name`; a local bare repository has none, so local
+record (M07 makes it real), read by `governance` from outside the change (carried D-35): the base, squad and
+requester from the change's record on the state branch, which plan.json must agree with, and the profile its base
+branch commits. The memory store keys a repository by GitHub's `owner/name`; a local bare repository has none, so local
 mode keys it by the node's repository (else the platform's id), which the platform must declare, and the origin's
 path (`memory_key`).
 
@@ -34,6 +35,7 @@ from sdlc_core.schemas.model_register import Model
 from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.governance import governance
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 from sdlc_state.platform import (
@@ -42,7 +44,6 @@ from sdlc_state.platform import (
     commit_reader,
     load_platform,
     profile_of,
-    usable_squad,
 )
 from sdlc_state.run_records import PAUSED, resumable_record
 
@@ -170,9 +171,10 @@ def run_local(
     for seen in (profile, committed):  # the worktree cannot lower the profile its base branch commits
         if catalogue.is_regulated(seen):
             raise RefusedError(f"local mode refuses the regulated profile, and a profile it cannot read ({seen})")
-    profile = committed
-    found = load_platform(checkout_reader(root), catalogue, profile=profile)
-    squad = usable_squad(found, None, "the checkout")
+    # anchored outside the change (carried D-35): plan.json's base must be the recorded one, so the profile checked
+    # above is the base's, and the checkout's must equal it
+    gov = governance(root, a.change_id, a.plan, catalogue=catalogue)
+    found = load_platform(checkout_reader(root), catalogue, profile=gov.profile)
     node = by_id(a.plan, node_id)
     declared = [str(r.get("name")) for r in (found.platform or {}).get("repos") or [] if isinstance(r, Mapping)]
     name = str(node.get("repo") or (found.platform or {}).get("id") or "")
@@ -184,7 +186,7 @@ def run_local(
     if paused:
         held = (node.get("claim") or {}).get("runId") or ""
         model = resumable_record(a, node_id, held, statuses=(node["status"],)).get("model")
-    governance = harness / "governance"
+    registers = harness / "governance"
     bundle = bundle or compile_bundle(harness)
     setup = compose(
         root,
@@ -192,11 +194,11 @@ def run_local(
         definitions=Definitions(agent, load_skills(harness / "definitions" / "skills"), _head(harness)),
         gateway=Gateway(
             config.gateway_url,
-            Model.model_validate(read_data(governance / "models.yaml")),
-            json.loads((governance / "router-rules.json").read_text(encoding="utf-8")),
+            Model.model_validate(read_data(registers / "models.yaml")),
+            json.loads((registers / "router-rules.json").read_text(encoding="utf-8")),
         ),
         bundle=bundle,
-        identity=Identity(squad=str(squad["id"]), profile=profile, requester=str(a.plan.get("requestedBy") or "")),
+        identity=Identity(squad=gov.squad, profile=gov.profile, requester=gov.requester),
         volume=config.volume,
         memory_root=config.memory_root,
         repository=memory_key(name, origin),
