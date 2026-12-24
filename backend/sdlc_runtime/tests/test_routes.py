@@ -13,7 +13,20 @@ import litellm
 import pytest
 from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
-from sdlc_runtime.routes import BUNDLED, ECONOMY, Choice, chains, max_tokens_for, model_list, prices, route_for
+from sdlc_runtime.routes import (
+    BUNDLED,
+    ECONOMY,
+    Choice,
+    Routed,
+    chains,
+    choice_of,
+    max_tokens_for,
+    model_list,
+    model_of,
+    prices,
+    route_for,
+    routed,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
@@ -128,6 +141,49 @@ def test_an_alias_the_register_does_not_hold_or_has_disabled_is_refused() -> Non
 
 
 # --- LiteLLM's model list, rendered from the register's routes (owner 2026-12-23; D-33) ------------------------------
+
+
+def test_a_stepped_down_choice_is_one_route_for_the_gateway_the_tally_and_max_tokens() -> None:
+    """Advisor 2026-12-24: after a step-down the alias and the route differ; everything but the record's alias
+    follows the route, so the gateway's model, the tally's chain and a call's max_tokens never drift apart."""
+    choice = route_for("harness/coder", register(), spent=80.0, budget=100.0)
+    assert routed(choice, RULES) == Routed(
+        model={"alias": "harness/coder", "route": ECONOMY},
+        name=ECONOMY,
+        chain=chains(RULES)[ECONOMY],
+        max_tokens=max_tokens_for(ECONOMY, RULES),
+    )
+
+
+def test_a_records_model_is_its_choice_again_so_a_resume_keeps_its_route_whatever_the_plan_spent() -> None:
+    """D-55: a running node keeps its model; a resume routes the record's choice, never a new route_for."""
+    model = {"alias": "harness/coding", "route": "harness/coding"}
+    assert choice_of(model) == Choice("harness/coding", "harness/coding", None)
+    assert model_of(choice_of(model)) == model
+    assert routed(choice_of(model), RULES).chain == chains(RULES)["harness/coding"]
+
+
+def test_a_pinned_choice_is_recorded_without_a_route_and_waits_for_the_owner_to_be_routed() -> None:
+    pin = "harness/pin/claude-opus-5-5"
+    choice = route_for("harness/coder", register(), spent=0.0, budget=None, pin=pin)
+    assert model_of(choice) == {"alias": "harness/coder", "pin": pin}  # no `route: None` (D-63)
+    assert choice_of(model_of(choice)) == choice
+    with pytest.raises(KeyError, match="pinned run"):
+        routed(choice, RULES)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [{"alias": "harness/coding"}, {"alias": "harness/coding", "route": "harness/coding", "pin": "harness/pin/x"}, {}],
+)
+def test_a_record_model_with_neither_or_both_of_route_and_pin_is_no_choice(model: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match="exactly one of route and pin"):
+        choice_of(model)
+
+
+def test_a_route_with_no_chain_is_not_routed() -> None:
+    with pytest.raises(KeyError, match="no chain"):
+        routed(Choice("harness/bounded", "harness/bounded", None), RULES)
 
 
 def dearest(models: list[str]) -> tuple[float, float]:
