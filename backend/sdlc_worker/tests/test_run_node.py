@@ -633,6 +633,27 @@ def test_an_asked_writer_nodes_resume_puts_what_its_renewed_claim_tells_it_first
     assert first_text(model) == f"{told}\n\nWrite the spec for N01-clarify."
 
 
+def test_a_paused_writer_nodes_resume_puts_what_its_reopen_tells_it_first(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner 2026-12-24: the reopen checks the fork as a claim does (carried D-51 (4))."""
+    import sdlc_state.node_run as node_run
+    from sdlc_state.branching import cut_for_claim as real
+    from sdlc_state.node_run import RunEnd, end_agent_run
+
+    repo = change()
+    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == "N01-clarify").update(status="complete"))
+    take(repo, "N02-requirements", run_id="run-1", executor="strands", fields=FIELDS)
+    pause = RunEnd("paused-limit", "paused-limit", paused_reason="turn-limit", fields=FIELDS)
+    end_agent_run(repo, "N02-requirements", "run-1", pause, catalogue=CATALOGUE)
+    told = "Merge the change branch into your node branch first."
+    monkeypatch.setattr(node_run, "cut_for_claim", lambda root, p, n: [*real(root, p, n), told])
+    model = ScriptedModel([Text("done")])
+    result, _, _ = resumed(repo, tmp_path, bundle, model, node_id="N02-requirements")
+    assert (result.run_id, result.outcome.run) == ("run-1", "succeeded")
+    assert first_text(model) == f"{told}\n\nWrite the spec for N01-clarify."
+
+
 @pytest.mark.parametrize("status", ["pending", "awaiting-gates"])
 def test_only_a_paused_or_running_node_resumes(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle, status: str

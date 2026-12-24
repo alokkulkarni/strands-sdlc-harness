@@ -454,6 +454,30 @@ def test_a_node_whose_phase_was_cut_before_a_parents_phase_merged_is_claimed_fro
     ]
 
 
+def test_a_paused_nodes_reopen_checks_its_fork_again_and_tells_its_agent_what_a_claim_would(
+    extended: Callable[..., Path],
+) -> None:
+    """Owner 2026-12-24: a reopen runs the claim's fork check (carried D-51 (4)), so a parent phase that merged while
+    the run was paused still reaches its agent; its node branch is the one it had."""
+    from sdlc_state.node_run import RunEnd, end_agent_run, reopen_run
+
+    repo = extended()
+    origin = origin_of(repo)
+    old, p4, p5 = p5_cut_before_p4_merged(repo)
+    build = builds_of(repo)[0]
+    take(repo, build, run_id="run-c", executor="strands")
+    end_agent_run(
+        repo, build, "run-c", RunEnd("paused-limit", "paused-limit", paused_reason="turn-limit"), catalogue=CATALOGUE
+    )
+    notes: list[str] = []
+    reopen_run(repo, build, "run-c", catalogue=CATALOGUE, notes=notes)
+    assert on_origin(origin, f"{BRANCH}--{build}") == old
+    assert notes == [
+        f"{p5} was cut before {p4} merged: {build}'s agent first merges {BRANCH} into {BRANCH}--{build}, so its PR "
+        "brings that merge"
+    ]
+
+
 def test_a_parent_of_the_nodes_own_phase_must_be_merged_into_the_phase_branch_with_its_head_recorded(
     extended: Callable[..., Path],
 ) -> None:
