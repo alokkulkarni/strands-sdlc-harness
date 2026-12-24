@@ -1,0 +1,242 @@
+"""A node's run, end to end over the worker's ports (SDD §6.1 steps 2-6; owner 2026-12-23 and 24): claim with the
+start record's fields, mint the run's key, prepare its workspace, build and run the turn under a heartbeat, end the
+run and its node as `outcome` says, then revoke the key and remove the workspace whatever happened."""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from policy_bundles import approved_bundle
+from scripted_model import ScriptedModel, Text
+from sdlc_policy.compile import Bundle
+from sdlc_policy.engine import Run
+from sdlc_runtime.build import NodeAgent
+from sdlc_runtime.plugin import Limits
+from sdlc_runtime.wiring import Readers
+from sdlc_state.errors import RefusedError
+from sdlc_state.plan_claim import heartbeat, release
+from sdlc_worker.run import Ports, Prepared, Setup, Started, run_node
+from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
+from test_plan_claim import CATALOGUE, node, take
+from test_run_records import record
+
+pytestmark = pytest.mark.usefixtures("no_actor")
+
+FIELDS = {
+    "model": {"alias": "harness/coding", "route": "harness/coding"},
+    "definitionsCommit": "a" * 40,
+    "strandsVersion": "1.69.0",
+    "policyBundle": "b" * 64,
+}
+CHAIN = ["eu.anthropic.claude-sonnet-5-5"]
+
+
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory: pytest.TempPathFactory) -> Bundle:
+    return approved_bundle(tmp_path_factory.mktemp("approved"))
+
+
+class Keys:
+    def __init__(self) -> None:
+        self.minted: list[str] = []
+        self.revoked: list[str] = []
+
+    def mint(self, run_id: str) -> str:
+        self.minted.append(f"key-{run_id}")
+        return self.minted[-1]
+
+    def revoke(self, key: str) -> None:
+        self.revoked.append(key)
+
+
+class Workspace:
+    def __init__(self, root: Path, fails: bool = False) -> None:
+        self.root, self.fails = root, fails
+        self.prepared: list[str] = []
+        self.removed = 0
+
+    def prepare(self, node: dict[str, Any], run_id: str) -> Prepared:
+        if self.fails:
+            raise OSError("the run container did not start")
+        self.prepared.append(run_id)
+        (self.root / "worktree").mkdir(parents=True, exist_ok=True)
+        return Prepared(self.root / "worktree", NotASandboxLocalEnvironment())
+
+    def remove(self) -> None:
+        self.removed += 1
+
+
+def setup(repo: Path, tmp_path: Path, model: ScriptedModel) -> Setup:
+    def agent(started: Started) -> NodeAgent:
+        return NodeAgent(
+            model=model,
+            instructions="Write the spec.",
+            engine=started.engine,
+            run=started.run,
+            alias="harness/coding",
+            sandbox=started.prepared.sandbox,
+            session_id=started.run.run_id,
+            session_dir=tmp_path / "volume" / "sessions",
+            memory_root=tmp_path / "memory",
+            repository="org/app",
+            extractor=ScriptedModel(*[[Text("[]")]] * 20),
+            limits=Limits(100, 300),
+            tally=started.tally,
+        )
+
+    return Setup(
+        run=lambda run_id: Run(run_id, "sdlc-core/spec-author", "core", "lite", "feature/CHG-0001-statements"),
+        fields=FIELDS,
+        chain=CHAIN,
+        run_budget=10.0,
+        volume=tmp_path / "volume",
+        squad_session_id="sess-1",
+        readers=Readers(changes=lambda: repo / ".harness" / "changes"),
+        agent=agent,
+        prompt="Write the spec for N01-clarify.",
+    )
+
+
+def ran(repo: Path, tmp_path: Path, bundle: Bundle, model: ScriptedModel, **ports: Any) -> Any:
+    keys, workspace = ports.pop("keys", Keys()), ports.pop("workspace", Workspace(tmp_path))
+    result = run_node(
+        repo,
+        "N01-clarify",
+        catalogue=CATALOGUE,
+        bundle=bundle,
+        ports=Ports(keys, workspace, **ports),
+        setup=setup(repo, tmp_path, model),
+    )
+    return result, keys, workspace
+
+
+def test_a_finished_turn_ends_the_run_succeeded_and_its_node_awaiting_its_gates(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    result, keys, workspace = ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]))
+    assert (result.outcome.run, result.outcome.node, result.problem) == ("succeeded", "awaiting-gates", None)
+    doc = record(repo, result.run_id)
+    assert doc["status"] == "succeeded"
+    assert {key: doc[key] for key in FIELDS} == FIELDS
+    assert [(s["model"], s["calls"]) for s in doc["served"]] == [("harness/coding", 1)]
+    assert doc["spend"]["costUsd"] == pytest.approx(result.taken.usd) and result.taken.usd > 0
+    assert node(repo, "N01-clarify")["status"] == "awaiting-gates"
+    assert keys.revoked == keys.minted == [f"key-{result.run_id}"]
+    assert (workspace.prepared, workspace.removed) == ([result.run_id], 1)
+
+
+def test_a_refused_claim_mints_no_key_and_prepares_nothing(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-other", executor="strands")
+    keys, workspace = Keys(), Workspace(tmp_path)
+    with pytest.raises(RefusedError):
+        ran(repo, tmp_path, bundle, ScriptedModel(), keys=keys, workspace=workspace)
+    assert (keys.minted, workspace.prepared, workspace.removed) == ([], [], 0)
+
+
+def test_a_workspace_that_fails_to_start_fails_the_run_sends_its_node_back_and_revokes_its_key(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    keys, workspace = Keys(), Workspace(tmp_path, fails=True)
+    result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel(), keys=keys, workspace=workspace)
+    assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert record(repo, result.run_id)["status"] == "failed"
+    assert {key: record(repo, result.run_id)[key] for key in FIELDS} == FIELDS  # named from its claim
+    assert node(repo, "N01-clarify")["status"] == "pending"
+    assert keys.revoked == keys.minted
+    assert workspace.removed == 0  # nothing was prepared
+
+
+class Streaming(ScriptedModel):
+    """A model that writes for `seconds` (or until cancelled), and says when it has started."""
+
+    def __init__(self, seconds: float = 10.0) -> None:
+        super().__init__()
+        self.seconds, self.started = seconds, threading.Event()
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        import asyncio
+
+        yield {"messageStart": {"role": "assistant"}}
+        yield {"contentBlockStart": {"start": {}}}
+        for _ in range(int(self.seconds / 0.01)):
+            yield {"contentBlockDelta": {"delta": {"text": "."}}}
+            self.started.set()
+            await asyncio.sleep(0.01)
+        yield {"contentBlockStop": {}}
+        yield {"messageStop": {"stopReason": "end_turn"}}
+        yield {"metadata": {"usage": {"inputTokens": 3, "outputTokens": 2, "totalTokens": 5}, "metrics": {}}}
+
+
+def test_a_run_that_loses_its_claim_is_cancelled_its_end_refused_and_reported_and_cleanup_still_runs(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+
+    def lost(root: Path, node_id: str, run_id: str, **options: Any) -> str:
+        release(root, node_id, run_id, catalogue=CATALOGUE)  # another worker's release, say, while the turn runs
+        raise RefusedError(f"{node_id} is not running under {run_id}")
+
+    result, keys, workspace = ran(repo, tmp_path, bundle, Streaming(), heartbeat=lost, beat=0.05)
+    assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
+    assert result.problem is not None and "is not running under" in result.problem
+    assert result.taken.usd >= 0  # what the turn spent is reported, not dropped
+    assert keys.revoked == keys.minted and workspace.removed == 1
+
+
+def test_a_long_turn_renews_its_lease_until_the_turn_ends(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    beats: list[str] = []
+
+    def counted(root: Path, node_id: str, run_id: str, **options: Any) -> str:
+        beats.append(run_id)
+        return heartbeat(root, node_id, run_id, **options)
+
+    result, _, _ = ran(repo, tmp_path, bundle, Streaming(seconds=0.6), heartbeat=counted, beat=0.1)
+    assert result.outcome.run == "succeeded"
+    assert len(beats) >= 2 and set(beats) == {result.run_id}
+
+
+def test_ctrl_c_ends_the_run_aborted_and_its_node_pending(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Owner 2026-12-24."""
+    import _thread
+
+    repo = change()
+    model = Streaming()
+
+    def ctrl_c() -> None:
+        if model.started.wait(10):
+            _thread.interrupt_main()
+
+    threading.Thread(target=ctrl_c).start()
+    result, keys, workspace = ran(repo, tmp_path, bundle, model)
+    assert (result.outcome.run, result.outcome.node, result.problem) == ("aborted", "pending", None)
+    assert record(repo, result.run_id)["status"] == "aborted"
+    assert node(repo, "N01-clarify")["status"] == "pending"
+    assert keys.revoked == keys.minted and workspace.removed == 1
+
+
+def test_every_decision_of_the_run_is_on_its_chain_on_the_run_volume(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    from scripted_model import ToolCall
+
+    repo = change()
+    model = ScriptedModel([ToolCall("t1", "read_file", {"path": "/workspace/README.md"})], [Text("done")])
+    result, _, _ = ran(repo, tmp_path, bundle, model)
+    chain = tmp_path / "volume" / "audit" / "sess-1" / f"{result.run_id}.jsonl"
+    tools = [json.loads(line)["tool"] for line in chain.read_text().splitlines()]
+    assert tools and all(t for t in tools)
