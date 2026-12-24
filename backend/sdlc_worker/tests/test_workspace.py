@@ -1,0 +1,162 @@
+"""The run's workspace (SDD §6.1 step 3, §6.5, §6.6; REQ-RUN-004, REQ-RUN-007, NFR-015): a git directory of the run's
+own on the run volume, fetched from the run's repository; the worktree on the run's branch; the run container, after
+removing any the worker lost track of. Its git port commits through the git boundary while the container is frozen
+and pushes only the run's branch. A run that goes on stops its container and keeps the worktree and git directory
+for its resume; an ended one discards them. Docker is the fake; git is real, with a local bare remote."""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sdlc_worker.container import DockerError
+from sdlc_worker.workspace import DockerWorkspace, Remote
+from strands.sandbox.docker import DockerSandbox
+from test_container import FakeDocker
+
+BRANCH = "feature/CHG-0001-statements--N02-requirements"
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)  # noqa: S607
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def origin(tmp_path: Path) -> Path:
+    """A bare repository with the run's branch on it, holding README.md."""
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    git(seed, "init", "-q", "-b", "develop")
+    (seed / "README.md").write_text("# app\n")
+    git(seed, "add", "README.md")
+    git(seed, "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-q", "-m", "init")
+    git(seed, "branch", BRANCH)
+    bare = tmp_path / "origin.git"
+    git(tmp_path, "clone", "-q", "--bare", str(seed), str(bare))
+    return bare
+
+
+def workspace(tmp_path: Path, origin: Path, docker: FakeDocker | None = None, **over: Any) -> DockerWorkspace:
+    fields: dict[str, Any] = {
+        "volume": tmp_path / "volume",
+        "remote": Remote.local(origin),
+        "image": "sdlc-runner:test",
+        "proxy": "egress-proxy",
+        "read_only": False,
+    }
+    return DockerWorkspace(docker or FakeDocker(), **(fields | over))
+
+
+def test_a_new_run_fetches_its_branch_into_a_git_directory_of_its_own_and_starts_its_container(
+    tmp_path: Path, origin: Path
+) -> None:
+    docker = FakeDocker()
+    space = workspace(tmp_path, origin, docker)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    assert prepared.worktree == (tmp_path / "volume" / "worktrees" / "run-1").resolve()
+    assert (prepared.worktree / "README.md").read_text() == "# app\n"
+    git_dir = tmp_path / "volume" / "git" / "run-1.git"
+    assert git(tmp_path, f"--git-dir={git_dir}", "symbolic-ref", "HEAD") == f"refs/heads/{BRANCH}"
+    assert not (prepared.worktree / ".git").exists()  # the git directory is outside the worktree
+    assert isinstance(prepared.sandbox, DockerSandbox) and prepared.sandbox.container == "sdlc-run-run-1"
+    assert prepared.git is space
+    verbs = [c[0] if c[0] != "network" else f"network {c[1]}" for c in docker.calls]
+    assert verbs.index("ps") < verbs.index("network create") < verbs.index("run")  # recovered first, then started
+
+
+def test_a_read_only_agents_worktree_is_mounted_read_only(tmp_path: Path, origin: Path) -> None:
+    docker = FakeDocker()
+    workspace(tmp_path, origin, docker, read_only=True).prepare({"id": "N09-critic"}, "run-1", BRANCH)
+    run = next(c for c in docker.calls if c[0] == "run")
+    mounts = [run[i + 1] for i, a in enumerate(run) if a == "--mount"]
+    assert any("target=/workspace" in m and "readonly" in m for m in mounts)
+
+
+def test_a_commit_is_made_through_the_git_boundary_while_the_container_is_frozen_and_push_sends_only_its_branch(
+    tmp_path: Path, origin: Path
+) -> None:
+    docker = FakeDocker()
+    space = workspace(tmp_path, origin, docker)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    (prepared.worktree / "requirements.md").write_text("# Requirements\n")
+    before = len(docker.calls)
+    sha = space.commit(["requirements.md"], "docs(spec): the requirements")
+    assert [c[0] for c in docker.calls[before:]] == ["pause", "unpause"]
+    assert git(origin, "rev-parse", BRANCH) != sha  # nothing reaches the repository before the push
+    assert space.push() == BRANCH
+    assert git(origin, "rev-parse", BRANCH) == sha
+    assert git(origin, "log", "-1", "--format=%s", BRANCH) == "docs(spec): the requirements"
+    assert git(origin, "branch", "--list", "develop") == "develop"  # untouched
+
+
+def test_a_resume_reuses_its_worktree_and_git_directory_without_fetching_again(tmp_path: Path, origin: Path) -> None:
+    docker = FakeDocker()
+    space = workspace(tmp_path, origin, docker)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    (prepared.worktree / "draft.md").write_text("half done\n")
+    space.stop()
+    assert prepared.worktree.is_dir() and (tmp_path / "volume" / "git" / "run-1.git").is_dir()
+    assert ("rm", "--force") == next(c for c in reversed(docker.calls) if c[0] == "rm")[:2]
+    git(origin, "branch", "-D", BRANCH)  # a fetch would fail now: the resume must not fetch
+    again = workspace(tmp_path, origin, docker).prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    assert (again.worktree / "draft.md").read_text() == "half done\n"
+
+
+def test_discard_removes_the_container_the_worktree_and_the_git_directory(tmp_path: Path, origin: Path) -> None:
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    space.discard()
+    assert not prepared.worktree.exists() and not (tmp_path / "volume" / "git" / "run-1.git").exists()
+
+
+def test_a_container_that_does_not_start_undoes_a_new_runs_git_directory_and_worktree(
+    tmp_path: Path, origin: Path
+) -> None:
+    space = workspace(tmp_path, origin, FakeDocker(fail={"run": 125}))
+    with pytest.raises(DockerError):
+        space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    assert not (tmp_path / "volume" / "worktrees" / "run-1").exists()
+    assert not (tmp_path / "volume" / "git" / "run-1.git").exists()
+
+
+def test_a_branch_the_repository_does_not_have_fails_the_prepare_and_leaves_nothing(
+    tmp_path: Path, origin: Path
+) -> None:
+    from sdlc_worker.git_boundary import GitBoundaryError
+
+    with pytest.raises(GitBoundaryError, match="fetch"):
+        workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", "feature/nothing")
+    assert not (tmp_path / "volume" / "git" / "run-1.git").exists()
+
+
+def test_the_remotes_auth_reaches_only_its_fetch_and_push_and_never_the_git_directory(
+    tmp_path: Path, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A test-organisation token (SDD §6.4) is git config for one call, in its environment: never argv, never the
+    run's git directory, which the container sees."""
+    import sdlc_worker.workspace as module
+
+    seen: list[tuple[list[str], Mapping[str, str]]] = []
+    real = module.subprocess.run
+
+    def spy(argv: list[str], **kwargs: Any) -> Any:
+        seen.append((list(argv), dict(kwargs.get("env") or {})))
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(module.subprocess, "run", spy)
+    remote = Remote(str(origin.resolve()), "file", lambda: {"http.extraHeader": "X-Test: secret-1"})
+    space = workspace(tmp_path, origin, remote=remote)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH)
+    (prepared.worktree / "a.md").write_text("a\n")
+    space.commit(["a.md"], "docs: a")
+    space.push()
+    with_auth = [argv for argv, env in seen if "secret-1" in env.values()]
+    assert {next(a for a in argv if a in ("fetch", "push")) for argv in with_auth} == {"fetch", "push"}
+    assert not any("secret-1" in " ".join(argv) for argv, _ in seen)
+    git_dir = tmp_path / "volume" / "git" / "run-1.git"
+    assert "secret-1" not in (git_dir / "config").read_text()
+    assert not any("secret-1" in p.read_text(errors="ignore") for p in git_dir.rglob("*") if p.is_file())
