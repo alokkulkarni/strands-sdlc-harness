@@ -189,9 +189,10 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   (the ordering change below); `26d5001` changed "no relay, no callback handler" from `is None` to Strands' own
   `null_callback_handler`, which Strands puts in place of None (the case still proves nothing prints). Commit messages
   of `f55b393` and `f9c3fb2` cite `a3c403a`: that is `7fc6a1f` before its message was amended.
-- **Owner check pending** (for the PR): the owner's "a failed record fails the tool call" was given as "the push is
-  done, but the tool call says its record is not". After the security review of `7fc6a1f` the move is recorded before
-  the transfer, so a failed record sends nothing; a recorded move may then never land (it attributes nothing).
+- **Push ordering** (owner 2026-12-24): the owner's "a failed record fails the tool call" was first given as "the
+  push is done, but the tool call says its record is not". After the security review of `7fc6a1f` the move is
+  recorded before the transfer, so a failed record sends nothing; the owner confirmed this ordering and its trade-off,
+  that a recorded move may never land (it attributes nothing).
 - **CI** (owner 2026-12-23): the M05 parity replay runs with a generous decision budget (answers, not time; the
   budget keeps its own tests), committed on #40 and merged up.
 - **Container**: the internal run network is created with `gateway_mode_ipv4=isolated`, which needs Docker Engine 28
