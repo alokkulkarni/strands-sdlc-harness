@@ -266,10 +266,53 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   read). The git port's commit runs the policy's decision again on what it staged while the container is frozen
   (security review, SDD §6.6), so each commit puts two decisions on the run's chain; nothing pairs decisions with
   results one to one. Its push sends the run's branch only, never forced; a remote's auth is per-call git config in
-  the environment, never argv or the git directory. Found by the integration probe (2026-12-24) and open with the
-  owner: the policy's `branches()` reads `.harness/config.yaml` from the base branch, which the run's git directory
-  does not hold, so every commit and push is denied there; a one-branch plan's state writes (the heartbeat) move the
-  change branch under a run, so its push is not a fast-forward; `sdlc_state`'s pushes use the person's own git
-  config (D-50), which §6.4 forbids for a test-organisation repository.
+  the environment, never argv or the git directory. Three gaps the integration probe found (2026-12-24), as the owner
+  answered them the same day:
+  1. *Base config:* a new run's first prepare also fetches the plan's base branch as `refs/remotes/origin/<base>`,
+     so `branches()` reads `.harness/config.yaml` unchanged; a resume keeps what was fetched.
+  2. *Push race:* in a one-branch plan the state writes (the heartbeat) move the change branch under a run, so at
+     push the worker fetches the branch's tip and rebases the run's unpushed commits onto it, frozen, through the
+     git boundary (`rebase` added to its allowlist; `--autostash`), never forced; a conflict refuses the push. The
+     reverse race (the checkout behind origin after the run's push) needs nothing: `write_plan` fetches and
+     fast-forwards first.
+  3. *State credentials:* `sdlc run --local` takes only a local bare repository in M06; a test-organisation
+     repository, with a test App token through `sdlc_state`'s pushes (D-50 uses the person's git config), is M07's.
+     `Remote.auth` and its https seam serve only M07 now; they stay, unused by local mode (rule 7: disclosed). The
+     re-freeze proposal narrows §6.4's "or a repository of the test organisation" to M07.
+  The worker's commit appends `Harness-Node: <node-id>` (what `pr_levels` checks of each of a node's commits) and
+  refuses a message that names one itself, or holds a control character (a `\r` the trailer parsers read apart).
+  A resume that finds a rebase half done (a crash mid-push) aborts it through the git boundary after the old
+  container is gone, and fails if it cannot.
+- **Typed-tool grants** (owner 2026-12-24, found by the end-to-end run): the bundle compiler grants SDD §7's typed
+  tools in each agent's own typed grant: `plan_status` to every agent, `commit` and `push` to every agent that is not
+  `readOnly` (`forbid/read-only/file-writes` backs that up). Before, typed grants came only through `bashAllow` and the
+  command map, so spec-author, requirements-analyst, ux-designer and migration-planner were denied all three. Cedar
+  cannot see plan nodes, so the composer gives `commit` and `push` only to a writer node's run. Golden bundle
+  regenerated. The re-freeze proposal states §7's grants as the compiler's.
+- **A one-branch plan's node branch** (found by the end-to-end run): `RepoState.node` took `<change>--<node>` for
+  every node without a branch, so a one-branch writer's commit and push on the change branch, the branch the worker
+  checks out (carried D-48), were denied by `deny-default-branch`. Now a node without a branch works on the change
+  branch unless the plan is three-level, as upstream keeps its node-branch rule to three-level changes
+  (agent-git.ts:8). The owner's 5b answer ("a writer may push its own node branch at any level") is about the levels
+  of a three-level change and is unchanged. The node-reading fixture now says it is three-level, as its cited cases
+  (m20c-hooks.test.ts:209, :296, `threeLevel()`) are; its expectations are unchanged. The re-freeze proposal adds
+  "the change branch in a one-branch plan" to §9.3's `deny-default-branch` row.
+- **Local mode** (`sdlc_worker.local`, `sdlc run --node <id> --local`, SDD §6.4): the harness checkout gives the
+  bundle (`compile_bundle`), the definitions and their commit, the register and the router's rules; the product
+  checkout the plan, config, platform and squad files. Refused before the claim, each leaving the plan and origin as
+  they were: an origin whose fetch or push URLs, as `git remote get-url` resolves them (`insteadOf` applied), are not
+  one local bare repository; the regulated profile, or one that cannot be read, in the checkout or committed on
+  origin's base branch (the worktree cannot lower it; security review of 59c5b4f); no onboarding on the base; a node's
+  repository the platform does not declare; an agent the definitions do not have exactly once. A held node is refused
+  by its claim. A paused node is resumed on its record's model. Identity (M07 makes it real): the squad file's id,
+  the base's committed profile, the plan's requester. Memory is keyed `local/<name>-<hash of the origin's path>`: the
+  store keys GitHub's `owner/name`, and `init` names every local `origin.git` `origin`. One test gateway key from
+  `SDLC_TEST_GATEWAY_KEY` for every run (`StaticKey`; revoke does nothing) and no per-run gateway budget until M07's
+  broker: the tally is the run's budget stop. The key is never printed (tested on every CLI case). No `web_fetch` in
+  local mode yet: the egress proxy's web route is not configured there. `sdlc-cli` declares `sdlc-worker` (rule 15).
+- **Readers not yet given to a run:** squad, platform and verdicts are None (what needs them denies) until the MCP
+  servers and the reviewer runs land; the plan and change records are the checkout's, live.
+- **The fork note's merge** (carried D-51 (4)) has no typed tool yet: a three-level writer told to merge its phase
+  branch cannot do so through `commit` and `push`; open for the M06 prompt rewrite.
 
 The case-by-case rows are filled in as each unit lands.
