@@ -101,7 +101,7 @@ class Started:
 class Setup:
     """What the caller composes for one node's run."""
 
-    run: Callable[[str], Run]  # the run's policy identity, from its run ID
+    run: Callable[[str, str], Run]  # the run's policy identity, from its run ID and the branch the plan gives it
     fields: Mapping[str, Any]  # the record's agent fields (run_records.AGENT_FIELDS)
     chain: Sequence[str]  # the route's models, best first, for the tally
     run_budget: float | None
@@ -109,7 +109,7 @@ class Setup:
     squad_session_id: str
     readers: Readers
     agent: Callable[[Started], NodeAgent]
-    prompt: Any
+    prompt: str
     prices: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: BUNDLED)  # routes.prices(rules) in a run
     lease_minutes: int = LEASE_MINUTES
 
@@ -168,7 +168,9 @@ def run_node(
     setup: Setup,
     change: str | None = None,
 ) -> Ran:
-    """A new run of `node_id`: claimed with the setup's agent fields."""
+    """A new run of `node_id`: claimed with the setup's agent fields; what the claim tells its agent to do first (a
+    three-level writer node's merge of the change branch, carried D-51 (4)) comes before the prompt."""
+    notes: list[str] = []
     claimed = claim(
         root,
         node_id,
@@ -177,6 +179,7 @@ def run_node(
         executor=EXECUTOR,
         lease_minutes=setup.lease_minutes,
         fields=setup.fields,
+        notes=notes,
     )
     return _run(
         root,
@@ -189,6 +192,7 @@ def run_node(
         ports=ports,
         setup=setup,
         change=change,
+        notes=notes,
     )
 
 
@@ -275,6 +279,7 @@ def _run(
     ports: Ports,
     setup: Setup,
     change: str | None,
+    notes: Sequence[str] = (),
 ) -> Ran:
     run_id = claimed["claim"]["runId"]
     a = active_plan(root, change)
@@ -294,7 +299,7 @@ def _run(
             key = ports.keys.mint(run_id)
             where = ports.workspace.prepare(claimed, run_id)
             prepared = True
-            run = setup.run(run_id)
+            run = setup.run(run_id, claimed.get("branch") or a.plan["branch"])  # carried D-48: its node branch
             chain = RunChain.on_volume(setup.volume, setup.squad_session_id, run_id)
             wired = wire(
                 bundle,
@@ -308,7 +313,10 @@ def _run(
             )
             built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields)))
             wired.bind(built.plugin)
-            turn = _turn(root, node_id, run_id, built, catalogue=catalogue, change=change, ports=ports, setup=setup)
+            prompt = "\n\n".join(["\n".join(notes), setup.prompt]) if notes else setup.prompt
+            turn = _turn(
+                root, node_id, run_id, built, prompt, catalogue=catalogue, change=change, ports=ports, setup=setup
+            )
         except Quit:
             raise  # a second Ctrl-C: clean up, write no end; the lease expires (owner 2026-12-24)
         except KeyboardInterrupt:
@@ -330,6 +338,7 @@ def _turn(
     node_id: str,
     run_id: str,
     built: Built,
+    prompt: str,
     *,
     catalogue: Catalogue,
     change: str | None,
@@ -342,7 +351,7 @@ def _turn(
         )
 
     with Heartbeat(renew, ports.beat, setup.lease_minutes * 60.0, lambda: cancel(built)):
-        return run_turn(built, setup.prompt)
+        return run_turn(built, prompt)
 
 
 def _end(

@@ -160,14 +160,14 @@ def test_a_writer_node_of_a_three_level_plan_runs_on_its_node_branch_with_its_cl
     """Carried D-48 and D-51 (4): the claim cuts the node branch, the run works on it (its policy identity, its
     workspace), and what the claim tells its agent to do first comes before the prompt."""
     import sdlc_state.plan_claim as claiming
+    from sdlc_state.branching import cut_for_claim as real
 
     repo = change()
     assert plan(repo)["branching"] == "three-level"
     edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == "N01-clarify").update(status="complete"))
-    real = claiming.cut_for_claim
     told = "Merge the change branch into your node branch first."
     monkeypatch.setattr(claiming, "cut_for_claim", lambda root, p, n: [*real(root, p, n), told])
-    model, seen = ScriptedModel([Text("done")]), []
+    model, seen = ScriptedModel([Text("done")]), list[str]()
     result, _, workspace = ran(repo, tmp_path, bundle, model, node_id="N02-requirements", seen=seen)
     branch = "feature/CHG-0001-statements--N02-requirements"
     assert result.outcome.run == "succeeded"
@@ -180,7 +180,7 @@ def test_a_node_without_a_branch_of_its_own_runs_on_the_change_branch_with_the_p
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle
 ) -> None:
     repo = change()
-    model, seen = ScriptedModel([Text("done")]), []
+    model, seen = ScriptedModel([Text("done")]), list[str]()
     ran(repo, tmp_path, bundle, model, seen=seen)
     assert seen == [plan(repo)["branch"]]
     assert first_text(model) == "Write the spec for N01-clarify."
