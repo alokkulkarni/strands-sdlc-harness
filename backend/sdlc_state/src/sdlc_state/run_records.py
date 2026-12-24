@@ -54,6 +54,7 @@ class AgentRun:
     paused_reason: str | None = None
 
 
+PAUSED = ("paused-budget", "paused-limit")
 _SUMMED = ("calls", "inputTokens", "outputTokens", "cacheReadTokens")
 
 
@@ -207,13 +208,14 @@ def end_run(
     path = run_path(a.change_id, run)
     no_link(a.root, path, who)
     base = _on_disk(a, path) or {}
-    if base and (base["runId"], base["changeId"], base["node"], base["status"]) != (
-        run,
-        a.change_id,
-        node["id"],
-        "running",
+    # a paused run is still its run's: release gives it up (owner 2026-12-23)
+    going = ("running", *PAUSED) if status == "released" else ("running",)
+    if base and (
+        (base["runId"], base["changeId"], base["node"]) != (run, a.change_id, node["id"])
+        or (base["status"] not in going)
     ):
         raise _not_ours(path, base, run)
+    base = {k: v for k, v in base.items() if k != "pausedReason"}
     start = instant(base["startedAt"]) if base else None
     if start is None:  # no record, or a start time the schema's format takes and Python cannot read
         start = instant(claim.get("claimedAt"))
@@ -254,9 +256,6 @@ def note_run(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], agent: 
     if base is None:  # a claim taken before run records: there is no start to record
         return RunWrites([], lambda: None)
     return RunWrites([path], _write(a, path, _with_agent(base, agent), who))
-
-
-PAUSED = ("paused-budget", "paused-limit")
 
 
 def reopen_run_record(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], *, who: str) -> RunWrites:
