@@ -1,0 +1,167 @@
+"""One composer for a node's run (SDD §6.1 steps 2-4, §6.2, §6.7, §12): everything `run_node` and `resume_node` are
+given, from the plan, the node's agent definition, the model register and the router's rules.
+
+The run's model choice is made once: `route_for` for a new run (the economy step-down at 80% of the plan's budget,
+D-55), the record's `model` for a resume (a running node keeps its model). That one choice gives the record's `model`,
+the gateway model and its max_tokens, the tally's chain, and the route the run's spend is tallied under, so they never
+drift apart; only the record's alias differs from the route after a step-down. The start record's other fields are
+the definitions commit, the Strands version and the policy bundle's hash (REQ-RUN-002). The agent's instructions,
+skills, read-only and limits come from its definition (§6.2), the limits a person raised on the node each overriding
+its agent's (REQ-RUN-017). The memory extractor runs on `harness/bounded` (owner 2026-12-23) at its own max_tokens.
+
+Not yet: the instructions' rewrite for typed tools and the node's inputs (REQ-RUN-014), typed tools, MCP servers and
+`web_fetch` (with its summarizer tallied), and a pinned run (its max_tokens waits for the owner)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sdlc_core.definitions import LoadedAgent, LoadedSkill
+from sdlc_core.schemas.model_register import Model
+from sdlc_policy.compile import Bundle
+from sdlc_policy.engine import Run
+from sdlc_runtime.build import EXTRACTOR, STRANDS_VERSION, NodeAgent, skill_of
+from sdlc_runtime.gateway import GatewayModel
+from sdlc_runtime.plugin import Limits
+from sdlc_runtime.routes import choice_of, max_tokens_for, prices, route_for, routed
+from sdlc_runtime.wiring import Readers
+from sdlc_state.errors import RefusedError
+from sdlc_state.plan_dag import active_plan
+from sdlc_state.plan_write import by_id
+
+from sdlc_worker.run import Setup, Started
+
+
+@dataclass(frozen=True)
+class Definitions:
+    """The node's agent definition, every skill (the agent's are taken by name), and the commit they were read at."""
+
+    agent: LoadedAgent
+    skills: Sequence[LoadedSkill]
+    commit: str
+
+
+@dataclass(frozen=True)
+class Gateway:
+    """The model gateway: its address, the model register and the router's rules (`governance/`)."""
+
+    base_url: str
+    register: Model
+    rules: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Identity:
+    """Who the run is for (M07 makes the identity real)."""
+
+    squad: str
+    profile: str
+    requester: str
+
+
+def compose(
+    root: Path | str,
+    node_id: str,
+    *,
+    definitions: Definitions,
+    gateway: Gateway,
+    bundle: Bundle,
+    identity: Identity,
+    run_budget: float | None,
+    volume: Path,
+    memory_root: Path,
+    repository: str,
+    squad_session_id: str,
+    readers: Readers,
+    prompt: str,
+    change: str | None = None,
+    model: Mapping[str, Any] | None = None,
+) -> Setup:
+    """The setup of `node_id`'s run; `model` is the record's on a resume."""
+    a = active_plan(root, change)
+    node = by_id(a.plan, node_id)
+    agent = definitions.agent
+    if node.get("agent") != agent.id:
+        raise RefusedError(f"{node_id} runs {node.get('agent')}, not {agent.id}")
+    choice = (
+        choice_of(model)
+        if model is not None
+        else route_for(
+            agent.definition["model"],
+            gateway.register,
+            spent=float(a.plan.get("spentUsd", 0.0)),
+            budget=a.plan.get("budgetUsd"),
+        )
+    )
+    route = routed(choice, gateway.rules)
+    agent_id = f"{agent.plugin}/{agent.id}"
+    by_name = {skill.name: skill for skill in definitions.skills}
+    skills = [skill_of(by_name[name]) for name in agent.definition.get("skills") or []]
+    defined = agent.definition["limits"]
+    extractor_tokens = max_tokens_for(EXTRACTOR, gateway.rules)
+
+    def run(run_id: str, branch: str) -> Run:
+        return Run(
+            run_id,
+            agent_id,
+            identity.squad,
+            identity.profile,
+            branch,
+            change_id=a.change_id,
+            node_id=node_id,
+            requester=identity.requester,
+        )
+
+    def built(started: Started) -> NodeAgent:
+        raised = started.node.get("limits") or {}
+
+        def on_gateway(name: str, max_tokens: int) -> GatewayModel:
+            return GatewayModel(
+                name,
+                base_url=gateway.base_url,
+                key=started.key,
+                run_id=started.run.run_id,
+                agent_id=agent_id,
+                max_tokens=max_tokens,
+            )
+
+        return NodeAgent(
+            model=on_gateway(route.name, route.max_tokens),
+            instructions=agent.prompt,
+            engine=started.engine,
+            run=started.run,
+            alias=route.name,
+            sandbox=started.prepared.sandbox,
+            session_id=started.run.run_id,
+            session_dir=volume / "sessions",
+            memory_root=memory_root,
+            repository=repository,
+            extractor=on_gateway(EXTRACTOR, extractor_tokens),
+            limits=Limits(
+                raised.get("maxTurns", defined["maxTurns"]), raised.get("maxToolCalls", defined["maxToolCalls"])
+            ),
+            read_only=bool(agent.definition.get("readOnly")),
+            skills=skills,
+            tally=started.tally,
+        )
+
+    return Setup(
+        run=run,
+        fields={
+            "model": route.model,
+            "definitionsCommit": definitions.commit,
+            "strandsVersion": STRANDS_VERSION,
+            "policyBundle": bundle.hash,
+        },
+        chain=route.chain,
+        run_budget=run_budget,
+        volume=volume,
+        squad_session_id=squad_session_id,
+        readers=readers,
+        agent=built,
+        prompt=prompt,
+        prices=prices(gateway.rules),
+    )

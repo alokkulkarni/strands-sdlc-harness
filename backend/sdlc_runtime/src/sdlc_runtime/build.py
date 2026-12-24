@@ -16,9 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+from sdlc_core.definitions import LoadedSkill
 from sdlc_policy.engine import PolicyEngine, Run
 from strands import Agent
 from strands.models import Model
@@ -39,6 +41,14 @@ WRITERS: frozenset[str] = frozenset({"write", "edit"})
 
 
 EXTRACTOR = "harness/bounded"  # the memory extractor's alias (owner 2026-12-23), whose calls the tally names
+
+
+STRANDS_VERSION = version("strands-agents")  # the run record's strandsVersion (REQ-RUN-002)
+
+
+def skill_of(skill: LoadedSkill) -> Skill:
+    """A parsed SKILL.md as the Skill its agent is given (SDD §6.2, M01 S-08): reviewed harness text, not wrapped."""
+    return Skill(name=skill.name, description=str(skill.definition["description"]), instructions=skill.body)
 
 
 @dataclass(frozen=True)

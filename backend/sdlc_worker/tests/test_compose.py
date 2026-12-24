@@ -121,9 +121,9 @@ def test_the_agent_is_built_on_the_routes_gateway_model_with_the_definitions_ins
     setup = composed(repo, tmp_path, bundle)
     route = setup.fields["model"]["route"]
     agent = setup.agent(started(setup, tmp_path, {"id": NODE}))
-    assert agent.model.get_config()["model_id"] == route and agent.alias == route
+    assert agent.model.get_config()["model_id"] == f"litellm_proxy/{route}" and agent.alias == route  # proxy mode
     assert agent.model.get_config()["params"] == {"max_tokens": max_tokens_for(route, RULES)}
-    assert agent.extractor.get_config()["model_id"] == EXTRACTOR
+    assert agent.extractor.get_config()["model_id"] == f"litellm_proxy/{EXTRACTOR}"
     assert agent.extractor.get_config()["params"] == {"max_tokens": max_tokens_for(EXTRACTOR, RULES)}
     assert agent.instructions == ANALYST.prompt
     assert [s.name for s in agent.skills] == ANALYST.definition["skills"]
@@ -149,7 +149,7 @@ def test_a_new_run_past_80_percent_steps_down_and_every_part_follows_the_economy
     assert setup.fields["model"] == {"alias": "harness/analyst", "route": ECONOMY}
     assert setup.chain == chains(RULES)[ECONOMY]
     agent = setup.agent(started(setup, tmp_path, {"id": NODE}))
-    assert agent.model.get_config()["model_id"] == ECONOMY and agent.alias == ECONOMY
+    assert agent.model.get_config()["model_id"] == f"litellm_proxy/{ECONOMY}" and agent.alias == ECONOMY
 
 
 def test_a_resume_composes_from_its_records_model_whatever_the_plan_spent_since(
