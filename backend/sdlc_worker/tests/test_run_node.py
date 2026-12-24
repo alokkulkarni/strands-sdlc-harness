@@ -462,25 +462,64 @@ def test_a_run_paused_at_its_limit_reopened_with_raised_limits_finishes_under_it
     assert keys.revoked == keys.minted == [f"key-{first.run_id}"] and workspace.ends == ["discard"]
 
 
-def test_a_resumed_run_keeps_its_records_agent_fields_whatever_the_setup_says(
+def test_a_resume_composed_for_another_model_than_the_records_is_refused_before_anything_is_written(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle
 ) -> None:
-    """The record's model, above all: a run reopened past the plan's step-down point never changes model mid-session
-    (D-55: a running node keeps its model)."""
+    """D-55, a running node keeps its model; the setup's chain prices that model, so a setup composed for another
+    route is refused, never silently corrected (security review 2026-12-24)."""
+    from scripted_model import ToolCall
+
+    repo = change()
+    reads = ScriptedModel(*[[ToolCall("read_file", {"path": "/workspace/README.md"})]] * 4)
+    first, _, _ = ran(repo, tmp_path, bundle, reads, limits=Limits(2, 300))
+    economy = {**FIELDS, "model": {"alias": "harness/coding", "route": "harness/economy"}}
+    keys = Keys()
+    with pytest.raises(RefusedError, match="composed for harness/economy, not the record's harness/coding"):
+        resumed(repo, tmp_path, bundle, ScriptedModel(), keys=keys, limits=Limits(10, 300), setup={"fields": economy})
+    assert keys.minted == [] and node(repo, "N01-clarify")["status"] == "paused-limit"
+    assert record(repo, first.run_id)["status"] == "paused-limit"
+
+
+def test_a_resumed_turn_records_the_definitions_and_bundle_it_ran_under(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The record describes the run's last turn: its model is the record's, the rest the resumed turn's own."""
     repo = change()
     take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)  # an asked run: still running
-    seen: list[Any] = []
-    economy = {**FIELDS, "model": {"alias": "harness/coding", "route": "harness/economy"}}
-    run_setup = setup(repo, tmp_path, ScriptedModel([Text("done")]))
-
-    def agent(started: Started) -> NodeAgent:
-        seen.append(started.fields)
-        return run_setup.agent(started)
-
-    result, _, _ = resumed(repo, tmp_path, bundle, ScriptedModel(), setup={"fields": economy, "agent": agent})
+    newer = {**FIELDS, "definitionsCommit": "e" * 40, "policyBundle": "f" * 64}
+    result, _, _ = resumed(repo, tmp_path, bundle, ScriptedModel([Text("done")]), setup={"fields": newer})
     assert (result.run_id, result.outcome.run) == ("run-1", "succeeded")
-    assert seen == [FIELDS]
-    assert record(repo, "run-1")["model"] == FIELDS["model"]
+    doc = record(repo, "run-1")
+    assert {key: doc[key] for key in newer} == newer
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        lambda doc: None,  # no record
+        lambda doc: {k: v for k, v in doc.items() if k != "model"},  # no model to keep
+        lambda doc: {**doc, "runId": "run-2"},  # another run's
+        lambda doc: "{not json",
+    ],
+)
+def test_a_resume_without_a_sound_record_of_its_run_is_refused_before_anything_is_written(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, broken: Callable[[dict[str, Any]], Any]
+) -> None:
+    """Fail closed (security review 2026-12-24): the record names the run's model and spend so far."""
+    from sdlc_state.run_records import run_path
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)
+    path = repo / run_path("CHG-0001", "run-1")
+    doc = broken(json.loads(path.read_text()))
+    if doc is None:
+        path.unlink()
+    else:
+        path.write_text(doc if isinstance(doc, str) else json.dumps(doc))
+    keys = Keys()
+    with pytest.raises(RefusedError, match="run-1"):
+        resumed(repo, tmp_path, bundle, ScriptedModel(), keys=keys)
+    assert keys.minted == []
 
 
 @pytest.mark.parametrize("status", ["pending", "awaiting-gates"])
