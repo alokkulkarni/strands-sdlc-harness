@@ -5,7 +5,6 @@ the run's route's chain, from LiteLLM's price map at its exact pin; what the rec
 import litellm
 import pytest
 from sdlc_policy.engine import Run
-from sdlc_policy.state import Spend
 from sdlc_runtime.gateway import Served
 from sdlc_runtime.tally import PricedTally
 
@@ -70,7 +69,10 @@ def test_the_budgets_cost_guard_reads_are_the_runs_and_the_plans_counting_earlie
     t = tally(run_budget=2.0, plan_spent=5.0, plan_budget=10.0, earlier=0.5)
     t.add(RUN, "harness/reasoning", USAGE, Served(None, "eu.anthropic.claude-opus-5-5", "bedrock"))
     spent = cost(OPUS, USAGE)
-    assert t.spend() == (Spend("run", pytest.approx(0.5 + spent), 2.0), Spend("plan", pytest.approx(5.0 + spent), 10.0))
+    run, plan = t.spend()
+    assert (run.what, run.budget, plan.what, plan.budget) == ("run", 2.0, "plan", 10.0)
+    assert run.spent == pytest.approx(0.5 + spent)
+    assert plan.spent == pytest.approx(5.0 + spent)
 
 
 def test_take_hands_over_what_was_added_since_and_the_budgets_still_count_it() -> None:
