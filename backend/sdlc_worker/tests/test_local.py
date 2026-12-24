@@ -15,7 +15,7 @@ from sdlc_runtime.build import EXTRACTOR
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_dag import active_plan
-from sdlc_worker.local import ENV, LocalConfig, StaticKey, default_prompt, local_origin, run_local
+from sdlc_worker.local import ENV, LocalConfig, StaticKey, default_prompt, local_origin, memory_key, run_local
 from test_branches import BRANCH, CATALOGUE
 from test_run_local import OUTPUT, ROOT, Racing, bundle, git, one_branch, scripted  # noqa: F401
 
@@ -254,3 +254,60 @@ def test_the_default_prompt_names_the_node_and_what_it_has() -> None:
     assert default_prompt({"id": "N01-x", "description": "Write it.", "inputs": ["a.md"], "outputs": ["b.md"]}) == (
         "Run plan node N01-x.\nWrite it.\nInputs: a.md\nOutputs: b.md"
     )
+
+
+# --- security review of 59c5b4f ---------------------------------------------------------------------------------------
+
+
+def test_a_remotes_credentials_are_never_in_the_refusal(one_branch: Path) -> None:  # noqa: F811
+    git(one_branch, "remote", "set-url", "origin", "https://someone:ghp_secretvalue@github.com/test-org/app.git")
+    with pytest.raises(RefusedError) as refused:
+        local_origin(one_branch)
+    assert "ghp_secretvalue" not in str(refused.value) and "someone" not in str(refused.value)
+    assert "https://github.com" in str(refused.value)
+
+
+def test_the_base_branchs_committed_regulated_profile_is_refused_whatever_the_checkout_says(
+    one_branch: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The worktree cannot lower the profile: the config committed on origin's base branch is read too."""
+    clone = tmp_path / "clone"
+    git(tmp_path, "clone", "-q", "-b", "develop", str(one_branch.parent / "origin.git"), str(clone))
+    config_file = clone / ".harness/config.yaml"
+    config_file.write_text(config_file.read_text().replace("profile: lite", "profile: regulated"))
+    git(clone, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-am", "regulated")
+    git(clone, "push", "-q", "origin", "develop")
+    assert "profile: lite" in (one_branch / ".harness/config.yaml").read_text()
+    before = state(one_branch)
+    with pytest.raises(RefusedError, match="regulated"):
+        local(one_branch, tmp_path)
+    assert state(one_branch) == before
+
+
+def test_a_base_branch_without_the_onboarding_is_refused(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    clone = tmp_path / "clone"
+    git(tmp_path, "clone", "-q", "-b", "develop", str(one_branch.parent / "origin.git"), str(clone))
+    git(clone, "rm", "-q", ".harness/config.yaml")
+    git(clone, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "gone")
+    git(clone, "push", "-q", "origin", "develop")
+    with pytest.raises(RefusedError, match="develop"):
+        local(one_branch, tmp_path)
+
+
+def test_two_local_repositories_of_one_name_keep_their_memory_apart(tmp_path: Path) -> None:
+    """`init` names a repository after its origin's folder, so every local `origin.git` is `origin`: the key names
+    the verified origin too (exit row: another repository does not see a run's memory)."""
+    a, b = memory_key("origin", tmp_path / "a" / "origin.git"), memory_key("origin", tmp_path / "b" / "origin.git")
+    assert a != b and a.startswith("local/origin-") and b.startswith("local/origin-")
+    assert memory_key("origin", tmp_path / "a" / "origin.git") == a
+
+
+def test_a_node_repository_the_platform_does_not_declare_is_refused(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    from test_branches import save
+
+    p = active_plan(one_branch, None).plan
+    next(n for n in p["nodes"] if n["id"] == "N13-requirements")["repo"] = "elsewhere"
+    save(one_branch, p, "chore: a node of another repository (fixture)")
+    with pytest.raises(RefusedError, match="elsewhere"):
+        local(one_branch, tmp_path)
