@@ -304,8 +304,9 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   one local bare repository; the regulated profile, or one that cannot be read, in the checkout or committed on
   origin's base branch (the worktree cannot lower it; security review of 59c5b4f); no onboarding on the base; a node's
   repository the platform does not declare; an agent the definitions do not have exactly once. A held node is refused
-  by its claim. A paused node is resumed on its record's model. Identity (M07 makes it real): the squad file's id,
-  the base's committed profile, the plan's requester. Memory is keyed `local/<name>-<hash of the origin's path>`: the
+  by its claim. A paused node is resumed on its record's model. Identity (M07 makes it real), through `governance`
+  (carried D-35; security review of 07c23c4): the base, squad and requester from the change's record on the state
+  branch, which plan.json must agree with, and the base's committed profile. Memory is keyed `local/<name>-<hash of the origin's path>`: the
   store keys GitHub's `owner/name`, and `init` names every local `origin.git` `origin`. One test gateway key from
   `SDLC_TEST_GATEWAY_KEY` for every run (`StaticKey`; revoke does nothing) and no per-run gateway budget until M07's
   broker: the tally is the run's budget stop. The key is never printed (tested on every CLI case). No `web_fetch` in
