@@ -241,3 +241,26 @@ def test_a_paused_node_is_never_taken_over_once_its_lease_has_run_out(change: Ca
     with pytest.raises(RefusedError, match=f"not ready \\(status {status}"):
         take(repo, "N01-clarify", run_id="run-2", now=at(24 * 60))
     assert node(repo, "N01-clarify")["claim"]["runId"] == "run-1"
+
+
+@pytest.mark.parametrize("status", ["paused-limit", "paused-budget"])
+def test_plan_release_gives_up_a_paused_run_and_its_node_goes_back_to_pending(
+    change: Callable[..., Path], status: str
+) -> None:
+    """Owner 2026-12-23: for a person who would start the node again rather than raise its limits or budget."""
+    from sdlc_state.plan_claim import release
+
+    repo = running(change)
+    reason = "turn-limit" if status == "paused-limit" else None
+    ended(repo, RunEnd(status, status, paused_reason=reason, fields=FIELDS))
+    release(repo, "N01-clarify", "run-1", catalogue=CATALOGUE, now=at(90))
+    r = record(repo, "run-1")
+    assert (r["status"], "pausedReason" in r, r["endedAt"], r["model"]) == (
+        "released",
+        False,
+        "2026-12-17T11:30:00.000Z",
+        MODEL,
+    )
+    assert validate_schema("run-record", r).ok
+    n = node(repo, "N01-clarify")
+    assert (n["status"], "claim" in n, "pausedReason" in n) == ("pending", False, False)
