@@ -231,7 +231,12 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   and a refusal, or the lease ending before the next try, cancels the turn. The tally marks side calls (the memory
   extractor's, the `web_fetch` summarizer's), and `at_budget` measures before the run's own last call, so a finish
   whose own last call reached the budget still finishes when the extractor spends after it (advisor 2026-12-24). `sdlc_worker` now depends on `sdlc-policy`, `sdlc-runtime` and `sdlc-state` (for the PR's dependency line).
-  Still to come: the resume of a paused or asked run (the same run ID, `earlier` from its record), the real ports
-  (Docker container, git boundary, gateway key) and `sdlc run --node --local`.
+  `resume_node` runs a paused run (reopened once its limits or budget are raised) or an asked one (its claim renewed)
+  under the same run ID, with its record's agent fields (D-55: a running node keeps its model) and spend so far; the
+  exit row "raising the node's limits resumes it" passes through it. The workspace port stops a run that goes on
+  (paused, asked, quit), keeping its worktree for the resume (§6.1 5a), and discards an ended one's. Spend is kept to
+  6 places per write, so a run's turns sum within 1e-6 USD a write. Still to come: the real ports (Docker container,
+  git boundary, gateway key), a three-level plan's claim notes and node branch, one composer for `Setup` from the
+  run's route choice, and `sdlc run --node --local`.
 
 The case-by-case rows are filled in as each unit lands.
