@@ -499,3 +499,27 @@ def test_ctrl_c_cancels_the_turn_and_waits_for_it_to_stop(bundle: Bundle, worksp
 
     threading.Thread(target=ctrl_c).start()
     assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None)
+
+
+def test_the_turn_runs_in_the_callers_context_so_its_trace_reaches_each_model_call(
+    bundle: Bundle, workspace: Path, tmp_path: Path
+) -> None:
+    """OpenTelemetry's current span is a context variable: the gateway's `traceparent` reads it on the turn's thread."""
+    import contextvars
+
+    from sdlc_runtime.build import build
+    from sdlc_runtime.turn import run_turn
+
+    seen: list[str] = []
+    marker = contextvars.ContextVar("marker", default="lost")
+
+    class Looking(ScriptedModel):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
+            seen.append(marker.get())
+            async for event in super().stream(*args, **kwargs):
+                yield event
+
+    _, _, _, spec = node(bundle, tmp_path)
+    marker.set("the worker's span")
+    run_turn(build(NodeAgent(**{**spec.__dict__, "model": Looking([Text("done")])})), "write the spec")
+    assert seen == ["the worker's span"]
