@@ -218,9 +218,9 @@ def resume_node(
     if not held or (n["status"] not in PAUSED and n["status"] != "running"):
         raise RefusedError(f"{node_id} is {n['status']}: only a paused or running node resumes under its run")
     _same_model(setup, resumable_record(a, node_id, held, statuses=(n["status"],)), held)  # refused: nothing written
-    notes: list[str] = []  # a renewed claim checks the fork again (carried D-51 (4)); a reopen cuts nothing
+    notes: list[str] = []  # a renewed claim or a reopen checks the fork again (carried D-51 (4))
     if n["status"] in PAUSED:
-        reopen_run(root, node_id, held, catalogue=catalogue, change=change, lease=setup.lease_minutes)
+        reopen_run(root, node_id, held, catalogue=catalogue, change=change, lease=setup.lease_minutes, notes=notes)
         claimed = by_id(active_plan(root, change).plan, node_id)
     else:
         claimed = claim(

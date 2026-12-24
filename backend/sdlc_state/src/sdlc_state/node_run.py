@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from sdlc_state.branching import branched_node, cut_for_claim
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import LEASE_MINUTES, lease_option
@@ -117,10 +118,13 @@ def reopen_run(
     change: str | None = None,
     now: Callable[[], datetime] | None = None,
     lease: int | None = None,
+    notes: list[str] | None = None,
 ) -> dict[str, Any]:
     """A node paused under `run_id` runs again under it (owner 2026-12-23), once a person has raised its limits or the
     budget: the node is running with its lease renewed, the record running again. A limit not raised pauses the run
-    again at its next model call, as the policy plugin counts on from the session."""
+    again at its next model call, as the policy plugin counts on from the session. A three-level writer node's fork is
+    checked as a claim checks it (carried D-51 (4), owner 2026-12-24): `notes` receives what its agent must do first."""
+    told: list[str] = []  # the reopen's notes, handed out once it is written
     clock = now or (lambda: datetime.now(UTC))
     chosen = lease_option(root, None if lease is None else str(lease))
     minutes = LEASE_MINUTES if chosen is None else chosen
@@ -130,10 +134,15 @@ def reopen_run(
         claim = n.get("claim") or {}
         if n["status"] not in PAUSED or claim.get("runId") != run_id:
             raise RefusedError(f"{node_id} is not paused under {run_id}: nothing to reopen")
+        if branched_node(a.plan, n):
+            told[:] = cut_for_claim(a.root, a.plan, n)
         writes = reopen_run_record(a, n, claim, who=WHO)
         n["status"] = "running"
         n.pop("pausedReason", None)
         n["claim"] = {**claim, "leaseUntil": iso(clock() + timedelta(minutes=minutes))}
         return Change(f"chore(harness): reopen {node_id} ({run_id})", n, paths=writes.paths, undo=writes.undo)
 
-    return write_plan(root, change, mutate, catalogue=catalogue)
+    reopened = write_plan(root, change, mutate, catalogue=catalogue)
+    if notes is not None:
+        notes[:] = told  # only once the reopen is written
+    return reopened
