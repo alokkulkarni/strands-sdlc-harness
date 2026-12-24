@@ -59,12 +59,18 @@ class Choice:
     pin: str | None
 
 
-def route_for(name: str, register: Model, *, spent: float, budget: float | None, pin: str | None = None) -> Choice:
+def _enabled(name: str, register: Model) -> Any:
+    """The register's alias `name`, refused when it holds none or has disabled it (the kill switch)."""
     alias = register.aliases.get(name)
     if alias is None:
         raise KeyError(f"the register holds no alias {name}")
     if alias.disabled:
         raise KeyError(f"alias {name} is disabled")
+    return alias
+
+
+def route_for(name: str, register: Model, *, spent: float, budget: float | None, pin: str | None = None) -> Choice:
+    alias = _enabled(name, register)
     if pin is not None:
         return Choice(name, None, pin)
     strands = alias.bindings.strands
@@ -101,12 +107,14 @@ class Routed:
 
 def routed(choice: Choice, rules: Mapping[str, Any], register: Model) -> Routed:
     """A pinned run (D-28) runs on its pin's one model, Bedrock or Anthropic target, at its alias's own route's
-    max_tokens (owner 2026-12-24); any other on its route's chain."""
+    max_tokens (owner 2026-12-24); any other on its route's chain. A resume routes its record's choice, so the kill
+    switch is checked here too (security review 2026-12-24)."""
+    alias = _enabled(choice.alias, register)
     if choice.pin is not None:
         pins = {**rules["pins"], **rules["anthropic"]["pins"]}
         if choice.pin not in pins:
             raise KeyError(f"the router's rules hold no pin {choice.pin}")
-        bound = register.aliases[choice.alias].bindings.strands.route
+        bound = alias.bindings.strands.route
         return Routed(model_of(choice), choice.pin, [pins[choice.pin]], max_tokens_for(bound, rules))
     route = str(choice.route)
     chain = chains(rules).get(route)

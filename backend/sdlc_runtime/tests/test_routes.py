@@ -157,8 +157,8 @@ def test_a_stepped_down_choice_is_one_route_for_the_gateway_the_tally_and_max_to
 
 def test_a_records_model_is_its_choice_again_so_a_resume_keeps_its_route_whatever_the_plan_spent() -> None:
     """D-55: a running node keeps its model; a resume routes the record's choice, never a new route_for."""
-    model = {"alias": "harness/coding", "route": "harness/coding"}
-    assert choice_of(model) == Choice("harness/coding", "harness/coding", None)
+    model = {"alias": "harness/coder", "route": "harness/coding"}
+    assert choice_of(model) == Choice("harness/coder", "harness/coding", None)
     assert model_of(choice_of(model)) == model
     assert routed(choice_of(model), RULES, REGISTER).chain == chains(RULES)["harness/coding"]
 
@@ -212,7 +212,7 @@ def test_a_resumed_choice_whose_alias_is_disabled_or_gone_is_not_routed(choice: 
 
 def test_a_route_with_no_chain_is_not_routed() -> None:
     with pytest.raises(KeyError, match="no chain"):
-        routed(Choice("harness/bounded", "harness/bounded", None), RULES, REGISTER)
+        routed(Choice("tasks/bulk-summarise", "harness/bounded", None), RULES, REGISTER)
 
 
 def dearest(models: list[str]) -> tuple[float, float]:
