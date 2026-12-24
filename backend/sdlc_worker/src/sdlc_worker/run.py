@@ -7,7 +7,8 @@
    turn under a heartbeat that renews the lease; a refused renewal (the claim is lost), or transient errors
    until the lease would end, cancel the turn.
 4. End the run and its node as `outcome` says, with the turn's served models and spend. An end the plan refuses (the
-   claim was lost) is reported in `Ran.problem`, never raised, so step 5 runs.
+   claim was lost) is reported in `Ran.problem`, never raised, so step 5 runs; what the run spent then goes on its
+   ended record and the plan (owner 2026-12-24).
 5. Revoke the key and remove the workspace, whatever happened.
 
 An error before or during the turn is the turn's error: the run ends `failed` and its node goes back to `pending`.
@@ -37,7 +38,7 @@ from sdlc_runtime.wiring import Readers, wire
 from sdlc_state.audit import RunChain
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
-from sdlc_state.node_run import RunEnd, end_agent_run
+from sdlc_state.node_run import RunEnd, add_lost_spend, end_agent_run
 from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
 from sdlc_state.plan_dag import active_plan
 
@@ -249,5 +250,18 @@ def _end(
     try:
         end_agent_run(root, node_id, run_id, end, catalogue=catalogue, change=change)
     except Exception as error:  # reported: the key and workspace are still cleaned up
-        return Ran(run_id, out, taken, str(error))
+        return Ran(run_id, out, taken, _lost(root, run_id, taken, str(error), catalogue=catalogue, change=change))
     return Ran(run_id, out, taken)
+
+
+def _lost(
+    root: Path | str, run_id: str, taken: Taken, problem: str, *, catalogue: Catalogue, change: str | None
+) -> str:
+    """The run's end was refused: what it spent goes on its ended record and the plan (owner 2026-12-24)."""
+    if not taken.served and not taken.usd:
+        return problem
+    try:
+        add_lost_spend(root, run_id, taken.served, taken.usd, catalogue=catalogue, change=change)
+    except Exception as error:
+        return f"{problem}; its spend ({taken.usd:.6f} USD) was not written either: {error}"
+    return problem

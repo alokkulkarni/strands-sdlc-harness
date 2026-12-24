@@ -270,6 +270,22 @@ def note_run(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], agent: 
     return RunWrites([path], _write(a, path, _with_agent(base, agent), who))
 
 
+def late_spend(a: ActivePlan, run_id: str, agent: AgentRun, *, who: str) -> RunWrites:
+    """An ended run's spend that came after its end (owner 2026-12-24: a run that lost its claim mid-turn): its record
+    gets the served models and spend, its status and end unchanged."""
+    check_run_id(run_id)
+    path = run_path(a.change_id, run_id)
+    no_link(a.root, path, who)
+    old = _on_disk(a, path)
+    if old is None:
+        raise RefusedError(f"no record of run {run_id} at {path}: its spend has nowhere to go")
+    if old["status"] == "running":
+        raise RefusedError(f"run {run_id} is running: its spend goes on with its end")
+    return RunWrites(
+        [path], _write(a, path, _with_agent(old, AgentRun(served=agent.served, spend_usd=agent.spend_usd)), who)
+    )
+
+
 def reopen_run_record(a: ActivePlan, node: dict[str, Any], claim: dict[str, Any], *, who: str) -> RunWrites:
     """A paused run runs again under its run ID (owner, 2026-12-23): its record is running again, without its end and
     the limit that paused it. A missing or invalid record is written again from the claim."""

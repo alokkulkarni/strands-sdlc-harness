@@ -405,3 +405,21 @@ def test_a_second_ctrl_c_quits_after_cleanup_and_leaves_the_run_to_its_lease(
     n = node(repo, "N01-clarify")
     assert (n["status"], n["claim"]["runId"]) == ("running", run_id)
     assert keys.revoked == keys.minted and workspace.removed == 1
+
+
+def test_a_refused_end_with_nothing_spent_writes_nothing_more(change: Callable[..., Path]) -> None:
+    from sdlc_runtime.tally import Taken
+    from sdlc_worker.run import _lost
+
+    repo = change()
+    assert _lost(repo, "run-1", Taken([], 0.0), "refused", catalogue=CATALOGUE, change=None) == "refused"
+    assert plan(repo).get("spentUsd", 0) == 0
+
+
+def test_a_lost_spend_that_cannot_be_written_is_reported_with_the_refusal(change: Callable[..., Path]) -> None:
+    from sdlc_runtime.tally import Taken
+    from sdlc_worker.run import _lost
+
+    repo = change()  # run-9 has no record
+    problem = _lost(repo, "run-9", Taken([], 0.5), "refused", catalogue=CATALOGUE, change=None)
+    assert problem.startswith("refused; its spend (0.500000 USD) was not written either: no record of run run-9")

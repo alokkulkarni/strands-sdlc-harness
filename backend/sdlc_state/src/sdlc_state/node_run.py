@@ -24,7 +24,7 @@ from sdlc_state.plan_claim import LEASE_MINUTES, lease_option
 from sdlc_state.plan_dag import ActivePlan, iso
 from sdlc_state.plan_spend import add_run_spend
 from sdlc_state.plan_write import Change, by_id, write_plan
-from sdlc_state.run_records import PAUSED, AgentRun, end_run, note_run, reopen_run_record
+from sdlc_state.run_records import PAUSED, AgentRun, end_run, late_spend, note_run, reopen_run_record
 
 WHO = "the worker"
 NODE_STATUSES = ("awaiting-gates", "pending", "running", "blocked", *PAUSED)
@@ -85,6 +85,25 @@ def end_agent_run(
         add_run_spend(a.plan, end.spend_usd)
         what = end.run or "goes on"
         return Change(f"chore(harness): {node_id} run {run_id} {what}", n, paths=writes.paths, undo=writes.undo)
+
+    return write_plan(root, change, mutate, catalogue=catalogue)
+
+
+def add_lost_spend(
+    root: Path | str,
+    run_id: str,
+    served: Sequence[Mapping[str, Any]],
+    usd: float,
+    *,
+    catalogue: Catalogue,
+    change: str | None = None,
+) -> str:
+    """What a run spent after it lost its claim (owner 2026-12-24): on its ended record and the plan, in one write."""
+
+    def mutate(a: ActivePlan) -> Change[str]:
+        writes = late_spend(a, run_id, AgentRun(served=served, spend_usd=usd), who=WHO)
+        add_run_spend(a.plan, usd)
+        return Change(f"chore(harness): run {run_id} spend after its end", run_id, paths=writes.paths, undo=writes.undo)
 
     return write_plan(root, change, mutate, catalogue=catalogue)
 
