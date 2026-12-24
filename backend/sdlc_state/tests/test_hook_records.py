@@ -18,7 +18,7 @@ CHANGE = "CHG-0001"
 
 
 def git(cwd: Path, *args: str) -> str:
-    done = subprocess.run(  # noqa: S603
+    done = subprocess.run(
         ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", *args],  # noqa: S607
         cwd=cwd,
         capture_output=True,
@@ -47,7 +47,7 @@ def test_the_run_is_recorded_once_under_its_squad_session_and_agent(tmp_path: Pa
 
 
 def test_the_node_the_run_works_is_recorded_once(tmp_path: Path) -> None:
-    """review-authors.test.ts:137: the node the claim gave the run, whatever its agent (the worker's, never a line's)."""
+    """review-authors.test.ts:137: the node the claim gave the run, whatever its agent (the worker's, not a line's)."""
     r = records(tmp_path, agent="spec-author")
     r.started()
     r.node("N13-requirements")
