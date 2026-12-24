@@ -259,5 +259,17 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   run's renewed claim checks the fork again, and a parent phase that merged while it waited gives a note its session
   never saw (advisor 2026-12-24). Owner 2026-12-24: a paused run's reopen checks the fork as a claim does, and its
   notes reach the resumed turn too.
+  The run's workspace (`DockerWorkspace`, SDD §6.1 step 3, §6.5, §6.6): a git directory of the run's own on the run
+  volume, fetched once from the run's repository and marked when its branch is checked out (a git directory without
+  the mark is made again); a resume reuses it and never fetches. The policy reads that git directory by name
+  (`RepoState(git_dir=)`, security review of 8f10dc8: never discovery, so a `.git` planted in the worktree is never
+  read). The git port's commit runs the policy's decision again on what it staged while the container is frozen
+  (security review, SDD §6.6), so each commit puts two decisions on the run's chain; nothing pairs decisions with
+  results one to one. Its push sends the run's branch only, never forced; a remote's auth is per-call git config in
+  the environment, never argv or the git directory. Found by the integration probe (2026-12-24) and open with the
+  owner: the policy's `branches()` reads `.harness/config.yaml` from the base branch, which the run's git directory
+  does not hold, so every commit and push is denied there; a one-branch plan's state writes (the heartbeat) move the
+  change branch under a run, so its push is not a fast-forward; `sdlc_state`'s pushes use the person's own git
+  config (D-50), which §6.4 forbids for a test-organisation repository.
 
 The case-by-case rows are filled in as each unit lands.
