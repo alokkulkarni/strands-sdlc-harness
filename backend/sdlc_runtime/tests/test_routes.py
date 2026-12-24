@@ -13,7 +13,7 @@ import litellm
 import pytest
 from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
-from sdlc_runtime.routes import ECONOMY, Choice, chains, model_list, route_for
+from sdlc_runtime.routes import ECONOMY, Choice, chains, max_tokens_for, model_list, route_for
 
 ROOT = Path(__file__).resolve().parents[3]
 RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
@@ -175,6 +175,22 @@ def test_a_route_only_disabled_aliases_bind_is_left_out() -> None:
     rules = {**RULES, "litellm_aliases": {**RULES["litellm_aliases"], "harness/bounded": "harness-coding"}}
     names = {e["model_name"] for e in model_list(Model.model_validate(data), rules, api_base="http://x")}
     assert "harness/fast" not in names and "harness/policy-classifier" in names
+
+
+def test_every_route_has_a_realistic_max_tokens_and_its_entry_carries_it() -> None:
+    """SDD §6.7: the gateway reserves calls in flight × max_tokens against the run key, so each route sets one; kept
+    beside the rules, not in them, which are AgentCore's shapes (owner 2026-12-23: per route, rendered too)."""
+    routes = {*RULES["litellm_aliases"], "harness/bounded"}
+    assert set(RULES["max_tokens"]) == routes
+    assert all(isinstance(n, int) and 256 <= n <= 64000 for n in RULES["max_tokens"].values())
+    entries = rendered()
+    for route in RULES["litellm_aliases"]:
+        assert entries[route]["max_tokens"] == max_tokens_for(route, RULES)
+
+
+def test_a_route_with_no_max_tokens_is_refused() -> None:
+    with pytest.raises(KeyError, match="no max_tokens for harness/nothing"):
+        max_tokens_for("harness/nothing", RULES)
 
 
 def test_the_rendered_list_holds_no_credential() -> None:
