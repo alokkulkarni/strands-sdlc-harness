@@ -151,3 +151,23 @@ def test_a_tally_prices_from_the_map_it_is_given_overrides_included() -> None:
     assert t.total() == pytest.approx(cost(rate, USAGE))
     with pytest.raises(ValueError, match="no price for global"):
         tally(chain=[fable])
+
+
+# --- calls on the run's key no policy plugin sees: the memory extractor, the web_fetch summarizer (owner 2026-12-24)
+
+
+def test_a_tallied_model_adds_each_streamed_calls_usage_to_the_runs_tally() -> None:
+    from scripted_model import ScriptedModel, Text
+    from sdlc_runtime.tally import Tallied
+    from strands import Agent
+
+    t = tally()
+    inner = ScriptedModel([Text("a fact")], [Text("another")])
+    model = Tallied(inner, t, RUN, "harness/bounded")
+    Agent(model=model, callback_handler=None)("extract")  # no policy plugin, as the summarizer's reader
+    Agent(model=model, callback_handler=None)("extract")
+    usage = {"inputTokens": 3, "outputTokens": 2}
+    assert t.total() == pytest.approx(2 * max(cost(PRICES[m], usage) for m in CHAIN))
+    assert [(s["model"], s["calls"]) for s in t.served()] == [("harness/bounded", 2)]
+    model.update_config(max_tokens=10)
+    assert model.get_config() == inner.get_config()

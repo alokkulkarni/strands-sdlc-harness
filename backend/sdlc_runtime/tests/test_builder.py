@@ -407,3 +407,31 @@ def test_a_budget_refusal_reaches_the_worker_as_itself_after_the_retries(
     _, _, _, spec = node(bundle, tmp_path)
     turn = run_turn(build(NodeAgent(**{**spec.__dict__, "model": Refused()})), "write the spec")
     assert type(turn.error) is BudgetRefused
+
+
+def test_with_a_tally_the_memory_extractor_spends_on_it_under_the_bounded_alias(
+    bundle: Bundle, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner 2026-12-24: the extractor's calls go through the run's key with no policy plugin, so they are tallied."""
+    import sdlc_runtime.build as building
+    from sdlc_runtime.tally import Tallied
+
+    given: dict[str, Any] = {}
+    real = building.guarded_memory
+
+    def capture(*args: Any, **kwargs: Any) -> Any:
+        given.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(building, "guarded_memory", capture)
+
+    class Tally:
+        def add(self, *args: Any) -> None: ...
+
+    tally = Tally()
+    _, _, _, spec = node(bundle, tmp_path, tally=tally)
+    model = given["model"]
+    assert isinstance(model, Tallied)
+    assert (model.model, model.tally, model.alias) == (spec.extractor, tally, "harness/bounded")
+    node(bundle, tmp_path)
+    assert given["model"] is not model and not isinstance(given["model"], Tallied)
