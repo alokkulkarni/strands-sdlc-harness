@@ -3,13 +3,15 @@
 Two checkouts: the harness one gives the policy bundle, the agent and skill definitions and the commit they are read
 at, the model register and the router's rules; the product one (`root`) gives the plan, the config, the platform and
 squad files `sdlc init` wrote, and the person's git for the state writes (D-50). The run's identity is what those
-record (M07 makes it real): the squad file's id, the config's profile, the plan's requester. The memory store keys
-a repository by GitHub's `owner/name`; a local bare repository has no owner, so local mode's is `local/<name>`, the
-node's repository else the platform's id, under the memory root local mode is given.
+record (M07 makes it real): the squad file's id, the profile the config on origin's base branch commits, the plan's
+requester. The memory store keys a repository by GitHub's `owner/name`; a local bare repository has none, so local
+mode keys it by the node's repository (else the platform's id), which the platform must declare, and the origin's
+path (`memory_key`).
 
 Before anything is written (the claim is the first write) it refuses: a remote that is not one local bare repository
 (owner 2026-12-24: test-organisation repositories are M07's), judged by the URLs git itself would fetch from and
-push to; the regulated profile, and a config whose profile cannot be read; an agent the definitions do not have once.
+push to; the regulated profile, and a config whose profile cannot be read, in the checkout or committed on origin's base
+branch; a node's repository the platform does not declare; an agent the definitions do not have once.
 A node another run holds is refused by its claim. A paused node is resumed under its run, on its record's model.
 
 One test gateway key, from the environment, for every run: revoking it does nothing, and there is no per-run gateway
@@ -17,6 +19,7 @@ budget until M07's key broker (owner 2026-12-24); the run's tally is its budget 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from collections.abc import Callable, Mapping
@@ -33,7 +36,14 @@ from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
-from sdlc_state.platform import checkout_profile, checkout_reader, load_platform, usable_squad
+from sdlc_state.platform import (
+    checkout_profile,
+    checkout_reader,
+    commit_reader,
+    load_platform,
+    profile_of,
+    usable_squad,
+)
 from sdlc_state.run_records import PAUSED, resumable_record
 
 from sdlc_worker.compose import Definitions, Gateway, Identity, checkout_readers, compose
@@ -49,6 +59,7 @@ ENV = (
     ("volume", "SDLC_RUN_VOLUME"),
     ("memory_root", "SDLC_MEMORY_ROOT"),
 )
+PLATFORM = ".harness/platform.yaml"
 _LOCAL = "local mode runs only on a repository whose remote origin is one local bare repository (SDD §6.4)"
 
 
@@ -115,7 +126,7 @@ def _bare(root: Path, url: str) -> Path:
     if "://" in url:
         parsed = urlparse(url)
         if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
-            raise RefusedError(f"origin is {parsed.scheme}://{parsed.netloc}: {_LOCAL}")
+            raise RefusedError(f"origin is {parsed.scheme}://{parsed.hostname or ''}: {_LOCAL}")  # never its userinfo
         url = unquote(parsed.path)
     elif ":" in url and "/" not in url.split(":", 1)[0]:
         raise RefusedError(f"origin is {url.split(':', 1)[0]}: (an ssh remote): {_LOCAL}")
@@ -151,12 +162,22 @@ def run_local(
     profile = checkout_profile(root)
     if profile is None:
         raise UsageError(".harness/config.yaml not found; run sdlc init")
-    if catalogue.is_regulated(profile):
-        raise RefusedError(f"local mode refuses the regulated profile, and a profile it cannot read ({profile})")
+    a = active_plan(root, change)
+    base = str(a.plan["baseBranch"])
+    committed = profile_of(commit_reader(origin, f"refs/heads/{base}")(".harness/config.yaml"))
+    if committed is None:
+        raise RefusedError(f".harness/config.yaml is not on {base} in origin: land the onboarding there (sdlc init)")
+    for seen in (profile, committed):  # the worktree cannot lower the profile its base branch commits
+        if catalogue.is_regulated(seen):
+            raise RefusedError(f"local mode refuses the regulated profile, and a profile it cannot read ({seen})")
+    profile = committed
     found = load_platform(checkout_reader(root), catalogue, profile=profile)
     squad = usable_squad(found, None, "the checkout")
-    a = active_plan(root, change)
     node = by_id(a.plan, node_id)
+    declared = [str(r.get("name")) for r in (found.platform or {}).get("repos") or [] if isinstance(r, Mapping)]
+    name = str(node.get("repo") or (found.platform or {}).get("id") or "")
+    if name not in declared:
+        raise RefusedError(f"{node_id}'s repository {name or '(none)'} is not one {PLATFORM} declares")
     agent = _agent(harness / "definitions" / "agents", str(node.get("agent") or ""))
     paused = node["status"] in PAUSED
     model = None
@@ -178,7 +199,7 @@ def run_local(
         identity=Identity(squad=str(squad["id"]), profile=profile, requester=str(a.plan.get("requestedBy") or "")),
         volume=config.volume,
         memory_root=config.memory_root,
-        repository=f"local/{node.get('repo') or (found.platform or {}).get('id') or ''}",
+        repository=memory_key(name, origin),
         squad_session_id=f"local-{node_id}",
         readers=checkout_readers(root, change),
         prompt=prompt or default_prompt(node),
@@ -197,6 +218,12 @@ def run_local(
     ports = Ports(StaticKey(config.gateway_key), workspace)
     go = resume_node if paused else run_node
     return go(root, node_id, catalogue=catalogue, bundle=bundle, ports=ports, setup=setup, change=change)
+
+
+def memory_key(name: str, origin: Path) -> str:
+    """`local/<name>-<hash>`: the memory store keys a repository by GitHub's `owner/name`, and a local one has no
+    owner; `init` names every local `origin.git` `origin`, so the verified origin's path is in the key too."""
+    return f"local/{name}-{hashlib.sha256(str(origin).encode()).hexdigest()[:12]}"
 
 
 def _agent(directory: Path, name: str) -> LoadedAgent:
