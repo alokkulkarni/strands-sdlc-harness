@@ -140,7 +140,8 @@ def _parser(out: Callable[[str], None]) -> _Parser:
 
     audit = sub(cmds, "audit", "the local audit log")
     ac = audit.add_subparsers(dest="audit_command", required=True, metavar="{verify}")
-    sub(ac, "verify", "check the hash chain of every run's audit records")
+    av = sub(ac, "verify", "check the hash chain of every run's audit records")
+    av.add_argument("--dir", help="check the chains below this folder instead: a worker's run volume's audit/")
     return p
 
 
@@ -489,7 +490,8 @@ class _Command:
         )
 
     def audit_verify(self) -> int:
-        r = audit_verify(self.root())
+        folder = getattr(self.args, "dir", None)
+        r = audit_verify(self.root(), folder=Path(self.root(), folder)) if folder else audit_verify(self.root())
         if r.failures:
             return self.failed(
                 {"files": r.files, "records": r.records, "failures": r.failures}, [f"✗ {f}" for f in r.failures]

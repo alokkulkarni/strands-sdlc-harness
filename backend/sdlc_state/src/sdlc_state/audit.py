@@ -211,22 +211,26 @@ def _add(report: AuditReport, chain: _Chain) -> None:
     report.failures.extend(chain.failures)
 
 
-def audit_verify(checkout: Path | str) -> AuditReport:
+def audit_verify(checkout: Path | str, *, folder: Path | str | None = None) -> AuditReport:
     """`sdlc audit verify` (REQ-GOV-004, D-51): every `.jsonl` below the main checkout's `.harness/audit/` is a chain of
     its own; a modified, removed, inserted or reordered record breaks it at that line. The memory audit log is read
     from the state branch as this checkout last fetched it (a write fetches first). A shipping watermark fails: it is
-    checked against the audit store, which comes in M13 (D-52)."""
-    _root, top = audit_dir(checkout)
+    checked against the audit store, which comes in M13 (D-52). Given `folder` (`--dir`: a worker's run volume's
+    `audit/`, owner 2026-12-23), the chains below it are checked instead, and nothing else."""
+    top = Path(folder) if folder is not None else audit_dir(checkout)[1]
+    label = "audit" if folder is not None else AUDIT
     report = AuditReport()
     names = _files_in(top, report.failures)
     for name in names:
         if name.endswith(".jsonl"):
-            _add(report, _check_chain(_read(top / name), _printable(f"{AUDIT}/{name}")))
+            _add(report, _check_chain(_read(top / name), _printable(f"{label}/{name}")))
         elif name.endswith(f".jsonl{SHIPPED}"):
-            where = _printable(f"{AUDIT}/{name}")
+            where = _printable(f"{label}/{name}")
             report.failures.append(
                 f"{where}: a shipping watermark is checked against the audit store, which comes in M13 (D-52)"
             )
+    if folder is not None:
+        return report
     here = Path(checkout)
     try:
         here = Path(safe_git(checkout, ["rev-parse", "--show-toplevel"]))  # from a subfolder: its checkout
@@ -267,14 +271,27 @@ class RunChain:
     serialized, as a web_fetch hop is decided from a worker thread. Each record is `at` and the caller's fields."""
 
     def __init__(self, checkout: Path | str, squad_session_id: str, agent_run_id: str) -> None:
+        root, top = audit_dir(checkout)
+        self._open(root, top, (root / ".harness", top), squad_session_id, agent_run_id)
+
+    @classmethod
+    def on_volume(cls, volume: Path | str, squad_session_id: str, agent_run_id: str) -> RunChain:
+        """A worker run's chain (owner 2026-12-23): `<run volume>/audit/<squadSessionId>/<agentRunId>.jsonl`, beside
+        the run's sessions and never mounted into a container, as a run's git directory is its own (SDD §6.1);
+        `audit verify --dir` checks it, and M07 ships it."""
+        chain = cls.__new__(cls)
+        root = Path(volume)
+        chain._open(root, root / "audit", (root / "audit",), squad_session_id, agent_run_id)
+        return chain
+
+    def _open(self, root: Path, top: Path, above: tuple[Path, ...], squad_session_id: str, agent_run_id: str) -> None:
         for what, name in (("squadSessionId", squad_session_id), ("agentRunId", agent_run_id)):
             if not isinstance(name, str) or not _SEGMENT.fullmatch(name):
                 raise ValueError(f"{what} {json.dumps(name)} is not one safe path segment")
-        root, top = audit_dir(checkout)
         self.agent_run_id = agent_run_id
         self._path = top / squad_session_id / f"{agent_run_id}.jsonl"
         where = self._path.relative_to(root).as_posix()
-        for p in (root / ".harness", top, top / squad_session_id, self._path):
+        for p in (*above, top / squad_session_id, self._path):
             if p.is_symlink():  # verify never reads through a link, so a record written through one would go unchecked
                 raise RefusedError(f"cannot record the run: {p.relative_to(root).as_posix()} is a symbolic link")
         text = _read(self._path) if self._path.exists() else ""
