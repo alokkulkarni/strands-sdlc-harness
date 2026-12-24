@@ -73,6 +73,41 @@ def route_for(name: str, register: Model, *, spent: float, budget: float | None,
     return Choice(name, ECONOMY if near and strands.step_down and scored else strands.route, None)
 
 
+def model_of(choice: Choice) -> dict[str, str]:
+    """The run record's `model` for `choice`: `{alias, route}`, or `{alias, pin}` (D-63: exactly one of the two)."""
+    if choice.pin is not None:
+        return {"alias": choice.alias, "pin": choice.pin}
+    return {"alias": choice.alias, "route": str(choice.route)}
+
+
+def choice_of(model: Mapping[str, Any]) -> Choice:
+    """A record's `model` as the choice it was (D-55: a running node keeps its model)."""
+    route, pin = model.get("route"), model.get("pin")
+    if (route is None) == (pin is None):
+        raise ValueError(f"a run's model names exactly one of route and pin (D-63), not {dict(model)}")
+    return Choice(str(model["alias"]), route, pin)
+
+
+@dataclass(frozen=True)
+class Routed:
+    """One choice as everything in a run uses it: the record's `model`, the name the gateway is asked for, the tally's
+    chain and the most a call writes. Only the record's alias differs from the route after a step-down."""
+
+    model: dict[str, str]
+    name: str
+    chain: list[str]
+    max_tokens: int
+
+
+def routed(choice: Choice, rules: Mapping[str, Any]) -> Routed:
+    if choice.route is None:
+        raise KeyError(f"a pinned run ({choice.pin}) has no max_tokens in the router's rules: pins wait for the owner")
+    chain = chains(rules).get(choice.route)
+    if chain is None:
+        raise KeyError(f"{choice.route} has no chain in the router's rules")
+    return Routed(model_of(choice), choice.route, chain, max_tokens_for(choice.route, rules))
+
+
 def chains(rules: Mapping[str, Any]) -> dict[str, list[str]]:
     """Each task route's model chain, best first, from the router's rules."""
     by_rule = {rule["alias"]: [rule["model"], *rule["fallback"]["to"]] for rule in rules["rules"]}
