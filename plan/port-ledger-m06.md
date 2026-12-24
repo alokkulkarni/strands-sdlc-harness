@@ -225,8 +225,10 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   the turn, and the heartbeat is joined before the end); end the run and node as `outcome` says with the turn's
   served models and spend (`take`); revoke the key and remove the workspace whatever happened. An error before or in
   the turn fails the run (reason by type only); an end the plan refuses is reported in `Ran.problem`, with what the run
-  spent (`Ran.taken`). **Open (owner):** that spend reaches neither the run record nor the plan, since the plan no
-  longer runs the node under that run; where it should go is not decided. The tally marks side calls (the memory
+  spent (`Ran.taken`). Owner 2026-12-24: that spend goes on the ended record (served models and spend, its
+  status unchanged) and the plan's `spentUsd`, in one write (`node_run.add_lost_spend`). A second Ctrl-C quits after
+  cleanup and writes no end, so the node waits for its lease; a transient heartbeat error retries at the next beat,
+  and a refusal, or the lease ending before the next try, cancels the turn. The tally marks side calls (the memory
   extractor's, the `web_fetch` summarizer's), and `at_budget` measures before the run's own last call, so a finish
   whose own last call reached the budget still finishes when the extractor spends after it (advisor 2026-12-24). `sdlc_worker` now depends on `sdlc-policy`, `sdlc-runtime` and `sdlc-state` (for the PR's dependency line).
   Still to come: the resume of a paused or asked run (the same run ID, `earlier` from its record), the real ports
