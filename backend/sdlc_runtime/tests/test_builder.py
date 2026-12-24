@@ -323,3 +323,59 @@ def test_skill_metadata_up_front_and_the_body_on_demand(bundle: Bundle, workspac
     assert "BODY-" not in first and "<location>" not in (model.requests[0].system_prompt or "")
     assert "BODY-REVIEW-2" in outside_envelope(after)
     assert "BODY-ADR-1" not in after and "BODY-DEPLOY-3" not in after
+
+
+# --- the worker's seam: one turn of a built node (SDD §6.1 steps 4-5) -----------------------------------------------
+
+
+class Failing(ScriptedModel):
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the model is down")
+        yield  # pragma: no cover - an async generator
+
+
+def test_build_gives_the_agent_and_its_policy_plugin(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    from sdlc_runtime.build import build
+
+    _, _, _, spec = node(bundle, tmp_path)
+    built = build(spec)
+    assert isinstance(built.plugin, PolicyPlugin)
+    assert any(p is built.plugin for p in built.agent._plugin_registry._plugins.values())
+
+
+def test_a_turn_that_finishes_reports_its_stop_reason_and_how_the_plugin_saw_it_end(
+    bundle: Bundle, workspace: Path, tmp_path: Path
+) -> None:
+    from sdlc_runtime.build import build
+    from sdlc_runtime.plugin import Ended
+    from sdlc_runtime.turn import Turn, run_turn
+
+    _, _, _, spec = node(bundle, tmp_path, [Text("done")])
+    assert run_turn(build(spec), "write the spec") == Turn("end_turn", Ended(), None)
+
+
+def test_a_turn_that_raises_reports_the_error_and_the_plugins_view(
+    bundle: Bundle, workspace: Path, tmp_path: Path
+) -> None:
+    from sdlc_runtime.build import build
+    from sdlc_runtime.plugin import Ended
+    from sdlc_runtime.turn import run_turn
+
+    _, _, _, spec = node(bundle, tmp_path)
+    turn = run_turn(build(NodeAgent(**{**spec.__dict__, "model": Failing()})), "write the spec")
+    assert (turn.stop_reason, turn.ended, type(turn.error)) == (None, Ended(), RuntimeError)
+
+
+def test_a_turn_whose_plugin_state_cannot_be_read_reports_the_error(
+    bundle: Bundle, workspace: Path, tmp_path: Path
+) -> None:
+    """Fail closed: the worker ends the run failed, whatever the plugin can or cannot say."""
+    from sdlc_runtime.build import build
+    from sdlc_runtime.plugin import STATE_KEY, Ended
+    from sdlc_runtime.turn import run_turn
+
+    _, _, _, spec = node(bundle, tmp_path, [Text("done")])
+    built = build(spec)
+    built.agent.state.set(STATE_KEY, {"turns": "many"})
+    turn = run_turn(built, "write the spec")
+    assert (turn.ended, type(turn.error)) == (Ended(), ValueError)
