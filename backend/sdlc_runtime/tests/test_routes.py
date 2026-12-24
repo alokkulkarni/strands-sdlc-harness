@@ -13,13 +13,14 @@ import litellm
 import pytest
 from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
-from sdlc_runtime.routes import ECONOMY, Choice, chains, max_tokens_for, model_list, route_for
+from sdlc_runtime.routes import BUNDLED, ECONOMY, Choice, chains, max_tokens_for, model_list, prices, route_for
 
 ROOT = Path(__file__).resolve().parents[3]
 RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
 REGISTER = Model.model_validate(read_data(ROOT / "governance/models.yaml"))
 CHAINS = chains(RULES)
 OUTSIDE = {k for k in RULES["outside_region"] if not k.startswith("_")}
+PRICES = prices(RULES)
 
 
 # --- M01's offline checks, now on the governance file (S-19; spikes/tests/test_router_rules.py) -----------------------
@@ -130,8 +131,8 @@ def test_an_alias_the_register_does_not_hold_or_has_disabled_is_refused() -> Non
 
 
 def dearest(models: list[str]) -> tuple[float, float]:
-    prices = [litellm.model_cost[m] for m in models]
-    return max(p["input_cost_per_token"] for p in prices), max(p["output_cost_per_token"] for p in prices)
+    rates = [PRICES[m] for m in models]
+    return max(p["input_cost_per_token"] for p in rates), max(p["output_cost_per_token"] for p in rates)
 
 
 def rendered(**over: Any) -> dict[str, dict[str, Any]]:
@@ -148,20 +149,17 @@ def test_each_route_economy_included_reaches_its_rule_priced_at_its_dearest_mode
         assert params["model"] == f"anthropic/{RULES['litellm_aliases'][route]}"
         assert (params["input_cost_per_token"], params["output_cost_per_token"]) == dearest(CHAINS[route])
         assert params["api_base"] == "http://agentcore-signer:8080/inference"
-    assert (
-        entries[ECONOMY]["input_cost_per_token"]
-        == litellm.model_cost["eu.anthropic.claude-sonnet-4-6"]["input_cost_per_token"]
-    )
+    assert entries[ECONOMY]["input_cost_per_token"] == PRICES["eu.anthropic.claude-sonnet-4-6"]["input_cost_per_token"]
 
 
 def test_each_pin_reaches_its_model_priced_at_that_model() -> None:
     entries = rendered()
     for pin, model in RULES["pins"].items():
         assert entries[pin]["model"] == f"anthropic/{RULES['target']}/{model}"
-        assert entries[pin]["input_cost_per_token"] == litellm.model_cost[model]["input_cost_per_token"]
+        assert entries[pin]["input_cost_per_token"] == PRICES[model]["input_cost_per_token"]
     for pin, model in RULES["anthropic"]["pins"].items():
         assert entries[pin]["model"] == f"anthropic/{RULES['anthropic']['target']}/{model}"
-        assert entries[pin]["output_cost_per_token"] == litellm.model_cost[model]["output_cost_per_token"]
+        assert entries[pin]["output_cost_per_token"] == PRICES[model]["output_cost_per_token"]
 
 
 def test_a_route_only_disabled_aliases_bind_is_left_out() -> None:
@@ -204,3 +202,49 @@ def test_a_route_with_no_rule_or_a_model_with_no_price_is_refused() -> None:
     unpriced = {**RULES, "pins": {**RULES["pins"], "harness/pin/nothing": "eu.example.no-such-model"}}
     with pytest.raises(ValueError, match="no-such-model"):
         rendered(pins=unpriced["pins"])
+
+
+# --- One price source (owner 2026-12-24): the map bundled at LiteLLM's pin, and reviewed overrides for what it lacks --
+
+
+def test_prices_are_the_pins_bundled_map_and_the_rules_overrides_for_what_it_lacks() -> None:
+    fable = "global.anthropic.claude-fable-5-2"
+    assert fable not in BUNDLED  # LiteLLM 1.106.12 predates Fable 5.2
+    assert PRICES[fable]["input_cost_per_token"] == RULES["prices"][fable]["input_cost_per_token"]
+    assert PRICES["eu.anthropic.claude-opus-5-5"] == BUNDLED["eu.anthropic.claude-opus-5-5"]
+    assert "_comment" not in PRICES
+
+
+def test_every_model_the_rules_name_has_a_price() -> None:
+    models = {m for chain in CHAINS.values() for m in chain} | set(RULES["pins"].values())
+    models |= set(RULES["anthropic"]["pins"].values())
+    assert sorted(m for m in models if m not in PRICES) == []
+
+
+def test_an_override_of_a_model_the_pin_already_prices_is_refused() -> None:
+    """An override fills a gap; it never moves a pinned price."""
+    rate = {"input_cost_per_token": 1e-6, "output_cost_per_token": 1e-6}
+    with pytest.raises(ValueError, match=r"eu\.anthropic\.claude-opus-5-5"):
+        prices({"prices": {"eu.anthropic.claude-opus-5-5": rate}})
+
+
+@pytest.mark.parametrize(
+    "rate",
+    [
+        {"output_cost_per_token": 1e-6},
+        {"input_cost_per_token": -1e-6, "output_cost_per_token": 1e-6},
+        {"input_cost_per_token": True, "output_cost_per_token": 1e-6},
+        {"input_cost_per_token": "1e-6", "output_cost_per_token": 1e-6},
+        {"input_cost_per_token": 1e-6, "output_cost_per_token": 1e-6, "cache_read_input_token_cost": float("nan")},
+    ],
+)
+def test_an_override_without_a_finite_input_and_output_rate_is_refused(rate: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match=r"eu\.example\.new"):
+        prices({"prices": {"eu.example.new": rate}})
+
+
+def test_the_model_list_never_reads_the_map_litellm_fetched_at_import(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = rendered()
+    monkeypatch.setitem(litellm.model_cost, "eu.anthropic.claude-opus-5-5", {"input_cost_per_token": 1.0})
+    monkeypatch.delitem(litellm.model_cost, "global.anthropic.claude-fable-5-2", raising=False)
+    assert rendered() == before

@@ -141,3 +141,13 @@ def test_a_refused_call_is_the_last_call_so_at_budget_counts_every_call_priced()
     assert not t.at_budget()
     assert t.at_budget(refused=True)
     assert not tally(run_budget=1000.0).at_budget(refused=True)
+
+
+def test_a_tally_prices_from_the_map_it_is_given_overrides_included() -> None:
+    fable = "global.anthropic.claude-fable-5-2"
+    rate = {"input_cost_per_token": 8e-06, "output_cost_per_token": 4e-05}
+    t = tally(chain=[fable], prices={**PRICES, fable: rate})
+    t.add(RUN, "harness/pin/claude-fable-5-2", USAGE, Served(None, fable, "bedrock"))
+    assert t.total() == pytest.approx(cost(rate, USAGE))
+    with pytest.raises(ValueError, match="no price for global"):
+        tally(chain=[fable])
