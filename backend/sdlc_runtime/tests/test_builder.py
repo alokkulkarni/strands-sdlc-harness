@@ -379,3 +379,31 @@ def test_a_turn_whose_plugin_state_cannot_be_read_reports_the_error(
     built.agent.state.set(STATE_KEY, {"turns": "many"})
     turn = run_turn(built, "write the spec")
     assert (turn.ended, type(turn.error)) == (Ended(), ValueError)
+
+
+class Refused(ScriptedModel):
+    """A gateway that refuses every call at the run key's budget (S-14), after Strands' retries."""
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        from sdlc_runtime.gateway import BudgetRefused
+
+        raise BudgetRefused("budget_exceeded")
+        yield  # pragma: no cover - an async generator
+
+
+def test_a_budget_refusal_reaches_the_worker_as_itself_after_the_retries(
+    bundle: Bundle, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`outcome`'s first row and `at_budget(refused=True)` read the error's type: Strands must not wrap it."""
+    from sdlc_runtime.build import build
+    from sdlc_runtime.gateway import BudgetRefused
+    from sdlc_runtime.turn import run_turn
+    from strands.event_loop import _retry
+
+    async def no_wait(*_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(_retry, "_wait_for_retry_delay", no_wait)  # Strands' retry delays (6 attempts)
+    _, _, _, spec = node(bundle, tmp_path)
+    turn = run_turn(build(NodeAgent(**{**spec.__dict__, "model": Refused()})), "write the spec")
+    assert type(turn.error) is BudgetRefused
