@@ -201,8 +201,10 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   in LiteLLM 1.106.12 (`tally.PRICES`), not `litellm.model_cost`, which LiteLLM fetches from its main branch at import
   (7769 entries against the pin's 4242), so a budget's prices no longer move under the pin; and when the gateway
   refused the last call (`BudgetRefused`), which priced nothing, `at_budget(refused=True)` counts every call priced,
-  so a refusal after the call that reached the budget pauses the run rather than fails it. The gateway's own map is
-  the proxy's (M07 sets `LITELLM_LOCAL_MODEL_COST_MAP` there; noted for the proposal).
+  so a refusal after the call that reached the budget pauses the run rather than fails it. **Open (owner):** the
+  gateway's model list (`routes.model_list`) still prices from `litellm.model_cost`, and the pin's bundled map has no
+  Fable 5.2 (`global.anthropic.claude-fable-5-2`, `claude-fable-5-2`), which the register pins; whether the proxy
+  also runs on the bundled map (`LITELLM_LOCAL_MODEL_COST_MAP`) is not decided.
 - **Turn runner** (the seam; only `sdlc_runtime` imports Strands): `build` gives the node's agent and its policy
   plugin, and `turn.run_turn` reports one invocation's stop reason, the plugin's `Ended`, any error and a paused
   turn's interrupts. A plugin that cannot say how the turn ended is reported as the error (fail closed).
