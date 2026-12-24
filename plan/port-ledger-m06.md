@@ -244,7 +244,9 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   git boundary, gateway key), one composer for `Setup` from the run's route choice, and `sdlc run --node --local`.
   A run works on the branch its plan gives it (carried D-48): the claimed node's branch, which the claim cuts for a
   three-level writer node, else the change branch; `Setup.run` is given it, and the workspace is prepared from the
-  claimed node. What the claim tells the agent to do first (carried D-51 (4)) comes before the prompt; a resume's
-  session already holds it.
+  claimed node. What the claim tells the agent to do first (carried D-51 (4)) comes before the prompt, on a resume too: an asked
+  run's renewed claim checks the fork again, and a parent phase that merged while it waited gives a note its session
+  never saw (advisor 2026-12-24). A paused run's reopen cuts nothing and checks no fork: its PR's branching check
+  (gate verify, PR 7c) is what catches a merge it missed.
 
 The case-by-case rows are filled in as each unit lands.
