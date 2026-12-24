@@ -249,15 +249,15 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   commit, `STRANDS_VERSION` and the bundle's hash; the agent's instructions, skills (`skill_of`), read-only and
   limits come from its definition, a node's raised limits each overriding its agent's; the extractor runs on
   `harness/bounded` at its own max_tokens. Not yet: the instructions' rewrite and the node's inputs (REQ-RUN-014),
-  typed tools, MCP servers, `web_fetch` with its summarizer tallied. Open, for the owner: a pinned run's max_tokens
-  (`compose` refuses a pin until then), and the run budget's default when the node sets none (SDD §6.7 says "default
-  per agent", and the agent schema has no budget; `compose` takes the run budget from its caller).
+  typed tools, MCP servers, `web_fetch` with its summarizer tallied. Owner 2026-12-24: a pinned run runs on its pin's one
+  model (Bedrock or Anthropic target) at its alias's own route's max_tokens; a run's budget is its node's
+  `budgetUsd`, else `.harness/config.yaml` `budgets.perRunUsd` (no schema change; the re-freeze proposal tightens
+  SDD §6.7's "default per agent" to say so).
   A run works on the branch its plan gives it (carried D-48): the claimed node's branch, which the claim cuts for a
   three-level writer node, else the change branch; `Setup.run` is given it, and the workspace is prepared from the
   claimed node. What the claim tells the agent to do first (carried D-51 (4)) comes before the prompt, on a resume too: an asked
   run's renewed claim checks the fork again, and a parent phase that merged while it waited gives a note its session
-  never saw (advisor 2026-12-24). Open, for the owner: a paused run's reopen cuts nothing and checks no fork, so a
-  parent phase that merged while it was paused gives no note; no later check was found that catches the missed
-  merge.
+  never saw (advisor 2026-12-24). Owner 2026-12-24: a paused run's reopen checks the fork as a claim does, and its
+  notes reach the resumed turn too.
 
 The case-by-case rows are filled in as each unit lands.
