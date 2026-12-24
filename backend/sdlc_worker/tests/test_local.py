@@ -1,0 +1,243 @@
+"""Local mode (SDD §6.4): `sdlc run --node <id> --local` runs the worker in-process, with one test gateway key, on a
+repository whose remote is a local bare repository (owner 2026-12-24: test-organisation repositories are M07's), and
+never in the regulated profile. Every refusal comes before the claim, so a refused run leaves the plan and origin as
+they were; a paused node is resumed under its run, on its record's model."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from scripted_model import ScriptedModel, Text
+from sdlc_runtime.build import EXTRACTOR
+from sdlc_state.catalogue import load_catalogue
+from sdlc_state.errors import RefusedError, UsageError
+from sdlc_state.plan_dag import active_plan
+from sdlc_worker.local import ENV, LocalConfig, StaticKey, local_origin, run_local
+from test_branches import BRANCH, CATALOGUE
+from test_run_local import OUTPUT, ROOT, Racing, bundle, git, one_branch, scripted  # noqa: F401
+
+KEY = "sk-test-0123456789abcdef"  # a placeholder, never a real key
+
+
+def config(tmp_path: Path) -> LocalConfig:
+    return LocalConfig(
+        gateway_url="http://gateway.test",
+        gateway_key=KEY,
+        image="sdlc-runner:test",
+        proxy="egress-proxy",
+        volume=tmp_path / "volume",
+        memory_root=tmp_path / "memory",
+    )
+
+
+def state(repo: Path) -> tuple[str, str]:
+    """The plan the checkout holds and origin's refs: what a refused run must leave as it was."""
+    plan = json.dumps(active_plan(repo, None).plan, sort_keys=True)
+    return plan, git(repo.parent / "origin.git", "for-each-ref", "--format=%(refname) %(objectname)")
+
+
+def local(repo: Path, tmp_path: Path, node_id: str = "N13-requirements", **kw: Any) -> Any:
+    kw.setdefault("docker", Racing(repo=repo, node_id=node_id))
+    kw.setdefault("models", scripted)
+    return run_local(repo, node_id, harness=ROOT, config=config(tmp_path), catalogue=CATALOGUE, **kw)
+
+
+# --- configuration and the key ----------------------------------------------------------------------------------------
+
+
+def test_the_configuration_comes_from_the_environment_and_names_every_missing_variable(tmp_path: Path) -> None:
+    env = {name: f"value-{name}" for _, name in ENV}
+    got = LocalConfig.from_env({**env, "SDLC_RUN_VOLUME": str(tmp_path / "v"), "SDLC_MEMORY_ROOT": str(tmp_path / "m")})
+    assert (got.gateway_url, got.gateway_key, got.volume) == (
+        "value-SDLC_GATEWAY_URL",
+        "value-SDLC_TEST_GATEWAY_KEY",
+        tmp_path / "v",
+    )
+    with pytest.raises(UsageError) as missing:
+        LocalConfig.from_env({k: v for k, v in env.items() if k not in ("SDLC_GATEWAY_URL", "SDLC_RUN_IMAGE")})
+    assert "SDLC_GATEWAY_URL" in str(missing.value) and "SDLC_RUN_IMAGE" in str(missing.value)
+    with pytest.raises(UsageError, match="SDLC_TEST_GATEWAY_KEY"):
+        LocalConfig.from_env({**env, "SDLC_TEST_GATEWAY_KEY": ""})
+
+
+def test_the_key_is_never_in_the_configurations_text(tmp_path: Path) -> None:
+    assert KEY not in repr(config(tmp_path)) and KEY not in str(config(tmp_path))
+
+
+def test_the_test_key_is_minted_for_every_run_and_revoking_it_does_nothing() -> None:
+    """One test gateway key, no per-run key or budget until M07's broker (owner 2026-12-24)."""
+    keys = StaticKey(KEY)
+    assert keys.mint("run-a") == keys.mint("run-b") == KEY
+    keys.revoke(KEY)
+    assert keys.mint("run-c") == KEY and KEY not in repr(keys)
+
+
+# --- the remote -------------------------------------------------------------------------------------------------------
+
+
+def test_a_local_bare_origin_is_the_remote(one_branch: Path) -> None:  # noqa: F811
+    assert local_origin(one_branch) == (one_branch.parent / "origin.git").resolve()
+    git(one_branch, "remote", "set-url", "origin", f"file://{one_branch.parent / 'origin.git'}")
+    assert local_origin(one_branch) == (one_branch.parent / "origin.git").resolve()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/test-org/app.git",  # the test organisation: M07 (owner 2026-12-24)
+        "git@github.com:test-org/app.git",
+        "ssh://git@example.invalid/app.git",
+        "example.invalid:app.git",
+    ],
+)
+def test_a_remote_that_is_not_a_local_path_is_refused(one_branch: Path, url: str) -> None:  # noqa: F811
+    git(one_branch, "remote", "set-url", "origin", url)
+    with pytest.raises(RefusedError, match="local bare repository"):
+        local_origin(one_branch)
+
+
+def test_a_push_url_elsewhere_is_refused(one_branch: Path) -> None:  # noqa: F811
+    git(one_branch, "remote", "set-url", "--push", "origin", "https://github.com/test-org/app.git")
+    with pytest.raises(RefusedError, match="local bare repository"):
+        local_origin(one_branch)
+
+
+def test_a_url_rewritten_elsewhere_is_refused(one_branch: Path) -> None:  # noqa: F811
+    """`insteadOf` applies: what git would reach is what is judged."""
+    git(one_branch, "config", "url.https://github.com/test-org/.insteadOf", str(one_branch.parent) + "/")
+    with pytest.raises(RefusedError, match="local bare repository"):
+        local_origin(one_branch)
+
+
+def test_no_origin_a_missing_path_or_a_checkout_that_is_not_bare_is_refused(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    git(one_branch, "remote", "set-url", "origin", str(tmp_path / "nowhere.git"))
+    with pytest.raises(RefusedError, match="local bare repository"):
+        local_origin(one_branch)
+    git(one_branch, "remote", "set-url", "origin", str(one_branch))
+    with pytest.raises(RefusedError, match="local bare repository"):
+        local_origin(one_branch)
+    git(one_branch, "remote", "remove", "origin")
+    with pytest.raises(RefusedError, match="no remote origin"):
+        local_origin(one_branch)
+
+
+def test_two_fetch_urls_are_refused(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    other = tmp_path / "other.git"
+    git(tmp_path, "init", "-q", "--bare", str(other))
+    git(one_branch, "remote", "set-url", "--add", "origin", str(other))
+    with pytest.raises(RefusedError, match="one local bare repository"):
+        local_origin(one_branch)
+
+
+# --- refusals before the claim ----------------------------------------------------------------------------------------
+
+
+def test_a_refused_remote_writes_nothing(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    before = state(one_branch)
+    git(one_branch, "remote", "set-url", "--push", "origin", "https://github.com/test-org/app.git")
+    with pytest.raises(RefusedError):
+        local(one_branch, tmp_path)
+    git(one_branch, "remote", "set-url", "--push", "origin", str(one_branch.parent / "origin.git"))
+    assert state(one_branch) == before
+
+
+@pytest.mark.parametrize("profile", ["regulated", "(unreadable)"])
+def test_the_regulated_profile_is_refused_and_writes_nothing(one_branch: Path, tmp_path: Path, profile: str) -> None:  # noqa: F811
+    config_file = one_branch / ".harness/config.yaml"
+    text = config_file.read_text()
+    config_file.write_text(text.replace("profile: lite", "profile: regulated") if profile == "regulated" else ":[\n")
+    before = state(one_branch)
+    with pytest.raises(RefusedError, match="regulated"):
+        local(one_branch, tmp_path)
+    assert state(one_branch) == before
+
+
+def test_a_running_node_another_run_holds_is_refused_and_writes_nothing(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    first = local(one_branch, tmp_path, models=lambda name, max_tokens: hold(one_branch, tmp_path, name, max_tokens))
+    assert first.outcome.run == "succeeded"
+    assert HELD["refused"] is not None and "N13-requirements" in str(HELD["refused"])
+
+
+HELD: dict[str, Any] = {"refused": None}
+
+
+def hold(repo: Path, tmp_path: Path, name: str, max_tokens: int) -> Any:
+    """The first run's model: while that run holds the node, a second local run of it is refused, writing nothing."""
+    if name != EXTRACTOR and HELD["refused"] is None:
+        before = state(repo)
+        try:
+            local(repo, tmp_path / "second")
+        except RefusedError as err:
+            HELD["refused"] = err
+        assert state(repo) == before
+    return ScriptedModel(*[[Text("[]")]] * 20) if name == EXTRACTOR else ScriptedModel([Text("Nothing to do.")])
+
+
+def test_an_agent_the_definitions_do_not_have_is_refused(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    with pytest.raises(RefusedError, match="no agent"):
+        run_local(
+            one_branch,
+            "N13-requirements",
+            harness=empty_definitions(tmp_path),
+            config=config(tmp_path),
+            catalogue=CATALOGUE,
+            docker=Racing(repo=one_branch, node_id="N13-requirements"),
+            models=scripted,
+        )
+
+
+def empty_definitions(tmp_path: Path) -> Path:
+    harness = tmp_path / "harness"
+    (harness / "definitions" / "agents" / "sdlc-core").mkdir(parents=True)
+    (harness / "definitions" / "skills").mkdir()
+    return harness
+
+
+# --- a run ------------------------------------------------------------------------------------------------------------
+
+
+def test_a_local_run_claims_commits_pushes_and_ends_with_the_real_bundle(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    """The harness checkout's bundle, definitions commit, register and router rules; the product checkout's plan,
+    config, squad and platform; the agent found by its bare name; the node's default prompt."""
+    ran = local(one_branch, tmp_path)
+    assert (ran.outcome.run, ran.outcome.node, ran.problem) == ("succeeded", "awaiting-gates", None)
+    origin = one_branch.parent / "origin.git"
+    assert git(origin, "show", f"{BRANCH}:{OUTPUT}").startswith("# Requirements")
+    doc = json.loads(git(origin, "show", f"{BRANCH}:.harness/changes/CHG-0001/runs/{ran.run_id}.json"))
+    assert doc["definitionsCommit"] == git(ROOT, "rev-parse", "HEAD")
+    assert doc["agent"] == "requirements-analyst"
+
+
+def test_a_paused_node_is_resumed_under_its_run(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    """A run at its tool-call limit pauses; raising the node's limit and running it again resumes the same run."""
+    set_limit(one_branch, "N13-requirements", 2)
+    paused = local(one_branch, tmp_path, models=limited)
+    assert paused.outcome.run == "paused-limit"
+    set_limit(one_branch, "N13-requirements", 50)
+    resumed = local(one_branch, tmp_path)
+    assert resumed.run_id == paused.run_id
+    assert (resumed.outcome.run, resumed.outcome.node) == ("succeeded", "awaiting-gates")
+
+
+def limited(name: str, max_tokens: int) -> Any:
+    if name == EXTRACTOR:
+        return ScriptedModel(*[[Text("[]")]] * 20)
+    from scripted_model import ToolCall
+
+    return ScriptedModel(*[[ToolCall("plan_status", {})]] * 10)
+
+
+def set_limit(repo: Path, node_id: str, calls: int) -> None:
+    """The node's tool-call limit, as a person raises it (REQ-RUN-017), on the checkout and origin."""
+    from test_branches import save
+
+    p = active_plan(repo, None).plan
+    next(n for n in p["nodes"] if n["id"] == node_id)["limits"] = {"maxToolCalls": calls}
+    save(repo, p, f"chore: the node's tool-call limit {calls} (fixture)")
+
+
+def test_the_catalogue_loads_from_the_harness_definitions() -> None:
+    assert load_catalogue(ROOT / "definitions").is_regulated("regulated")
