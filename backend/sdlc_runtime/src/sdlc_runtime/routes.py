@@ -99,13 +99,20 @@ class Routed:
     max_tokens: int
 
 
-def routed(choice: Choice, rules: Mapping[str, Any]) -> Routed:
-    if choice.route is None:
-        raise KeyError(f"a pinned run ({choice.pin}) has no max_tokens in the router's rules: pins wait for the owner")
-    chain = chains(rules).get(choice.route)
+def routed(choice: Choice, rules: Mapping[str, Any], register: Model) -> Routed:
+    """A pinned run (D-28) runs on its pin's one model, Bedrock or Anthropic target, at its alias's own route's
+    max_tokens (owner 2026-12-24); any other on its route's chain."""
+    if choice.pin is not None:
+        pins = {**rules["pins"], **rules["anthropic"]["pins"]}
+        if choice.pin not in pins:
+            raise KeyError(f"the router's rules hold no pin {choice.pin}")
+        bound = register.aliases[choice.alias].bindings.strands.route
+        return Routed(model_of(choice), choice.pin, [pins[choice.pin]], max_tokens_for(bound, rules))
+    route = str(choice.route)
+    chain = chains(rules).get(route)
     if chain is None:
-        raise KeyError(f"{choice.route} has no chain in the router's rules")
-    return Routed(model_of(choice), choice.route, chain, max_tokens_for(choice.route, rules))
+        raise KeyError(f"{route} has no chain in the router's rules")
+    return Routed(model_of(choice), route, chain, max_tokens_for(route, rules))
 
 
 def chains(rules: Mapping[str, Any]) -> dict[str, list[str]]:

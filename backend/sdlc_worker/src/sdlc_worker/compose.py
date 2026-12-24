@@ -8,9 +8,11 @@ drift apart; only the record's alias differs from the route after a step-down. T
 the definitions commit, the Strands version and the policy bundle's hash (REQ-RUN-002). The agent's instructions,
 skills, read-only and limits come from its definition (§6.2), the limits a person raised on the node each overriding
 its agent's (REQ-RUN-017). The memory extractor runs on `harness/bounded` (owner 2026-12-23) at its own max_tokens.
+A pinned run runs on its pin's model at its alias's own route's max_tokens, and a run's budget is its node's
+`budgetUsd`, else `.harness/config.yaml` `budgets.perRunUsd` (owner 2026-12-24).
 
 Not yet: the instructions' rewrite for typed tools and the node's inputs (REQ-RUN-014), typed tools, MCP servers and
-`web_fetch` (with its summarizer tallied), and a pinned run (its max_tokens waits for the owner)."""
+`web_fetch` (with its summarizer tallied)."""
 
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ from sdlc_runtime.plugin import Limits
 from sdlc_runtime.routes import choice_of, max_tokens_for, prices, route_for, routed
 from sdlc_runtime.wiring import Readers
 from sdlc_state.errors import RefusedError
+from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 
@@ -70,7 +73,6 @@ def compose(
     gateway: Gateway,
     bundle: Bundle,
     identity: Identity,
-    run_budget: float | None,
     volume: Path,
     memory_root: Path,
     repository: str,
@@ -96,7 +98,7 @@ def compose(
             budget=a.plan.get("budgetUsd"),
         )
     )
-    route = routed(choice, gateway.rules)
+    route = routed(choice, gateway.rules, gateway.register)
     agent_id = f"{agent.plugin}/{agent.id}"
     by_name = {skill.name: skill for skill in definitions.skills}
     skills = [skill_of(by_name[name]) for name in agent.definition.get("skills") or []]
@@ -157,7 +159,7 @@ def compose(
             "policyBundle": bundle.hash,
         },
         chain=route.chain,
-        run_budget=run_budget,
+        run_budget=_run_budget(Path(root), node),
         volume=volume,
         squad_session_id=squad_session_id,
         readers=readers,
@@ -165,3 +167,10 @@ def compose(
         prompt=prompt,
         prices=prices(gateway.rules),
     )
+
+
+def _run_budget(root: Path, node: Mapping[str, Any]) -> float | None:
+    if node.get("budgetUsd") is not None:
+        return float(node["budgetUsd"])
+    per_run = (load_config(root).get("budgets") or {}).get("perRunUsd")
+    return None if per_run is None else float(per_run)
