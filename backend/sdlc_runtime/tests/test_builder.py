@@ -542,3 +542,19 @@ def test_a_finished_turn_whose_plugin_cannot_say_how_it_ended_is_reported_as_the
     monkeypatch.setattr(built.plugin, "ended", unreadable)
     turn = run_turn(built, "write the spec")
     assert (turn.stop_reason, turn.ended, type(turn.error)) == (None, Ended(), ValueError)
+
+
+def test_a_skill_folder_becomes_the_skill_its_agent_is_given_and_the_strands_version_is_the_pinned_one() -> None:
+    """SDD §6.2 (M01 S-08): the worker parses SKILL.md and passes Skill instances; the record names Strands' version."""
+    from sdlc_core.definitions import load_skill
+    from sdlc_runtime.build import STRANDS_VERSION, skill_of
+
+    folder = Path(__file__).resolve().parents[3] / "definitions/skills/acceptance-criteria"
+    loaded = load_skill(folder)
+    skill = skill_of(loaded)
+    assert (skill.name, skill.description, skill.instructions) == (
+        "acceptance-criteria",
+        loaded.definition["description"],
+        loaded.body,
+    )
+    assert STRANDS_VERSION == "1.69.0"
