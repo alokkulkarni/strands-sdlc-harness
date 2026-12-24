@@ -14,7 +14,7 @@ from sdlc_policy.engine import Allow, Call, Deny, Run
 from sdlc_policy.state import Limit
 from sdlc_runtime.gateway import Served
 from sdlc_runtime.tally import PricedTally
-from sdlc_runtime.wiring import Readers, wire
+from sdlc_runtime.wiring import Readers, Wired, wire
 from sdlc_state.audit import RunChain
 
 RUN = Run("run-1", "sdlc-core/spec-author", "core", "lite", "feature/CHG-0001-x")
@@ -36,7 +36,7 @@ class Counts:
         return self.counts
 
 
-def wired(bundle: Bundle, tmp_path: Path, *, run_budget: float | None = None) -> tuple[object, PricedTally, Path]:
+def wired(bundle: Bundle, tmp_path: Path, *, run_budget: float | None = None) -> tuple[Wired, PricedTally, Path]:
     worktree = tmp_path / "worktree"
     (worktree / "docs").mkdir(parents=True)
     changes = tmp_path / "coordination" / ".harness" / "changes"
@@ -58,14 +58,14 @@ def wired(bundle: Bundle, tmp_path: Path, *, run_budget: float | None = None) ->
 
 def test_a_write_passes_under_the_runs_limits_and_budget(bundle: Bundle, tmp_path: Path) -> None:
     w, _, _ = wired(bundle, tmp_path, run_budget=10.0)
-    w.bind(Counts(Limit("turn", 3, 100), Limit("tool-call", 5, 300)))  # type: ignore[attr-defined]
-    assert w.engine.decide(WRITE, RUN) == Allow()  # type: ignore[attr-defined]
+    w.bind(Counts(Limit("turn", 3, 100), Limit("tool-call", 5, 300)))
+    assert w.engine.decide(WRITE, RUN) == Allow()
 
 
 def test_past_a_limit_the_write_is_denied_by_limit_guard(bundle: Bundle, tmp_path: Path) -> None:
     w, _, _ = wired(bundle, tmp_path, run_budget=10.0)
-    w.bind(Counts(Limit("turn", 101, 100), Limit("tool-call", 5, 300)))  # type: ignore[attr-defined]
-    decision = w.engine.decide(WRITE, RUN)  # type: ignore[attr-defined]
+    w.bind(Counts(Limit("turn", 101, 100), Limit("tool-call", 5, 300)))
+    decision = w.engine.decide(WRITE, RUN)
     assert isinstance(decision, Deny) and decision.rule == "limit-guard"
 
 
@@ -73,24 +73,39 @@ def test_at_the_budget_the_write_is_denied_by_cost_guard_from_the_runs_own_tally
     bundle: Bundle, tmp_path: Path
 ) -> None:
     w, tally, _ = wired(bundle, tmp_path, run_budget=0.0001)
-    w.bind(Counts(Limit("turn", 3, 100), Limit("tool-call", 5, 300)))  # type: ignore[attr-defined]
-    assert w.engine.decide(WRITE, RUN) == Allow()  # type: ignore[attr-defined]
+    w.bind(Counts(Limit("turn", 3, 100), Limit("tool-call", 5, 300)))
+    assert w.engine.decide(WRITE, RUN) == Allow()
     tally.add(RUN, "harness/coding", USAGE, Served(None, CHAIN[0], "bedrock"))
-    decision = w.engine.decide(WRITE, RUN)  # type: ignore[attr-defined]
+    decision = w.engine.decide(WRITE, RUN)
     assert isinstance(decision, Deny) and decision.rule == "cost-guard"
 
 
 def test_before_its_plugin_is_bound_a_write_is_denied_never_read_as_no_limits(bundle: Bundle, tmp_path: Path) -> None:
     """Fail closed: an unbound limits reader is an error, which the engine turns into a denial."""
     w, _, _ = wired(bundle, tmp_path, run_budget=10.0)
-    assert isinstance(w.engine.decide(WRITE, RUN), Deny)  # type: ignore[attr-defined]
+    assert isinstance(w.engine.decide(WRITE, RUN), Deny)
 
 
 def test_every_decision_is_on_the_runs_own_chain(bundle: Bundle, tmp_path: Path) -> None:
     w, _, chain = wired(bundle, tmp_path, run_budget=10.0)
-    w.bind(Counts(Limit("turn", 3, 100), Limit("tool-call", 5, 300)))  # type: ignore[attr-defined]
-    w.engine.decide(WRITE, RUN)  # type: ignore[attr-defined]
+    w.bind(Counts(Limit("turn", 3, 100), Limit("tool-call", 5, 300)))
+    w.engine.decide(WRITE, RUN)
     lines = [json.loads(line) for line in chain.read_text().splitlines()]
     assert [(r["event"], r["tool"], r["changeId"], r["squadSessionId"]) for r in lines] == [
         ("decision", "write", "CHG-0001", "sess-1")
     ]
+
+
+def test_a_run_never_writes_another_runs_chain(bundle: Bundle, tmp_path: Path) -> None:
+    chain = RunChain.on_volume(tmp_path / "volume", "sess-1", "run-2")
+    with pytest.raises(ValueError, match="run run-1 cannot write the chain of run run-2"):
+        wire(
+            bundle,
+            run=RUN,
+            worktree=tmp_path,
+            chain=chain,
+            squad_session_id="sess-1",
+            change_id="CHG-0001",
+            tally=PricedTally(chain=CHAIN, run_budget=None, plan_spent=0.0, plan_budget=None),
+            readers=Readers(),
+        )
