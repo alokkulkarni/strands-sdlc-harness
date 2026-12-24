@@ -241,3 +241,34 @@ def test_every_decision_of_the_run_is_on_its_chain_on_the_run_volume(
     chain = tmp_path / "volume" / "audit" / "sess-1" / f"{result.run_id}.jsonl"
     tools = [json.loads(line)["tool"] for line in chain.read_text().splitlines()]
     assert "read_file" in tools
+
+
+class Interrupted(Workspace):
+    def prepare(self, node: dict[str, Any], run_id: str) -> Prepared:
+        raise KeyboardInterrupt
+
+
+def test_ctrl_c_before_the_turn_starts_also_aborts_the_run_and_revokes_its_key(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    keys, workspace = Keys(), Interrupted(tmp_path)
+    result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel(), keys=keys, workspace=workspace)
+    assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
+    assert keys.revoked == keys.minted and workspace.removed == 0
+
+
+class NoKeys(Keys):
+    def mint(self, run_id: str) -> str:
+        raise ConnectionError("the gateway did not answer")
+
+
+def test_a_key_that_cannot_be_minted_fails_the_run_and_prepares_nothing(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    keys, workspace = NoKeys(), Workspace(tmp_path)
+    result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel(), keys=keys, workspace=workspace)
+    assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert result.outcome.reason == "the run raised ConnectionError"  # by type: an error's text stays off the record
+    assert (keys.revoked, workspace.prepared, workspace.removed) == ([], [], 0)
