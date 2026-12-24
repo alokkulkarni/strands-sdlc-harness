@@ -459,6 +459,136 @@ class Streaming(ScriptedModel):
         yield {"messageStop": {"stopReason": "end_turn"}}
 
 
+# --- S-09: the event relay ----------------------------------------------------------------------------------------
+
+
+class Paced(ScriptedModel):
+    """S-09: eight text chunks 0.3 s apart, each stamped when it is emitted."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.emitted: dict[str, float] = {}
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        import asyncio
+        import time
+
+        yield {"messageStart": {"role": "assistant"}}
+        yield {"contentBlockStart": {"start": {}}}
+        for i in range(8):
+            await asyncio.sleep(0.3)
+            chunk = f"chunk-{i} "
+            self.emitted[chunk] = time.monotonic()
+            yield {"contentBlockDelta": {"delta": {"text": chunk}}}
+        yield {"contentBlockStop": {}}
+        yield {"messageStop": {"stopReason": "end_turn"}}
+        yield {
+            "metadata": {"usage": {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2}, "metrics": {"latencyMs": 1}}
+        }
+
+
+def heartbeat(ticks: list[float], stop: Any) -> None:
+    import time
+
+    while not stop.is_set():
+        ticks.append(time.monotonic())
+        time.sleep(0.05)
+
+
+def max_gap(ticks: list[float]) -> float:
+    import itertools
+
+    return max(b - a for a, b in itertools.pairwise(ticks))
+
+
+def test_events_reach_the_reader_within_two_seconds(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """S-09 (SDD §17): each event reaches the reader within 2 s of the model emitting it, and the process stays
+    responsive while the turn streams. The turn runs on a thread of its own (`run_turn`), so the spike's asyncio
+    heartbeat is a thread's here; the relay's last event is the stop."""
+    import threading
+    import time
+
+    from sdlc_runtime.build import build
+    from sdlc_runtime.events import EventRelay
+    from sdlc_runtime.turn import run_turn
+
+    _, _, _, spec = node(bundle, tmp_path)
+    model, relay = Paced(), EventRelay(maxsize=100)
+    built = build(NodeAgent(**{**spec.__dict__, "model": model, "relay": relay}))
+    received: dict[str, float] = {}
+    events: list[dict[str, Any]] = []
+
+    def read() -> None:
+        for event in relay.events():
+            events.append(event)
+            if event["type"] == "text":
+                received[event["data"]] = time.monotonic()
+
+    ticks: list[float] = []
+    stop = threading.Event()
+    reader, beat = threading.Thread(target=read), threading.Thread(target=heartbeat, args=(ticks, stop))
+    reader.start(), beat.start()
+    turn = run_turn(built, "write the spec")
+    reader.join(5)
+    stop.set(), beat.join()
+    assert turn.stop_reason == "end_turn" and not reader.is_alive()
+    assert set(model.emitted) <= set(received)
+    assert max(received[c] - model.emitted[c] for c in model.emitted) < 2.0
+    assert events[-1] == {"type": "stop", "data": "end_turn"}
+    assert max_gap(ticks) < 0.5
+
+
+def test_a_stalled_reader_neither_blocks_the_turn_nor_grows_memory(
+    bundle: Bundle, workspace: Path, tmp_path: Path
+) -> None:
+    """S-09: nobody reads; the turn takes as long as its model, the relay holds at most its size and counts what it
+    dropped, and the turn's end closes it."""
+    import threading
+    import time
+
+    from sdlc_runtime.build import build
+    from sdlc_runtime.events import EventRelay
+    from sdlc_runtime.turn import run_turn
+
+    _, _, _, spec = node(bundle, tmp_path)
+    relay = EventRelay(maxsize=5)
+    built = build(NodeAgent(**{**spec.__dict__, "model": Paced(), "relay": relay}))
+    ticks: list[float] = []
+    stop = threading.Event()
+    beat = threading.Thread(target=heartbeat, args=(ticks, stop))
+    beat.start()
+    started = time.monotonic()
+    run_turn(built, "write the spec")
+    elapsed = time.monotonic() - started
+    stop.set(), beat.join()
+    assert elapsed < 8 * 0.3 + 2.0
+    assert len(relay) <= 5 and relay.dropped > 0
+    assert max_gap(ticks) < 0.5
+    assert len(list(relay.events())) <= 5  # closed: the reader's loop ends
+
+
+def test_a_turn_that_fails_still_ends_its_relay(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """A turn that raises never reaches Strands' result event; its end closes the relay all the same."""
+    from sdlc_runtime.build import build
+    from sdlc_runtime.events import EventRelay
+    from sdlc_runtime.turn import run_turn
+
+    _, _, _, spec = node(bundle, tmp_path)
+    relay = EventRelay()
+    turn = run_turn(build(NodeAgent(**{**spec.__dict__, "model": Failing(), "relay": relay})), "write the spec")
+    assert turn.error is not None
+    assert relay.closed
+
+
+def test_a_node_without_a_relay_has_no_callback_handler(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """No relay, no handler: Strands' default would print the turn to the worker's stdout."""
+    from sdlc_runtime.build import build
+
+    _, _, _, spec = node(bundle, tmp_path)
+    built = build(spec)
+    assert built.relay is None and built.agent.callback_handler is None
+
+
 def test_a_turn_cancelled_from_another_thread_ends_cancelled(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
     """The worker cancels a turn whose claim it lost (the heartbeat) and outcome ends the run aborted."""
     import threading
