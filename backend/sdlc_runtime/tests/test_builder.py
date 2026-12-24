@@ -413,17 +413,16 @@ def test_with_a_tally_the_memory_extractor_spends_on_it_under_the_bounded_alias(
     bundle: Bundle, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Owner 2026-12-24: the extractor's calls go through the run's key with no policy plugin, so they are tallied."""
-    import sdlc_runtime.build as building
+    from sdlc_runtime.memory import guarded_memory as real
     from sdlc_runtime.tally import Tallied
 
     given: dict[str, Any] = {}
-    real = building.guarded_memory
 
     def capture(*args: Any, **kwargs: Any) -> Any:
         given.update(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(building, "guarded_memory", capture)
+    monkeypatch.setattr("sdlc_runtime.build.guarded_memory", capture)
 
     class Tally:
         def add(self, *args: Any) -> None: ...

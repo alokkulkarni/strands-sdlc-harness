@@ -171,3 +171,6 @@ def test_a_tallied_model_adds_each_streamed_calls_usage_to_the_runs_tally() -> N
     assert [(s["model"], s["calls"]) for s in t.served()] == [("harness/bounded", 2)]
     model.update_config(max_tokens=10)
     assert model.get_config() == inner.get_config()
+    asked = object()
+    inner.structured_output = lambda *args, **kwargs: asked  # type: ignore[method-assign,assignment]
+    assert model.structured_output(object, []) is asked  # passed through, untallied

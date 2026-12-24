@@ -30,11 +30,15 @@ from strands_harness.types.agent import BuiltinToolName
 from sdlc_runtime.classifier import Classifier
 from sdlc_runtime.environment import DataEnvironment
 from sdlc_runtime.memory import guarded_memory
-from sdlc_runtime.plugin import Limits, PolicyPlugin, Tally
+from sdlc_runtime.plugin import Limits, PolicyPlugin
+from sdlc_runtime.tally import Tallied, Tally
 
 # The harness defaults less the web tools (D-25, §9.6); the plugins add background tasks, context and memory tools.
 HARNESS_TOOLS: tuple[BuiltinToolName, ...] = ("shell", "read", "write", "edit", "programmatic_tool_caller", "subagent")
 WRITERS: frozenset[str] = frozenset({"write", "edit"})
+
+
+EXTRACTOR = "harness/bounded"  # the memory extractor's alias (owner 2026-12-23), whose calls the tally names
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,7 @@ def build(node: NodeAgent) -> Built:
         classifier=node.classifier,
         tally=node.tally,
     )
+    extractor = node.extractor if node.tally is None else Tallied(node.extractor, node.tally, node.run, EXTRACTOR)
     agent = create_harness(
         model=node.model,
         instructions=node.instructions,
@@ -98,7 +103,7 @@ def build(node: NodeAgent) -> Built:
         mcp_servers=dict(node.mcp_servers) if node.mcp_servers else None,
         skills=list(node.skills),  # instances: the default would read skill folders through the sandbox (S-08)
         session={"id": node.session_id, "dir": str(node.session_dir)},
-        memory=guarded_memory(node.memory_root, node.repository, node.engine, node.run, model=node.extractor),
+        memory=guarded_memory(node.memory_root, node.repository, node.engine, node.run, model=extractor),
         background_tasks=True,
         interventions=None,  # step 4 of the policy is the plugin's (§9.4, S-18)
         sandbox=node.sandbox,

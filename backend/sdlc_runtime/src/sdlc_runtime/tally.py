@@ -8,12 +8,13 @@ spend over once (`take`), and says whether the run worked at its budget: the tal
 """
 
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from sdlc_policy.engine import Run
 from sdlc_policy.state import Spend
+from strands.models import Model
 
 from sdlc_runtime.gateway import Served
 from sdlc_runtime.routes import BUNDLED
@@ -121,3 +122,42 @@ def _served(calls: Sequence[tuple[str, str, Mapping[str, int], float]]) -> list[
             s["cacheReadTokens"] = s.get("cacheReadTokens", 0) + usage["cacheReadInputTokens"]
         s["costUsd"] += usd
     return [{**s, "costUsd": round(s["costUsd"], 6)} for _, s in sorted(by.items())]
+
+
+def usage_of(usage: Mapping[str, object]) -> tuple[dict[str, int], Served | None]:
+    """A call's token counts and, when the gateway named it in the usage, the model that served it."""
+    tokens = {key: value for key, value in usage.items() if isinstance(value, int) and not isinstance(value, bool)}
+    model, provider = usage.get("servedModel"), usage.get("servedProvider")
+    served = Served(None, model, provider if isinstance(provider, str) else None) if isinstance(model, str) else None
+    return tokens, served
+
+
+class Tally(Protocol):
+    """The run's spend tally: each model call's token counts, the alias it used and, when the gateway reported it, the
+    model that served it (SDD §6.7, D-33)."""
+
+    def add(self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None) -> None: ...
+
+
+class Tallied(Model):
+    """A model whose every streamed call adds its usage to the run's tally, for calls on the run's gateway key that no
+    policy plugin sees (owner 2026-12-24): the memory extractor's and the `web_fetch` summarizer's. Neither asks for
+    structured output, which passes through untallied."""
+
+    def __init__(self, model: Model, tally: Tally, run: Run, alias: str) -> None:
+        self.model, self.tally, self.run, self.alias = model, tally, run, alias
+
+    def update_config(self, **model_config: Any) -> None:
+        self.model.update_config(**model_config)
+
+    def get_config(self) -> Any:
+        return self.model.get_config()
+
+    def structured_output(self, *args: Any, **kwargs: Any) -> Any:
+        return self.model.structured_output(*args, **kwargs)
+
+    async def stream(self, *args: Any, **kwargs: Any) -> AsyncGenerator[Any, None]:
+        async for event in self.model.stream(*args, **kwargs):
+            if isinstance(event, Mapping) and "metadata" in event:
+                self.tally.add(self.run, self.alias, *usage_of(event["metadata"].get("usage") or {}))
+            yield event
