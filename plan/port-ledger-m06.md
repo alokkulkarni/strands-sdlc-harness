@@ -153,24 +153,28 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   reopens the same run (`reopen_run`: the record running again under its run ID, its served models and spend adding
   up), which changes M04's "an ended run never runs again" for paused runs. A pending ask leaves both running; how it
   holds its lease is M07's (in local mode `sdlc run --node --local` returns, and the same command resumes it).
-  **Readings to confirm:** a hold past its bound fails the run and blocks the node as M04's failed reviews do, with
-  `blockedReason: human` (the list is closed; the hold's text is the block record on the run's chain); a paused-budget
-  run reopens like a paused-limit one once the budget is raised; when the budget and a limit are both reached the run
-  ends `paused-budget` (either needs a person; the other pauses it again on resume). The plugin's `Ended.failed` is new:
+  **Owner, rounds 2 and 3 (2026-12-23):** a hold past its bound fails the run and blocks the node as M04's failed
+  reviews do, with `blockedReason: human` (the list is closed; the hold's text is the block record on the run's chain);
+  a paused-budget run reopens like a paused-limit one; with a limit and the budget both reached the limit pauses it
+  (the budget pauses it again once reopened; `f3dfc83`'s case encoded the reverse reading and was changed to the
+  owner's answer in `a99737e`); a finished turn whose last call takes the tally to the budget finishes (`at_budget` is
+  the tally at the budget before the turn's last call); `plan release` gives up a paused run (its record `released`,
+  its node `pending`). A gateway `budget_exceeded` (S-14) is `BudgetRefused`, retried by Strands' retry strategy, and
+  pauses the run only at its own budget (D-33). `max_tokens` is per route beside the router's rules, rendered into the
+  model list (starting values for the owner to confirm; M10 reviews them). A worker run's chain is on the run volume,
+  `<run volume>/audit/<squadSessionId>/<agentRunId>.jsonl` (`RunChain.on_volume`), never mounted; `sdlc audit verify
+  --dir` checks it and fails closed on a folder with nothing to check (security review 2026-12-24); M07 ships it.
+  `harness/bounded` gets a Converse path in M06 (owner: not a Claude stand-in). The plugin's `Ended.failed` is new:
   Strands ends a model call the plugin cancelled as `end_turn`, so without it the stop rules judged a refused call a
   finish.
-- **Open, for the owner: where a worker run's chain lives.** `RunChain` writes under `audit_dir(checkout)`, the main
-  checkout's `.harness/audit/`. A worker run has a git directory of its own (one per run, §6.1), so there is no shared
-  main checkout; wherever it goes it must be read by `sdlc audit verify` and never be under a path mounted into the
-  run container.
-- **Open, for the owner: `harness/bounded`** (D-41: Nova Pro → Qwen3 Coder in `eu-west-2`). It has no router rule:
+- **`harness/bounded`** (D-41: Nova Pro → Qwen3 Coder in `eu-west-2`; owner 2026-12-23: a Converse path in M06). It has no router rule yet:
   M01's S-19 routed Anthropic models only, and the signing hop speaks the Anthropic Messages format, which a Nova or
   Qwen model does not take through AgentCore's Bedrock connector as far as M01 shows. The memory extractor uses
   `harness/bounded` (owner 2026-12-23), so the paid exit run needs it. `model_list` refuses the register until a rule
   exists, and `test_every_route_the_register_binds_has_a_rule_but_bounded` breaks when it lands.
 - **SDD re-freeze proposal, collected** (for the PR; SDD is frozen): §9.3/§9.6 `web-destination` and the security
   narrowing (above); §8 hook records at the run volume's `changes/<id>/hooks/`, beside `sessions/<run-id>/`; §12 the
-  router rules at `governance/router-rules.json`, checked by `test_routes.py`, in place of the spike's file.
+  router rules at `governance/router-rules.json`, checked by `test_routes.py`, in place of the spike's file.; §6.1 step 6 and §6.7 the owner's rows for how a turn ends its run and node (finish → `awaiting-gates`, failure → `pending`, a paused run reopened under its run ID, the limit before the budget, a finish at the last call wins, `plan release` takes a paused run), §6.7 `max_tokens` per route beside the router's rules, §9.5 a worker run's chain on the run volume
 - **Rule 10 disclosure** (for the PR): `042ba90` dropped the `deny` half of a red assertion in
   `test_engine.py::test_a_destination_holding_a_secret_is_withheld`, since that fixture's engine runs no stateful
   rule (`PolicyEngine(rules=())`); the deny is covered by `test_rules.py::test_a_web_call_carrying_a_secret_in_its_url_denies`
