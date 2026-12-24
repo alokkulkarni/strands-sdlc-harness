@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -347,3 +348,55 @@ def test_one_transient_heartbeat_error_does_not_stop_the_turn(
 
     result, _, _ = ran(repo, tmp_path, bundle, Streaming(seconds=0.6), heartbeat=flaky, beat=0.1)
     assert result.outcome.run == "succeeded" and len(calls) >= 2
+
+
+class Held(ScriptedModel):
+    """A model whose call holds past a cancel, as a long shell tool does, until it is let go."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started, self.let_go = threading.Event(), threading.Event()
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        import asyncio
+
+        yield {"messageStart": {"role": "assistant"}}
+        self.started.set()
+        while not self.let_go.is_set():  # no event in between: no safe point to stop at
+            await asyncio.sleep(0.01)
+        yield {"contentBlockStart": {"start": {}}}
+        yield {"contentBlockDelta": {"delta": {"text": "done"}}}
+        yield {"contentBlockStop": {}}
+        yield {"messageStop": {"stopReason": "end_turn"}}
+
+
+def test_a_second_ctrl_c_quits_after_cleanup_and_leaves_the_run_to_its_lease(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Owner 2026-12-24: the key is revoked and the workspace removed; the end is not written, so the node stays
+    running until its lease expires and the next claim takes it over."""
+    import _thread
+
+    from sdlc_runtime.turn import Quit
+
+    repo = change()
+    model = Held()
+
+    def twice() -> None:
+        if model.started.wait(10):
+            _thread.interrupt_main()
+            time.sleep(0.3)
+            _thread.interrupt_main()
+
+    threading.Thread(target=twice).start()
+    keys, workspace = Keys(), Workspace(tmp_path)
+    try:
+        with pytest.raises(Quit):
+            ran(repo, tmp_path, bundle, model, keys=keys, workspace=workspace)
+    finally:
+        model.let_go.set()
+    run_id = keys.minted[0].removeprefix("key-")
+    assert record(repo, run_id)["status"] == "running"
+    n = node(repo, "N01-clarify")
+    assert (n["status"], n["claim"]["runId"]) == ("running", run_id)
+    assert keys.revoked == keys.minted and workspace.removed == 1
