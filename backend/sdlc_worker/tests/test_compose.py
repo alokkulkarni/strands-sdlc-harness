@@ -61,10 +61,14 @@ def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGIS
     )
 
 
-def started(setup: Any, tmp_path: Path, node: dict[str, Any], *, git: Any = None, engine: Any = None) -> Started:
+def started(
+    setup: Any, tmp_path: Path, node: dict[str, Any], *, git: Any = None, engine: Any = None, volume: Path | None = None
+) -> Started:
     run = setup.run("run-1", "feature/CHG-0001-statements--N02-requirements")
     prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment(), git=git)
-    return Started(run, node, prepared, "key-run-1", engine or cast(Any, object()), cast(Any, None), setup.fields)
+    records = hooks(volume or tmp_path / "volume")
+    engine = engine or cast(Any, object())
+    return Started(run, node, prepared, "key-run-1", engine, cast(Any, None), setup.fields, records)
 
 
 class FakeGit:
@@ -338,6 +342,18 @@ def test_a_push_whose_record_cannot_be_written_fails_the_tool_call_and_sends_not
     (tmp_path / "changes").unlink()
     assert decided.push() == "feature/x"
     assert moves(tmp_path) == [("a" * 40, "b" * 40)] and git.pushes == 1
+
+
+def test_the_push_tool_records_into_the_runs_own_hook_records(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The run writes its records once it is prepared; its push tool appends its moves to those same records, never to
+    records it builds again from the definition (advisor review of the hook records)."""
+    setup = composed(change(), tmp_path, bundle)
+    agent = setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit(), volume=tmp_path / "the-runs"))
+    push = next(t for t in agent.tools if getattr(t, "tool_name", None) == "push")
+    assert push._tool_func({"toolUseId": "t1", "input": {}})["status"] == "success"
+    assert moves(tmp_path / "the-runs") == [("a" * 40, "b" * 40)] and moves(tmp_path / "volume") == []
 
 
 def test_web_fetch_is_given_to_an_agent_that_lists_it_only_with_the_web_proxy(
