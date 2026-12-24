@@ -721,7 +721,8 @@ def test_audit_verify_dir_checks_a_worker_runs_chains_on_the_run_volume(tmp_path
     inside = repo / "sub"
     inside.mkdir()
     RunChain.on_volume(inside, "SQS-1", "run-8").append({"event": "decision"})
-    rel = run(["--cwd", str(inside), "audit", "verify", "--dir", "audit"], out=(lines := []).append, github=FakeHub())
+    lines: list[str] = []
+    rel = run(["--cwd", str(inside), "audit", "verify", "--dir", "audit"], out=lines.append, github=FakeHub())
     assert (rel, lines) == (0, ["audit verify: ok (1 records in 1 files)"])  # relative to --cwd, as --file is
     assert sdlc(repo, "audit", "verify", "--dir", str(tmp_path / "nothing")).code == 1
 
