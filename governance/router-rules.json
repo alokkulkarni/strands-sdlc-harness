@@ -136,5 +136,20 @@
       "harness/pin/anthropic/claude-opus-5-5": "claude-opus-5-5",
       "harness/pin/anthropic/claude-fable-5-2": "claude-fable-5-2"
     }
+  },
+  "prices": {
+    "_comment": "Owner 2026-12-24: prices for models the map bundled in the pinned LiteLLM (1.106.12) lacks; the tally and the gateway's model list read the bundled map and these, never the map LiteLLM fetches at import. An override fills a gap and never moves a pinned price. Values: LiteLLM's model_prices_and_context_window.json at revision cec46a9f5077184ca1349ffb4ff8cb2b94471f95 (2026-12-24). Drop an entry when a pin bump bundles it.",
+    "global.anthropic.claude-fable-5-2": {
+      "input_cost_per_token": 8e-06,
+      "output_cost_per_token": 4e-05,
+      "cache_read_input_token_cost": 2e-07,
+      "cache_creation_input_token_cost": 1e-05
+    },
+    "claude-fable-5-2": {
+      "input_cost_per_token": 8e-06,
+      "output_cost_per_token": 4e-05,
+      "cache_read_input_token_cost": 2e-07,
+      "cache_creation_input_token_cost": 1e-05
+    }
   }
 }

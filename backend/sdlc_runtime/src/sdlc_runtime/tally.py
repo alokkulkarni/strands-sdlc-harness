@@ -12,15 +12,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from litellm.litellm_core_utils.get_model_cost_map import GetModelCostMap
 from sdlc_policy.engine import Run
 from sdlc_policy.state import Spend
 
 from sdlc_runtime.gateway import Served
+from sdlc_runtime.routes import BUNDLED
 
-PRICES: Mapping[str, Mapping[str, Any]] = GetModelCostMap.load_local_model_cost_map()
-"""The price map bundled in LiteLLM at its exact pin. `litellm.model_cost` is fetched from LiteLLM's main branch at
-import unless told otherwise, so its prices could move under the pin."""
+PRICES: Mapping[str, Mapping[str, Any]] = BUNDLED
+"""The price map bundled in LiteLLM at its exact pin; a run's tally takes `routes.prices(rules)`, which adds the router
+rules' reviewed overrides (owner 2026-12-24)."""
 
 _RATES = (
     ("inputTokens", "input_cost_per_token"),
@@ -30,8 +30,7 @@ _RATES = (
 )
 
 
-def _cost(model: str, usage: Mapping[str, int]) -> float:
-    price = PRICES[model]
+def _cost(price: Mapping[str, Any], usage: Mapping[str, int]) -> float:
     return sum(usage.get(tokens, 0) * float(price.get(rate) or 0.0) for tokens, rate in _RATES)
 
 
@@ -53,20 +52,21 @@ class PricedTally:
     plan_spent: float
     plan_budget: float | None
     earlier: float = 0.0
+    prices: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: PRICES)
     _calls: list[tuple[str, str, Mapping[str, int], float]] = field(default_factory=list, init=False)
     _taken: int = field(default=0, init=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
 
     def __post_init__(self) -> None:
-        missing = [m for m in self.chain if m not in PRICES]
+        missing = [m for m in self.chain if m not in self.prices]
         if missing or not self.chain:
-            raise ValueError(f"LiteLLM's price map has no price for {', '.join(missing) or 'an empty chain'}")
+            raise ValueError(f"the price map has no price for {', '.join(missing) or 'an empty chain'}")
 
     def add(self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None) -> None:
-        if served is not None and served.model is not None and served.model in PRICES:
-            entry = (served.provider or "gateway", served.model, usage, _cost(served.model, usage))
+        if served is not None and served.model is not None and served.model in self.prices:
+            entry = (served.provider or "gateway", served.model, usage, _cost(self.prices[served.model], usage))
         else:  # not reported, or not priced: the dearest of the chain (D-33)
-            dearest = max(_cost(m, usage) for m in self.chain)
+            dearest = max(_cost(self.prices[m], usage) for m in self.chain)
             named = served.model if served is not None and served.model is not None else alias
             entry = ((served.provider if served else None) or "gateway", named, usage, dearest)
         with self._lock:

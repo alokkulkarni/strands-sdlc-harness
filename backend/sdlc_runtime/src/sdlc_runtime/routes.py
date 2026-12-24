@@ -7,20 +7,47 @@
 - `model_list`: LiteLLM's `model_list`, rendered from the routes of the register's enabled aliases (a route only
   disabled aliases bind is left out: the kill switch, gateway-config render.test.ts:96), `harness/economy` and the
   pins in `governance/router-rules.json`. Each route is priced at its chain's dearest model and each pin at its
-  model, from LiteLLM's own price map at the pinned version (D-33, owner 2026-12-23), so the key's hard stop is
-  conservative.
+  model, from `prices` (D-33), so the key's hard stop is conservative.
+- `prices`: the one price map of the tally and the model list (owner 2026-12-24): the map bundled in LiteLLM at its
+  exact pin, never `litellm.model_cost` (fetched from LiteLLM's main branch at import), and the router rules'
+  reviewed `prices` for models the pin lacks. An override fills a gap; it never moves a pinned price.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import litellm
+from litellm.litellm_core_utils.get_model_cost_map import GetModelCostMap
 from sdlc_core.schemas.model_register import Model
 
 ECONOMY = "harness/economy"
 STEP_DOWN_AT = 0.8  # of the plan's budget (D-55)
 KEY_PLACEHOLDER = "signer-replaces-this"  # the signing hop replaces it (M01 S-19); never a credential
+BUNDLED: Mapping[str, Mapping[str, Any]] = GetModelCostMap.load_local_model_cost_map()
+RATES = (
+    "input_cost_per_token",
+    "output_cost_per_token",
+    "cache_read_input_token_cost",
+    "cache_creation_input_token_cost",
+)
+
+
+def _rate(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+
+def prices(rules: Mapping[str, Any]) -> Mapping[str, Mapping[str, Any]]:
+    """The bundled map with the rules' overrides, each checked: a model the pin does not price, a finite rate of 0 or
+    more for input and output, and only those rates the tally reads."""
+    overrides = {m: r for m, r in rules.get("prices", {}).items() if not m.startswith("_")}
+    for model, rate in overrides.items():
+        if model in BUNDLED:
+            raise ValueError(f"{model} has LiteLLM's pinned price: an override never moves it")
+        known = isinstance(rate, Mapping) and set(rate) <= set(RATES) and all(_rate(v) for v in rate.values())
+        if not known or not {RATES[0], RATES[1]} <= set(rate):
+            raise ValueError(f"{model}: an override names finite input and output rates, and only {', '.join(RATES)}")
+    return {**BUNDLED, **overrides}
 
 
 @dataclass(frozen=True)
@@ -60,12 +87,11 @@ def max_tokens_for(route: str, rules: Mapping[str, Any]) -> int:
     return value
 
 
-def _price(models: list[str]) -> dict[str, float]:
-    missing = [m for m in models if m not in litellm.model_cost]
+def _price(models: list[str], priced: Mapping[str, Mapping[str, Any]]) -> dict[str, float]:
+    missing = [m for m in models if m not in priced]
     if missing:
-        raise ValueError(f"LiteLLM's price map has no price for {', '.join(missing)}")
-    costs = [litellm.model_cost[m] for m in models]
-    return {key: max(float(c[key]) for c in costs) for key in ("input_cost_per_token", "output_cost_per_token")}
+        raise ValueError(f"no price for {', '.join(missing)}: LiteLLM's pinned map lacks it and no override names it")
+    return {key: max(float(priced[m][key]) for m in models) for key in RATES[:2]}
 
 
 def model_list(register: Model, rules: Mapping[str, Any], *, api_base: str) -> list[dict[str, Any]]:
@@ -75,8 +101,11 @@ def model_list(register: Model, rules: Mapping[str, Any], *, api_base: str) -> l
     if unruled:
         raise ValueError(f"no router rule for {', '.join(unruled)}")
 
+    priced_at = prices(rules)
+
     def entry(name: str, model: str, priced: list[str], **more: Any) -> dict[str, Any]:
-        params = {"model": f"anthropic/{model}", "api_base": api_base, "api_key": KEY_PLACEHOLDER, **_price(priced)}
+        rates = _price(priced, priced_at)
+        params = {"model": f"anthropic/{model}", "api_base": api_base, "api_key": KEY_PLACEHOLDER, **rates}
         return {"model_name": name, "litellm_params": {**params, **more}}
 
     entries = [
