@@ -37,7 +37,7 @@ from sdlc_tools import ToolError
 
 from sdlc_worker.container import RUN_USER, Docker, Held, Limits, RunContainer, RunSpec, check_run_id
 from sdlc_worker.git_boundary import GitBoundaryError, init_git_dir, invocation, run_git
-from sdlc_worker.run import Prepared
+from sdlc_worker.run import Prepared, Pushed
 
 TRANSFER_SECONDS = 600.0
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # every control character but tab and newline
@@ -157,10 +157,11 @@ class DockerWorkspace:
                 raise
         return run_git(["rev-parse", "HEAD"], git_dir=git_dir, work_tree=worktree).stdout.strip()
 
-    def push(self) -> str:
+    def push(self) -> Pushed:
         """Push the run's branch, never forced. A state write may have moved it since the run fetched it (a one-branch
         plan's heartbeat): the tip is fetched and the run's own commits rebased onto it while the container is frozen,
-        uncommitted work stashed and restored; commits that do not rebase refuse the push and change nothing."""
+        uncommitted work stashed and restored; commits that do not rebase refuse the push and change nothing. Returns
+        the move: the tip as fetched and the commit pushed."""
         container, (git_dir, worktree) = self._started()
         ref, tip = f"refs/heads/{self._branch}", _remote(self._branch)
         with container.frozen() as held:
@@ -170,10 +171,14 @@ class DockerWorkspace:
                 if done.returncode != 0:
                     run_git(["rebase", "--abort"], git_dir=git_dir, work_tree=worktree, frozen=held)
                     raise ToolError(f"the run's commits do not rebase onto {self._branch} as it is now: {done.stdout}")
+                start, to = (  # both exist here: the fetch made the tip, the rebase moved HEAD onto it
+                    run_git(["rev-parse", r], git_dir=git_dir, work_tree=worktree, frozen=held).stdout.strip()
+                    for r in (tip, "HEAD")
+                )
                 self._transfer(["push", "--porcelain", self.remote.url, f"{ref}:{ref}"])
             except GitBoundaryError as error:
                 raise ToolError(str(error)) from None
-        return self._branch
+        return Pushed(self._branch, start, to)
 
     def stop(self) -> None:
         if self._container is not None:

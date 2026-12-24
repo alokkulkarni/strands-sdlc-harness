@@ -38,6 +38,7 @@ from sdlc_runtime.wiring import Readers, wire
 from sdlc_state.audit import RunChain
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError
+from sdlc_state.hook_records import HookRecords
 from sdlc_state.node_run import RunEnd, add_lost_spend, end_agent_run, reopen_run
 from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
 from sdlc_state.plan_dag import active_plan
@@ -60,7 +61,17 @@ class CheckedGit(Protocol):
     `GitPort` is made from it where the engine is in hand."""
 
     def commit(self, paths: Sequence[str], message: str, *, check: Callable[[], None]) -> str: ...
-    def push(self) -> str: ...
+    def push(self) -> Pushed: ...
+
+
+@dataclass(frozen=True)
+class Pushed:
+    """A push: the branch, its tip as fetched just before, and the commit pushed, the move the hook records keep (owner
+    decision 115), so a commit the push rebased onto is never the run's."""
+
+    branch: str
+    start: str
+    to: str
 
 
 @dataclass(frozen=True)
@@ -316,6 +327,15 @@ def _run(
             branch = claimed.get("branch") or a.plan["branch"]  # carried D-48: its node branch, else the change's
             where = ports.workspace.prepare(claimed, run_id, branch, a.plan["baseBranch"])  # base: policy's config
             prepared = True
+            hooks = HookRecords.on_volume(  # the review readers' records of the run (carried D-27; owner 2026-12-23)
+                setup.volume,
+                squad_session_id=setup.squad_session_id,
+                change_id=a.change_id,
+                agent=str(claimed.get("agent") or ""),
+                run_id=run_id,
+            )
+            hooks.started()
+            hooks.node(node_id)
             run = setup.run(run_id, branch)
             chain = RunChain.on_volume(setup.volume, setup.squad_session_id, run_id)
             wired = wire(

@@ -46,6 +46,7 @@ from sdlc_state.platform import (
     profile_of,
 )
 from sdlc_state.run_records import PAUSED, resumable_record
+from sdlc_state.sessions import squad_session
 
 from sdlc_worker.compose import Definitions, Gateway, Identity, checkout_readers, compose
 from sdlc_worker.container import Docker, DockerCli
@@ -202,7 +203,7 @@ def run_local(
         volume=config.volume,
         memory_root=config.memory_root,
         repository=memory_key(name, origin),
-        squad_session_id=f"local-{node_id}",
+        squad_session_id=squad_session(root, gov.squad),  # the checkout's, as a person's hooks named it (D-27)
         readers=checkout_readers(root, change),
         prompt=prompt or default_prompt(node),
         change=change,

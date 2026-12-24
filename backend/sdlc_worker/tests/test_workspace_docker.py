@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from sdlc_worker.container import DockerCli
+from sdlc_worker.run import Pushed
 from sdlc_worker.workspace import DockerWorkspace, Remote
 from test_container_docker import RUN_IMAGE, egress, proxy  # noqa: F401 - the module's egress proxy fixtures
 from test_workspace import BRANCH, allow, git, origin  # noqa: F401 - the seeded bare repository fixture
@@ -38,7 +39,8 @@ def test_the_sandbox_writes_as_the_run_user_and_the_worker_commits_and_pushes_it
         assert "README.md" in who.stdout and "requirements.md" in who.stdout
         assert "read-only" in who.stdout.lower()
         sha = space.commit(["requirements.md"], "docs(spec): the requirements", check=allow)
-        assert space.push() == BRANCH
+        tip = git(origin, "rev-parse", BRANCH)
+        assert space.push() == Pushed(BRANCH, tip, sha)  # the move the hook records keep
         assert git(origin, "rev-parse", BRANCH) == sha
         assert git(origin, "show", f"{BRANCH}:requirements.md") == "# Requirements"
     finally:

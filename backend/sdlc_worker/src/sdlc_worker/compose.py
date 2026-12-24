@@ -39,6 +39,7 @@ from sdlc_runtime.typed import as_strands_tool
 from sdlc_runtime.web import WebProxy, make_web_fetch
 from sdlc_runtime.wiring import Readers
 from sdlc_state.errors import RefusedError
+from sdlc_state.hook_records import HookRecords
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
@@ -78,10 +79,11 @@ class Identity:
 
 class Decided:
     """The typed tools' git: the worker's, whose commit is checked under the freeze by the engine's decision on the
-    same call for this run; anything but Allow refuses (security review of 8f10dc8)."""
+    same call for this run; anything but Allow refuses (security review of 8f10dc8). Each push's move goes in the
+    run's hook records (owner decision 115); a record that cannot be written fails the call (owner 2026-12-24)."""
 
-    def __init__(self, git: CheckedGit, engine: PolicyEngine, run: Run) -> None:
-        self.git, self.engine, self.run = git, engine, run
+    def __init__(self, git: CheckedGit, engine: PolicyEngine, run: Run, hooks: HookRecords) -> None:
+        self.git, self.engine, self.run, self.hooks = git, engine, run, hooks
 
     def commit(self, paths: Sequence[str], message: str) -> str:
         def check() -> None:
@@ -92,7 +94,15 @@ class Decided:
         return self.git.commit(paths, message, check=check)
 
     def push(self) -> str:
-        return self.git.push()
+        pushed = self.git.push()
+        if pushed.start != pushed.to:  # a push that sent nothing moved nothing
+            try:
+                self.hooks.moved(pushed.start, pushed.to)
+            except (OSError, ValueError) as error:
+                raise ToolError(
+                    f"pushed {pushed.branch}, but its commit record could not be written: {error}"
+                ) from None
+        return pushed.branch
 
 
 class _NoGit:
@@ -201,7 +211,16 @@ def compose(
     def tools(started: Started, on_gateway: Callable[[str, int], Any]) -> list[Any]:
         git = started.prepared.git
         granted = ["plan_status", *(["commit", "push"] if writer and git is not None else [])]
-        context = Context(Path(root), a.change_id, Decided(git, started.engine, started.run) if git else _NoGit())
+        hooks = HookRecords.on_volume(
+            volume,
+            squad_session_id=squad_session_id,
+            change_id=a.change_id,
+            agent=agent.id,
+            run_id=started.run.run_id,
+        )
+        context = Context(
+            Path(root), a.change_id, Decided(git, started.engine, started.run, hooks) if git else _NoGit()
+        )
         given = [as_strands_tool(typed, context) for typed in typed_tools_for(granted)]
         if web is not None and "WebFetch" in (agent.definition.get("tools") or []):
             summarizer = on_gateway(SUMMARIZER, max_tokens_for(SUMMARIZER, gateway.rules))
