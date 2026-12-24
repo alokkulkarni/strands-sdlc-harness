@@ -11,31 +11,42 @@ its agent's (REQ-RUN-017). The memory extractor runs on `harness/bounded` (owner
 A pinned run runs on its pin's model at its alias's own route's max_tokens, and a run's budget is its node's
 `budgetUsd`, else `.harness/config.yaml` `budgets.perRunUsd` (owner 2026-12-24).
 
-Not yet: the instructions' rewrite for typed tools and the node's inputs (REQ-RUN-014), typed tools, MCP servers and
-`web_fetch` (with its summarizer tallied)."""
+Typed tools (§7): `plan_status` for every agent, `commit` and `push` for a writer node (carried D-48), through the
+worker's git, whose commit runs the engine's decision on the same call again while the sandbox is frozen (`Decided`,
+§6.6); a writer without the worker's git gets neither. `web_fetch` goes to an agent whose definition lists `WebFetch`
+when the worker holds the egress proxy's web route (§9.6, S-16), its summarizer on `harness/bounded`, tallied.
+
+Not yet: the instructions' rewrite for typed tools and the node's inputs (REQ-RUN-014), and MCP servers."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from sdlc_core.definitions import LoadedAgent, LoadedSkill
+from sdlc_core.plan import is_writer_node
 from sdlc_core.schemas.model_register import Model
 from sdlc_policy.compile import Bundle
-from sdlc_policy.engine import Run
+from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
 from sdlc_runtime.build import EXTRACTOR, STRANDS_VERSION, NodeAgent, skill_of
 from sdlc_runtime.gateway import GatewayModel
 from sdlc_runtime.plugin import Limits
 from sdlc_runtime.routes import choice_of, max_tokens_for, prices, route_for, routed
+from sdlc_runtime.tally import Tallied
+from sdlc_runtime.typed import as_strands_tool
+from sdlc_runtime.web import WebProxy, make_web_fetch
 from sdlc_runtime.wiring import Readers
 from sdlc_state.errors import RefusedError
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
+from sdlc_tools import Context, ToolError, typed_tools_for
 
-from sdlc_worker.run import Setup, Started
+from sdlc_worker.run import CheckedGit, Setup, Started
+
+SUMMARIZER = "harness/bounded"  # the web_fetch summarizer's alias (owner 2026-12-24)
 
 
 @dataclass(frozen=True)
@@ -65,6 +76,35 @@ class Identity:
     requester: str
 
 
+class Decided:
+    """The typed tools' git: the worker's, whose commit is checked under the freeze by the engine's decision on the
+    same call for this run; anything but Allow refuses (security review of 8f10dc8)."""
+
+    def __init__(self, git: CheckedGit, engine: PolicyEngine, run: Run) -> None:
+        self.git, self.engine, self.run = git, engine, run
+
+    def commit(self, paths: Sequence[str], message: str) -> str:
+        def check() -> None:
+            decision = self.engine.decide(Call("commit", {"paths": list(paths), "message": message}), self.run)
+            if not isinstance(decision, Allow):
+                raise ValueError(getattr(decision, "reason", "not allowed"))
+
+        return self.git.commit(paths, message, check=check)
+
+    def push(self) -> str:
+        return self.git.push()
+
+
+class _NoGit:
+    """A reader's context: it is granted no git tool."""
+
+    def commit(self, paths: Sequence[str], message: str) -> str:
+        raise ToolError("this run commits nothing")
+
+    def push(self) -> str:
+        raise ToolError("this run pushes nothing")
+
+
 def compose(
     root: Path | str,
     node_id: str,
@@ -81,8 +121,9 @@ def compose(
     prompt: str,
     change: str | None = None,
     model: Mapping[str, Any] | None = None,
+    web: WebProxy | None = None,
 ) -> Setup:
-    """The setup of `node_id`'s run; `model` is the record's on a resume."""
+    """The setup of `node_id`'s run; `model` is the record's on a resume, `web` the egress proxy's web route."""
     a = active_plan(root, change)
     node = by_id(a.plan, node_id)
     agent = definitions.agent
@@ -148,7 +189,21 @@ def compose(
             read_only=bool(agent.definition.get("readOnly")),
             skills=skills,
             tally=started.tally,
+            tools=tools(started, on_gateway),
         )
+
+    writer = is_writer_node(a.plan, node)
+
+    def tools(started: Started, on_gateway: Callable[[str, int], GatewayModel]) -> list[Any]:
+        git = started.prepared.git
+        granted = ["plan_status", *(["commit", "push"] if writer and git is not None else [])]
+        context = Context(Path(root), a.change_id, Decided(git, started.engine, started.run) if git else _NoGit())
+        given = [as_strands_tool(typed, context) for typed in typed_tools_for(granted)]
+        if web is not None and "WebFetch" in (agent.definition.get("tools") or []):
+            summarizer = on_gateway(SUMMARIZER, max_tokens_for(SUMMARIZER, gateway.rules))
+            tallied = Tallied(summarizer, started.tally, started.run, SUMMARIZER)
+            given.append(make_web_fetch(proxy=web, summarizer=tallied, engine=started.engine, run=started.run))
+        return given
 
     return Setup(
         run=run,

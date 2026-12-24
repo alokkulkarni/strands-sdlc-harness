@@ -300,3 +300,13 @@ def test_web_fetch_is_given_to_an_agent_that_lists_it_only_with_the_web_proxy(
     proxy = WebProxy("http://egress-proxy:3129", "worker", "a-test-password")
     setup = composed(repo, tmp_path, bundle, web=proxy)
     assert "web_fetch" in names(setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit())))
+
+
+def test_a_readers_context_has_no_git_to_use() -> None:
+    from sdlc_tools import ToolError
+    from sdlc_worker.compose import _NoGit
+
+    with pytest.raises(ToolError, match="commits nothing"):
+        _NoGit().commit(["a.md"], "docs: a")
+    with pytest.raises(ToolError, match="pushes nothing"):
+        _NoGit().push()
