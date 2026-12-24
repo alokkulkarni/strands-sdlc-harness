@@ -310,3 +310,19 @@ def test_a_readers_context_has_no_git_to_use() -> None:
         _NoGit().commit(["a.md"], "docs: a")
     with pytest.raises(ToolError, match="pushes nothing"):
         _NoGit().push()
+
+
+def test_the_checkouts_plan_reader_reads_the_plan_as_it_is_now(change: Callable[..., Path], tmp_path: Path) -> None:
+    """Advisor 2026-12-24: deny-default-branch reads the node's lease against now, so the plan is read on every
+    decision from the person's checkout, which the heartbeat renews; a snapshot would deny once the first lease
+    ran out. The change records come from the checkout too, never the worktree."""
+    from sdlc_worker.compose import checkout_readers
+
+    repo = change()
+    readers = checkout_readers(repo)
+    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == NODE).update(claim={"leaseUntil": "2099-01-01"}))
+    plan_now = readers.plan()
+    assert plan_now is not None
+    assert next(n for n in plan_now["nodes"] if n["id"] == NODE)["claim"] == {"leaseUntil": "2099-01-01"}
+    assert readers.changes() == repo / ".harness" / "changes"
+    assert checkout_readers(tmp_path / "nowhere").plan() is None  # unreadable: what needs it denies
