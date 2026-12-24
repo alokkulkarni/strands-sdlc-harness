@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 from policy_bundles import approved_bundle
+from scratch import IDENTITY, git
 from sdlc_core.definitions import load_agent, load_skills
 from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
@@ -50,7 +51,6 @@ def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGIS
         gateway=Gateway("http://gateway.test", register, RULES),
         bundle=bundle,
         identity=Identity(squad="core", profile="lite", requester="@dev"),
-        run_budget=5.0,
         volume=tmp_path / "volume",
         memory_root=tmp_path / "memory",
         repository="org/app",
@@ -94,7 +94,21 @@ def test_a_new_runs_fields_chain_and_prices_come_from_its_one_route_choice(
     }
     assert setup.chain == chains(RULES)[str(choice.route)]
     assert setup.prices == prices(RULES)
-    assert setup.run_budget == 5.0 and setup.prompt == "Write the requirements."
+    assert setup.run_budget is None and setup.prompt == "Write the requirements."  # no node or config budget
+
+
+def test_a_runs_budget_is_its_nodes_else_the_configs_per_run_budget(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """SDD §6.7, owner 2026-12-24: the node's budgetUsd, else `.harness/config.yaml` budgets.perRunUsd."""
+    repo = change()
+    config = repo / ".harness/config.yaml"
+    config.write_text(config.read_text() + "budgets:\n  perRunUsd: 3.0\n")
+    git(repo, "add", "-A")
+    git(repo, *IDENTITY, "commit", "-q", "-m", "chore: a per-run budget (fixture)")
+    assert composed(repo, tmp_path, bundle).run_budget == 3.0
+    edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == NODE).update(budgetUsd=2.0))
+    assert composed(repo, tmp_path, bundle).run_budget == 2.0
 
 
 def test_the_run_identity_is_the_definitions_agent_on_the_plans_change_and_node(
@@ -164,12 +178,18 @@ def test_a_resume_composes_from_its_records_model_whatever_the_plan_spent_since(
     assert setup.chain == chains(RULES)["harness/coding"]
 
 
-def test_a_pinned_run_is_not_composed_until_the_owner_sets_its_max_tokens(
+def test_a_pinned_run_runs_on_its_pins_model_at_its_aliass_max_tokens(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle
 ) -> None:
+    """Owner 2026-12-24: the alias's own route sets a pinned run's max_tokens (harness/analyst: harness/reasoning)."""
     repo = change()
-    with pytest.raises(KeyError, match="pinned run"):
-        composed(repo, tmp_path, bundle, model={"alias": "harness/analyst", "pin": "harness/pin/claude-opus-5-5"})
+    pin = "harness/pin/claude-opus-5-5"
+    setup = composed(repo, tmp_path, bundle, model={"alias": "harness/analyst", "pin": pin})
+    assert setup.fields["model"] == {"alias": "harness/analyst", "pin": pin}
+    assert setup.chain == [RULES["pins"][pin]]
+    agent = setup.agent(started(setup, tmp_path, {"id": NODE}))
+    assert agent.model.get_config()["model_id"] == f"litellm_proxy/{pin}" and agent.alias == pin
+    assert agent.model.get_config()["params"] == {"max_tokens": max_tokens_for("harness/reasoning", RULES)}
 
 
 def test_definitions_for_another_agent_than_the_nodes_are_refused(
@@ -186,7 +206,6 @@ def test_definitions_for_another_agent_than_the_nodes_are_refused(
             gateway=Gateway("http://gateway.test", REGISTER, RULES),
             bundle=bundle,
             identity=Identity(squad="core", profile="lite", requester="@dev"),
-            run_budget=5.0,
             volume=tmp_path / "volume",
             memory_root=tmp_path / "memory",
             repository="org/app",

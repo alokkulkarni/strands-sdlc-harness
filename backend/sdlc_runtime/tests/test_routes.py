@@ -147,7 +147,7 @@ def test_a_stepped_down_choice_is_one_route_for_the_gateway_the_tally_and_max_to
     """Advisor 2026-12-24: after a step-down the alias and the route differ; everything but the record's alias
     follows the route, so the gateway's model, the tally's chain and a call's max_tokens never drift apart."""
     choice = route_for("harness/coder", register(), spent=80.0, budget=100.0)
-    assert routed(choice, RULES) == Routed(
+    assert routed(choice, RULES, REGISTER) == Routed(
         model={"alias": "harness/coder", "route": ECONOMY},
         name=ECONOMY,
         chain=chains(RULES)[ECONOMY],
@@ -160,16 +160,29 @@ def test_a_records_model_is_its_choice_again_so_a_resume_keeps_its_route_whateve
     model = {"alias": "harness/coding", "route": "harness/coding"}
     assert choice_of(model) == Choice("harness/coding", "harness/coding", None)
     assert model_of(choice_of(model)) == model
-    assert routed(choice_of(model), RULES).chain == chains(RULES)["harness/coding"]
+    assert routed(choice_of(model), RULES, REGISTER).chain == chains(RULES)["harness/coding"]
 
 
-def test_a_pinned_choice_is_recorded_without_a_route_and_waits_for_the_owner_to_be_routed() -> None:
+def test_a_pinned_choice_is_recorded_without_a_route_and_runs_on_its_one_model_at_its_aliass_max_tokens() -> None:
+    """Owner 2026-12-24: a pinned run (D-28) writes at most what its alias's own route does; its chain is the pin's
+    model (a pin skips the rules)."""
     pin = "harness/pin/claude-opus-5-5"
-    choice = route_for("harness/coder", register(), spent=0.0, budget=None, pin=pin)
+    choice = route_for("harness/coder", REGISTER, spent=0.0, budget=None, pin=pin)
     assert model_of(choice) == {"alias": "harness/coder", "pin": pin}  # no `route: None` (D-63)
     assert choice_of(model_of(choice)) == choice
-    with pytest.raises(KeyError, match="pinned run"):
-        routed(choice, RULES)
+    assert routed(choice, RULES, REGISTER) == Routed(
+        model={"alias": "harness/coder", "pin": pin},
+        name=pin,
+        chain=[RULES["pins"][pin]],
+        max_tokens=max_tokens_for("harness/coding", RULES),
+    )
+
+
+def test_an_anthropic_pin_runs_on_its_anthropic_model_and_an_unknown_pin_is_refused() -> None:
+    pin = next(iter(RULES["anthropic"]["pins"]))
+    assert routed(Choice("harness/coder", None, pin), RULES, REGISTER).chain == [RULES["anthropic"]["pins"][pin]]
+    with pytest.raises(KeyError, match="no pin harness/pin/nothing"):
+        routed(Choice("harness/coder", None, "harness/pin/nothing"), RULES, REGISTER)
 
 
 @pytest.mark.parametrize(
@@ -183,7 +196,7 @@ def test_a_record_model_with_neither_or_both_of_route_and_pin_is_no_choice(model
 
 def test_a_route_with_no_chain_is_not_routed() -> None:
     with pytest.raises(KeyError, match="no chain"):
-        routed(Choice("harness/bounded", "harness/bounded", None), RULES)
+        routed(Choice("harness/bounded", "harness/bounded", None), RULES, REGISTER)
 
 
 def dearest(models: list[str]) -> tuple[float, float]:
