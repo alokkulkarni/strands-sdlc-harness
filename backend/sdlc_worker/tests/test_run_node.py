@@ -330,3 +330,20 @@ def test_a_finished_turn_whose_own_last_call_reaches_the_budget_finishes_though_
     )
     assert [s["model"] for s in result.taken.served] == ["harness/bounded", "harness/coding"]
     assert (result.outcome.run, result.outcome.node) == ("succeeded", "awaiting-gates")
+
+
+def test_one_transient_heartbeat_error_does_not_stop_the_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Owner 2026-12-24: a transient renewal error retries at the next beat."""
+    repo = change()
+    calls: list[str] = []
+
+    def flaky(root: Path, node_id: str, run_id: str, **options: Any) -> str:
+        calls.append(run_id)
+        if len(calls) == 1:
+            raise OSError("git push: the remote hung up")
+        return heartbeat(root, node_id, run_id, **options)
+
+    result, _, _ = ran(repo, tmp_path, bundle, Streaming(seconds=0.6), heartbeat=flaky, beat=0.1)
+    assert result.outcome.run == "succeeded" and len(calls) >= 2
