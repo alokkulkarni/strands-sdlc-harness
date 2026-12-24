@@ -210,5 +210,23 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 - **Turn runner** (the seam; only `sdlc_runtime` imports Strands): `build` gives the node's agent and its policy
   plugin, and `turn.run_turn` reports one invocation's stop reason, the plugin's `Ended`, any error and a paused
   turn's interrupts. A plugin that cannot say how the turn ended is reported as the error (fail closed).
+- **Cancel and Ctrl-C** (owner 2026-12-24): `run_turn` runs the invocation on a thread of its own, in a copy of the
+  caller's context (OpenTelemetry's current span reaches each model call), and waits in 0.1 s slices, since a blocked
+  wait never sees a pending Ctrl-C; Ctrl-C and `turn.cancel` stop the turn at its next safe point, background tasks
+  included, and it ends `cancelled`: the run `aborted`, its node `pending`.
+- **Start fields** (SDD §6.1 step 2, REQ-RUN-002): `claim(fields=)` writes the agent run's fields (`model`,
+  `definitionsCommit`, `strandsVersion`, `policyBundle`, `traceId`, `spanId`) on the start record, refusing any other
+  key before writing, so a run that dies mid-turn still names them.
+- **Engine wiring** (`sdlc_runtime.wiring.wire`): the run's engine reads its own tally (`cost-guard`), its plugin's
+  counts once bound (`limit-guard`; unbound, the read raises and the engine denies) and the worker's readers, and
+  writes every decision on the run's chain; a run never writes another run's chain.
+- **The node's run** (`sdlc_worker.run.run_node`, over ports: keys, workspace, heartbeat): claim with the start fields;
+  mint the key and prepare the workspace; wire, build and run the turn under a heartbeat (a failed renewal cancels
+  the turn, and the heartbeat is joined before the end); end the run and node as `outcome` says with the turn's
+  served models and spend (`take`); revoke the key and remove the workspace whatever happened. An error before or in
+  the turn fails the run (reason by type only); an end the plan refuses is reported in `Ran.problem`, the spend taken
+  with it. `sdlc_worker` now depends on `sdlc-policy`, `sdlc-runtime` and `sdlc-state` (for the PR's dependency line).
+  Still to come: the resume of a paused or asked run (the same run ID, `earlier` from its record), the real ports
+  (Docker container, git boundary, gateway key) and `sdlc run --node --local`.
 
 The case-by-case rows are filled in as each unit lands.
