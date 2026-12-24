@@ -1,0 +1,196 @@
+"""One composer for a node's run (SDD §6.1 steps 2-4, §6.2, §6.7, §12; advisor 2026-12-24): the run's model choice
+gives the record's `model`, the gateway's model and its max_tokens, the tally's chain; the policy bundle's hash, the
+definitions commit and the Strands version complete the start record's fields; the agent definition gives the
+instructions, skills, read-only and limits (plan.json's raised ones overriding them). A resume composes from the
+record's model, never a new route choice (D-55)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from policy_bundles import approved_bundle
+from sdlc_core.definitions import load_agent, load_skills
+from sdlc_core.load import read_data
+from sdlc_core.schemas.model_register import Model
+from sdlc_policy.compile import Bundle
+from sdlc_policy.engine import Run
+from sdlc_runtime.build import EXTRACTOR
+from sdlc_runtime.plugin import Limits
+from sdlc_runtime.routes import ECONOMY, chains, max_tokens_for, model_of, prices, route_for
+from sdlc_runtime.wiring import Readers
+from sdlc_worker.compose import Definitions, Gateway, Identity, compose
+from sdlc_worker.run import Prepared, Started
+from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
+from test_plan_claim import edit, plan
+
+pytestmark = pytest.mark.usefixtures("no_actor")
+
+ROOT = Path(__file__).resolve().parents[3]
+RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
+REGISTER = Model.model_validate(read_data(ROOT / "governance/models.yaml"))
+ANALYST = load_agent(ROOT / "definitions/agents/sdlc-core/requirements-analyst.md")
+SKILLS = load_skills(ROOT / "definitions/skills")
+NODE = "N02-requirements"
+
+
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory: pytest.TempPathFactory) -> Bundle:
+    return approved_bundle(tmp_path_factory.mktemp("approved"))
+
+
+def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGISTER, **over: Any) -> Any:
+    return compose(
+        repo,
+        NODE,
+        definitions=Definitions(ANALYST, SKILLS, commit="a" * 40),
+        gateway=Gateway("http://gateway.test", register, RULES),
+        bundle=bundle,
+        identity=Identity(squad="core", profile="lite", requester="@dev"),
+        run_budget=5.0,
+        volume=tmp_path / "volume",
+        memory_root=tmp_path / "memory",
+        repository="org/app",
+        squad_session_id="sess-1",
+        readers=Readers(changes=lambda: repo / ".harness" / "changes"),
+        prompt="Write the requirements.",
+        **over,
+    )
+
+
+def started(setup: Any, tmp_path: Path, node: dict[str, Any]) -> Started:
+    run = setup.run("run-1", "feature/CHG-0001-statements--N02-requirements")
+    prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment())
+    return Started(run, node, prepared, "key-run-1", cast(Any, object()), cast(Any, None), setup.fields)
+
+
+def stepping_down() -> Model:
+    """harness/analyst bound to harness/coding, opted in and scored for economy: its run steps down at 80%."""
+    data = read_data(ROOT / "governance/models.yaml")
+    alias = data["aliases"]["harness/analyst"]
+    alias["bindings"]["strands"] = {"route": "harness/coding", "stepDown": True}
+    alias["governance"]["evalScores"]["economy"] = 1.0
+    return Model.model_validate(data)
+
+
+def spent(repo: Path, usd: float, budget: float = 100.0) -> None:
+    edit(repo, lambda p: p.update(spentUsd=usd, budgetUsd=budget))
+
+
+def test_a_new_runs_fields_chain_and_prices_come_from_its_one_route_choice(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    setup = composed(repo, tmp_path, bundle)
+    choice = route_for("harness/analyst", REGISTER, spent=0.0, budget=plan(repo).get("budgetUsd"))
+    assert setup.fields == {
+        "model": model_of(choice),
+        "definitionsCommit": "a" * 40,
+        "strandsVersion": "1.69.0",
+        "policyBundle": bundle.hash,
+    }
+    assert setup.chain == chains(RULES)[str(choice.route)]
+    assert setup.prices == prices(RULES)
+    assert setup.run_budget == 5.0 and setup.prompt == "Write the requirements."
+
+
+def test_the_run_identity_is_the_definitions_agent_on_the_plans_change_and_node(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    run = composed(repo, tmp_path, bundle).run("run-1", "feature/x")
+    assert run == Run(
+        "run-1",
+        "sdlc-core/requirements-analyst",
+        "core",
+        "lite",
+        "feature/x",
+        change_id="CHG-0001",
+        node_id=NODE,
+        requester="@dev",
+    )
+
+
+def test_the_agent_is_built_on_the_routes_gateway_model_with_the_definitions_instructions_skills_and_limits(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    setup = composed(repo, tmp_path, bundle)
+    route = setup.fields["model"]["route"]
+    agent = setup.agent(started(setup, tmp_path, {"id": NODE}))
+    assert agent.model.get_config()["model_id"] == route and agent.alias == route
+    assert agent.model.get_config()["params"] == {"max_tokens": max_tokens_for(route, RULES)}
+    assert agent.extractor.get_config()["model_id"] == EXTRACTOR
+    assert agent.extractor.get_config()["params"] == {"max_tokens": max_tokens_for(EXTRACTOR, RULES)}
+    assert agent.instructions == ANALYST.prompt
+    assert [s.name for s in agent.skills] == ANALYST.definition["skills"]
+    assert agent.limits == Limits(100, 300) and agent.read_only is False
+    assert agent.session_id == "run-1" and agent.repository == "org/app"
+
+
+def test_limits_a_person_raised_on_the_node_override_its_agents_each_on_its_own(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    setup = composed(repo, tmp_path, bundle)
+    agent = setup.agent(started(setup, tmp_path, {"id": NODE, "limits": {"maxTurns": 150}}))
+    assert agent.limits == Limits(150, 300)
+
+
+def test_a_new_run_past_80_percent_steps_down_and_every_part_follows_the_economy_route(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    spent(repo, 85.0)
+    setup = composed(repo, tmp_path, bundle, stepping_down())
+    assert setup.fields["model"] == {"alias": "harness/analyst", "route": ECONOMY}
+    assert setup.chain == chains(RULES)[ECONOMY]
+    agent = setup.agent(started(setup, tmp_path, {"id": NODE}))
+    assert agent.model.get_config()["model_id"] == ECONOMY and agent.alias == ECONOMY
+
+
+def test_a_resume_composes_from_its_records_model_whatever_the_plan_spent_since(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The exit row "raising the node's limits resumes it" meeting the economy rule (advisor 2026-12-24)."""
+    repo = change()
+    spent(repo, 90.0)
+    recorded = {"alias": "harness/analyst", "route": "harness/coding"}
+    setup = composed(repo, tmp_path, bundle, stepping_down(), model=recorded)
+    assert setup.fields["model"] == recorded
+    assert setup.chain == chains(RULES)["harness/coding"]
+
+
+def test_a_pinned_run_is_not_composed_until_the_owner_sets_its_max_tokens(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo = change()
+    with pytest.raises(KeyError, match="pinned run"):
+        composed(repo, tmp_path, bundle, model={"alias": "harness/analyst", "pin": "harness/pin/claude-opus-5-5"})
+
+
+def test_definitions_for_another_agent_than_the_nodes_are_refused(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    from sdlc_state.errors import RefusedError
+
+    repo = change()
+    with pytest.raises(RefusedError, match="N02-requirements runs requirements-analyst, not spec-author"):
+        compose(
+            repo,
+            NODE,
+            definitions=Definitions(load_agent(ROOT / "definitions/agents/sdlc-core/spec-author.md"), SKILLS, "a" * 40),
+            gateway=Gateway("http://gateway.test", REGISTER, RULES),
+            bundle=bundle,
+            identity=Identity(squad="core", profile="lite", requester="@dev"),
+            run_budget=5.0,
+            volume=tmp_path / "volume",
+            memory_root=tmp_path / "memory",
+            repository="org/app",
+            squad_session_id="sess-1",
+            readers=Readers(),
+            prompt="Write the spec.",
+        )
