@@ -48,6 +48,7 @@ class Wired:
         *,
         run: Run,
         worktree: Path,
+        git_dir: Path | None,
         chain: RunChain,
         squad_session_id: str,
         change_id: str,
@@ -61,6 +62,7 @@ class Wired:
         def state(_: Run) -> RepoState:
             return RepoState(
                 worktree,
+                git_dir=git_dir,
                 plan=readers.plan,
                 squad=readers.squad,
                 platform=readers.platform,

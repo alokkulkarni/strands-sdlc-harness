@@ -42,6 +42,13 @@ class DockerError(RuntimeError):
     """A Docker call failed or a run's container cannot be set up safely: the run does not start (fail closed)."""
 
 
+def check_run_id(run_id: str) -> str:
+    """The run ID, when it names a container and a folder of its own on the run volume; else DockerError."""
+    if not _RUN_ID.fullmatch(run_id):
+        raise DockerError(f"the run id {run_id!r} is no Docker name")
+    return run_id
+
+
 class Docker(Protocol):
     """``docker <args>``: returns the finished process; with ``check``, raises ``DockerError`` on a non-zero exit."""
 
@@ -118,8 +125,7 @@ def _mountable(path: Path, what: str) -> Path:
 def run_args(spec: RunSpec, instance: str | None = None) -> list[str]:
     """The ``docker run`` arguments for the run's container (SDD §6.5); ``instance`` labels the one ``RunContainer``
     that starts it, so a failed start removes only its own container."""
-    if not _RUN_ID.fullmatch(spec.run_id):
-        raise DockerError(f"the run id {spec.run_id!r} is no Docker name")
+    check_run_id(spec.run_id)
     worktree, git_dir = _mountable(spec.worktree, "worktree"), _mountable(spec.git_dir, "git directory")
     if git_dir == worktree or worktree in git_dir.parents:
         raise DockerError("the run's git directory must live outside the worktree")

@@ -46,6 +46,7 @@ class RepoState:
         self,
         root: Path | str,
         *,
+        git_dir: Path | None = None,
         plan: Callable[[], Mapping[str, Any] | None] = lambda: None,
         squad: Callable[[], Mapping[str, Any] | None] = lambda: None,
         platform: Callable[[], Mapping[str, Any] | None] = lambda: None,
@@ -55,14 +56,17 @@ class RepoState:
         verdicts: Callable[[], Iterable[str] | None] = lambda: None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
-        """`root` is the run's worktree on the host. The readers give what the worker holds from the coordination
-        repository; None means it cannot be read, and what needs it denies:
+        """`root` is the run's worktree on the host; `git_dir` the worker's git directory for it, read by name, never
+        found by discovery, so a `.git` the agent writes in the worktree is never read (SDD §6.6; None: the worktree's
+        own repository, as a checkout outside a run has it). The readers give what the worker holds from the
+        coordination repository; None means it cannot be read, and what needs it denies:
         - `plan`, the change's plan (commits and pushes); `squad`, the run's squad file (scoped MCP calls);
         - `platform`, the squad's platform.yaml, which gives its repositories' owners;
         - `changes`, the change records' `.harness/changes` (what is frozen: every write and commit);
         - `spend`, the runtime's spend tallies; `limits`, the run's counts against its limits;
         - `verdicts`, the runs the change's verdicts name."""
         self._root = Path(root)
+        self._git_dir = git_dir
         self._limits_reader = limits
         self._plan_reader, self._squad_reader, self._spend_reader, self._now = plan, squad, spend, now
         self._verdicts_reader, self._platform_reader, self._changes_reader = verdicts, platform, changes
@@ -346,6 +350,8 @@ class RepoState:
         agent writes)."""
         command = [GIT, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", str(self._root), *args]
         env = {**_ENV, "GIT_CEILING_DIRECTORIES": str(self._root.resolve().parent)}
+        if self._git_dir is not None:  # no discovery: the worktree's own .git, if any, is never read
+            env |= {"GIT_DIR": str(self._git_dir), "GIT_WORK_TREE": str(self._root)}
         done = subprocess.run(command, capture_output=True, check=False, timeout=10, env=env)  # noqa: S603
         if done.returncode != 0:
             raise ValueError(f"git {args[0]} failed: {os.fsdecode(done.stderr).strip()[:200]}")

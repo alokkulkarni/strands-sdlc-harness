@@ -104,6 +104,7 @@ def test_a_run_never_writes_another_runs_chain(bundle: Bundle, tmp_path: Path) -
             bundle,
             run=RUN,
             worktree=tmp_path,
+            git_dir=None,
             chain=chain,
             squad_session_id="sess-1",
             change_id="CHG-0001",
@@ -117,9 +118,10 @@ def test_the_engine_reads_the_runs_git_directory_by_name(
 ) -> None:
     """The worker's git directory, given to every decision's `RepoState` (security review of 8f10dc8)."""
     import sdlc_runtime.wiring as wiring
+    from sdlc_policy.repo_state import RepoState
 
     seen: list[object] = []
-    real = wiring.RepoState
+    real = RepoState
 
     def spy(*args: object, **kwargs: object) -> object:
         seen.append(kwargs.get("git_dir"))

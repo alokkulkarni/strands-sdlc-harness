@@ -57,12 +57,14 @@ class Keys(Protocol):
 
 @dataclass(frozen=True)
 class Prepared:
-    """The run's worktree on the host, the sandbox its agent's shell and file tools run in, and the worker's git for
-    the worktree (the `commit` and `push` typed tools'; None where no tool needs it)."""
+    """The run's worktree on the host, the sandbox its agent's shell and file tools run in, the worker's git for the
+    worktree (the `commit` and `push` typed tools'; None where no tool needs it), and the worker's git directory, which
+    the policy reads by name (None: the worktree's own repository)."""
 
     worktree: Path
     sandbox: Any
     git: GitPort | None = None
+    git_dir: Path | None = None
 
 
 class Workspace(Protocol):
@@ -312,6 +314,7 @@ def _run(
                 bundle,
                 run=run,
                 worktree=where.worktree,
+                git_dir=where.git_dir,
                 chain=chain,
                 squad_session_id=setup.squad_session_id,
                 change_id=a.change_id,

@@ -29,11 +29,14 @@ from typing import Any, Literal
 from sdlc_runtime.sandbox import run_sandbox
 from sdlc_tools import ToolError
 
-from sdlc_worker.container import RUN_USER, Docker, Limits, RunContainer, RunSpec
+from sdlc_worker.container import RUN_USER, Docker, Limits, RunContainer, RunSpec, check_run_id
 from sdlc_worker.git_boundary import GitBoundaryError, init_git_dir, invocation, run_git
 from sdlc_worker.run import Prepared
 
 TRANSFER_SECONDS = 600.0
+PREPARED = "sdlc-prepared"
+"""Written in the run's git directory once its branch is checked out: a git directory without it is a prepare that
+did not finish (a killed worker), made again, never resumed into a worktree it never filled."""
 
 
 def _no_auth() -> Mapping[str, str]:
@@ -72,21 +75,25 @@ class DockerWorkspace:
         self.image, self.proxy, self.read_only = image, proxy, read_only
         self.limits = limits or Limits()
         self._container: RunContainer | None = None
-        self._git_dir = self._worktree = Path()
+        self._paths: tuple[Path, Path] | None = None  # (git directory, worktree), once prepare names them
         self._branch = ""
 
     def prepare(self, node: dict[str, Any], run_id: str, branch: str) -> Prepared:
+        check_run_id(run_id)  # before any folder is named from it
         git_dir, worktree = self.volume / "git" / f"{run_id}.git", self.volume / "worktrees" / run_id
-        self._git_dir, self._worktree, self._branch = git_dir, worktree, branch
-        fresh = not git_dir.exists()
+        self._paths, self._branch = (git_dir, worktree), branch
+        fresh = not (git_dir / PREPARED).is_file()
         try:
             if fresh:
+                shutil.rmtree(git_dir, ignore_errors=True)  # what a prepare that did not finish left
+                shutil.rmtree(worktree, ignore_errors=True)
                 git_dir.parent.mkdir(parents=True, exist_ok=True)
                 worktree.mkdir(parents=True)
                 init_git_dir(git_dir)
                 self._transfer(["fetch", "--no-tags", self.remote.url, f"+refs/heads/{branch}:refs/heads/{branch}"])
                 self._git(["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
                 self._git(["checkout", "-q", "-f", branch])
+                (git_dir / PREPARED).write_text(f"{branch}\n")
             spec = RunSpec(run_id, self.image, worktree, git_dir, self.read_only, self.proxy, self.limits)
             RunContainer.recover(self.docker, spec)
             container = RunContainer(self.docker, spec)
@@ -97,16 +104,17 @@ class DockerWorkspace:
                 shutil.rmtree(worktree, ignore_errors=True)
             raise
         self._container = container
-        return Prepared(worktree.resolve(), run_sandbox(container.name, user=RUN_USER), git=self)
+        sandbox = run_sandbox(container.name, user=RUN_USER)
+        return Prepared(worktree.resolve(), sandbox, git=self, git_dir=git_dir.resolve())
 
     def commit(self, paths: Sequence[str], message: str) -> str:
-        container = self._started()
+        container, (git_dir, worktree) = self._started()
         with container.frozen() as held:
             for args in (["add", "--", *paths], ["commit", "-q", "-m", message]):
-                done = run_git(args, git_dir=self._git_dir, work_tree=self._worktree, frozen=held)
+                done = run_git(args, git_dir=git_dir, work_tree=worktree, frozen=held)
                 if done.returncode != 0:
                     raise ToolError(f"git {args[0]} failed: {(done.stderr or done.stdout).strip()}")
-        return run_git(["rev-parse", "HEAD"], git_dir=self._git_dir, work_tree=self._worktree).stdout.strip()
+        return run_git(["rev-parse", "HEAD"], git_dir=git_dir, work_tree=worktree).stdout.strip()
 
     def push(self) -> str:
         self._started()
@@ -124,13 +132,14 @@ class DockerWorkspace:
 
     def discard(self) -> None:
         self.stop()
-        shutil.rmtree(self._worktree, ignore_errors=True)
-        shutil.rmtree(self._git_dir, ignore_errors=True)
+        if self._paths is not None:  # nothing named before a prepare: never the working directory
+            for path in self._paths:
+                shutil.rmtree(path, ignore_errors=True)
 
-    def _started(self) -> RunContainer:
-        if self._container is None:
+    def _started(self) -> tuple[RunContainer, tuple[Path, Path]]:
+        if self._container is None or self._paths is None:
             raise ToolError("the run's workspace is not prepared")
-        return self._container
+        return self._container, self._paths
 
     def _transfer(self, args: list[str]) -> None:
         """A fetch or push of the run's repository: its transport allowed for this call only, its auth with it."""
@@ -139,9 +148,11 @@ class DockerWorkspace:
 
     def _git(self, args: list[str], *, protocol: str | None = None, auth: Mapping[str, str] | None = None) -> str:
         """A worker-side git call with the boundary's settings and environment (nothing runs a program)."""
+        assert self._paths is not None  # noqa: S101 - prepare names them before any call
+        git_dir, worktree = self._paths
         with tempfile.TemporaryDirectory(prefix="sdlc-git-") as scratch:
             empty_dir = Path(scratch)
-            command, env = invocation(args, git_dir=self._git_dir, work_tree=self._worktree, empty_dir=empty_dir)
+            command, env = invocation(args, git_dir=git_dir, work_tree=worktree, empty_dir=empty_dir)
             if protocol is not None:
                 env["GIT_ALLOW_PROTOCOL"] = protocol
             pairs = list((auth or {}).items())
