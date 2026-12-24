@@ -4,7 +4,8 @@
    else happens.
 2. Mint the run's gateway key and prepare its workspace (git directory, worktree, container).
 3. Wire the run's engine (its tally, its plugin's counts, its chain on the run volume), build the agent and run its
-   turn under a heartbeat that renews the lease; a heartbeat that fails cancels the turn (the claim is lost).
+   turn under a heartbeat that renews the lease; a refused renewal (the claim is lost), or transient errors
+   until the lease would end, cancel the turn.
 4. End the run and its node as `outcome` says, with the turn's served models and spend. An end the plan refuses (the
    claim was lost) is reported in `Ran.problem`, never raised, so step 5 runs.
 5. Revoke the key and remove the workspace, whatever happened.
@@ -16,6 +17,7 @@ Ctrl-C ends it `aborted` (owner 2026-12-24).
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +35,7 @@ from sdlc_runtime.turn import Turn, cancel, run_turn
 from sdlc_runtime.wiring import Readers, wire
 from sdlc_state.audit import RunChain
 from sdlc_state.catalogue import Catalogue
+from sdlc_state.errors import RefusedError
 from sdlc_state.node_run import RunEnd, end_agent_run
 from sdlc_state.plan_claim import LEASE_MINUTES, claim, heartbeat
 from sdlc_state.plan_dag import active_plan
@@ -109,22 +112,32 @@ class Ran:
     problem: str | None = None
 
 
-class _Heartbeat:
-    """Renews the lease every `every` seconds until stopped; a renewal that fails cancels the turn."""
+class Heartbeat:
+    """Renews the lease every `every` seconds until stopped (owner 2026-12-24): a refusal (the claim is lost) calls
+    `lost` at once; a transient error retries at the next beat, unless the lease, `lease` seconds from the last
+    renewal, would end before that try, when it calls `lost`."""
 
-    def __init__(self, renew: Callable[[], Any], every: float, lost: Callable[[], None]) -> None:
+    def __init__(self, renew: Callable[[], Any], every: float, lease: float, lost: Callable[[], None]) -> None:
+        self._renew, self._every, self._lease, self._lost = renew, every, lease, lost
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(renew, every, lost), name="heartbeat", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="heartbeat", daemon=True)
 
-    def _run(self, renew: Callable[[], Any], every: float, lost: Callable[[], None]) -> None:
-        while not self._stop.wait(every):
+    def _run(self) -> None:
+        ends = time.monotonic() + self._lease
+        while not self._stop.wait(self._every):
             try:
-                renew()
-            except Exception:
-                lost()
+                self._renew()
+            except RefusedError:
+                self._lost()
                 return
+            except Exception:
+                if time.monotonic() + self._every >= ends:
+                    self._lost()
+                    return
+                continue
+            ends = time.monotonic() + self._lease
 
-    def __enter__(self) -> _Heartbeat:
+    def __enter__(self) -> Heartbeat:
         self._thread.start()
         return self
 
@@ -211,7 +224,7 @@ def _turn(
             root, node_id, run_id, catalogue=catalogue, change=change, lease_minutes=setup.lease_minutes
         )
 
-    with _Heartbeat(renew, ports.beat, lambda: cancel(built)):
+    with Heartbeat(renew, ports.beat, setup.lease_minutes * 60.0, lambda: cancel(built)):
         return run_turn(built, setup.prompt)
 
 
