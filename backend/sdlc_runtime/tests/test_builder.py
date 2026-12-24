@@ -470,7 +470,12 @@ def test_a_turn_cancelled_from_another_thread_ends_cancelled(bundle: Bundle, wor
     _, _, _, spec = node(bundle, tmp_path)
     model = Streaming()
     built = build(NodeAgent(**{**spec.__dict__, "model": model}))
-    threading.Thread(target=lambda: model.started.wait(5) and cancel(built)).start()
+
+    def stop() -> None:
+        if model.started.wait(5):
+            cancel(built)
+
+    threading.Thread(target=stop).start()
     assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None)
 
 
@@ -487,5 +492,10 @@ def test_ctrl_c_cancels_the_turn_and_waits_for_it_to_stop(bundle: Bundle, worksp
     _, _, _, spec = node(bundle, tmp_path)
     model = Streaming()
     built = build(NodeAgent(**{**spec.__dict__, "model": model}))
-    threading.Thread(target=lambda: model.started.wait(5) and _thread.interrupt_main()).start()
+
+    def ctrl_c() -> None:
+        if model.started.wait(5):
+            _thread.interrupt_main()
+
+    threading.Thread(target=ctrl_c).start()
     assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None)

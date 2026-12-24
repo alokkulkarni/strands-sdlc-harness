@@ -3,13 +3,20 @@
 `run_turn` invokes the built agent once and reports its stop reason, how the policy plugin saw the turn end
 (`Ended`), and any error, for `outcome` to map to the run's and node's status. A plugin state that cannot be read
 after the turn is an error (fail closed), never a finish.
+
+The invocation runs on a thread of its own and the caller waits for it, so Ctrl-C there (`KeyboardInterrupt`) cancels
+the turn and waits for it to stop at its next safe point: the turn ends `cancelled` and the worker writes the run's
+end (owner 2026-12-24: aborted, its node pending). `cancel` is the same stop, for the worker's other threads.
 """
 
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any
 
 from sdlc_runtime.build import Built
 from sdlc_runtime.plugin import Ended
+
+WAIT = 0.1  # seconds between the caller's looks for a Ctrl-C
 
 
 @dataclass(frozen=True)
@@ -20,13 +27,25 @@ class Turn:
     interrupts: tuple[Any, ...] = ()  # the pending asks of a paused turn, as Strands gives them
 
 
+def cancel(built: Built) -> None:
+    """Stops the turn at its next safe point, background tasks included; it ends `cancelled`. Thread-safe."""
+    built.agent.cancel(cancel_background_tasks=True)
+
+
 def run_turn(built: Built, prompt: Any) -> Turn:
     """`prompt`: the node's task, a reopened run's note, or a paused run's interrupt responses."""
-    try:
-        result = built.agent(prompt)
-        ended = built.plugin.ended()
-    except Exception as error:
-        return Turn(None, _ended(built), error)
+    with ThreadPoolExecutor(1, thread_name_prefix="turn") as pool:
+        future: Future[Any] = pool.submit(built.agent, prompt)
+        while not future.done():
+            try:
+                wait([future], timeout=WAIT)  # in slices: a blocked wait never sees a pending Ctrl-C
+            except KeyboardInterrupt:
+                cancel(built)  # wait on: the turn ends cancelled
+        try:
+            result = future.result()
+            ended = built.plugin.ended()
+        except Exception as error:
+            return Turn(None, _ended(built), error)
     return Turn(str(result.stop_reason), ended, None, tuple(result.interrupts or ()))
 
 
