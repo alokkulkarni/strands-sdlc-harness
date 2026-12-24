@@ -66,7 +66,19 @@ def builtin_tools_for(read_only: bool) -> list[BuiltinToolName]:
     return [name for name in HARNESS_TOOLS if not (read_only and name in WRITERS)]
 
 
+@dataclass(frozen=True)
+class Built:
+    """A node's agent and the policy plugin it runs under, whose counts and end the worker reads."""
+
+    agent: Agent
+    plugin: PolicyPlugin
+
+
 def build_agent(node: NodeAgent) -> Agent:
+    return build(node).agent
+
+
+def build(node: NodeAgent) -> Built:
     policy = PolicyPlugin(
         node.engine,
         node.run,
@@ -76,7 +88,7 @@ def build_agent(node: NodeAgent) -> Agent:
         classifier=node.classifier,
         tally=node.tally,
     )
-    return create_harness(
+    agent = create_harness(
         model=node.model,
         instructions=node.instructions,
         tools=list(node.tools),
@@ -92,3 +104,4 @@ def build_agent(node: NodeAgent) -> Agent:
         sandbox=node.sandbox,
         callback_handler=None,
     )
+    return Built(agent, policy)
