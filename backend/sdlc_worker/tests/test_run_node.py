@@ -63,7 +63,7 @@ class Workspace:
     def __init__(self, root: Path, fails: bool = False) -> None:
         self.root, self.fails = root, fails
         self.prepared: list[str] = []
-        self.removed = 0
+        self.ends: list[str] = []  # stop: the container goes, the worktree stays; discard: all goes
 
     def prepare(self, node: dict[str, Any], run_id: str) -> Prepared:
         if self.fails:
@@ -72,8 +72,11 @@ class Workspace:
         (self.root / "worktree").mkdir(parents=True, exist_ok=True)
         return Prepared(self.root / "worktree", NotASandboxLocalEnvironment())
 
-    def remove(self) -> None:
-        self.removed += 1
+    def stop(self) -> None:
+        self.ends.append("stop")
+
+    def discard(self) -> None:
+        self.ends.append("discard")
 
 
 def setup(repo: Path, tmp_path: Path, model: ScriptedModel, limits: Limits = AUTHOR) -> Setup:
@@ -135,7 +138,7 @@ def test_a_finished_turn_ends_the_run_succeeded_and_its_node_awaiting_its_gates(
     assert doc["spend"]["costUsd"] == round(result.taken.usd, 6) and result.taken.usd > 0  # USD to 6 places
     assert node(repo, "N01-clarify")["status"] == "awaiting-gates"
     assert keys.revoked == keys.minted == [f"key-{result.run_id}"]
-    assert (workspace.prepared, workspace.removed) == ([result.run_id], 1)
+    assert (workspace.prepared, workspace.ends) == ([result.run_id], ["discard"])
 
 
 def test_a_refused_claim_mints_no_key_and_prepares_nothing(
@@ -146,7 +149,7 @@ def test_a_refused_claim_mints_no_key_and_prepares_nothing(
     keys, workspace = Keys(), Workspace(tmp_path)
     with pytest.raises(RefusedError):
         ran(repo, tmp_path, bundle, ScriptedModel(), keys=keys, workspace=workspace)
-    assert (keys.minted, workspace.prepared, workspace.removed) == ([], [], 0)
+    assert (keys.minted, workspace.prepared, workspace.ends) == ([], [], [])
 
 
 def test_a_workspace_that_fails_to_start_fails_the_run_sends_its_node_back_and_revokes_its_key(
@@ -160,7 +163,7 @@ def test_a_workspace_that_fails_to_start_fails_the_run_sends_its_node_back_and_r
     assert {key: record(repo, result.run_id)[key] for key in FIELDS} == FIELDS  # named from its claim
     assert node(repo, "N01-clarify")["status"] == "pending"
     assert keys.revoked == keys.minted
-    assert workspace.removed == 0  # nothing was prepared
+    assert workspace.ends == []  # nothing was prepared
 
 
 class Streaming(ScriptedModel):
@@ -215,7 +218,7 @@ def test_a_run_that_loses_its_claim_is_cancelled_its_end_refused_and_reported_an
     assert (doc["status"], doc["spend"]["costUsd"]) == ("released", round(result.taken.usd, 6))
     assert [(s["model"], s["calls"]) for s in doc["served"]] == [("harness/bounded", 1), ("harness/coding", 2)]
     assert plan(repo)["spentUsd"] == round(result.taken.usd, 6)
-    assert keys.revoked == keys.minted and workspace.removed == 1
+    assert keys.revoked == keys.minted and workspace.ends == ["discard"]
 
 
 def test_a_long_turn_renews_its_lease_until_the_turn_ends(
@@ -251,7 +254,7 @@ def test_ctrl_c_ends_the_run_aborted_and_its_node_pending(
     assert (result.outcome.run, result.outcome.node, result.problem) == ("aborted", "pending", None)
     assert record(repo, result.run_id)["status"] == "aborted"
     assert node(repo, "N01-clarify")["status"] == "pending"
-    assert keys.revoked == keys.minted and workspace.removed == 1
+    assert keys.revoked == keys.minted and workspace.ends == ["discard"]
 
 
 def test_every_decision_of_the_run_is_on_its_chain_on_the_run_volume(
@@ -279,7 +282,7 @@ def test_ctrl_c_before_the_turn_starts_also_aborts_the_run_and_revokes_its_key(
     keys, workspace = Keys(), Interrupted(tmp_path)
     result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel(), keys=keys, workspace=workspace)
     assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
-    assert keys.revoked == keys.minted and workspace.removed == 0
+    assert keys.revoked == keys.minted and workspace.ends == []
 
 
 class NoKeys(Keys):
@@ -295,7 +298,7 @@ def test_a_key_that_cannot_be_minted_fails_the_run_and_prepares_nothing(
     result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel(), keys=keys, workspace=workspace)
     assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
     assert result.outcome.reason == "the run raised ConnectionError"  # by type: an error's text stays off the record
-    assert (keys.revoked, workspace.prepared, workspace.removed) == ([], [], 0)
+    assert (keys.revoked, workspace.prepared, workspace.ends) == ([], [], [])
 
 
 def test_a_run_at_its_turn_limit_ends_paused_limit_and_its_node_keeps_the_claim(
@@ -315,7 +318,7 @@ def test_a_run_at_its_turn_limit_ends_paused_limit_and_its_node_keeps_the_claim(
     doc, n = record(repo, result.run_id), node(repo, "N01-clarify")
     assert (doc["status"], doc["pausedReason"]) == ("paused-limit", "turn-limit")
     assert (n["status"], n["pausedReason"], n["claim"]["runId"]) == ("paused-limit", "turn-limit", result.run_id)
-    assert keys.revoked == keys.minted and workspace.removed == 1
+    assert keys.revoked == keys.minted and workspace.ends == ["stop"]  # SDD §6.1 5a: raising its limits resumes it here
 
 
 def test_a_finished_turn_whose_own_last_call_reaches_the_budget_finishes_though_the_extractor_spends_after_it(
@@ -378,8 +381,8 @@ class Held(ScriptedModel):
 def test_a_second_ctrl_c_quits_after_cleanup_and_leaves_the_run_to_its_lease(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle
 ) -> None:
-    """Owner 2026-12-24: the key is revoked and the workspace removed; the end is not written, so the node stays
-    running until its lease expires and the next claim takes it over."""
+    """Owner 2026-12-24: the key is revoked and the container stopped, its worktree kept; the end is not written, so
+    the node stays running until its lease expires and the next claim takes it over."""
     import _thread
 
     from sdlc_runtime.turn import Quit
@@ -404,7 +407,7 @@ def test_a_second_ctrl_c_quits_after_cleanup_and_leaves_the_run_to_its_lease(
     assert record(repo, run_id)["status"] == "running"
     n = node(repo, "N01-clarify")
     assert (n["status"], n["claim"]["runId"]) == ("running", run_id)
-    assert keys.revoked == keys.minted and workspace.removed == 1
+    assert keys.revoked == keys.minted and workspace.ends == ["stop"]
 
 
 def test_a_refused_end_with_nothing_spent_writes_nothing_more(change: Callable[..., Path]) -> None:
