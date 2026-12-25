@@ -437,3 +437,77 @@ def test_a_run_names_exactly_one_of_route_and_a_well_formed_pin(model: dict[str,
     run = {**AGENT_RUN, "model": model}
     assert not validate_schema("run-record", run).ok
     assert not reference_validators()["run-record"].is_valid(run)
+
+
+# D-70 (carried REQ-OBS-001): a plan holds its change's trace ID, 32 lowercase hex and not all zero; optional (D-45)
+def _plan(**top: Any) -> dict[str, Any]:
+    from sdlc_core.load import read_data
+
+    plan: dict[str, Any] = read_data(DATA / "examples" / "plan.json")
+    return {**plan, **top}
+
+
+def test_a_plan_holds_its_changes_trace_id_and_a_plan_without_one_stays_valid() -> None:
+    for plan in (_plan(trace={"traceId": "4bf92f3577b34da6a3ce929d0e0e4736"}), _plan()):
+        assert validate_schema("harness-plan", plan).issues == []
+        assert reference_validators()["harness-plan"].is_valid(plan)
+
+
+@pytest.mark.parametrize(
+    "trace",
+    [
+        {"traceId": "0" * 32},
+        {"traceId": "4BF92F3577B34DA6A3CE929D0E0E4736"},
+        {"traceId": "4bf92f3577b34da6a3ce929d0e0e473"},
+        {},
+        {"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7"},
+    ],
+)
+def test_a_plans_trace_id_is_32_lowercase_hex_not_all_zero_and_nothing_else(trace: dict[str, str]) -> None:
+    plan = _plan(trace=trace)
+    assert not validate_schema("harness-plan", plan).ok
+    assert not reference_validators()["harness-plan"].is_valid(plan)
+
+
+# D-71: a JVM repository names its JDK and its build tool; absent, its nodes run on Temurin 21 with Maven
+def _platform(**repo: Any) -> dict[str, Any]:
+    from sdlc_core.load import read_data
+
+    platform: dict[str, Any] = read_data(DATA / "extra" / "platform" / "maximal.json")
+    platform["repos"][0] = {**platform["repos"][0], **repo}
+    return platform
+
+
+@pytest.mark.parametrize(
+    ("stacks", "java"),
+    [
+        (["java"], {"version": 21}),
+        (["kotlin"], {"version": 17, "build": "gradle"}),
+        (["java", "react"], {"version": 25, "build": "maven"}),
+    ],
+)
+def test_a_jvm_repository_names_its_jdk_and_build_tool(stacks: list[str], java: dict[str, Any]) -> None:
+    platform = _platform(stacks=stacks, toolchains={"java": java})
+    assert validate_schema("platform", platform).issues == []
+    assert reference_validators()["platform"].is_valid(platform)
+
+
+@pytest.mark.parametrize(
+    ("stacks", "toolchains"),
+    [
+        (["java"], {"java": {"version": 11}}),
+        (["java"], {"java": {"version": "21"}}),
+        (["java"], {"java": {"build": "maven"}}),
+        (["java"], {"java": {"version": 21, "build": "ant"}}),
+        (["java"], {"java": {"version": 21, "vendor": "zulu"}}),
+        (["java"], {}),
+        (["java"], {"dotnet": {"version": 8}}),
+        (["react"], {"java": {"version": 21}}),
+    ],
+)
+def test_a_toolchain_outside_the_pinned_choices_or_on_a_repository_without_a_jvm_stack_is_refused(
+    stacks: list[str], toolchains: dict[str, Any]
+) -> None:
+    platform = _platform(stacks=stacks, toolchains=toolchains)
+    assert not validate_schema("platform", platform).ok
+    assert not reference_validators()["platform"].is_valid(platform)
