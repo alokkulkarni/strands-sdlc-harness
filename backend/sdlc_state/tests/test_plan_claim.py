@@ -588,7 +588,7 @@ def test_a_plans_trace_is_never_changed_by_a_write(change: Callable[..., Path]) 
 
 
 def test_the_trace_is_the_plans_else_the_one_its_backfill_writes() -> None:
-    from sdlc_state.trace import derived_trace_id, trace_id_of
+    from sdlc_state.change_trace import derived_trace_id, trace_id_of
 
     assert trace_id_of({"trace": {"traceId": "ab" * 16}}, "CHG-0001") == "ab" * 16
     assert trace_id_of({}, "CHG-0001") == derived_trace_id("CHG-0001") != derived_trace_id("CHG-0002")

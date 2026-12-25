@@ -23,6 +23,7 @@ from typing import Any
 from sdlc_core.schemas import validate_schema
 from sdlc_core.schemas.run_record import RUN_ID as RUN_ID_PATTERN
 
+from sdlc_state.change_trace import span_id
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_create import load_config
 from sdlc_state.plan_dag import CHANGES, ActivePlan, instant, iso
@@ -59,8 +60,17 @@ PAUSED = ("paused-budget", "paused-limit")
 _SUMMED = ("calls", "inputTokens", "outputTokens", "cacheReadTokens")
 
 
+def _traced(fields: Mapping[str, Any], run_id: str) -> dict[str, Any]:
+    """The agent fields, with the record's span ID when they name the change's trace and no span of their own: the
+    agent-run span, hashed from the run ID (carried SH-10 §9.2), which the worker learns only from the claim."""
+    trace = fields.get("traceId")
+    if not trace or fields.get("spanId"):
+        return dict(fields)
+    return {**fields, "spanId": span_id(trace, "agent-run", run_id)}
+
+
 def _with_agent(doc: dict[str, Any], agent: AgentRun) -> dict[str, Any]:
-    out = {**doc, **agent.fields}
+    out = {**doc, **_traced(agent.fields, doc["runId"])}
     served = [dict(s) for s in doc.get("served") or []]
     for turn in agent.served:
         same = next((s for s in served if (s["provider"], s["model"]) == (turn["provider"], turn["model"])), None)
@@ -184,7 +194,7 @@ def start_run(
     no_link(a.root, path, who)
     old = _on_disk(a, path)
     if old is None:
-        doc = {**_from_claim(a, node, claim, node.get("attempts", 0) + 1), **(fields or {})}
+        doc = {**_from_claim(a, node, claim, node.get("attempts", 0) + 1), **_traced(fields or {}, run)}
         return RunWrites([path], _write(a, path, doc, who))
     if old["runId"] != run:
         raise _not_ours(path, old, run)

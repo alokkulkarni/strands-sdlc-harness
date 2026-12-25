@@ -7,12 +7,12 @@ pointers, never content; a classifier's or a person's reason is kept (REQ-POL-00
 so the engine denies the call (fail closed).
 """
 
-import hashlib
 from dataclasses import dataclass
 from typing import Any
 
 from sdlc_policy.audit import DecisionRecord
 from sdlc_state.audit import RunChain
+from sdlc_state.change_trace import span_id
 
 _OPTIONAL = (("model", "model"), ("reason", "reason"), ("result_sha256", "resultHash"), ("destination", "destination"))
 
@@ -46,8 +46,3 @@ class ChainSink:
             fields["spanId"] = span_id(record.trace_id, "tool", record.span_id)
         fields.update({key: getattr(record, name) for name, key in _OPTIONAL if getattr(record, name)})
         self.chain.append(fields)
-
-
-def span_id(trace_id: str, kind: str, of: str) -> str:
-    """SH-10 §9.2: the first 16 hex of SHA-256 over `<traceId>|<kind>|<id>`, so every process computes the same."""
-    return hashlib.sha256(f"{trace_id}|{kind}|{of}".encode()).hexdigest()[:16]

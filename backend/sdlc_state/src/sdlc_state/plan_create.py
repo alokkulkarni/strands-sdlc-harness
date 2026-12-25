@@ -26,6 +26,7 @@ from sdlc_core.schemas import validate_schema
 
 from sdlc_state.branching import THREE_LEVEL, as_three_level, new_plan_model
 from sdlc_state.catalogue import Catalogue
+from sdlc_state.change_trace import mint_trace_id
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import GitError, git, has_remote, ref_exists
 from sdlc_state.platform import (
@@ -284,6 +285,8 @@ def plan_create(root: Path | str, o: PlanCreateOptions, *, catalogue: Catalogue)
             "links": {"branch": f"feature/{change_id}-{slug(title)}"},
         }
 
+    trace = {"traceId": mint_trace_id()}  # D-70: the change's trace, minted once
+
     def plan_for(change_id: str, branch: str) -> dict[str, Any]:
         budget = (config.get("budgets") or {}).get("perPlanUsd")
         nodes = front_nodes(change_id, o.mode, o.template, owners, catalogue, solution_arch=arch_add)
@@ -296,6 +299,7 @@ def plan_create(root: Path | str, o: PlanCreateOptions, *, catalogue: Catalogue)
             "profile": config["profile"],
             "specFreeze": None,
             "intent": None,
+            "trace": trace,
             "status": "active",
             "branch": branch,
             "baseBranch": base,

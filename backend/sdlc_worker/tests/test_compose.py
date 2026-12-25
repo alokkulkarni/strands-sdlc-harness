@@ -129,6 +129,7 @@ def test_a_new_runs_fields_chain_and_prices_come_from_its_one_route_choice(
         "definitionsCommit": "a" * 40,
         "strandsVersion": "1.69.0",
         "policyBundle": bundle.hash,
+        "traceId": plan(repo)["trace"]["traceId"],  # D-70: the change's trace
     }
     assert setup.chain == chains(RULES)[str(choice.route)]
     assert setup.prices == prices(RULES)
@@ -160,6 +161,7 @@ def test_the_run_identity_is_the_definitions_agent_on_the_plans_change_and_node(
         "core",
         "lite",
         "feature/x",
+        trace_id=plan(repo)["trace"]["traceId"],  # D-70: the change's trace
         change_id="CHG-0001",
         node_id=NODE,
         requester="@dev",

@@ -38,6 +38,7 @@ from sdlc_runtime.tally import Tallied
 from sdlc_runtime.typed import as_strands_tool
 from sdlc_runtime.web import WebProxy, make_web_fetch
 from sdlc_runtime.wiring import Readers
+from sdlc_state.change_trace import trace_id_of
 from sdlc_state.errors import RefusedError
 from sdlc_state.hook_records import HookRecords
 from sdlc_state.plan_create import load_config
@@ -159,6 +160,8 @@ def compose(
     defined = agent.definition["limits"]
     extractor_tokens = max_tokens_for(EXTRACTOR, gateway.rules)
 
+    trace = trace_id_of(a.plan, a.change_id)  # D-70: the plan's, else the one the claim's write backfills
+
     def run(run_id: str, branch: str) -> Run:
         return Run(
             run_id,
@@ -166,6 +169,7 @@ def compose(
             identity.squad,
             identity.profile,
             branch,
+            trace_id=trace,
             change_id=a.change_id,
             node_id=node_id,
             requester=identity.requester,
@@ -229,6 +233,7 @@ def compose(
             "definitionsCommit": definitions.commit,
             "strandsVersion": STRANDS_VERSION,
             "policyBundle": bundle.hash,
+            "traceId": trace,  # the record's spanId is derived from it with the run ID (run_records)
         },
         chain=route.chain,
         run_budget=_run_budget(Path(root), node),

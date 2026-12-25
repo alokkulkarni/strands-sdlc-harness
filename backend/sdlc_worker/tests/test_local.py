@@ -391,7 +391,7 @@ def recorded(origin: Path, run_id: str) -> Any:
 
 
 def test_the_run_record_and_its_audit_records_carry_the_changes_trace(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
-    from sdlc_runtime.audit import span_id
+    from sdlc_state.change_trace import span_id
 
     trace = active_plan(one_branch, None).plan["trace"]["traceId"]
     ran = local(one_branch, tmp_path)

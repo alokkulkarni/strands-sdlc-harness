@@ -28,6 +28,7 @@ from typing import Any
 
 from sdlc_state.branching import is_three_level, with_write_lock
 from sdlc_state.catalogue import Catalogue
+from sdlc_state.change_trace import backfill_trace
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.git import RECEIVE_PACK, GitError, git, git_ok, has_remote
 from sdlc_state.plan_create import load_config
@@ -202,6 +203,7 @@ def _write_locked[T](
             )
 
         if not c.state_only:
+            backfill_trace(a.plan, a.change_id)  # D-70: a plan from before the trace gets its derived one
             plan_file.write_text(_plan_text(a.plan), encoding="utf-8")
         known = [] if c.state_only else [a.path]
         try:
