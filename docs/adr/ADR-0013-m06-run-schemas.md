@@ -2,7 +2,7 @@
 id: ADR-0013
 title: The schemas M06's Strands run needs — agent schema version 2, the strands executor, the agent run's record, the change's trace, a repository's toolchain
 status: Proposed (M06 spec PR; accepted by the owner's merge)
-date: 2026-12-23
+date: 2026-12-23 (decisions 6 and 7 and the content rule added 2026-12-25)
 ---
 
 # ADR-0013 — The schemas of M06's Strands run
@@ -63,10 +63,14 @@ valid is an ADR. The owner chose the shapes on 2026-12-23 (D-61…D-64) and 2026
    `harness/policy-classifier`. `harness/economy` stays out of `route`: it is only a step-down target. The economy
    score is `governance.evalScores.economy`, which the register already allows.
 6. **The change's trace** (D-70, addition). The plan gains `trace: {traceId}`, 32 lowercase hex and not all zero,
-   nothing else. `plan create` mints it; a plan without one gets one at its next plan write, and no write changes
-   one already there. Every run record, audit record and gateway call of the change carries it.
+   nothing else. `plan create` mints it at random. A plan without one gets one at its next plan write, derived from
+   the change ID (the first 32 hex of SHA-256 over `trace|<changeId>`), so two writers that backfill the same plan on
+   different branches write the same ID (*author's reading*). No write changes an ID already there. Every run
+   record, audit record and gateway call of the change carries it, and the exported spans keep no content (D-72).
 7. **A repository's toolchain** (D-71, addition). Each repository in `platform.yaml` may name
-   `toolchains: {java: {version, build?}}`: `version` one of the JDKs the runner image carries, 17, 21 or 25, and
+   `toolchains: {java: {version, build?}}`: `version` one of the JDKs the runner image carries, 17, 21 or 25 (the
+   current Temurin LTS releases, *author's reading*: the owner asked for a choice of version with 21 as the
+   default), and
    `build` `maven` or `gradle` (absent: `maven`). `toolchains` needs at least one entry, and `java` is refused on a
    repository whose `stacks` include neither `java` nor `kotlin`. Without it a node runs on the image's default,
    Temurin 21 with Maven. Other stacks' toolchains join as additions when their images do.
@@ -83,10 +87,12 @@ valid is an ADR. The owner chose the shapes on 2026-12-23 (D-61…D-64) and 2026
   agent's role: `worktree` for a coder or tester, `none` otherwise, which is what every agent file said before
   (*author's reading*, D-62).
 - A plan written before D-70 has no trace until its next plan write; its earlier runs' records carry none and stay
-  valid.
+  valid. The worker writes the plan's ID into each run record, so a run record's `traceId` is checked against its
+  plan in the worker's tests, not by the run-record schema.
 - The runner image carries every JDK `toolchains.java.version` allows, with Maven and Gradle, and the worker puts
-  the repository's JDK and build tool on the run container's `JAVA_HOME` and `PATH`. A repository's own wrapper
-  (`mvnw`, `gradlew`) still chooses its build tool's version; it downloads through the egress proxy's allowlist.
+  the repository's JDK and build tool on the run container's `JAVA_HOME` and `PATH`. M06's exit run has no shell, so
+  nothing in M06 runs a build: a repository's wrapper (`mvnw`, `gradlew`), the hosts it downloads from on the egress
+  allowlist, and a check that `build` matches the wrapper the repository has, come with M10's build nodes.
 - Operation keys (REQ-RUN-015) are not added here: M07 builds the idempotent typed tools, and adding the field then
   keeps every record valid.
 - The prompt rewrite (REQ-RUN-014) and the worker that writes these fields are M06's build; this ADR changes only the
