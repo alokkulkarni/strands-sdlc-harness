@@ -23,11 +23,12 @@ RUN corepack enable \
     && pnpm prune --prod \
     && mkdir /out && cp -r package.json dist grammars schemas node_modules /out/
 
-# The JVM toolchains: each archive is checked against its pinned checksum before it is unpacked.
+# The JVM toolchains (fetch-jvm.sh): each archive is checked against its pinned checksum before it is unpacked,
+# and a mismatch ends the build.
 FROM ${UBUNTU_IMAGE} AS jvm
 ARG UBUNTU_SNAPSHOT
 ARG TARGETARCH
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 COPY docker/runner/apt-install.sh /usr/local/sbin/apt-install
 RUN apt-install "${UBUNTU_SNAPSHOT}" curl unzip
 ARG TEMURIN_17_VERSION
@@ -43,31 +44,12 @@ ARG MAVEN_VERSION
 ARG MAVEN_SHA512
 ARG GRADLE_VERSION
 ARG GRADLE_SHA256
-RUN case "${TARGETARCH}" in amd64) arch=x64 ;; arm64) arch=aarch64 ;; *) echo "no JDK for ${TARGETARCH}" >&2; exit 1 ;; esac \
-    && for major in 17 21 25; do \
-         version_var="TEMURIN_${major}_VERSION" sha_var="TEMURIN_${major}_SHA256_${TARGETARCH^^}"; \
-         version="${!version_var}" sha="${!sha_var}"; \
-         [ -n "${version}" ] && [ -n "${sha}" ] || { echo "no pin for Temurin ${major} on ${TARGETARCH}" >&2; exit 1; }; \
-         file="OpenJDK${major}U-jdk_${arch}_linux_hotspot_${version}.tar.gz"; \
-         curl -fsSL -o "/tmp/${file}" \
-           "https://github.com/adoptium/temurin${major}-binaries/releases/download/jdk-${version/_/%2B}/${file}"; \
-         echo "${sha}  /tmp/${file}" | sha256sum --check --quiet; \
-         mkdir -p "/opt/java/temurin-${major}"; \
-         tar -xzf "/tmp/${file}" -C "/opt/java/temurin-${major}" --strip-components=1; \
-         rm "/tmp/${file}"; \
-       done \
-    && curl -fsSL -o /tmp/maven.tar.gz \
-         "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VERSION}/apache-maven-${MAVEN_VERSION}-bin.tar.gz" \
-    && echo "${MAVEN_SHA512}  /tmp/maven.tar.gz" | sha512sum --check --quiet \
-    && mkdir /opt/maven && tar -xzf /tmp/maven.tar.gz -C /opt/maven --strip-components=1 \
-    && curl -fsSL -o /tmp/gradle.zip "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
-    && echo "${GRADLE_SHA256}  /tmp/gradle.zip" | sha256sum --check --quiet \
-    && unzip -q /tmp/gradle.zip -d /tmp && mv "/tmp/gradle-${GRADLE_VERSION}" /opt/gradle \
-    && rm /tmp/maven.tar.gz /tmp/gradle.zip
+COPY docker/runner/fetch-jvm.sh /usr/local/sbin/fetch-jvm
+RUN fetch-jvm
 
 FROM ${UBUNTU_IMAGE} AS runner
 ARG UBUNTU_SNAPSHOT
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 COPY docker/runner/apt-install.sh /usr/local/sbin/apt-install
 RUN apt-install "${UBUNTU_SNAPSHOT}" git && rm /usr/local/sbin/apt-install
 COPY --from=code-intel /usr/local/bin/node /usr/local/bin/node
