@@ -108,3 +108,23 @@ def test_the_image_holds_no_credential_and_no_github_or_agent_cli(run: RunContai
     credential = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH)", re.IGNORECASE)
     assert not [line for line in env.splitlines() if credential.search(line.split("=", 1)[0])]
     assert sh(run, "ls -A /tmp/.ssh /tmp/.gitconfig /tmp/.git-credentials /tmp/.m2/settings.xml").returncode != 0
+
+
+def test_a_jdk_whose_archive_is_not_its_pin_fails_the_build() -> None:
+    """Security review of 6d6f2fd: a mismatched checksum must end the build, not only print a warning."""
+    machine = subprocess.run(["docker", "info", "--format", "{{.Architecture}}"], capture_output=True, text=True)  # noqa: S607
+    arch = {"aarch64": "ARM64", "arm64": "ARM64", "x86_64": "AMD64", "amd64": "AMD64"}[machine.stdout.strip()]
+    done = subprocess.run(
+        [
+            str(ROOT / "docker" / "runner" / "build.sh"),
+            "sdlc-runner:bad-pin",
+            "--target",
+            "jvm",
+            "--build-arg",
+            f"TEMURIN_17_SHA256_{arch}={'0' * 64}",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode != 0
+    assert "is not the pinned " + "0" * 64 in done.stdout + done.stderr

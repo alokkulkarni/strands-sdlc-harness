@@ -12,6 +12,7 @@ from sdlc_core.schemas.platform import Java
 ROOT = Path(__file__).resolve().parents[3]
 VERSIONS = ROOT / "docker" / "versions.env"
 DOCKERFILE = ROOT / "docker" / "runner" / "Dockerfile"
+FETCH = ROOT / "docker" / "runner" / "fetch-jvm.sh"
 
 
 def versions() -> dict[str, str]:
@@ -39,7 +40,7 @@ def test_every_jdk_a_repository_may_name_is_pinned_with_a_checksum_per_architect
         assert re.fullmatch(rf"{major}\.[\d.]+_\d+", pins[f"TEMURIN_{major}_VERSION"]), major
         for arch in ("AMD64", "ARM64"):
             assert re.fullmatch(r"[0-9a-f]{64}", pins[f"TEMURIN_{major}_SHA256_{arch}"]), (major, arch)
-    assert f"for major in {' '.join(map(str, jdks()))}; do" in DOCKERFILE.read_text(encoding="utf-8")
+    assert f"for major in {' '.join(map(str, jdks()))}; do" in FETCH.read_text(encoding="utf-8")
 
 
 def test_maven_and_gradle_are_pinned_with_their_published_checksums() -> None:
@@ -64,3 +65,11 @@ def test_the_image_holds_no_github_or_agent_cli_and_runs_as_the_run_user() -> No
     for absent in (" gh ", "claude", "copilot", "github-cli"):
         assert absent not in instructions, absent
     assert text.rstrip().splitlines()[-2:] == ["USER 10001:10001", "WORKDIR /workspace"]
+
+
+def test_every_shell_the_image_builds_with_stops_at_the_first_failure() -> None:
+    """Security review of 6d6f2fd: a checksum check inside an `&&` list did not stop bash, so a mismatched archive
+    was unpacked. The fetch script and every bash stage run with errexit."""
+    assert FETCH.read_text(encoding="utf-8").splitlines()[:8].count("set -euo pipefail") == 1
+    shells = re.findall(r"^SHELL (.+)$", DOCKERFILE.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    assert shells and all(shell == '["/bin/bash", "-euo", "pipefail", "-c"]' for shell in shells)
