@@ -697,3 +697,47 @@ def test_a_run_whose_records_cannot_be_written_fails_and_sends_its_node_back(
     result, keys, _ = ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]))
     assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
     assert keys.revoked == keys.minted
+
+
+# --- D-70, D-72: the run's spans carry the change's trace, none of its content ----------------------------------------
+
+
+def test_the_runs_spans_carry_the_changes_trace_and_none_of_its_content(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The exit row's markers: one in the turn's input, one in a tool call and its result; the allowlisted export
+    holds neither, while the same spans unfiltered do (the control), and every span is under the plan's trace."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from scripted_model import ToolCall
+    from sdlc_runtime.telemetry import ContentFree
+
+    provider = trace.get_tracer_provider()
+    if not isinstance(provider, TracerProvider):
+        provider = TracerProvider()
+        trace.set_tracer_provider(provider)
+    kept, raw = InMemorySpanExporter(), InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(ContentFree(kept)))
+    provider.add_span_processor(SimpleSpanProcessor(raw))
+    traced = "4bf92f3577b34da6a3ce929d0e0e4736"
+    repo = change()
+    model = ScriptedModel([ToolCall("read_file", {"path": "/workspace/RESULT-91c2.md"})], [Text("done")])
+    s = replace(
+        setup(repo, tmp_path, model),
+        prompt="Write the spec for N01-clarify. INPUT-7f3a",
+        run=lambda run_id, branch: Run(run_id, "sdlc-core/spec-author", "core", "lite", branch, trace_id=traced),
+    )
+    result = run_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=Ports(Keys(), Workspace(tmp_path)), setup=s
+    )
+    assert result.problem is None
+    ours = [s for s in kept.get_finished_spans() if format(s.context.trace_id, "032x") == traced]
+    names = {s.name for s in ours}
+    assert "sdlc.policy.decision" in names
+    assert any(n.startswith("invoke_agent") for n in names) and any(n.startswith("execute_tool") for n in names)
+    exported = "".join(s.to_json() for s in ours)
+    assert "INPUT-7f3a" not in exported and "RESULT-91c2" not in exported
+    unfiltered = "".join(s.to_json() for s in raw.get_finished_spans())
+    assert "INPUT-7f3a" in unfiltered and "RESULT-91c2" in unfiltered  # the control: the turn held both

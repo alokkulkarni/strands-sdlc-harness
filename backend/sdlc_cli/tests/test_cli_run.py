@@ -88,3 +88,19 @@ def test_a_refusal_exits_1_and_writes_nothing(one_branch: Path, tmp_path: Path) 
 def test_the_help_lists_run(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
     code, text = sdlc(one_branch, tmp_path, "--help")
     assert code == 0 and "{init,plan,gate,audit,run}" in text
+
+
+def test_a_local_run_installs_the_runtimes_tracer_provider_from_its_environment(
+    one_branch: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    """SDD §14: the runtime installs an SDK tracer provider at start-up, from the command's environment."""
+    from sdlc_runtime import telemetry
+
+    seen: list[dict[str, str]] = []
+    monkeypatch.setattr(telemetry, "install", lambda environ: seen.append(dict(environ)))
+    named = {**env(tmp_path), "OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector.test:4318"}
+    code, text = sdlc(one_branch, tmp_path, "run", "--node", NODE, "--local", environ=named)
+    assert code == 0, text
+    assert seen == [named]
