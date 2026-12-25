@@ -1,0 +1,110 @@
+"""The runner image under the worker's real run flags (SDD §6.5, §6.8; D-71; REQ-RUN-004), on a real Docker daemon.
+Marked `docker`: local only (owner, 2026-12-23). The image is built once for the module with docker/runner/build.sh,
+so a cached build is quick. Ported from sdlc-harness 21adf8c's docker/test/smoke.sh where its checks have a
+counterpart here: each tool reports its pinned version, the runner is not root, the code-intel MCP server answers,
+and the image holds no credential or agent CLI."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from sdlc_worker.container import RunContainer
+from test_container_docker import egress, make, proxy, sh  # noqa: F401 - the module's egress proxy fixtures
+from test_runner_image import ROOT, jdks, versions
+
+pytestmark = pytest.mark.docker
+
+TAG = "sdlc-runner:test"
+
+
+@pytest.fixture(scope="module")
+def image() -> str:
+    subprocess.run([str(ROOT / "docker" / "runner" / "build.sh"), TAG, "--quiet"], check=True, capture_output=True)
+    return TAG
+
+
+@pytest.fixture
+def run(tmp_path: Path, proxy: str, image: str) -> Iterator[RunContainer]:  # noqa: F811 - proxy is the fixture
+    container = make(tmp_path, proxy, image=image)
+    container.start()
+    yield container
+    container.remove()
+
+
+def out(container: RunContainer, command: str) -> str:
+    done = sh(container, command)
+    assert done.returncode == 0, (command, done.stdout, done.stderr)
+    return done.stdout + done.stderr
+
+
+def test_the_run_user_works_in_the_workspace_with_its_home_on_the_tmpfs(run: RunContainer) -> None:
+    expected = ["10001", "10001", "/workspace", "/tmp"]  # noqa: S108 - the container's own tmpfs
+    assert out(run, "id -u; id -g; pwd; echo $HOME; touch $HOME/x").split() == expected
+
+
+def test_the_default_toolchain_is_temurin_21_with_maven_and_no_gradle_on_the_path(run: RunContainer) -> None:
+    java = out(run, "java -version")
+    assert "Temurin" in java and f'"{versions()["TEMURIN_21_VERSION"].split("_")[0].rsplit(".", 1)[0]}' in java
+    maven = out(run, "mvn -v")
+    assert f"Apache Maven {versions()['MAVEN_VERSION']}" in maven and "/opt/java/temurin-21" in maven
+    assert sh(run, "command -v gradle").returncode != 0
+
+
+@pytest.mark.parametrize("major", jdks())
+def test_every_jdk_a_repository_may_name_runs_from_its_home(run: RunContainer, major: int) -> None:
+    pinned = versions()[f"TEMURIN_{major}_VERSION"].split("_")[0]
+    java = out(run, f"/opt/java/temurin-{major}/bin/java -version")
+    assert "Temurin" in java and pinned.rsplit(".", 1)[0] in java, java
+
+
+def test_gradle_runs_under_the_read_only_root_with_its_home_on_the_tmpfs(run: RunContainer) -> None:
+    gradle = out(run, "/opt/gradle/bin/gradle --version --offline --no-daemon")
+    assert f"Gradle {versions()['GRADLE_VERSION']}" in gradle
+
+
+def test_git_and_node_are_there(run: RunContainer) -> None:
+    assert out(run, "git --version").startswith("git version 2.")
+    assert out(run, "node --version").startswith("v22.")
+
+
+def test_the_code_intel_mcp_server_answers_over_docker_exec(run: RunContainer) -> None:
+    """SDD §6.8: the runtime starts the registry's command with `docker exec -i` as the run user."""
+    messages = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "0"},
+            },
+        },
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ]
+    done = subprocess.run(
+        ["docker", "exec", "-i", run.name, "harness-code-intel-mcp"],  # noqa: S607
+        input="".join(json.dumps(m) + "\n" for m in messages),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    replies = {r["id"]: r for r in map(json.loads, done.stdout.splitlines()) if "id" in r}
+    assert replies[1]["result"]["serverInfo"]["name"], done.stderr
+    names = {tool["name"] for tool in replies[2]["result"]["tools"]}
+    assert {"search_symbols", "get_symbol", "callers", "cite"} <= names
+
+
+def test_the_image_holds_no_credential_and_no_github_or_agent_cli(run: RunContainer) -> None:
+    for command in ("gh", "claude", "copilot", "docker", "sudo"):
+        assert sh(run, f"command -v {command}").returncode != 0, command
+    env = out(run, "env")
+    credential = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH)", re.IGNORECASE)
+    assert not [line for line in env.splitlines() if credential.search(line.split("=", 1)[0])]
+    assert sh(run, "ls -A /tmp/.ssh /tmp/.gitconfig /tmp/.git-credentials /tmp/.m2/settings.xml").returncode != 0
