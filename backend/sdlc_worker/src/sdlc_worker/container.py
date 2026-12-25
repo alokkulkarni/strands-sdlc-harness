@@ -20,11 +20,13 @@ import secrets
 import shutil
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, get_args
+
+from sdlc_core.schemas.platform import Java
 
 RUN_USER = "10001:10001"
 """The run user: a fixed non-root uid and gid that no host account needs to have."""
@@ -36,6 +38,35 @@ ISOLATED = "com.docker.network.bridge.gateway_mode_ipv4=isolated"
 """The run network's bridge gets no host-side address: an internal network alone leaves its gateway, the host,
 reachable from the container (security review, 2026-12-23; Docker Engine 28 or later)."""
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}")
+JDKS = tuple(int(v) for v in get_args(Java.model_fields["version"].annotation))  # Pydantic drops the Annotated
+"""The JDKs the runner image carries: the ones platform.yaml may name (D-71)."""
+BUILDS = tuple(str(v) for v in get_args(get_args(Java.model_fields["build"].annotation)[0]))
+SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+@dataclass(frozen=True)
+class Toolchain:
+    """D-71: the JDK and build tool a node runs with, out of the runner image's pinned set; by default the image's
+    own, Temurin 21 with Maven."""
+
+    java: int = 21
+    build: str = "maven"
+
+    def __post_init__(self) -> None:
+        if type(self.java) is not int or self.java not in JDKS or self.build not in BUILDS:
+            raise DockerError(f"the runner image has no toolchain java {self.java!r} with {self.build!r}")
+
+    def env(self) -> dict[str, str]:
+        home = f"/opt/java/temurin-{self.java}"
+        return {"JAVA_HOME": home, "PATH": f"{home}/bin:/opt/{self.build}/bin:{SYSTEM_PATH}"}
+
+
+def toolchain_of(repo: Mapping[str, Any]) -> Toolchain:
+    """The toolchain platform.yaml names for a repository (already checked against the schema), else the default."""
+    java = (repo.get("toolchains") or {}).get("java")
+    if not java:
+        return Toolchain()
+    return Toolchain(java["version"], java.get("build") or Toolchain.build)
 
 
 class DockerError(RuntimeError):
@@ -105,6 +136,7 @@ class RunSpec:
     proxy: str
     """The egress proxy's container, connected to the run's network under the alias ``egress-proxy``."""
     limits: Limits = field(default_factory=Limits)
+    toolchain: Toolchain = field(default_factory=Toolchain)
 
     @property
     def name(self) -> str:
@@ -142,7 +174,7 @@ def run_args(spec: RunSpec, instance: str | None = None) -> list[str]:
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "safe.directory",
         "GIT_CONFIG_VALUE_0": "*",
-    }
+    } | spec.toolchain.env()
     limits = spec.limits
     readonly = ",readonly" if spec.read_only else ""
     return [

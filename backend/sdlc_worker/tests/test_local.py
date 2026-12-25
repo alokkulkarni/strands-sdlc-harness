@@ -342,13 +342,13 @@ def test_a_plan_that_moves_its_base_to_a_lite_branch_is_refused(one_branch: Path
 
 def test_the_node_runs_with_its_repositorys_jdk_and_build_tool(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
     """D-71: platform.yaml's toolchain for the node's repository is the run container's JAVA_HOME and PATH."""
-    import yaml
+    from sdlc_core.load import read_data
     from test_branches import commit
 
     path = one_branch / ".harness" / "platform.yaml"
-    platform = yaml.safe_load(path.read_text(encoding="utf-8"))
+    platform = read_data(path)
     platform["repos"][0] |= {"stacks": ["java"], "toolchains": {"java": {"version": 17, "build": "gradle"}}}
-    path.write_text(yaml.safe_dump(platform, sort_keys=False), encoding="utf-8")
+    path.write_text(json.dumps(platform), encoding="utf-8")  # JSON is YAML
     commit(one_branch, "chore: the repository's JDK 17 and Gradle (fixture)")
     docker = Racing(repo=one_branch, node_id="N13-requirements")
     ran = local(one_branch, tmp_path, docker=docker)

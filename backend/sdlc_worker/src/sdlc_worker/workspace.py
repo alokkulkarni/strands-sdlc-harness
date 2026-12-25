@@ -35,7 +35,7 @@ from sdlc_runtime.sandbox import run_sandbox
 from sdlc_state.node_trailer import nodes_named
 from sdlc_tools import ToolError
 
-from sdlc_worker.container import RUN_USER, Docker, Held, Limits, RunContainer, RunSpec, check_run_id
+from sdlc_worker.container import RUN_USER, Docker, Held, Limits, RunContainer, RunSpec, Toolchain, check_run_id
 from sdlc_worker.git_boundary import GitBoundaryError, init_git_dir, invocation, run_git
 from sdlc_worker.run import Prepared, Pushed
 
@@ -83,10 +83,12 @@ class DockerWorkspace:
         proxy: str,
         read_only: bool,
         limits: Limits | None = None,
+        toolchain: Toolchain | None = None,
     ) -> None:
         self.docker, self.volume, self.remote = docker, volume, remote
         self.image, self.proxy, self.read_only = image, proxy, read_only
         self.limits = limits or Limits()
+        self.toolchain = toolchain or Toolchain()
         self._container: RunContainer | None = None
         self._paths: tuple[Path, Path] | None = None  # (git directory, worktree), once prepare names them
         self._branch = self._node = ""
@@ -108,7 +110,9 @@ class DockerWorkspace:
                 self._git(["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
                 self._git(["checkout", "-q", "-f", branch])
                 (git_dir / PREPARED).write_text(f"{branch}\n")
-            spec = RunSpec(run_id, self.image, worktree, git_dir, self.read_only, self.proxy, self.limits)
+            spec = RunSpec(
+                run_id, self.image, worktree, git_dir, self.read_only, self.proxy, self.limits, self.toolchain
+            )
             RunContainer.recover(self.docker, spec)  # raises unless no container of the run is left
             if any((git_dir / d).exists() for d in ("rebase-merge", "rebase-apply")):
                 gone = Held()

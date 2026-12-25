@@ -49,7 +49,7 @@ from sdlc_state.run_records import PAUSED, resumable_record
 from sdlc_state.sessions import squad_session
 
 from sdlc_worker.compose import Definitions, Gateway, Identity, checkout_readers, compose
-from sdlc_worker.container import Docker, DockerCli
+from sdlc_worker.container import Docker, DockerCli, toolchain_of
 from sdlc_worker.run import Ports, Ran, resume_node, run_node
 from sdlc_worker.workspace import DockerWorkspace, Remote
 
@@ -177,10 +177,11 @@ def run_local(
     gov = governance(root, a.change_id, a.plan, catalogue=catalogue)
     found = load_platform(checkout_reader(root), catalogue, profile=gov.profile)
     node = by_id(a.plan, node_id)
-    declared = [str(r.get("name")) for r in (found.platform or {}).get("repos") or [] if isinstance(r, Mapping)]
+    declared = {str(r.get("name")): r for r in (found.platform or {}).get("repos") or [] if isinstance(r, Mapping)}
     name = str(node.get("repo") or (found.platform or {}).get("id") or "")
     if name not in declared:
         raise RefusedError(f"{node_id}'s repository {name or '(none)'} is not one {PLATFORM} declares")
+    toolchain = toolchain_of(declared[name])  # D-71: the repository's JDK and build tool, else the image's default
     agent = _agent(harness / "definitions" / "agents", str(node.get("agent") or ""))
     paused = node["status"] in PAUSED
     model = None
@@ -217,6 +218,7 @@ def run_local(
         image=config.image,
         proxy=config.proxy,
         read_only=bool(agent.definition.get("readOnly")),
+        toolchain=toolchain,
     )
     ports = Ports(StaticKey(config.gateway_key), workspace)
     go = resume_node if paused else run_node
