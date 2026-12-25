@@ -62,11 +62,12 @@ class Toolchain:
 
 
 def toolchain_of(repo: Mapping[str, Any]) -> Toolchain:
-    """The toolchain platform.yaml names for a repository (already checked against the schema), else the default."""
+    """The toolchain platform.yaml names for a repository, once the schema has passed the file, else the default."""
     java = (repo.get("toolchains") or {}).get("java")
     if not java:
         return Toolchain()
-    return Toolchain(java["version"], java.get("build") or Toolchain.build)
+    version = java["version"]  # the schema's 21.0 is 21, as Ajv reads it
+    return Toolchain(int(version) if type(version) is float else version, java.get("build") or Toolchain.build)
 
 
 class DockerError(RuntimeError):

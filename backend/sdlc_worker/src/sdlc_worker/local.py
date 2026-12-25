@@ -176,6 +176,8 @@ def run_local(
     # above is the base's, and the checkout's must equal it
     gov = governance(root, a.change_id, a.plan, catalogue=catalogue)
     found = load_platform(checkout_reader(root), catalogue, profile=gov.profile)
+    if found.problems:  # fails closed: a platform the schema refuses is never run on
+        raise RefusedError("; ".join(p.text for p in found.problems))
     node = by_id(a.plan, node_id)
     declared = {str(r.get("name")): r for r in (found.platform or {}).get("repos") or [] if isinstance(r, Mapping)}
     name = str(node.get("repo") or (found.platform or {}).get("id") or "")
