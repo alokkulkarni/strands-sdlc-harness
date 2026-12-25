@@ -1,0 +1,10 @@
+# The runner image's context is the repository root; only code-intel's sources and the image's own files go in.
+*
+!mcp/code-intel/
+!tsconfig.base.json
+!docker/runner/code-intel-extract.mjs
+!docker/runner/apt-install.sh
+mcp/code-intel/node_modules/
+mcp/code-intel/dist/
+mcp/code-intel/coverage/
+mcp/code-intel/test/
