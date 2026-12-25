@@ -73,3 +73,23 @@ def test_every_shell_the_image_builds_with_stops_at_the_first_failure() -> None:
     assert FETCH.read_text(encoding="utf-8").splitlines()[:8].count("set -euo pipefail") == 1
     shells = re.findall(r"^SHELL (.+)$", DOCKERFILE.read_text(encoding="utf-8"), flags=re.MULTILINE)
     assert shells and all(shell == '["/bin/bash", "-euo", "pipefail", "-c"]' for shell in shells)
+
+
+def test_the_build_context_is_only_what_the_image_builds_from() -> None:
+    """docker.test.mjs :243: local state and dependencies stay out of the context. Here an allowlist: everything is
+    ignored but the code-intel sources, the TypeScript base config and the image's own scripts."""
+    lines = [
+        line
+        for line in (DOCKERFILE.parent / "Dockerfile.dockerignore").read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert lines[0] == "*"
+    kept = {line[1:] for line in lines if line.startswith("!")}
+    assert kept == {
+        "mcp/code-intel/",
+        "tsconfig.base.json",
+        "docker/runner/code-intel-extract.mjs",
+        "docker/runner/apt-install.sh",
+        "docker/runner/fetch-jvm.sh",
+    }
+    assert {"mcp/code-intel/node_modules/", "mcp/code-intel/dist/"} <= {line for line in lines if "!" not in line}

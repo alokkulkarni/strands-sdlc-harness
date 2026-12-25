@@ -140,3 +140,11 @@ def test_a_repositorys_jdk_17_and_gradle_are_the_ones_the_run_finds(tmp_path: Pa
         assert sh(container, "command -v mvn").returncode != 0
     finally:
         container.remove()
+
+
+def test_apt_in_the_image_reads_only_the_pinned_snapshot(run: RunContainer) -> None:
+    """docker.test.mjs :294: every apt source names the snapshot versions.env pins, and no other archive."""
+    sources = out(run, "cat /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null; true")
+    uris = set(re.findall(r"^URIs:\s*(\S+)", sources, flags=re.MULTILINE))
+    uris |= set(re.findall(r"^deb\s+(?:\[[^]]*\]\s+)?(\S+)", sources, flags=re.MULTILINE))
+    assert uris == {f"https://snapshot.ubuntu.com/ubuntu/{versions()['UBUNTU_SNAPSHOT']}/"}
