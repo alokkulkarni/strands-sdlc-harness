@@ -1,6 +1,6 @@
 ---
 id: ADR-0013
-title: The schemas M06's Strands run needs — agent schema version 2, the strands executor, the agent run's record
+title: The schemas M06's Strands run needs — agent schema version 2, the strands executor, the agent run's record, the change's trace, a repository's toolchain
 status: Proposed (M06 spec PR; accepted by the owner's merge)
 date: 2026-12-23
 ---
@@ -24,9 +24,14 @@ in M03–M05 cannot yet hold what that run writes:
   within one run (SDD §12).
 - **The plan.** A node paused at a limit, and the limits a person raises to resume it, have no fields.
 - **The register.** D-55's opt-in, `bindings.strands.stepDown`, is not in the version 2 register.
+- **The change's trace.** Carried REQ-OBS-001 mints one trace ID per change at `plan create` and keeps it in
+  `plan.json` as `trace.traceId`, but the carried plan schema has no such field and sdlc-harness `21adf8c` never
+  wrote it, so each of a change's runs would start a trace of its own.
+- **A repository's toolchain.** The runner image carries one JDK and one build tool by default, and `platform.yaml`
+  names only a repository's stacks: a JVM repository on another JDK, or on Gradle, cannot say so.
 
 REQ-STA-004 and D-45: a change that breaks existing files is an ADR and a version bump; an addition that keeps them
-valid is an ADR. The owner chose the shapes on 2026-12-23 (D-61…D-64).
+valid is an ADR. The owner chose the shapes on 2026-12-23 (D-61…D-64) and 2026-12-25 (D-70, D-71).
 
 ## Decision
 1. **Agent definitions, schema version 2** (D-62, breaking). Each file starts with `schemaVersion: 2`; a file
@@ -57,7 +62,15 @@ valid is an ADR. The owner chose the shapes on 2026-12-23 (D-61…D-64).
    `harness/release`, and on every alias whose route is `harness/fast`, `harness/bounded` or
    `harness/policy-classifier`. `harness/economy` stays out of `route`: it is only a step-down target. The economy
    score is `governance.evalScores.economy`, which the register already allows.
-6. **The oracle.** The differential oracle applies each change to the carried JSON Schemas in memory, as it does for
+6. **The change's trace** (D-70, addition). The plan gains `trace: {traceId}`, 32 lowercase hex and not all zero,
+   nothing else. `plan create` mints it; a plan without one gets one at its next plan write, and no write changes
+   one already there. Every run record, audit record and gateway call of the change carries it.
+7. **A repository's toolchain** (D-71, addition). Each repository in `platform.yaml` may name
+   `toolchains: {java: {version, build?}}`: `version` one of the JDKs the runner image carries, 17, 21 or 25, and
+   `build` `maven` or `gradle` (absent: `maven`). `toolchains` needs at least one entry, and `java` is refused on a
+   repository whose `stacks` include neither `java` nor `kotlin`. Without it a node runs on the image's default,
+   Temurin 21 with Maven. Other stacks' toolchains join as additions when their images do.
+8. **The oracle.** The differential oracle applies each change to the carried JSON Schemas in memory, as it does for
    ADR-0011 and ADR-0012, so the models and the reference keep accepting exactly the same documents.
 
 ## Consequences
@@ -69,6 +82,11 @@ valid is an ADR. The owner chose the shapes on 2026-12-23 (D-61…D-64).
 - A plan node keeps its carried `isolation`, which three-level plans check. `plan extend` derives it from the
   agent's role: `worktree` for a coder or tester, `none` otherwise, which is what every agent file said before
   (*author's reading*, D-62).
+- A plan written before D-70 has no trace until its next plan write; its earlier runs' records carry none and stay
+  valid.
+- The runner image carries every JDK `toolchains.java.version` allows, with Maven and Gradle, and the worker puts
+  the repository's JDK and build tool on the run container's `JAVA_HOME` and `PATH`. A repository's own wrapper
+  (`mvnw`, `gradlew`) still chooses its build tool's version; it downloads through the egress proxy's allowlist.
 - Operation keys (REQ-RUN-015) are not added here: M07 builds the idempotent typed tools, and adding the field then
   keeps every record valid.
 - The prompt rewrite (REQ-RUN-014) and the worker that writes these fields are M06's build; this ADR changes only the
