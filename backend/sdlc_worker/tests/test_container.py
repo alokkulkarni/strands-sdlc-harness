@@ -19,7 +19,9 @@ from sdlc_worker.container import (
     Limits,
     RunContainer,
     RunSpec,
+    Toolchain,
     run_args,
+    toolchain_of,
 )
 
 
@@ -118,7 +120,39 @@ def test_the_environment_names_the_proxy_and_git_and_carries_no_credential(tmp_p
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "safe.directory",
         "GIT_CONFIG_VALUE_0": "*",
+        "JAVA_HOME": "/opt/java/temurin-21",
+        "PATH": "/opt/java/temurin-21/bin:/opt/maven/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     }
+
+
+# D-71: a repository's JDK and build tool on the container's JAVA_HOME and PATH; Temurin 21 with Maven by default
+def test_a_repositorys_toolchain_is_the_containers_java_home_and_path(tmp_path: Path) -> None:
+    env = dict(e.split("=", 1) for e in flag(run_args(spec(tmp_path, toolchain=Toolchain(17, "gradle"))), "--env"))
+    assert env["JAVA_HOME"] == "/opt/java/temurin-17"
+    assert env["PATH"].split(":")[:2] == ["/opt/java/temurin-17/bin", "/opt/gradle/bin"]
+    assert "/opt/maven/bin" not in env["PATH"]
+
+
+@pytest.mark.parametrize(
+    ("repo", "expected"),
+    [
+        ({"name": "app", "stacks": ["java"]}, Toolchain(21, "maven")),
+        ({"name": "app", "stacks": ["java"], "toolchains": {"java": {"version": 25}}}, Toolchain(25, "maven")),
+        (
+            {"name": "app", "stacks": ["kotlin"], "toolchains": {"java": {"version": 17, "build": "gradle"}}},
+            Toolchain(17, "gradle"),
+        ),
+        ({"name": "web", "stacks": ["react"]}, Toolchain(21, "maven")),
+    ],
+)
+def test_the_toolchain_is_the_repositorys_else_the_images_default(repo: dict[str, object], expected: Toolchain) -> None:
+    assert toolchain_of(repo) == expected
+
+
+@pytest.mark.parametrize(("java", "build"), [(11, "maven"), (21, "ant"), (True, "maven")])
+def test_a_toolchain_the_image_does_not_carry_is_refused(java: object, build: str) -> None:
+    with pytest.raises(DockerError, match="toolchain"):
+        Toolchain(java, build)  # type: ignore[arg-type]
 
 
 def test_the_run_is_on_its_own_network_and_labelled(tmp_path: Path) -> None:

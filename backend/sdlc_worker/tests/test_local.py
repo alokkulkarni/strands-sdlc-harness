@@ -338,3 +338,22 @@ def test_a_plan_that_moves_its_base_to_a_lite_branch_is_refused(one_branch: Path
     with pytest.raises(RefusedError, match="cannot move its base"):
         local(one_branch, tmp_path)
     assert state(one_branch) == before
+
+
+def test_the_node_runs_with_its_repositorys_jdk_and_build_tool(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    """D-71: platform.yaml's toolchain for the node's repository is the run container's JAVA_HOME and PATH."""
+    import yaml
+    from test_branches import commit
+
+    path = one_branch / ".harness" / "platform.yaml"
+    platform = yaml.safe_load(path.read_text(encoding="utf-8"))
+    platform["repos"][0] |= {"stacks": ["java"], "toolchains": {"java": {"version": 17, "build": "gradle"}}}
+    path.write_text(yaml.safe_dump(platform, sort_keys=False), encoding="utf-8")
+    commit(one_branch, "chore: the repository's JDK 17 and Gradle (fixture)")
+    docker = Racing(repo=one_branch, node_id="N13-requirements")
+    ran = local(one_branch, tmp_path, docker=docker)
+    assert ran.problem is None
+    started = next(c for c in docker.calls if c[0] == "run")
+    env = dict(started[i + 1].split("=", 1) for i, a in enumerate(started) if a == "--env")
+    assert env["JAVA_HOME"] == "/opt/java/temurin-17"
+    assert env["PATH"].startswith("/opt/java/temurin-17/bin:/opt/gradle/bin:")

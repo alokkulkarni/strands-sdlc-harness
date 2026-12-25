@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from sdlc_worker.container import RunContainer
+from sdlc_worker.container import RunContainer, Toolchain
 from test_container_docker import egress, make, proxy, sh  # noqa: F401 - the module's egress proxy fixtures
 from test_runner_image import ROOT, jdks, versions
 
@@ -128,3 +128,15 @@ def test_a_jdk_whose_archive_is_not_its_pin_fails_the_build() -> None:
     )
     assert done.returncode != 0
     assert "is not the pinned " + "0" * 64 in done.stdout + done.stderr
+
+
+def test_a_repositorys_jdk_17_and_gradle_are_the_ones_the_run_finds(tmp_path: Path, proxy: str, image: str) -> None:  # noqa: F811
+    """D-71: the worker's toolchain env picks the JDK and build tool out of the image's pinned set."""
+    container = make(tmp_path, proxy, image=image, toolchain=Toolchain(17, "gradle"))
+    container.start()
+    try:
+        assert 'version "17.' in out(container, "java -version")
+        assert out(container, "command -v gradle").strip() == "/opt/gradle/bin/gradle"
+        assert sh(container, "command -v mvn").returncode != 0
+    finally:
+        container.remove()
