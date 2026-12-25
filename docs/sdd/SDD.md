@@ -235,6 +235,18 @@ worktree mounted at `/workspace` (read-only for read-only agents) and the run's 
 an internal network whose only reachable host is the egress proxy. No environment variable or file carries a
 credential. Each limit has a test (REQ-RUN-004). The container is removed when the run finishes or pauses.
 
+**Runner image (M06; carried SH-ADR-0010 narrowed).** One image, its versions declared once in `docker/versions.env`
+(SH-ADR-0010, NFR-011): Ubuntu 24.04 pinned by its index digest, with git from a dated Ubuntu archive snapshot; Node
+22 and the registry's `harness-code-intel-mcp` command (§6.8); Temurin JDKs 17, 21 and 25 with Maven and Gradle,
+each archive checked against its pinned checksum (D-71); and the run user, uid and gid 10001 (M01 S-06). No `gh`,
+agent CLI or credential is in the image (§10.1). A node runs with its repository's `toolchains.java` from
+`platform.yaml` on the container's `JAVA_HOME` and `PATH`, or with Temurin 21 and Maven when the repository names
+none (D-71). The rest of carried SH-08 §1's `runner-core` is not in M06's image, and a tool that needs one of them
+reports it unavailable: the other stacks' toolchains (.NET, Go, Ruby, Python as a stack, pnpm), Playwright and its
+browsers, draw.io with `xvfb`, pandoc, Semgrep, gitleaks, Syft, Grype, cosign, scc, universal-ctags, tree-sitter
+and sqlglot. Each joins with the milestone whose agents first run it: M10 for the coders, testers, reviewers and
+designers and the delivery check, M11 for reverse engineering (*author's reading*).
+
 Cancelling a tool call stops only the worker's `docker exec` client; the process keeps running in the container
 (M01 S-06, S-11). So at a pause, a stop or a cancel the worker kills the run user's processes in the container. When
 the process limit is full, `docker exec` itself cannot start, so the worker restarts the container instead: the
@@ -332,12 +344,12 @@ eval traces' step counts):
 ### 6.8 Per-run MCP servers
 
 `code-intel` reads the worktree and `.harness/re/`, so it runs inside the run's container as a stdio MCP server:
-the runtime starts it with `docker exec -i <container> code-intel-mcp`, as the run user (M01 S-11). It therefore sees
+the runtime starts it with `docker exec -i <container> harness-code-intel-mcp`, as the run user (M01 S-11). It therefore sees
 only that run, and it needs no network. Its own guards refuse absolute, `..`, symlinked and secret-named paths, and
 its graph does not index a symlinked source outside the worktree (M01 S-11). The graph is built first, by
 `extract` in the same container, and is written to `.harness/re/` in the worktree, so it is built where the worktree
 is writable; a reviewer's read-only mount serves a graph built earlier in the run. As with every tool process, the
-worker kills the server at a pause or stop (§6.5). The run image (M06) provides the `code-intel-mcp` command and Node.
+worker kills the server at a pause or stop (§6.5). The run image (M06) provides the `harness-code-intel-mcp` command (the registry's) and Node.
 Shared MCP servers (GitHub, Jira, Figma, `model-tasks`) are reached through the gateway with the run's key.
 
 ### 6.9 Delivery sandbox (P-06, D-12)
@@ -429,6 +441,8 @@ carry over from `carried/SH-02-orchestration-and-state.md` and `carried/SH-10-go
   `spend: {costUsd, source: tally}`, `definitionsCommit`, `strandsVersion`, `policyBundle`, `traceId`, `spanId`, and
   `paused-limit` with `pausedReason`. The worker claims and records as executor `strands` (D-61). Operation keys
   come with M07's idempotent typed tools (REQ-RUN-015).
+- **The change's trace** (D-70, carried REQ-OBS-001): `plan.json` holds `trace.traceId`, minted by `plan create`;
+  a plan without one gets one at its next plan write, and none is ever changed (§14).
 - **Run queue**: derived, never stored separately — ready nodes in `plan.json`, run requests recorded by the API
   and by `dispatch_node`, and paused runs on the run volume (REQ-STA-005).
 - **Run-local state** on the run volume, under `changes/<change-id>/`: `sessions/<run-id>/` (Strands snapshot,
@@ -787,7 +801,12 @@ is planned.
 
 One trace per change (carried ADR-0017): the worker opens spans for the change, phase, node run and typed tool calls;
 the runtime exports Strands telemetry into the same trace; the gateway's spans join through `traceparent`. Records
-hold hashes and pointers, never content (carried content policy).
+hold hashes and pointers, never content (carried content policy). The trace ID is the plan's `trace.traceId`
+(D-70). Strands' own spans can carry prompts, model output and tool input and results, so the runtime exports every
+span through a processor that keeps only an allowlist of its fields: name, kind, timings, status, the trace, span
+and parent IDs, and the counts and IDs among its attributes (token counts, model and tool names, tool-use IDs).
+Every other attribute and every event is dropped (D-72). A test plants markers in a turn's input and results and
+finds none in an exported span.
 
 The runtime installs an OpenTelemetry SDK tracer provider at start-up: without one, `propagate.inject` writes no
 `traceparent` and the trace is lost silently (M01 S-05). `traceparent` is not in LiteLLM's spend logs, so the

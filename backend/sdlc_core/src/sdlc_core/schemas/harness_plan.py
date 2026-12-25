@@ -150,6 +150,18 @@ class Intent(Strict):
     acceptance_ref: str
 
 
+class Trace(Strict):
+    """D-70 (carried REQ-OBS-001): the change's trace, minted by `plan create` and never changed."""
+
+    trace_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+    @model_validator(mode="after")
+    def _not_all_zero(self) -> Self:
+        if self.trace_id == "0" * 32:
+            raise PydanticCustomError("not", "must not be the all-zero trace ID")
+        return self
+
+
 class Model(Strict):
     schema_version: One
     change_id: Annotated[str, Field(pattern=CHANGE_ID)]
@@ -173,3 +185,4 @@ class Model(Strict):
     jira_key: Opt[Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9]+-[0-9]+$")]] = None
     # `oneOf: [{type: null}, {object}]`: the branches cannot overlap, so a union is exact.
     intent: Intent | None
+    trace: Opt[Trace] = None

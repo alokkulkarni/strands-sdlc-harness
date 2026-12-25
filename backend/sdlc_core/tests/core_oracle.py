@@ -330,6 +330,52 @@ def _register_step_down(schema: Any) -> None:
         }
 
 
+TRACE_ID = {"type": "string", "pattern": HEX[32], "not": {"const": "0" * 32}}
+
+
+def _plan_trace(schema: Any) -> None:
+    """D-70 (carried REQ-OBS-001): a plan holds its change's trace, `trace.traceId`, minted by `plan create` and never
+    changed; optional, so every plan written before it stays valid (D-45)."""
+    if schema.get("$id", "").endswith("/harness-plan.schema.json"):
+        schema["properties"]["trace"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["traceId"],
+            "properties": {"traceId": TRACE_ID},
+        }
+
+
+JAVA_VERSIONS = [17, 21, 25]
+JVM_STACKS = ["java", "kotlin"]
+
+
+def _repo_toolchains(schema: Any) -> None:
+    """D-71: a repository names the toolchain its nodes run with, `toolchains.java` (the JDK and Maven or Gradle) for
+    the JVM stacks, java and kotlin; optional, so every platform file stays valid (D-45). Absent, a node runs on the
+    image's default, Temurin 21 with Maven."""
+    if schema.get("$id", "").endswith("/platform.schema.json"):
+        repo = schema["properties"]["repos"]["items"]
+        repo["properties"]["toolchains"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "minProperties": 1,
+            "properties": {
+                "java": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["version"],
+                    "properties": {"version": {"enum": JAVA_VERSIONS}, "build": {"enum": ["maven", "gradle"]}},
+                }
+            },
+        }
+        repo.setdefault("allOf", []).append(
+            {
+                "if": {"required": ["toolchains"], "properties": {"toolchains": {"required": ["java"]}}},
+                "then": {"properties": {"stacks": {"contains": {"enum": JVM_STACKS}}}},
+            }
+        )
+
+
 DEVIATIONS: list[Callable[[Any], None]] = [
     _add_smart_profile,
     _register_version_2,
@@ -342,6 +388,8 @@ DEVIATIONS: list[Callable[[Any], None]] = [
     _plan_node_limits,
     _evidence_node_paused_at_a_limit,
     _register_step_down,
+    _plan_trace,
+    _repo_toolchains,
 ]
 
 
@@ -417,10 +465,7 @@ def reference_validators() -> dict[str, Any]:
         (schema["$id"], Resource.from_contents(schema, default_specification=DRAFT202012))
         for schema in schemas.values()
     )
-    return {
-        name: _Reference(schema, registry=registry, format_checker=_FORMATS)
-        for name, schema in schemas.items()
-    }
+    return {name: _Reference(schema, registry=registry, format_checker=_FORMATS) for name, schema in schemas.items()}
 
 
 def _enum_groups(schema: Any) -> list[list[Any]]:

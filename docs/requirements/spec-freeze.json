@@ -245,7 +245,7 @@
     },
     {
       "id": "F-006",
-      "date": "2026-12-23",
+      "date": "2026-12-25",
       "milestone": "M06",
       "decision": "D-69",
       "supersedes": "F-005",
@@ -253,8 +253,8 @@
       "files": {
         "docs/requirements/requirements.md": "db176cc6fee75b94e3e99ae4715a8580efea57b3d57daa82c44073c5e77a235e",
         "docs/requirements/carry-over.md": "abc1153d17df0d559f9c5c460c5a85650f2e9c4c87eaf1a086417b98d99feb65",
-        "docs/requirements/clarifications-log.md": "85024b18cf03dabf52a9b012981bf23924c192c6c6fcb5f757f3d929591217fa",
-        "docs/sdd/SDD.md": "2433fcde4bdbd1e426f28c60cbb5274f60664c7e89045a435cae3364805e16db",
+        "docs/requirements/clarifications-log.md": "8aec666b29986843bc2f790646bb84b9151c905424f6e19736420deab163c725",
+        "docs/sdd/SDD.md": "1db59024f79a158287ceb075a19cf5aeed49bb32ac70252191c2826da02f3c72",
         "docs/sdd/command-map.md": "8e4fe24e4dc7a0af7e4e3d939877d18dcf6b0c5252006f1ee1af85e944970d30",
         "docs/sdd/carried/SH-01-agents-catalogue.md": "9f252e92cc154f9f29cc1e730f4539c1d7337288239dc5116a8ea3faa4516e54",
         "docs/sdd/carried/SH-02-orchestration-and-state.md": "e27abf7b80e60d17a798928ea4851f3cd118480994bb9c9a29a539bb718bd4e6",
