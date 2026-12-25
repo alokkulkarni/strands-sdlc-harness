@@ -357,3 +357,27 @@ def test_the_node_runs_with_its_repositorys_jdk_and_build_tool(one_branch: Path,
     env = dict(started[i + 1].split("=", 1) for i, a in enumerate(started) if a == "--env")
     assert env["JAVA_HOME"] == "/opt/java/temurin-17"
     assert env["PATH"].startswith("/opt/java/temurin-17/bin:/opt/gradle/bin:")
+
+
+@pytest.mark.parametrize(
+    "toolchains",
+    ["x", {"java": {"build": "gradle"}}, {"java": {"version": 11}}, {"java": {"version": 21, "build": "ant"}}],
+)
+def test_a_platform_the_schema_refuses_is_refused_and_writes_nothing(
+    one_branch: Path,  # noqa: F811
+    tmp_path: Path,
+    toolchains: object,
+) -> None:
+    """An invalid platform.yaml (here a toolchain the schema refuses) is refused before the claim, never run."""
+    from sdlc_core.load import read_data
+    from test_branches import commit
+
+    path = one_branch / ".harness" / "platform.yaml"
+    platform = read_data(path)
+    platform["repos"][0] |= {"stacks": ["java"], "toolchains": toolchains}
+    path.write_text(json.dumps(platform), encoding="utf-8")
+    commit(one_branch, "chore: a toolchain the schema refuses (fixture)")
+    before = state(one_branch)
+    with pytest.raises(RefusedError, match=r"platform\.yaml"):
+        local(one_branch, tmp_path)
+    assert state(one_branch) == before

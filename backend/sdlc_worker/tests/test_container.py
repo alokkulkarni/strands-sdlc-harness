@@ -143,6 +143,8 @@ def test_a_repositorys_toolchain_is_the_containers_java_home_and_path(tmp_path: 
             Toolchain(17, "gradle"),
         ),
         ({"name": "web", "stacks": ["react"]}, Toolchain(21, "maven")),
+        # the schema reads 21.0 as 21, as Ajv does (the project's convention)
+        ({"name": "app", "stacks": ["java"], "toolchains": {"java": {"version": 21.0}}}, Toolchain(21, "maven")),
     ],
 )
 def test_the_toolchain_is_the_repositorys_else_the_images_default(repo: dict[str, object], expected: Toolchain) -> None:
