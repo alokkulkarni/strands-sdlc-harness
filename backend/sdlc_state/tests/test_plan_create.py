@@ -692,3 +692,28 @@ def test_a_greenfield_plan_is_three_level_by_default(
         (n["id"], n.get("isolation")) for n in asked["nodes"]
     ]
     assert any(n.get("isolation") == "worktree" for n in p["nodes"])
+
+
+# --- D-70: one trace per change ---------------------------------------------------------------------------------------
+
+
+def test_a_new_plan_holds_a_random_trace_id_of_its_own(onboard: Callable[..., tuple[Path, Path]]) -> None:
+    import re
+
+    from sdlc_state.trace import derived_trace_id
+
+    repo, _ = onboard()
+    first = plan(repo, create(repo, "One").change_id)["trace"]
+    git(repo, "switch", "-q", "develop")
+    second = plan(repo, create(repo, "Two").change_id)["trace"]
+    assert set(first) == {"traceId"} and re.fullmatch(r"[0-9a-f]{32}", first["traceId"])
+    assert first["traceId"] != "0" * 32 and first != second
+    assert first["traceId"] != derived_trace_id("CHG-0001")  # minted at random, not derived
+
+
+def test_a_minted_trace_id_is_never_all_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sdlc_state import trace
+
+    drawn = iter(["0" * 32, "ab" * 16])
+    monkeypatch.setattr(trace.secrets, "token_hex", lambda n: next(drawn))
+    assert trace.mint_trace_id() == "ab" * 16

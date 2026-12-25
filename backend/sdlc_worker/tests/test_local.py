@@ -381,3 +381,36 @@ def test_a_platform_the_schema_refuses_is_refused_and_writes_nothing(
     with pytest.raises(RefusedError, match=r"platform\.yaml"):
         local(one_branch, tmp_path)
     assert state(one_branch) == before
+
+
+# --- D-70: the change's trace -----------------------------------------------------------------------------------------
+
+
+def recorded(origin: Path, run_id: str) -> Any:
+    return json.loads(git(origin, "show", f"{BRANCH}:.harness/changes/CHG-0001/runs/{run_id}.json"))
+
+
+def test_the_run_record_and_its_audit_records_carry_the_changes_trace(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    from sdlc_runtime.audit import span_id
+
+    trace = active_plan(one_branch, None).plan["trace"]["traceId"]
+    ran = local(one_branch, tmp_path)
+    doc = recorded(one_branch.parent / "origin.git", ran.run_id)
+    assert (doc["traceId"], doc["spanId"]) == (trace, span_id(trace, "agent-run", ran.run_id))
+    chains = list((tmp_path / "volume" / "audit").rglob(f"{ran.run_id}.jsonl"))
+    records = [json.loads(line) for chain in chains for line in chain.read_text().splitlines()]
+    assert records and {r.get("traceId") for r in records} == {trace}
+
+
+def test_a_plan_from_before_the_trace_runs_under_the_id_its_claim_writes(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    import hashlib
+
+    from test_branches import save
+
+    p = active_plan(one_branch, None).plan
+    p.pop("trace")
+    save(one_branch, p, "chore: a plan from before D-70 (fixture)")
+    ran = local(one_branch, tmp_path)
+    origin = one_branch.parent / "origin.git"
+    written = json.loads(git(origin, "show", f"{BRANCH}:.harness/changes/CHG-0001/plan.json"))["trace"]["traceId"]
+    assert written == hashlib.sha256(b"trace|CHG-0001").hexdigest()[:32] == recorded(origin, ran.run_id)["traceId"]

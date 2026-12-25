@@ -564,3 +564,31 @@ def test_the_plan_write_never_writes_through_a_link(change: Callable[..., Path],
     assert str(err.value) == f"{linked} is a symbolic link; the plan write writes only regular files in the repository"
     assert {p: p.read_bytes() for p in [outside, *outside.rglob("*")] if p.is_file()} == before
     assert git(repo, "rev-parse", "HEAD") == head
+
+
+# --- D-70: a plan from before the trace -------------------------------------------------------------------------------
+
+
+def test_a_plan_without_a_trace_gets_the_one_derived_from_its_change_at_its_next_write(
+    change: Callable[..., Path],
+) -> None:
+    import hashlib
+
+    repo = change()
+    edit(repo, lambda p: p.pop("trace"), "chore: a plan from before D-70 (fixture)")
+    take(repo, "N01-clarify", run_id="run-1")
+    assert plan(repo)["trace"] == {"traceId": hashlib.sha256(b"trace|CHG-0001").hexdigest()[:32]}
+
+
+def test_a_plans_trace_is_never_changed_by_a_write(change: Callable[..., Path]) -> None:
+    repo = change()
+    edit(repo, lambda p: p.update(trace={"traceId": "ab" * 16}))
+    take(repo, "N01-clarify", run_id="run-1")
+    assert plan(repo)["trace"] == {"traceId": "ab" * 16}
+
+
+def test_the_trace_is_the_plans_else_the_one_its_backfill_writes() -> None:
+    from sdlc_state.trace import derived_trace_id, trace_id_of
+
+    assert trace_id_of({"trace": {"traceId": "ab" * 16}}, "CHG-0001") == "ab" * 16
+    assert trace_id_of({}, "CHG-0001") == derived_trace_id("CHG-0001") != derived_trace_id("CHG-0002")
