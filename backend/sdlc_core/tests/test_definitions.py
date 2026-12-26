@@ -223,7 +223,8 @@ def test_a_profile_that_does_not_validate_fails_to_load(tmp_path: Path) -> None:
 
 
 # trace-counts-defs.test.ts (DEV-232, REQ-AGT-005): the validator reports trace build's counts and reads files with its
-# Read, Glob and Grep tools, never counting by hand with the shell; its allowlist stays read-only, without `git grep`.
+# read tool and `find`, `ls` and `grep` (the owner's 2026-12-22 mapping of Read, Glob and Grep), never counting by hand
+# with the shell; its allowlist stays read-only, without `git grep`.
 VALIDATOR = agent("validator")
 
 
@@ -237,9 +238,9 @@ def test_the_validator_names_the_counts_trace_build_prints_and_where_json_puts_t
 def test_the_validator_never_counts_by_hand_or_with_the_shell() -> None:
     for words in (
         "never count by hand or with the shell",
-        "no `cat`, `ls`, `git grep`, pipes or loops",
-        "read files with the Read tool, find them with the Glob tool and search them with the Grep tool",
-        "never a shell `grep`",
+        "no `cat`, `wc`, `git grep`, pipes or loops",
+        "read files with the `read` tool, and find and search them with `find`, `ls` and `grep`",
+        "one plain command each (never piped to count)",
         "never count declarations, tests or cases yourself, not even to cross-check",
     ):
         assert words in VALIDATOR.prompt

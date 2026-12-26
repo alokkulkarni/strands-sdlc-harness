@@ -25,7 +25,8 @@ Not ported, with the reason:
   delivery-valid attestation): delivery verify, M10.
 - delivery-extend.test.ts 363 (the delivery-report evidence kind): evidence attach's, with delivery verify (M10).
 - delivery-defs.test.ts's other cases (the release manager's, the stack skills' and the critic's delivery rubric, and
-  upgrade-engineer's base image): definitions content checked with delivery verify (M10), not extend.
+  upgrade-engineer's base image): definitions content, ported with the prompt rewrite (M06, D-73) in
+  backend/sdlc_core/tests/test_prompts.py.
 - equivalence.test.ts 256 onward and upgrade.test.ts 235 onward: plan next's lock, characterise and the recipe command.
 - Pure CLI argument parsing (`--root` given twice in one word, `--json` printing) and dispatch, merge, Host mode and
   the run's execution (later milestones).
@@ -1765,7 +1766,7 @@ def test_spec_authors_example_is_a_line_plan_extend_reads() -> None:
 
 
 def test_the_critics_spec_rubric_holds_the_root_line() -> None:
-    # root-files-defs.test.ts:41 (the critic's text still names `harness plan extend`, as upstream's does)
+    # root-files-defs.test.ts:41 (rewritten wording, REQ-RUN-014: no prompt names a `harness` command)
     text = flat("agents/sdlc-core/critic.md")
     assert "## The spec node (phase 2)" in text
     assert re.search(
@@ -1774,7 +1775,7 @@ def test_the_critics_spec_rubric_holds_the_root_line() -> None:
         text,
     )
     assert "a second `root:` line, `root:` in a list item, a quote, backticks or a code block" in text
-    assert "is a major finding: `harness plan extend` refuses the spec, or no node owns the file" in text
+    assert "is a major finding: extending the plan refuses the spec, or no node owns the file" in text
 
 
 # --- delivery-extend.test.ts: plan extend adds the delivery node (a greenfield Java + React change) ----------------
@@ -3038,7 +3039,7 @@ def test_says_a_component_directory_ends_in_a_slash_only_for_a_component() -> No
 
 
 def test_spec_author_states_the_delivery_lines_form() -> None:
-    # delivery-defs.test.ts:173 (spec-author's text still names `harness plan extend`, as upstream's does)
+    # delivery-defs.test.ts:173 (rewritten wording, REQ-RUN-014: no prompt names a `harness` command)
     text = flat("agents/sdlc-core/spec-author.md")
     for pattern in (
         r"When the change builds a deployable stack \(a Java, \.NET, Go, Python or Ruby module, or a React web app; "
@@ -3048,7 +3049,7 @@ def test_spec_author_states_the_delivery_lines_form() -> None:
         r"`<repo>:<dir>/` or `<repo>:<file>`",
         r"Never list a component's own `Dockerfile` or `\.dockerignore`",
         r"files with no directory \(a change that ships no image says `none`\)",
-        r"`harness plan extend` refuses a change that builds a deployable stack whose spec has no such line",
+        r"extending the plan refuses a change that builds a deployable stack whose spec has no such line",
         r"and never a delivery file: a root component's `Dockerfile` and `\.dockerignore` are its build node's \(the "
         r"`\./` entry on the `delivery:` line names the component; never list them by name\), and the root Compose "
         r"file such as `compose\.yaml` goes on the `delivery:` line",
@@ -3077,7 +3078,7 @@ def test_the_critics_spec_rubric_fails_a_deployable_spec_without_the_line() -> N
     text = flat("agents/sdlc-core/critic.md")
     for pattern in (
         r"\*\*The `delivery:` line\*\* \(`sdd\.md`\)",
-        r"is a major finding \(`harness plan extend` refuses the spec, or a service ships with no image\): no "
+        r"is a major finding \(extending the plan refuses the spec, or a service ships with no image\): no "
         r"`delivery:` line in such a spec",
         r"`none` without a reason, or `none` for a change whose requirements or design deploy a service or web app",
         r"a path that starts with `/`, holds a `\.` or `\.\.` segment or a `\\` or is no plain path \(a glob\), a path "
