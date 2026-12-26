@@ -82,9 +82,6 @@ class Remote:
         return Remote(str(path.resolve(strict=True)), "file")
 
 
-GRAPH = "/.harness/re/"
-"""Where code-intel's `extract` writes the graph in the worktree (SDD §6.8): the run's git directory excludes it."""
-
 DOCKER_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
 """The worker's variables a `docker` it does not start itself needs to reach the same daemon."""
 
@@ -148,19 +145,15 @@ class DockerWorkspace:
             raise
         self._container = container
         sandbox = run_sandbox(container.name, user=RUN_USER)
-        code_intel = None if self.read_only else partial(self._code_intel, container.name, git_dir)
+        code_intel = None if self.read_only else partial(self._code_intel, container.name)
         return Prepared(worktree.resolve(), sandbox, git=self, git_dir=git_dir.resolve(), code_intel=code_intel)
 
-    def _code_intel(self, container: str, git_dir: Path) -> dict[str, Any]:
+    def _code_intel(self, container: str) -> dict[str, Any]:
         """SDD §6.8: the run's code graph, built by `extract` in its container as the run user (a failure raises: a
         required server's failure fails the run, owner 2026-12-25), then its server's `mcpServers` entry: `docker exec
         -i` from the worktree, its root. The MCP client starts it with a short safe environment; only the variables
-        that reach the daemon are added, never the worker's own. The graph is excluded from the run's commits."""
-        exclude = git_dir / "info" / "exclude"
-        lines = exclude.read_text(encoding="utf-8").splitlines() if exclude.is_file() else []
-        if GRAPH not in lines:
-            exclude.parent.mkdir(exist_ok=True)
-            exclude.write_text("".join(f"{line}\n" for line in [*lines, GRAPH]), encoding="utf-8")
+        that reach the daemon are added, never the worker's own. What `extract` writes under `.harness/re/` stays in
+        `git status`, where `spec-integrity` judges a commit: no agent commits it."""
         at = ("--user", RUN_USER, "--workdir", WORKSPACE, container)
         self.docker("exec", *at, "code-intel-extract")
         env = {name: os.environ[name] for name in DOCKER_ENV if name in os.environ}

@@ -417,14 +417,21 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   /workspace <container> harness-code-intel-mcp`, with only the Docker connection variables added to the MCP
   client's safe environment. The model is offered only the granted tools (`tool_filters`), as `code-intel_<tool>`,
   each mapped forward to the engine's `mcp:code-intel:<tool>`. A required server that does not build or start fails
-  the run before its first turn (owner 2026-12-25; `continue_on_error` off, never Strands' skip). The run's git
-  directory excludes `/.harness/re/`, so no commit carries the graph. A read-only run gets none: every node is a run
+  the run before its first turn (owner 2026-12-25; `continue_on_error` off, never Strands' skip): the node goes back
+  to pending, its run record says `failed`, and `sdlc run` prints the error by its type only (`DockerError` for a
+  graph that did not build, `ValueError` for a server that did not start, as Strands' registry re-raises it), as
+  for every failed run: an exception's text can hold what a record must not. What `extract` writes stays visible to
+  `git status`, where `spec-integrity` judges a commit, so no agent commits it (a first cut excluded `/.harness/re/`
+  in the run's git directory, which turned that deny into an allow and a `git add` failure; brownfield nodes'
+  outputs live there too, and how they are committed, when no agent writes under `.harness/`, is the
+  reverse-engineering milestone's). A read-only run gets none: every node is a run
   of its own in a fresh worktree, so a reviewer has no graph unless an earlier node committed one, which none does
   in M06 (SDD §6.8's "a graph built earlier in the run" waits for the reverse-engineering milestone). A resume builds
   the graph again. The container's removal at the run's end ends the server (no `docker exec` is left, tested);
   nothing restarts a container mid-run in M06 (`stop_processes` has no caller until M07's interrupt lease). `extract`
   runs under the Docker CLI's 60 s timeout: a repository too large for it fails the run, named.
-  Tests: `test_compile.py`, `test_workspace.py`, `test_compose.py`, and `test_code_intel_docker.py` (the run image,
+  Tests: `test_compile.py`, `test_workspace.py`, `test_compose.py`, `test_run_node.py` (both failures, and the
+  same dead server under Strands' default finishing without its tools), and `test_code_intel_docker.py` (the run image,
   a scripted call allowed by `grant/sdlc-core/spec-author/mcp`, its result recorded by hash, answered from the
   graph).
 
