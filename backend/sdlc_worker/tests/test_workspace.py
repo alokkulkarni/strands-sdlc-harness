@@ -538,19 +538,21 @@ def test_a_writable_runs_code_intel_builds_its_graph_as_the_run_user_then_serves
     }
 
 
-def test_the_graph_code_intel_builds_is_never_part_of_the_runs_commits(tmp_path: Path, origin: Path) -> None:
-    """`extract` writes `.harness/re/` (graph.jsonl is its committed form upstream): here no node commits it, so the
-    run's git directory excludes it, once however often the graph is built (a resume builds it again)."""
+def test_what_code_intel_builds_stays_in_the_worktrees_status_for_the_policy_to_judge(
+    tmp_path: Path, origin: Path
+) -> None:
+    """`extract` writes `.harness/re/`, where brownfield nodes' outputs also live (graph.jsonl, inventory.json…). The
+    run's git directory hides none of it: `spec-integrity` judges a commit by the files `git status` lists, so a
+    commit naming one is denied there (no agent writes under `.harness/`), never allowed and then failed by git."""
     prepared = workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
     assert prepared.code_intel is not None
     prepared.code_intel()
-    prepared.code_intel()
     (prepared.worktree / ".harness" / "re").mkdir(parents=True)
-    (prepared.worktree / ".harness" / "re" / "graph.jsonl").write_text("{}\n")
+    for name in ("graph.jsonl", "inventory.json"):
+        (prepared.worktree / ".harness" / "re" / name).write_text("{}\n")
     git_dir = tmp_path / "volume" / "git" / "run-1.git"
     status = git(tmp_path, f"--git-dir={git_dir}", f"--work-tree={prepared.worktree}", "status", "--porcelain", "-uall")
-    assert status == ""
-    assert (git_dir / "info" / "exclude").read_text().splitlines().count("/.harness/re/") == 1
+    assert status.splitlines() == ["?? .harness/re/graph.jsonl", "?? .harness/re/inventory.json"]
 
 
 def test_a_graph_that_cannot_be_built_raises(tmp_path: Path, origin: Path) -> None:
