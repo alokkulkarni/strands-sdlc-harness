@@ -22,7 +22,7 @@ from sdlc_worker.run import Ports, run_node
 from sdlc_worker.workspace import DockerWorkspace, Remote
 from test_branches import BRANCH, CATALOGUE, save
 from test_container_docker import egress, proxy  # noqa: F401 - the module's egress proxy fixtures
-from test_run_local import REGISTER, ROOT, RULES, SKILLS, Keys, bundle, git, one_branch  # noqa: F401
+from test_run_local import CONTRACT, REGISTER, ROOT, RULES, SKILLS, Keys, bundle, git, one_branch  # noqa: F401
 from test_runner_image_docker import image  # noqa: F401 - the runner image, built once
 
 pytestmark = pytest.mark.docker
@@ -58,7 +58,7 @@ def test_a_writable_run_reads_its_graph_through_the_granted_code_intel_tools(
     setup = compose(
         repo,
         NODE,
-        definitions=Definitions(SPEC_AUTHOR, SKILLS, commit="a" * 40),
+        definitions=Definitions(SPEC_AUTHOR, SKILLS, commit="a" * 40, contract=CONTRACT),
         gateway=Gateway("http://gateway.test", REGISTER, RULES),
         bundle=bundle,
         identity=Identity(squad="core", profile="lite", requester="@dev"),

@@ -15,7 +15,7 @@ import pytest
 from policy_bundles import approved_bundle
 from scratch import IDENTITY, git
 from sdlc_core.definitions import load_agent, load_skills
-from sdlc_core.load import read_data
+from sdlc_core.load import parse_frontmatter, read_data
 from sdlc_core.schemas.model_register import Model
 from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import Run
@@ -35,6 +35,7 @@ RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
 REGISTER = Model.model_validate(read_data(ROOT / "governance/models.yaml"))
 ANALYST = load_agent(ROOT / "definitions/agents/sdlc-core/requirements-analyst.md")
 SKILLS = load_skills(ROOT / "definitions/skills")
+CONTRACT = parse_frontmatter((ROOT / "definitions/agents/_contract.md").read_text())[1].strip()  # D-73
 NODE = "N02-requirements"
 
 
@@ -47,7 +48,7 @@ def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGIS
     return compose(
         repo,
         NODE,
-        definitions=Definitions(ANALYST, SKILLS, commit="a" * 40),
+        definitions=Definitions(ANALYST, SKILLS, commit="a" * 40, contract=CONTRACT),
         gateway=Gateway("http://gateway.test", register, RULES),
         bundle=bundle,
         identity=Identity(squad="core", profile="lite", requester="@dev"),
@@ -186,7 +187,7 @@ def test_the_agent_is_built_on_the_routes_gateway_model_with_the_definitions_ins
     assert agent.model.get_config()["params"] == {"max_tokens": max_tokens_for(route, RULES)}
     assert agent.extractor.get_config()["model_id"] == f"litellm_proxy/{EXTRACTOR}"
     assert agent.extractor.get_config()["params"] == {"max_tokens": max_tokens_for(EXTRACTOR, RULES)}
-    assert agent.instructions == ANALYST.prompt
+    assert agent.instructions == f"{CONTRACT}\n\n{ANALYST.prompt.strip()}"  # the contract first (D-73)
     assert [s.name for s in agent.skills] == ANALYST.definition["skills"]
     assert agent.limits == Limits(100, 300) and agent.read_only is False
     assert agent.session_id == "run-1" and agent.repository == "org/app"
@@ -249,7 +250,9 @@ def test_definitions_for_another_agent_than_the_nodes_are_refused(
         compose(
             repo,
             NODE,
-            definitions=Definitions(load_agent(ROOT / "definitions/agents/sdlc-core/spec-author.md"), SKILLS, "a" * 40),
+            definitions=Definitions(
+                load_agent(ROOT / "definitions/agents/sdlc-core/spec-author.md"), SKILLS, "a" * 40, contract=CONTRACT
+            ),
             gateway=Gateway("http://gateway.test", REGISTER, RULES),
             bundle=bundle,
             identity=Identity(squad="core", profile="lite", requester="@dev"),
@@ -429,7 +432,7 @@ def as_agent(repo: Path, tmp_path: Path, bundle: Bundle, agent: Any, *, retarget
     if retarget:
         edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == NODE).update(agent=agent.id))
     fields: dict[str, Any] = {
-        "definitions": Definitions(agent, SKILLS, commit="a" * 40),
+        "definitions": Definitions(agent, SKILLS, commit="a" * 40, contract=CONTRACT),
         "gateway": Gateway("http://gateway.test", REGISTER, RULES),
         "bundle": bundle,
         "identity": Identity(squad="core", profile="lite", requester="@dev"),

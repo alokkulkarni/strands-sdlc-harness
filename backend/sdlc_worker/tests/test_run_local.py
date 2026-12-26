@@ -20,7 +20,7 @@ from policy_bundles import approved_bundle
 from scratch import onboarded
 from scripted_model import ScriptedModel, Text, ToolCall
 from sdlc_core.definitions import load_agent, load_skills
-from sdlc_core.load import read_data
+from sdlc_core.load import parse_frontmatter, read_data
 from sdlc_core.schemas.model_register import Model
 from sdlc_policy.compile import Bundle
 from sdlc_runtime.build import EXTRACTOR
@@ -41,6 +41,7 @@ RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
 REGISTER = Model.model_validate(read_data(ROOT / "governance/models.yaml"))
 ANALYST = load_agent(ROOT / "definitions/agents/sdlc-core/requirements-analyst.md")
 SKILLS = load_skills(ROOT / "definitions/skills")
+CONTRACT = parse_frontmatter((ROOT / "definitions/agents/_contract.md").read_text())[1].strip()  # D-73
 OUTPUT = "docs/specs/CHG-0001/requirements.md"
 
 
@@ -129,7 +130,7 @@ def run_locally(repo: Path, tmp_path: Path, bundle: Bundle, node_id: str) -> tup
     setup = compose(
         repo,
         node_id,
-        definitions=Definitions(ANALYST, SKILLS, commit="a" * 40),
+        definitions=Definitions(ANALYST, SKILLS, commit="a" * 40, contract=CONTRACT),
         gateway=Gateway("http://gateway.test", REGISTER, RULES),
         bundle=bundle,
         identity=Identity(squad="core", profile="lite", requester="@dev"),

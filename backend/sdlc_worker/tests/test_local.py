@@ -217,6 +217,23 @@ def test_a_local_run_claims_commits_pushes_and_ends_with_the_real_bundle(one_bra
     assert [r["agentRunId"] for r in runs] == [ran.run_id] and runs[0]["squadSessionId"].startswith("SQS-default-")
 
 
+def test_a_local_run_gives_the_model_the_harness_checkouts_contract_first(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    """D-73: the contract, rewritten for this runtime, is prepended whole to the agent's instructions."""
+    from sdlc_core.load import parse_frontmatter
+
+    seen: list[Any] = []
+
+    def recording(name: str, max_tokens: int) -> Any:
+        model = scripted(name, max_tokens)
+        seen.append((name, model))
+        return model
+
+    local(one_branch, tmp_path, models=recording)
+    contract = parse_frontmatter((ROOT / "definitions/agents/_contract.md").read_text())[1].strip()
+    prompts = [r.system_prompt or "" for name, m in seen if name != EXTRACTOR for r in m.requests]
+    assert prompts and all(p.startswith(contract) for p in prompts)
+
+
 def test_a_paused_node_is_resumed_under_its_run(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
     """A run at its tool-call limit pauses; raising the node's limit and running it again resumes the same run."""
     set_limit(one_branch, "N13-requirements", 2)
