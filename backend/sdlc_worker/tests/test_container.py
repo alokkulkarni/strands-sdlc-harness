@@ -40,6 +40,7 @@ class FakeDocker:
     calls: list[tuple[str, ...]] = field(default_factory=list)
     fail: dict[str, int] = field(default_factory=dict)
     out: dict[str, str] = field(default_factory=dict)
+    binary: str = "/usr/local/bin/docker"
 
     def __call__(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         self.calls.append(args)

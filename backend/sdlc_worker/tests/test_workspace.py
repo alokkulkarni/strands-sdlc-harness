@@ -509,3 +509,63 @@ def test_a_rebase_left_that_git_cannot_abort_fails_the_resume(tmp_path: Path, or
     (tmp_path / "volume" / "git" / "run-1.git" / "rebase-apply").write_text("not a rebase\n")  # a file, not its folder
     with pytest.raises(GitBoundaryError, match="rebase --abort failed"):
         workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+
+
+CODE_INTEL = ("--user", "10001:10001", "--workdir", "/workspace", "sdlc-run-run-1")
+DOCKER_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY")
+
+
+def test_a_writable_runs_code_intel_builds_its_graph_as_the_run_user_then_serves_from_its_container(
+    tmp_path: Path, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SDD §6.8 (owner 2026-12-25): `extract` first, in the run's container as the run user, then the server over
+    `docker exec -i` from the worktree, its root. The host's `docker` gets only what reaches the daemon: the MCP
+    client gives a child a short safe environment, and nothing of the worker's own (no gateway key) is added."""
+    for name in DOCKER_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DOCKER_HOST", "unix:///run/test-docker.sock")
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "placeholder-not-for-the-server")
+    docker = FakeDocker()
+    prepared = workspace(tmp_path, origin, docker).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    assert prepared.code_intel is not None
+    before = len(docker.calls)
+    server = prepared.code_intel()
+    assert docker.calls[before:] == [("exec", *CODE_INTEL, "code-intel-extract")]
+    assert server == {
+        "command": "/usr/local/bin/docker",
+        "args": ["exec", "-i", *CODE_INTEL, "harness-code-intel-mcp"],
+        "env": {"DOCKER_HOST": "unix:///run/test-docker.sock"},
+    }
+
+
+def test_the_graph_code_intel_builds_is_never_part_of_the_runs_commits(tmp_path: Path, origin: Path) -> None:
+    """`extract` writes `.harness/re/` (graph.jsonl is its committed form upstream): here no node commits it, so the
+    run's git directory excludes it, once however often the graph is built (a resume builds it again)."""
+    prepared = workspace(tmp_path, origin).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    assert prepared.code_intel is not None
+    prepared.code_intel()
+    prepared.code_intel()
+    (prepared.worktree / ".harness" / "re").mkdir(parents=True)
+    (prepared.worktree / ".harness" / "re" / "graph.jsonl").write_text("{}\n")
+    git_dir = tmp_path / "volume" / "git" / "run-1.git"
+    status = git(tmp_path, f"--git-dir={git_dir}", f"--work-tree={prepared.worktree}", "status", "--porcelain", "-uall")
+    assert status == ""
+    assert (git_dir / "info" / "exclude").read_text().splitlines().count("/.harness/re/") == 1
+
+
+def test_a_graph_that_cannot_be_built_raises(tmp_path: Path, origin: Path) -> None:
+    """A required server's failure fails the run (owner 2026-12-25): the run never starts without its graph."""
+    docker = FakeDocker()
+    prepared = workspace(tmp_path, origin, docker).prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    docker.fail["exec"] = 1
+    assert prepared.code_intel is not None
+    with pytest.raises(DockerError):
+        prepared.code_intel()
+
+
+def test_a_read_only_run_has_no_code_intel_to_start(tmp_path: Path, origin: Path) -> None:
+    """Writable runs only in M06 (owner 2026-12-25): a read-only mount has nowhere to build the graph."""
+    prepared = workspace(tmp_path, origin, read_only=True).prepare(
+        {"id": "N02-requirements"}, "run-1", BRANCH, "develop"
+    )
+    assert prepared.code_intel is None

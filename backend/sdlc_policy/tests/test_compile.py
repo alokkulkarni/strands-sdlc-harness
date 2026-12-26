@@ -306,3 +306,21 @@ def test_an_ask_naming_a_tool_its_grant_does_not_give_fails_the_compile(tmp_path
     with pytest.raises(CompileError) as error:
         compile_bundle(root)
     assert "gives no list_commits to ask about" in str(error.value)
+
+
+def test_the_manifest_names_the_mcp_tools_each_agent_is_granted_on_approved_servers_only(
+    tmp_path: Path, bundle: Bundle
+) -> None:
+    """The worker starts a per-run server only for an agent granted its tools (SDD §6.8; owner 2026-12-25): the
+    manifest says which, as it says `ask`, and only where there are some, so a bundle granting none keeps its bytes."""
+    from sdlc_core.load import read_data
+    from sdlc_policy.compile import mcp_tools
+
+    registry = read_data(REPO / "governance" / "mcp-registry.yaml")
+    reads = {f"mcp:code-intel:{t['name']}" for t in registry["servers"]["code-intel"]["tools"] if t["risk"] == "read"}
+    approved = approved_bundle(tmp_path)
+    assert set(mcp_tools(approved, "sdlc-core/spec-author")) == reads  # its only server: all-read for authors
+    assert list(mcp_tools(approved, "sdlc-core/spec-author")) == sorted(reads)
+    assert mcp_tools(approved, "sdlc-core/requirements-analyst") == ()  # granted no code-intel
+    assert mcp_tools(bundle, "sdlc-core/spec-author") == ()  # this repository's: every server still proposed
+    assert not any("mcp" in agent for agent in json.loads(bundle.manifest)["agents"].values())

@@ -62,10 +62,18 @@ def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGIS
 
 
 def started(
-    setup: Any, tmp_path: Path, node: dict[str, Any], *, git: Any = None, engine: Any = None, volume: Path | None = None
+    setup: Any,
+    tmp_path: Path,
+    node: dict[str, Any],
+    *,
+    git: Any = None,
+    engine: Any = None,
+    volume: Path | None = None,
+    code_intel: Callable[[], dict[str, Any]] | None = None,
 ) -> Started:
     run = setup.run("run-1", "feature/CHG-0001-statements--N02-requirements")
-    prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment(), git=git)
+    graphs = {} if code_intel is None else {"code_intel": code_intel}
+    prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment(), git=git, **graphs)
     records = hooks(volume or tmp_path / "volume")
     engine = engine or cast(Any, object())
     return Started(run, node, prepared, "key-run-1", engine, cast(Any, None), setup.fields, records)
@@ -397,3 +405,107 @@ def test_the_checkouts_plan_reader_reads_the_plan_as_it_is_now(change: Callable[
     assert next(n for n in plan_now["nodes"] if n["id"] == NODE)["budgetUsd"] == 2.0
     assert readers.changes() == repo / ".harness" / "changes"
     assert checkout_readers(tmp_path / "nowhere").plan() is None  # unreadable: what needs it denies
+
+
+SPEC_AUTHOR = load_agent(ROOT / "definitions/agents/sdlc-core/spec-author.md")
+CRITIC = load_agent(ROOT / "definitions/agents/sdlc-core/critic.md")
+SERVER = {"command": "docker", "args": ["exec", "-i", "sdlc-run-run-1", "harness-code-intel-mcp"], "env": {}}
+
+
+class Graphs:
+    """The workspace's code-intel: counts the graphs it built, then gives the server's entry (or raises)."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.built, self.error = 0, error
+
+    def __call__(self) -> dict[str, Any]:
+        self.built += 1
+        if self.error is not None:
+            raise self.error
+        return dict(SERVER)
+
+
+def as_agent(repo: Path, tmp_path: Path, bundle: Bundle, agent: Any, *, retarget: bool = True, **over: Any) -> Any:
+    """The node run by `agent` in place of the analyst (`retarget`: the plan is edited to say so)."""
+    if retarget:
+        edit(repo, lambda p: next(n for n in p["nodes"] if n["id"] == NODE).update(agent=agent.id))
+    fields: dict[str, Any] = {
+        "definitions": Definitions(agent, SKILLS, commit="a" * 40),
+        "gateway": Gateway("http://gateway.test", REGISTER, RULES),
+        "bundle": bundle,
+        "identity": Identity(squad="core", profile="lite", requester="@dev"),
+        "volume": tmp_path / "volume",
+        "memory_root": tmp_path / "memory",
+        "repository": "org/app",
+        "squad_session_id": "SQS-core-01JZ0000000000000000000000",
+        "readers": Readers(changes=lambda: repo / ".harness" / "changes"),
+        "prompt": "Write the specification.",
+    }
+    return compose(repo, NODE, **(fields | over))
+
+
+def test_a_writable_run_granted_code_intel_builds_its_graph_then_gets_its_granted_tools_and_no_others(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """SDD §6.8 (owner 2026-12-25): the server's tools reach the model only as the bundle grants them (the client
+    lists no others), each named as the engine's `mcp:<server>:<tool>`, mapped forward from the grant (a tool's name
+    may hold `_`). A server that does not start raises at load (the owner: a required server's failure fails the
+    run), never Strands' skip."""
+    import re
+
+    from sdlc_policy.compile import mcp_tools
+
+    setup = as_agent(change(), tmp_path, bundle, SPEC_AUTHOR)
+    graphs = Graphs()
+    agent = setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit(), code_intel=graphs))
+    tools = [name.removeprefix("mcp:code-intel:") for name in mcp_tools(bundle, "sdlc-core/spec-author")]
+    assert tools and graphs.built == 1
+    assert agent.mcp_servers == {
+        "code-intel": SERVER
+        | {"continue_on_error": False, "tool_filters": {"allowed": [f"^{re.escape(t)}$" for t in tools]}}
+    }
+    assert agent.tool_names == {f"code-intel_{t}": f"mcp:code-intel:{t}" for t in tools}
+
+
+def test_a_resumed_run_builds_its_graph_again(change: Callable[..., Path], tmp_path: Path, bundle: Bundle) -> None:
+    """A resume is a new process on the kept worktree (§6.1 5a): its server and graph are started again."""
+    repo = change()
+    setup = as_agent(repo, tmp_path, bundle, SPEC_AUTHOR)
+    resumed = as_agent(repo, tmp_path, bundle, SPEC_AUTHOR, retarget=False, model=setup.fields["model"])
+    graphs = Graphs()
+    agent = resumed.agent(started(resumed, tmp_path, {"id": NODE}, git=FakeGit(), code_intel=graphs))
+    assert graphs.built == 1 and set(agent.mcp_servers or {}) == {"code-intel"}
+
+
+def test_a_read_only_run_gets_no_code_intel_and_builds_no_graph(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Writable runs only in M06 (owner 2026-12-25), whatever the grant: the critic is granted code-intel."""
+    setup = as_agent(change(), tmp_path, bundle, CRITIC)
+    graphs = Graphs()
+    agent = setup.agent(started(setup, tmp_path, {"id": NODE}, code_intel=graphs))
+    assert (graphs.built, agent.mcp_servers, dict(agent.tool_names)) == (0, None, {})
+
+
+def test_a_run_under_a_bundle_granting_no_code_intel_builds_no_graph(
+    change: Callable[..., Path], tmp_path: Path
+) -> None:
+    """This repository's own bundle: code-intel is still proposed (REQ-MCP-006), so no tool of it is granted."""
+    from sdlc_policy.compile import compile_bundle
+
+    setup = as_agent(change(), tmp_path, compile_bundle(ROOT), SPEC_AUTHOR)
+    graphs = Graphs()
+    agent = setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit(), code_intel=graphs))
+    assert (graphs.built, agent.mcp_servers, dict(agent.tool_names)) == (0, None, {})
+
+
+def test_a_graph_that_cannot_be_built_fails_the_runs_start(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The owner (2026-12-25): a required server's failure fails the run, before its first turn."""
+    from sdlc_worker.container import DockerError
+
+    setup = as_agent(change(), tmp_path, bundle, SPEC_AUTHOR)
+    graphs = Graphs(DockerError("docker exec failed (1): extract"))
+    with pytest.raises(DockerError):
+        setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit(), code_intel=graphs))
