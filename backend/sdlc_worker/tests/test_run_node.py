@@ -746,3 +746,66 @@ def test_the_runs_spans_carry_the_changes_trace_and_none_of_its_content(
     assert "INPUT-7f3a" not in exported and "RESULT-91c2" not in exported
     unfiltered = "".join(s.to_json() for s in raw.get_finished_spans())
     assert "INPUT-7f3a" in unfiltered and "RESULT-91c2" in unfiltered  # the control: the turn held both
+
+
+def with_code_intel(base: Setup, *, build: Callable[[], None] | None = None, servers: Any = None) -> Setup:
+    """`base` with what compose adds for code-intel (SDD §6.8): the graph built first, then the server's entry."""
+
+    def agent(started: Started) -> NodeAgent:
+        if build is not None:
+            build()
+        return replace(base.agent(started), mcp_servers=servers)
+
+    return replace(base, agent=agent)
+
+
+def test_a_graph_that_cannot_be_built_fails_the_run_before_its_first_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The owner (2026-12-25): a required server's failure fails the run; the node goes back to pending, its record
+    says failed, and the outcome names the error by its type (never its text)."""
+    from sdlc_worker.container import DockerError
+
+    def build() -> None:
+        raise DockerError("docker exec failed (1): extract")
+
+    repo, model, keys, workspace = change(), ScriptedModel([Text("done")]), Keys(), Workspace(tmp_path)
+    configured = with_code_intel(setup(repo, tmp_path, model), build=build)
+    result = run_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=Ports(keys, workspace), setup=configured
+    )
+    assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert result.outcome.reason == "the run raised DockerError" and result.problem is None
+    assert model.requests == []  # no turn
+    assert record(repo, result.run_id)["status"] == "failed" and node(repo, "N01-clarify")["status"] == "pending"
+    assert keys.revoked == keys.minted and workspace.ends == ["discard"]
+
+
+def test_a_code_intel_server_that_does_not_start_fails_the_run_before_its_first_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The entry compose gives (continue_on_error off): a server whose process exits at once raises at load (Strands'
+    registry re-raises it as ValueError), where its own default would skip it and run the agent without the tools its
+    definition requires. It fails at once, not at the client's 30 s startup timeout. The same entry with Strands'
+    default finishes without the server's tools: the flag alone decides."""
+    import sys
+
+    servers = {"code-intel": {"command": sys.executable, "args": ["-c", "pass"], "continue_on_error": False}}
+    repo, model, keys, workspace = change(), ScriptedModel([Text("done")]), Keys(), Workspace(tmp_path)
+    configured = with_code_intel(setup(repo, tmp_path, model), servers=servers)
+    started = time.monotonic()
+    result = run_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=Ports(keys, workspace), setup=configured
+    )
+    assert time.monotonic() - started < 15
+    assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert result.outcome.reason == "the run raised ValueError" and model.requests == []
+    assert keys.revoked == keys.minted and workspace.ends == ["discard"]
+    skipped = {"code-intel": servers["code-intel"] | {"continue_on_error": True}}
+    control = ScriptedModel([Text("done")])
+    again = run_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=Ports(Keys(), Workspace(tmp_path)),
+        setup=with_code_intel(setup(repo, tmp_path, control), servers=skipped),
+    )  # fmt: skip
+    assert (again.outcome.run, again.outcome.node) == ("succeeded", "awaiting-gates")
+    assert not any(name.startswith("code-intel_") for name in control.requests[0].tool_names)
