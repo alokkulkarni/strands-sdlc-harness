@@ -72,8 +72,7 @@ def started(
     code_intel: Callable[[], dict[str, Any]] | None = None,
 ) -> Started:
     run = setup.run("run-1", "feature/CHG-0001-statements--N02-requirements")
-    graphs = {} if code_intel is None else {"code_intel": code_intel}
-    prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment(), git=git, **graphs)
+    prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment(), git=git, code_intel=code_intel)
     records = hooks(volume or tmp_path / "volume")
     engine = engine or cast(Any, object())
     return Started(run, node, prepared, "key-run-1", engine, cast(Any, None), setup.fields, records)

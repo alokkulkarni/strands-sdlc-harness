@@ -20,6 +20,7 @@ Not yet: the instructions' rewrite for typed tools and the node's inputs (REQ-RU
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,7 +29,7 @@ from typing import Any
 from sdlc_core.definitions import LoadedAgent, LoadedSkill
 from sdlc_core.plan import is_writer_node
 from sdlc_core.schemas.model_register import Model
-from sdlc_policy.compile import Bundle
+from sdlc_policy.compile import Bundle, mcp_tools
 from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
 from sdlc_runtime.build import EXTRACTOR, STRANDS_VERSION, NodeAgent, skill_of
 from sdlc_runtime.gateway import GatewayModel
@@ -49,6 +50,7 @@ from sdlc_tools import Context, ToolError, typed_tools_for
 from sdlc_worker.run import CheckedGit, Setup, Started
 
 SUMMARIZER = "harness/bounded"  # the web_fetch summarizer's alias (owner 2026-12-24)
+CODE_INTEL = "code-intel"  # the per-run MCP server (SDD §6.8), by its registry key: its tools' prefix
 
 
 @dataclass(frozen=True)
@@ -161,6 +163,21 @@ def compose(
     extractor_tokens = max_tokens_for(EXTRACTOR, gateway.rules)
 
     trace = trace_id_of(a.plan, a.change_id)  # D-70: the plan's, else the one the claim's write backfills
+    graph_tools = [
+        t.removeprefix(f"mcp:{CODE_INTEL}:") for t in mcp_tools(bundle, agent_id) if t.startswith(f"mcp:{CODE_INTEL}:")
+    ]
+    read_only = bool(agent.definition.get("readOnly"))
+
+    def per_run_servers(started: Started) -> tuple[dict[str, Any] | None, dict[str, str]]:
+        """SDD §6.8: code-intel for a writable run granted its tools (owner 2026-12-25: none for read-only runs in
+        M06). The model sees only the granted tools, each named as the engine's (mapped forward: a tool's name may
+        hold `_`); a server that does not start raises at load, never Strands' skip (owner: it fails the run)."""
+        start = started.prepared.code_intel
+        if not graph_tools or start is None or read_only:
+            return None, {}
+        allowed = [f"^{re.escape(t)}$" for t in graph_tools]
+        server = {**start(), "continue_on_error": False, "tool_filters": {"allowed": allowed}}
+        return {CODE_INTEL: server}, {f"{CODE_INTEL}_{t}": f"mcp:{CODE_INTEL}:{t}" for t in graph_tools}
 
     def run(run_id: str, branch: str) -> Run:
         return Run(
@@ -177,6 +194,7 @@ def compose(
 
     def built(started: Started) -> NodeAgent:
         raised = started.node.get("limits") or {}
+        servers, tool_names = per_run_servers(started)
 
         def on_gateway(name: str, max_tokens: int) -> Any:
             if models is not None:
@@ -205,7 +223,9 @@ def compose(
             limits=Limits(
                 raised.get("maxTurns", defined["maxTurns"]), raised.get("maxToolCalls", defined["maxToolCalls"])
             ),
-            read_only=bool(agent.definition.get("readOnly")),
+            read_only=read_only,
+            mcp_servers=servers,
+            tool_names=tool_names,
             skills=skills,
             tally=started.tally,
             tools=tools(started, on_gateway),

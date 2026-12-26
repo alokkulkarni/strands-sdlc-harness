@@ -79,12 +79,14 @@ class Pushed:
 class Prepared:
     """The run's worktree on the host, the sandbox its agent's shell and file tools run in, the worker's git for the
     worktree (the `commit` and `push` typed tools'; None where no tool needs it), and the worker's git directory, which
-    the policy reads by name (None: the worktree's own repository)."""
+    the policy reads by name (None: the worktree's own repository). `code_intel` builds the run's code graph and gives
+    the `mcpServers` entry of its code-intel server (SDD §6.8); None where the run has none (a read-only worktree)."""
 
     worktree: Path
     sandbox: Any
     git: CheckedGit | None = None
     git_dir: Path | None = None
+    code_intel: Callable[[], Mapping[str, Any]] | None = None
 
 
 class Workspace(Protocol):

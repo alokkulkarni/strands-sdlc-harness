@@ -117,6 +117,13 @@ class Bundle:
         return digest.hexdigest()
 
 
+def mcp_tools(bundle: Bundle, agent: str) -> tuple[str, ...]:
+    """The MCP tools (`mcp:<server>:<tool>`) `bundle` grants `agent` (`<plugin>/<id>`), on approved servers only,
+    sorted; none for an agent it grants none or does not name."""
+    entry = json.loads(bundle.manifest)["agents"].get(agent, {})
+    return tuple(entry.get("mcp", ()))
+
+
 @dataclass(frozen=True)
 class _Row:
     kind: str
@@ -334,6 +341,8 @@ def compile_bundle(root: Path) -> Bundle:
             "gates": sorted((agent.definition.get("gates") or {}).get("produces") or []),
         }
         grants.mcp, asked = _mcp_grants(agent, access["grants"], approved)
+        if grants.mcp:  # the worker starts a per-run server only for an agent granted its tools (SDD §6.8)
+            manifest_agents[who]["mcp"] = sorted(grants.mcp)
         if asked:
             manifest_agents[who]["ask"] = sorted(asked)
         principal = f"principal == Agent::{_string(who)}"

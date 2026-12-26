@@ -321,6 +321,7 @@ def test_the_manifest_names_the_mcp_tools_each_agent_is_granted_on_approved_serv
     approved = approved_bundle(tmp_path)
     assert set(mcp_tools(approved, "sdlc-core/spec-author")) == reads  # its only server: all-read for authors
     assert list(mcp_tools(approved, "sdlc-core/spec-author")) == sorted(reads)
-    assert mcp_tools(approved, "sdlc-core/requirements-analyst") == ()  # granted no code-intel
+    analyst = mcp_tools(approved, "sdlc-core/requirements-analyst")  # atlassian's, for analysts: no code-intel
+    assert analyst and not any(t.startswith("mcp:code-intel:") for t in analyst)
     assert mcp_tools(bundle, "sdlc-core/spec-author") == ()  # this repository's: every server still proposed
     assert not any("mcp" in agent for agent in json.loads(bundle.manifest)["agents"].values())

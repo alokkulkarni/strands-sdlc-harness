@@ -82,7 +82,10 @@ def check_run_id(run_id: str) -> str:
 
 
 class Docker(Protocol):
-    """``docker <args>``: returns the finished process; with ``check``, raises ``DockerError`` on a non-zero exit."""
+    """``docker <args>``: returns the finished process; with ``check``, raises ``DockerError`` on a non-zero exit.
+    ``binary`` is the command line it runs, for a process the worker does not start itself (an MCP client's)."""
+
+    binary: str
 
     def __call__(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]: ...
 
