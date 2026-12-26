@@ -33,6 +33,7 @@ from sdlc_runtime.outcome import Outcome, outcome
 from sdlc_runtime.plugin import Ended
 from sdlc_runtime.routes import BUNDLED
 from sdlc_runtime.tally import PricedTally, Taken
+from sdlc_runtime.telemetry import traced
 from sdlc_runtime.turn import Quit, Turn, cancel, run_turn
 from sdlc_runtime.wiring import Readers, wire
 from sdlc_state.audit import RunChain
@@ -353,9 +354,10 @@ def _run(
             built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields, hooks)))
             wired.bind(built.plugin)
             prompt = "\n\n".join(["\n".join(notes), setup.prompt]) if notes else setup.prompt
-            turn = _turn(
-                root, node_id, run_id, built, prompt, catalogue=catalogue, change=change, ports=ports, setup=setup
-            )
+            with traced(run):  # D-70: the turn's spans and gateway calls under the change's trace
+                turn = _turn(
+                    root, node_id, run_id, built, prompt, catalogue=catalogue, change=change, ports=ports, setup=setup
+                )
         except Quit:
             raise  # a second Ctrl-C: clean up, write no end; the lease expires (owner 2026-12-24)
         except KeyboardInterrupt:

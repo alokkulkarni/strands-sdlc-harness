@@ -13,7 +13,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from sdlc_policy.engine import Run
 from sdlc_runtime import telemetry
-from sdlc_runtime.telemetry import KEPT, ContentFree, install, traced
+from sdlc_runtime.telemetry import KEPT, ContentFree, RunTraceIds, install, traced
 from sdlc_state.change_trace import span_id
 
 TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -58,7 +58,7 @@ def test_an_exported_span_keeps_only_the_allowlist_and_no_event() -> None:
         "gen_ai.tool.name": "read_file",
         "gen_ai.tool.call.id": "tooluse_1",
     }
-    assert tool.events == () and tool.links == ()
+    assert tool.events == () and tool.links == ()  # no link of its own
     assert (tool.status.status_code, tool.status.description) == (StatusCode.ERROR, None)  # the code, no text
     assert (tool.context, tool.parent, tool.start_time, tool.end_time) == (
         before.context,
@@ -71,6 +71,22 @@ def test_an_exported_span_keeps_only_the_allowlist_and_no_event() -> None:
     every = "".join(s.to_json() for s in kept.get_finished_spans())
     assert "INPUT-7f3a" not in every and "RESULT-91c2" not in every
     assert "INPUT-7f3a" in "".join(s.to_json() for s in raw.get_finished_spans())  # the control
+
+
+def test_a_link_keeps_its_span_context_and_drops_its_attributes() -> None:
+    """A link is a span context, IDs only: its attributes, like any other, are dropped."""
+    provider = TracerProvider()
+    kept, _ = spans_of(provider)
+    tracer = provider.get_tracer("t")
+    with tracer.start_as_current_span("invoke_agent") as run:
+        pass
+    link = trace.Link(run.get_span_context(), {"gen_ai.input.messages": "INPUT-7f3a"})
+    with tracer.start_as_current_span(
+        "memory.extract", links=[link], context=trace.set_span_in_context(trace.INVALID_SPAN)
+    ):
+        pass
+    extract = next(s for s in kept.get_finished_spans() if s.name == "memory.extract")
+    assert [(lk.context, dict(lk.attributes or {})) for lk in extract.links] == [(run.get_span_context(), {})]
 
 
 def test_the_allowlist_is_counts_model_and_tool_names_and_tool_use_ids() -> None:
@@ -92,22 +108,49 @@ def test_the_allowlist_is_counts_model_and_tool_names_and_tool_use_ids() -> None
 def test_the_runs_spans_are_under_the_changes_trace_their_parent_the_records_agent_run_span() -> None:
     provider = TracerProvider()
     kept, _ = spans_of(provider)
-    with traced(RUN), provider.get_tracer("t").start_as_current_span("invoke_agent"):
+    tracer = provider.get_tracer("t")
+    with traced(RUN, tracer), tracer.start_as_current_span("invoke_agent"):
         headers: dict[str, str] = {}
         propagate.inject(headers)  # what GatewayModel sends with each call
-    (span,) = kept.get_finished_spans()
-    assert format(span.context.trace_id, "032x") == TRACE
-    assert span.parent is not None and format(span.parent.span_id, "016x") == span_id(TRACE, "agent-run", "RUN-1")
+    spans = {s.name: s for s in kept.get_finished_spans()}
+    run, agent = spans["sdlc.turn"], spans["invoke_agent"]
+    assert {format(s.context.trace_id, "032x") for s in spans.values()} == {TRACE}
+    assert run.parent is not None and format(run.parent.span_id, "016x") == span_id(TRACE, "agent-run", "RUN-1")
+    assert agent.parent is not None and agent.parent.span_id == run.context.span_id
+    assert dict(run.attributes or {}) == {"harness.run": "RUN-1", "harness.agent": "sdlc-core/spec-author"}
     assert headers["traceparent"].split("-")[1] == TRACE
 
 
 def test_a_run_outside_a_change_keeps_its_own_trace() -> None:
     provider = TracerProvider()
     kept, _ = spans_of(provider)
-    with traced(Run("RUN-1", "a", "s", "lite", "b")), provider.get_tracer("t").start_as_current_span("x"):
+    tracer = provider.get_tracer("t")
+    with traced(Run("RUN-1", "a", "s", "lite", "b"), tracer), tracer.start_as_current_span("x"):
         pass
-    (span,) = kept.get_finished_spans()
-    assert span.parent is None and format(span.context.trace_id, "032x") != TRACE
+    run = next(s for s in kept.get_finished_spans() if s.name == "sdlc.turn")
+    assert run.parent is None and format(run.context.trace_id, "032x") != TRACE
+
+
+def test_a_root_started_during_a_run_is_in_the_changes_trace() -> None:
+    """Strands' memory extraction starts from an empty context (a forced root) after the agent's span has ended: the
+    runtime's ID generator keeps it, its model call and that call's traceparent in the change's trace."""
+    from opentelemetry import context as otel_context
+
+    provider = TracerProvider(id_generator=RunTraceIds())
+    kept, _ = spans_of(provider)
+    tracer = provider.get_tracer("t")
+    headers: dict[str, str] = {}
+    with traced(RUN, tracer):
+        with tracer.start_as_current_span("memory.extract", context=otel_context.Context()):
+            with tracer.start_as_current_span("chat"):
+                propagate.inject(headers)
+    with tracer.start_as_current_span("after", context=otel_context.Context()):
+        pass
+    spans = {s.name: s for s in kept.get_finished_spans()}
+    assert spans["memory.extract"].parent is None  # still a root, in the run's trace
+    assert {format(spans[n].context.trace_id, "032x") for n in ("memory.extract", "chat")} == {TRACE}
+    assert headers["traceparent"].split("-")[1] == TRACE
+    assert format(spans["after"].context.trace_id, "032x") != TRACE  # after the run, roots are random again
 
 
 def test_install_sets_an_sdk_provider_once_and_exports_only_where_an_endpoint_is_named(
@@ -116,11 +159,12 @@ def test_install_sets_an_sdk_provider_once_and_exports_only_where_an_endpoint_is
     """Without an SDK provider `propagate.inject` writes no traceparent (M01 S-05), so one is always installed; the
     OTLP exporter, behind the allowlist, only with OTLP's own endpoint variables."""
     installed: list[Any] = []
-    monkeypatch.setattr(telemetry.trace, "set_tracer_provider", installed.append)
-    monkeypatch.setattr(telemetry.trace, "get_tracer_provider", lambda: trace.NoOpTracerProvider())
+    monkeypatch.setattr("opentelemetry.trace.set_tracer_provider", installed.append)
+    monkeypatch.setattr("opentelemetry.trace.get_tracer_provider", lambda: trace.NoOpTracerProvider())
     quiet = install({})
     assert installed == [quiet] and isinstance(quiet, TracerProvider)
-    monkeypatch.setattr(telemetry.trace, "get_tracer_provider", lambda: quiet)
+    assert isinstance(quiet.id_generator, RunTraceIds)
+    monkeypatch.setattr("opentelemetry.trace.get_tracer_provider", lambda: quiet)
     assert install({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector.test:4318"}) is quiet  # a process keeps its own
     assert installed == [quiet]
 

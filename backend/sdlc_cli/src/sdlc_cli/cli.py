@@ -528,14 +528,17 @@ class _Command:
         a = self.args
         if not a.local:
             raise UsageError("sdlc run needs --local: until the API runs nodes, a node runs only in local mode (§6.4)")
+        from sdlc_runtime import telemetry
         from sdlc_worker.local import LocalConfig, run_local  # the worker only for this command
 
         seams = self.local
+        environ = os.environ if seams.env is None else seams.env
+        telemetry.install(environ)  # SDD §14: the SDK tracer provider, before the run's first span
         ran = run_local(
             self.root(),
             a.node,
             harness=_definitions().parent,
-            config=LocalConfig.from_env(os.environ if seams.env is None else seams.env),
+            config=LocalConfig.from_env(environ),
             catalogue=self.catalogue,
             change=a.change,
             prompt=a.prompt,

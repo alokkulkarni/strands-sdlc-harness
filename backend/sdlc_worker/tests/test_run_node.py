@@ -703,7 +703,7 @@ def test_a_run_whose_records_cannot_be_written_fails_and_sends_its_node_back(
 
 
 def test_the_runs_spans_carry_the_changes_trace_and_none_of_its_content(
-    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The exit row's markers: one in the turn's input, one in a tool call and its result; the allowlisted export
     holds neither, while the same spans unfiltered do (the control), and every span is under the plan's trace."""
@@ -712,18 +712,20 @@ def test_the_runs_spans_carry_the_changes_trace_and_none_of_its_content(
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
     from scripted_model import ToolCall
-    from sdlc_runtime.telemetry import ContentFree
+    from sdlc_runtime.telemetry import ContentFree, RunTraceIds
 
-    provider = trace.get_tracer_provider()
-    if not isinstance(provider, TracerProvider):
-        provider = TracerProvider()
-        trace.set_tracer_provider(provider)
+    provider = trace.get_tracer_provider()  # the runtime's, as sdlc run installs it (the run_telemetry plugin)
+    assert isinstance(provider, TracerProvider) and isinstance(provider.id_generator, RunTraceIds)
     kept, raw = InMemorySpanExporter(), InMemorySpanExporter()
     provider.add_span_processor(SimpleSpanProcessor(ContentFree(kept)))
     provider.add_span_processor(SimpleSpanProcessor(raw))
     traced = "4bf92f3577b34da6a3ce929d0e0e4736"
     repo = change()
-    model = ScriptedModel([ToolCall("read_file", {"path": "/workspace/RESULT-91c2.md"})], [Text("done")])
+    (tmp_path / "worktree").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "worktree" / "notes.md").write_text("RESULT-91c2\n")  # the result the tool returns
+    monkeypatch.chdir(tmp_path / "worktree")  # where the local sandbox's shell runs
+    # the full marker is only in the result: the call searches for its tail
+    model = ScriptedModel([ToolCall("shell", {"command": "grep -r 91c2 ."})], [Text("done")])
     s = replace(
         setup(repo, tmp_path, model),
         prompt="Write the spec for N01-clarify. INPUT-7f3a",
@@ -733,11 +735,14 @@ def test_the_runs_spans_carry_the_changes_trace_and_none_of_its_content(
         repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=Ports(Keys(), Workspace(tmp_path)), setup=s
     )
     assert result.problem is None
-    ours = [s for s in kept.get_finished_spans() if format(s.context.trace_id, "032x") == traced]
+    spans = kept.get_finished_spans()
+    ours = [s for s in spans if format(s.context.trace_id, "032x") == traced]
     names = {s.name for s in ours}
-    assert "sdlc.policy.decision" in names
-    assert any(n.startswith("invoke_agent") for n in names) and any(n.startswith("execute_tool") for n in names)
-    exported = "".join(s.to_json() for s in ours)
+    assert "sdlc.policy.decision" in names and any(n.startswith("invoke_agent") for n in names)
+    assert any(n.startswith("execute_tool") for n in names)  # the tool ran: its result is in the turn
+    assert "memory.extract" in names  # Strands' forced root, and its model call, in the trace too
+    assert {format(s.context.trace_id, "032x") for s in spans} == {traced}
+    exported = "".join(s.to_json() for s in spans)
     assert "INPUT-7f3a" not in exported and "RESULT-91c2" not in exported
     unfiltered = "".join(s.to_json() for s in raw.get_finished_spans())
     assert "INPUT-7f3a" in unfiltered and "RESULT-91c2" in unfiltered  # the control: the turn held both

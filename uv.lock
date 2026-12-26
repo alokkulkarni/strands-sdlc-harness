@@ -1653,6 +1653,8 @@ source = { editable = "backend/sdlc_runtime" }
 dependencies = [
     { name = "litellm" },
     { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
     { name = "sdlc-core" },
     { name = "sdlc-policy" },
     { name = "sdlc-state" },
@@ -1665,6 +1667,8 @@ dependencies = [
 requires-dist = [
     { name = "litellm", specifier = "==1.106.12" },
     { name = "opentelemetry-api", specifier = "==1.46.2" },
+    { name = "opentelemetry-exporter-otlp-proto-http", specifier = "==1.46.2" },
+    { name = "opentelemetry-sdk", specifier = "==1.46.2" },
     { name = "sdlc-core", editable = "backend/sdlc_core" },
     { name = "sdlc-policy", editable = "backend/sdlc_policy" },
     { name = "sdlc-state", editable = "backend/sdlc_state" },

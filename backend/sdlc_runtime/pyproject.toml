@@ -5,6 +5,8 @@ description = "The only package that imports strands: agent builder, adapters, m
 requires-python = "==3.12.*"
 dependencies = [
     "opentelemetry-api==1.46.2",  # one span per policy decision (the 5b ledger's carried m07e cases); Strands' own version
+    "opentelemetry-sdk==1.46.2",  # the tracer provider and the allowlist exporter (SDD §14, D-72); Strands' own version
+    "opentelemetry-exporter-otlp-proto-http==1.46.2",  # the change's trace to the collector (SDD §14); in through Strands
     "sdlc-core",  # the model register's schema the routes read (SDD §12); already in through sdlc-policy
     "sdlc-policy",  # the engine the plugin adapts (SDD §9.1)
     "sdlc-state",  # the run's audit chain its sink writes (SDD §9.5); already in through sdlc-tools
