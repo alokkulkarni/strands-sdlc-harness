@@ -1,6 +1,6 @@
 ---
 name: okf-authoring
-description: Writing the repo's Open Knowledge Format (OKF v0.1) bundle in docs/knowledge with the harness profile — concept types and frontmatter, one concept per component, API, entity, decision, requirement, rule, screen and test suite, relative links, index files, and what harness docs validate checks. Use when creating or changing OKF concepts.
+description: Writing the repo's Open Knowledge Format (OKF v0.1) bundle in docs/knowledge with the harness profile — concept types and frontmatter, one concept per component, API, entity, decision, requirement, rule, screen and test suite, relative links, index files, and what the docs validation checks. Use when creating or changing OKF concepts.
 ---
 
 # OKF authoring
@@ -52,10 +52,10 @@ OKF's own optional fields (`description`, `resource`, `tags`, `timestamp`) may b
 - Deprecate (`status: deprecated`, a line saying what replaced it) rather than delete when history matters.
 - Keep `summary` to one sentence; detail goes in the body.
 - Document only what the code and the accepted spec say.
-- After editing: `harness docs index` (regenerates every `index.md`; never hand-edit them), then
-  `harness docs validate`.
+- After editing, the docs index regenerates every `index.md` (never hand-edit them), then the docs validation
+  runs. Neither is in this runtime yet: report that they did not run (contract item 10).
 
-## What `harness docs validate` fails on
+## What the docs validation fails on
 
 | Rule | Meaning |
 |---|---|
@@ -71,15 +71,14 @@ OKF's own optional fields (`description`, `resource`, `tags`, `timestamp`) may b
 
 ## Recording docs-valid
 
-Once `harness docs validate` passes, record the attestation on your own node:
-`harness gate record --node <id> --gate docs-valid`. `reviewer.kind` is `tool` (the check is the tool's) and
-`reviewer.id` is `okf-documenter`: you, the recording agent, never the tool's name (`harness docs validate`).
-The hooks record which agent called `harness gate record`, and the CLI refuses an id that is not that agent.
-`harness gate verify` runs `harness docs validate` again on the recorded attestation.
+Once the docs validation passes, the attestation for your own node's `docs-valid` gate is reported.
+`reviewer.kind` is `tool` (the check is the tool's) and `reviewer.id` is `okf-documenter`: you, the recording agent,
+never the tool's name (not the docs validator's). The record refuses an id that is not the agent whose run reports
+it, and the gate check runs the docs validation again on the recorded attestation.
 
 ## The verdict's shape
 
-Generated from the gate-verdict schema; `harness gate record` refuses anything else and names every problem at once:
+Generated from the gate-verdict schema; the record refuses anything else and names every problem at once:
 
 - Top level: only verdict, reviewer, authors, reviewedCommit, summary and findings; the CLI fills the change, node, gate, time and hashes, and `reviewedCommit` with HEAD (leave it out: only a tests-red-first attestation names its red commit, and a person's approval the commit reviewed).
 - `verdict`: pass, changes-required or fail.
@@ -87,7 +86,7 @@ Generated from the gate-verdict schema; `harness gate record` refuses anything e
 - `findings`: a list; each has id, severity and message, and may have requirement, location and suggestion; `severity` is blocker, major, minor or info.
 - `summary`: at most 1000 characters.
 
-A ready-to-fill docs-valid attestation on your own node; put the counts `harness docs validate` printed in place of `<n>` and `<m>`:
+A ready-to-fill docs-valid attestation on your own node; put the counts the docs validation printed in place of `<n>` and `<m>`:
 
 <!-- verdict-example -->
 ```json
@@ -97,12 +96,10 @@ A ready-to-fill docs-valid attestation on your own node; put the counts `harness
     "kind": "tool",
     "id": "okf-documenter"
   },
-  "summary": "harness docs validate passed: <n> concepts, <m> links, no finding.",
+  "summary": "docs validation passed: <n> concepts, <m> links, no finding.",
   "findings": []
 }
 ```
 
-Write it with your Write tool to `.harness/tmp/<node>-record-input.json` (a file in the checkout named without
-"verdict" or "attestation"; a file so named is a record's, which agents never write), then pass it on stdin:
-`harness gate record --node <id> --gate docs-valid < .harness/tmp/<node>-record-input.json`. Record once, the real
-attestation, never one to test the form; if the line is refused, report the refusal as it is and stop.
+This runtime does not record attestations yet: the JSON is the last block of your final report (contract item
+10), never a file in the checkout. Report once, the real attestation, never one to test the form.

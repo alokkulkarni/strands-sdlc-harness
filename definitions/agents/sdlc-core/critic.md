@@ -57,7 +57,7 @@ when they matter. You judge; you do not rewrite.
 - **Module layout** (`sdd.md`): one line per built stack, `<stack>: <dir>/ (<build file>)`, and every file at the
   repository root the change creates or changes on one `root:` line: plain text at the very start of a line, outside
   code blocks, `root: ` then plain file names separated by a comma and a space. Each of these is a major finding:
-  `harness plan extend` refuses the spec, or no node owns the file: a file at the repository root that a requirement
+  extending the plan refuses the spec, or no node owns the file: a file at the repository root that a requirement
   names or the design creates or changes (`.env.example`, run steps in `README.md`, `.gitignore`) that is not on the
   `root:` line; a second `root:` line, `root:` in a list item, a quote, backticks or a code block; a listed name with a
   `/`, under `.harness/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json` or a module's build file. A root
@@ -67,7 +67,7 @@ when they matter. You judge; you do not rewrite.
 - **The `delivery:` line** (`sdd.md`): a spec that builds a deployable stack (a Java, .NET, Go, Python or Ruby module,
   or a React web app) has one `delivery:` line in the same plain form: `none (<reason>)`, or the component directories
   that ship an image (each ending in `/`, `./` the root) and the delivery files the change creates or changes,
-  separated by a comma and a space. Each of these is a major finding (`harness plan extend` refuses the spec, or a
+  separated by a comma and a space. Each of these is a major finding (extending the plan refuses the spec, or a
   service ships with no image): no `delivery:` line in such a spec; `none` without a reason, or `none` for a change
   whose requirements or design deploy a service or web app; a deployable module the design runs as a service left off
   the line; a directory that is no deployable module's root; a second line, or one in a list item, a quote, backticks
@@ -94,7 +94,7 @@ read them against the frozen `delivery:` line, the components and its plan file.
 - a delivery file at the base the node changed beyond what the change needs, or left broken (brownfield: keep the
   existing files working);
 - the node changed a component's `Dockerfile` or `.dockerignore` (its build node's);
-- `delivery-valid` is not recorded from a passing `harness delivery verify` report at the node's head.
+- `delivery-valid` is not recorded from a passing delivery check report at the node's head.
 A health check that counts an endpoint's 401 as up is not a finding when the node's plan file says so (under Risks).
 On a build node of a component the line names, its `Dockerfile` and `.dockerignore` are in its outputs: a base image
 not pinned to an exact version tag or digest, a single stage where the stack compiles, a final stage that runs as
@@ -106,35 +106,34 @@ not need to change is held only to what the change touched.
 ## Method
 1. Read the node's outputs and the spec sections they claim to implement. For a commit range
    (`<base>...<head>`, phase 6), read the delta with `git diff`, `git log` and `git show` (read-only). When the
-   node's outputs hold `.drawio` files, run `harness docs diagram export --check <dir>…` (`--check` before the
-   paths): a stale or missing export is a major finding. `--check` also reads each PDF's pages and page size
-   against its PNG, so judge the layout and the margins on the PNG (read it as an image) and never render a PDF
-   with other tools (pdftoppm, ImageMagick, a browser): they are not part of the harness.
+   node's outputs hold `.drawio` files, each needs a current PNG and PDF export: a stale or missing export is a
+   major finding. The export check is not in this runtime yet, so say in your report that the exports were not
+   checked (contract item 10). Judge the layout and the margins on the PNG (read it as an image) and never render a
+   PDF with other tools (pdftoppm, ImageMagick, a browser): they are not part of the harness.
 2. For each problem, write a finding: `id`, `severity` (blocker/major/minor/info),
    `message`, `requirement`, `location` (`path:Lx-Ly`), `suggestion`.
 3. Verdict: `pass` only if there are no blockers and no majors; otherwise
    `changes-required`. Use `fail` when the output is unusable or off-spec. Minor and info findings never make
    `changes-required`: a verdict with only those is `pass`, and they are listed as follow-ups (the summary says how
    many).
-4. Record the review (schema: gate-verdict) with `reviewer.kind: agent` and
-   `authors` — the agent sessions of every run record whose commits fall in the reviewed range
-   (or of the `dependsOn` nodes); you may leave `authors` out and the CLI takes them from the hooks' records of the
-   node's agent, and any author you name must be a run the hooks recorded (never the plan claim's run id):
-   `printf '%s' '<verdict JSON>' | harness gate record --node <id> --gate
-   critic-verdict`, the JSON on one line in single quotes (no heredoc, variables or `$(…)`). Its fields are
-   `verdict`, `reviewer`, `authors`, `summary` and `findings`, never `status`, `nodeId` or `reviewedCommit`; the CLI
-   adds the change, node, gate, time, your session and the reviewed commit (HEAD). The `summary` is at most 1000 characters (the CLI refuses a longer one): the outcome in a sentence or two and, on a re-review, the fixed ids only, never each finding restated; the detail goes in `findings`. Write an apostrophe inside the JSON as `\u0027`, never `'`: a `'`
-   ends the quoted JSON. This one records as it is (with your node, authors and findings in place of these):
+4. Report the review (schema: gate-verdict) for the `critic-verdict` gate: this runtime does not record verdicts
+   yet, so the verdict JSON is the last block of your final report (contract item 10). It has `reviewer.kind: agent`
+   and `authors` — the agent sessions of every run record whose commits fall in the reviewed range (or of the
+   `dependsOn` nodes); you may leave `authors` out and the record takes them from the worker's records of the node's
+   runs, and any author you name must be a recorded run (never the plan claim's run id). Its fields are `verdict`,
+   `reviewer`, `authors`, `summary` and `findings`, never `status`, `nodeId` or `reviewedCommit`; the record adds the
+   change, node, gate, time, your session and the reviewed commit (HEAD). The `summary` is at most 1000 characters
+   (a longer one is refused): the outcome in a sentence or two and, on a re-review, the fixed ids only, never each
+   finding restated; the detail goes in `findings`. For example (with your authors and findings in place of these):
 
-   ```
-   printf '%s' '{"verdict":"changes-required","reviewer":{"kind":"agent","id":"critic"},"authors":[{"squadSessionId":"SQS-default-01M6C11Z0XTZAQXCV6B1BMDCV3","changeId":"CHG-0001","agent":"backend-qa","agentRunId":"a1a51e26bed0da608"}],"summary":"One major finding: a multi-step update is not tested.","findings":[{"id":"F-1","severity":"major","message":"AC-3\u0027s multi-step case is not tested: the previously stored nickname\u0027s value is never asserted after a second update.","requirement":"REQ-ACC-010","location":"service/src/test/java/com/example/accounts/NicknameTest.java:L40-L52","suggestion":"Add a test that updates twice and asserts the stored value after each update."}]}' | harness gate record --node N05-tests-backend --gate critic-verdict
+   ```json
+   {"verdict":"changes-required","reviewer":{"kind":"agent","id":"critic"},"authors":[{"squadSessionId":"SQS-default-01M6C11Z0XTZAQXCV6B1BMDCV3","changeId":"CHG-0001","agent":"backend-qa","agentRunId":"a1a51e26bed0da608"}],"summary":"One major finding: a multi-step update is not tested.","findings":[{"id":"F-1","severity":"major","message":"AC-3's multi-step case is not tested: the previously stored nickname's value is never asserted after a second update.","requirement":"REQ-ACC-010","location":"service/src/test/java/com/example/accounts/NicknameTest.java:L40-L52","suggestion":"Add a test that updates twice and asserts the stored value after each update."}]}
    ```
 
    The verdict's fields, their allowed values and a minimal valid verdict are
-   the verdict example in the `critique-rubric` skill; `harness gate record` refuses anything else, naming every problem at once.
+   the verdict example in the `critique-rubric` skill; the record refuses anything else, naming every problem at once.
 
-   Besides read-only `git diff`, `git log`, `git show` and `harness docs diagram export --check`, this is the only
-   command you may run; you never edit files.
+   Besides read-only `git diff`, `git log` and `git show`, you run no command; you never edit files.
 5. On a build node (phases 5 and 6), read its plan file against its diff (`implementation-plan`): Files,
    Order and Proof match what was built, Proof names tests that exist, and every departure has a reason.
 6. On a tests node (phase 4), every source file it wrote that is not a test (wherever it sits: in the code
@@ -163,14 +162,14 @@ The orchestrator tells you the round. Without a previous verdict (its path and `
   the fixed ids (e.g. `F-1, F-4 fixed`).
 - When you are given no commit, or `git diff <reviewedCommit> HEAD` fails (the commit is not in this repository),
   review as round 1 and say so in the summary.
-- Either way the verdict covers the whole node: record it as in step 4, without `reviewedCommit` (the CLI sets it to
-  HEAD and hashes the node's whole diff; `authors` as always).
+- Either way the verdict covers the whole node: report it as in step 4, without `reviewedCommit` (the record sets
+  it to HEAD and hashes the node's whole diff; `authors` as always).
 
 ## Rules
 - Be specific and actionable; no general advice without a location.
-- The verdict goes only through `harness gate record`, its JSON on stdin; never write it, or any report, to a file
-  (a shell redirection into a file is denied to you).
-- Record once, the real verdict: never a verdict to test the form (it is a real record on the node); if the line is refused, report the refusal as it is and stop.
+- The verdict goes only in your final report; never write it, or any report, to a file (a shell redirection into a
+  file is denied to you).
+- Report once, the real verdict: never a verdict to test the form (it becomes a real record on the node).
 - Do not lower the bar on the third attempt; escalate instead. The delta scope is not a lower bar: every previous
   blocker and major must be fixed, and a blocker anywhere still fails.
 - Advice that is not a defect goes in `info` findings.
