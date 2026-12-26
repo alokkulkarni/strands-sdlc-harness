@@ -42,6 +42,11 @@ def load_agent(file: Path) -> LoadedAgent:
     return LoadedAgent(id=file.stem, plugin=file.parent.name, file=file, definition=definition, prompt=prompt)
 
 
+def load_contract(directory: Path) -> str:
+    """The shared agent contract's body (`definitions/agents/_contract.md`), prepended to every agent (D-73)."""
+    return parse_frontmatter((directory / "_contract.md").read_text(encoding="utf-8"))[1].strip()
+
+
 def load_agents(directory: Path) -> list[LoadedAgent]:
     """Every agent under `definitions/agents`: plugin folders only (`_contract.md` is not an agent)."""
     return [

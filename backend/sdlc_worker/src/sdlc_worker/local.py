@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from sdlc_core.definitions import LoadedAgent, load_agents, load_skills
+from sdlc_core.definitions import LoadedAgent, load_agents, load_contract, load_skills
 from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
 from sdlc_policy.compile import Bundle, compile_bundle
@@ -195,7 +195,12 @@ def run_local(
     setup = compose(
         root,
         node_id,
-        definitions=Definitions(agent, load_skills(harness / "definitions" / "skills"), _head(harness)),
+        definitions=Definitions(
+            agent,
+            load_skills(harness / "definitions" / "skills"),
+            _head(harness),
+            contract=load_contract(harness / "definitions" / "agents"),
+        ),
         gateway=Gateway(
             config.gateway_url,
             Model.model_validate(read_data(registers / "models.yaml")),

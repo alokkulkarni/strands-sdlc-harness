@@ -16,7 +16,8 @@ worker's git, whose commit runs the engine's decision on the same call again whi
 §6.6); a writer without the worker's git gets neither. `web_fetch` goes to an agent whose definition lists `WebFetch`
 when the worker holds the egress proxy's web route (§9.6, S-16), its summarizer on `harness/bounded`, tallied.
 
-Not yet: the instructions' rewrite for typed tools and the node's inputs (REQ-RUN-014), and MCP servers."""
+The instructions are the shared contract, then the agent's prompt (D-73); code-intel is the one per-run MCP server
+(§6.8, D-74). Not yet: the node's inputs in the instructions (REQ-RUN-014)."""
 
 from __future__ import annotations
 
@@ -55,11 +56,13 @@ CODE_INTEL = "code-intel"  # the per-run MCP server (SDD §6.8), by its registry
 
 @dataclass(frozen=True)
 class Definitions:
-    """The node's agent definition, every skill (the agent's are taken by name), and the commit they were read at."""
+    """The node's agent definition, every skill (the agent's are taken by name), the commit they were read at, and the
+    shared contract prepended to the agent's prompt (D-73)."""
 
     agent: LoadedAgent
     skills: Sequence[LoadedSkill]
     commit: str
+    contract: str
 
 
 @dataclass(frozen=True)
@@ -210,7 +213,7 @@ def compose(
 
         return NodeAgent(
             model=on_gateway(route.name, route.max_tokens),
-            instructions=agent.prompt,
+            instructions=f"{definitions.contract}\n\n{agent.prompt.strip()}",
             engine=started.engine,
             run=started.run,
             alias=route.name,

@@ -90,12 +90,12 @@ def test_no_prompt_names_a_harness_gh_or_sdlc_command(path: Path) -> None:
 # The contract (definitions/agents/_contract.md), rewritten for this runtime and prepended to every agent (D-73).
 
 
-def contract() -> str:
-    return body(CONTRACT)
+def contract() -> str:  # wording, not wrapping: a phrase may break across lines
+    return " ".join(body(CONTRACT).split())
 
 
 def test_the_contract_stays_within_40_lines() -> None:  # gen/generate.test.ts:58, its length half
-    assert len(contract().strip().splitlines()) <= 40
+    assert len(body(CONTRACT).strip().splitlines()) <= 40
 
 
 def test_the_contract_puts_temporary_files_in_tmp_and_never_under_harness() -> None:
@@ -142,5 +142,5 @@ def test_load_contract_is_the_contract_body_without_its_frontmatter() -> None:
     from sdlc_core.definitions import load_contract
 
     loaded = load_contract(DEFINITIONS / "agents")
-    assert loaded == contract().strip()
+    assert loaded == body(CONTRACT).strip()
     assert not loaded.startswith("---") and loaded.startswith("## Harness contract")
