@@ -49,7 +49,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | `spikes/tests/test_real_models.py`, `test_signer.py` | 20 | — | Live AWS; stay in the spike (the exit run covers the path). |
 | upstream `packages/cli/test/run.test.ts` | 35 | `backend/sdlc_worker/tests/test_local_run.py` | Case-by-case below. |
 | upstream `packages/cli/test/spend.test.ts` | 21 | `backend/sdlc_runtime/tests/test_tally.py` | The gateway-pull cases are replaced by D-33. |
-| upstream `docker/test/docker.test.mjs` | 39 | `docker/tests/` (`docker`) | |
+| upstream `docker/test/docker.test.mjs` | 39 | `backend/sdlc_worker/tests/test_runner_image.py`, `test_runner_image_docker.py` (`docker`) | 8 ported, 2 counterparts, 26 carried, 3 no counterpart: case by case below. |
 | upstream `docker/test/compose.test.mjs` | 17 | `docker/tests/` (`docker`) | Only the egress proxy and the gateway services. |
 | upstream `packages/gateway-config/test/render.test.ts` | 20 | `backend/sdlc_core/tests/test_gateway_render.py` | Model list only; teams and keys go to M07. |
 | upstream `review-authors.test.ts`, `m22b-hooks.test.ts`, `m04e-review.test.ts` | 6 | `backend/sdlc_state/tests/test_hook_records.py`; the worker's in `test_run_node.py`, `test_compose.py`, `test_run_local.py` | review-authors :88, :106, :137, :184; m22b-hooks :233; m04e-review :173. Below. |
@@ -203,7 +203,8 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 - **Gateway model** (found porting S-19): LiteLLM's success event for a non-streaming call (structured output) has
   the request headers only in `complete_input_dict.extra_headers`, so the logger reads both places. That event is a
   task on the agent's loop: the worker keeps one loop alive, and the spend tally waits for `served` without blocking
-  it. The worker installs an OpenTelemetry SDK provider at start-up; without one, no call carries a `traceparent`.
+  it. Without an OpenTelemetry SDK provider no call carries a `traceparent`: `sdlc run` installs the runtime's at
+  start-up (`sdlc_runtime.telemetry.install`, below; this line said the worker did before anything installed one).
   A gateway model refuses any model id that is not `harness/<alias>` (CLAUDE.md 17).
 - **Spend tally** (SDD §6.7, D-33; `sdlc_runtime.tally.PricedTally`): each call is priced at the model the gateway
   says served it (`GatewayModel` adds `servedModel` and `servedProvider` to the call's own usage, waiting up to 2 s
@@ -351,5 +352,80 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
   a failing turn, a real tool call, and no relay meaning Strands' silent handler. The close is final: each run builds
   its agent once and runs one turn (`run.py`; a resume is a new worker run). The worker hands no relay yet: M07 gives
   each run one where its API reads it.
+
+- **Runner image** (`docker/runner/`, D-71, owner 2026-12-25; SDD §6.5): Ubuntu 24.04 and Node 22 by multi-arch
+  digest, apt from the pinned Ubuntu snapshot only (`apt-install.sh` rewrites the sources: `ubuntu-ports` refuses
+  snapshots on arm64), Temurin 17, 21 and 25, Maven and Gradle, each archive checked against its pin before it is
+  unpacked (`fetch-jvm.sh`), code-intel built from this repository (`harness-code-intel-mcp`, `code-intel-extract`),
+  git; no `gh`, Claude Code, Copilot CLI, Docker or sudo, and no credential (rule 20). Default JDK 21 with Maven; the
+  run user 10001 with HOME on the tmpfs. Every pin in `docker/versions.env`; `build.sh` passes them all and the
+  Dockerfile defaults none. Tests: `test_runner_image.py` (the pins, the JDK set read from the platform schema, the
+  context's allowlist, no forbidden tool, errexit everywhere) and `test_runner_image_docker.py` (`docker`: the image
+  under the worker's own `run_args`, each JDK, Gradle, git and Node, code-intel answering `initialize` and
+  `tools/list` over `docker exec -i`, the apt sources, no credential, and a build whose JDK checksum is not its pin
+  failing). Security review of 6d6f2fd (high): the JDK loop's checksum check sat in an `&&` list under a bash without
+  errexit, so a mismatched archive was unpacked; fixed in af9c7aa, and the failing build test (6128f27) was run on
+  6128f27's own Dockerfile, where the build exited 0 after `FAILED`.
+- **Toolchains** (D-71): `Toolchain(java, build)` out of the platform schema's literals sets the container's
+  `JAVA_HOME` and `PATH`; local mode passes the node repository's `toolchains.java` and refuses a platform file the
+  schema refuses before the claim (it read the problems and went on: found by review of 08068b4). The schema's `21.0`
+  is JDK 21, as Ajv reads it.
+- **The change's trace** (D-70): `sdlc_state.change_trace`. `plan create` mints the ID once (its draft and its plan
+  share it); every plan write, post-merge's own included, backfills a plan without one with the derived ID; none is
+  changed. The worker passes the plan's ID, else the derived one the claim's write backfills, to the policy's `Run`
+  and the record's `traceId`; `sdlc_state` derives the record's `spanId` when it writes the record, since the run ID
+  comes from the claim. *Author's reading:* the run record's span is the `agent-run` span (carried SH-10 §9.2: its ID
+  is the agent run ID); the `node-run` span (node and run ID) is `plan complete`'s, M07. `span_id` moved from
+  `sdlc_runtime.audit` to `sdlc_state.change_trace`, so the record and the audit chain derive alike.
+- **OTel** (SDD §14, D-72): `sdlc_runtime.telemetry`. `install(env)` at `sdlc run`'s start sets an SDK provider
+  once (without one no `traceparent` is sent, M01 S-05), exporting OTLP over HTTP only where
+  `OTEL_EXPORTER_OTLP_ENDPOINT` or `…_TRACES_ENDPOINT` is set; `traced(run)` runs the turn in an `sdlc.turn` span
+  whose parent is the record's agent-run span, so Strands', the policy's and the tools' spans and each gateway call's
+  `traceparent` carry the plan's trace ID. Found writing the marker test: Strands starts its background memory
+  extraction as a forced root (an empty context, Strands 1.69 `telemetry/tracer.py`) and links it only to a span
+  still recording, which by then none is, so the extraction and its `harness/bounded` call fell into a trace of
+  their own. The provider's ID generator (`RunTraceIds`) gives a root started during a run the run's trace ID, so
+  they stay in the change's trace without patching Strands. `sdlc.turn` is not the `node-run` span (its ID is
+  random); that span stays `plan complete`'s. Tests see the runtime's provider through a pytest plugin
+  (`-p run_telemetry`), since Strands takes its tracer from the global provider once. `ContentFree` exports each
+  span with only the allowlist: name, kind, timings, status code (not its text), the trace, span and parent IDs, the
+  links' span contexts (IDs only), the token counts, model and tool names and tool-use IDs, and the policy span's
+  `harness.*` names and IDs (the run and agent IDs, the event, the tool's name and the decision, none of them
+  content: the owner's, 2026-12-25); every other attribute, every event and every link's attributes are dropped. The marker test
+  runs a real turn (INPUT-7f3a in the prompt; RESULT-91c2 only in a file a `grep` returns) and finds neither in the
+  export, while the unfiltered spans hold both, and every span, the extraction's included, is in the plan's trace.
+  Rule 10: c959169's worker case first named `read_file` (no such tool: `read`, which takes only absolute paths the
+  local sandbox cannot map, so the case greps instead) and adopted any global provider; its assertions are kept, the
+  trace one now strict. `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http` are declared at Strands'
+  own 1.46.2 (already in the lock through Strands; rule 15).
+- **Upstream `docker/test/docker.test.mjs` (39 cases):** ported: :32 (pins, images by digest), :219 (pinned base,
+  non-root), :243 (the context), :275 (no hidden failure), :280 (a checksum that is not its pin), :294 (apt on the
+  snapshot), :342 and :392 (code-intel built from this repository); counterparts in the pin parser and Node 22's
+  check: :23, :45. Carried: the runner-core tool manifest, its layers, licences and `install-tools.sh` (:52, :70,
+  :111, :122, :140, :151, :159, :212, :314, :330, :418, :427, :442, :462) to M10/M11 with the tools; cosign and the
+  image's own labels (:178, :451) to M14's image release; the mobile runner (:574…:765, 10 cases) to the mobile
+  stack's milestone. No counterpart: :512, :532, :544 (Claude Code's and Copilot's managed settings: the image has
+  neither, rule 20). `docker/test/smoke.sh`: its image checks are the docker tests above; `images.test.mjs` (the
+  release workflow) M14; `observability.sh` M07/M08.
+- **code-intel's registry status:** `governance/mcp-registry.yaml` lists `code-intel` as `proposed`, so the compiler
+  grants none of its tools in a real run (REQ-MCP-006: approval is the owner's). The image's server answers
+  `initialize` and `tools/list` over `docker exec -i` (tested).
+- **code-intel per run (SDD §6.8; owner 2026-12-25: writable runs only in M06).** A run whose worktree is writable
+  and whose bundle grants it code-intel tools (the manifest now names each agent's granted MCP tools, only where it
+  has some, so this repository's bundle keeps its bytes) builds the graph with `code-intel-extract` in its container
+  as the run user, then gets the server as a stdio MCP client: `docker exec -i --user 10001:10001 --workdir
+  /workspace <container> harness-code-intel-mcp`, with only the Docker connection variables added to the MCP
+  client's safe environment. The model is offered only the granted tools (`tool_filters`), as `code-intel_<tool>`,
+  each mapped forward to the engine's `mcp:code-intel:<tool>`. A required server that does not build or start fails
+  the run before its first turn (owner 2026-12-25; `continue_on_error` off, never Strands' skip). The run's git
+  directory excludes `/.harness/re/`, so no commit carries the graph. A read-only run gets none: every node is a run
+  of its own in a fresh worktree, so a reviewer has no graph unless an earlier node committed one, which none does
+  in M06 (SDD §6.8's "a graph built earlier in the run" waits for the reverse-engineering milestone). A resume builds
+  the graph again. The container's removal at the run's end ends the server (no `docker exec` is left, tested);
+  nothing restarts a container mid-run in M06 (`stop_processes` has no caller until M07's interrupt lease). `extract`
+  runs under the Docker CLI's 60 s timeout: a repository too large for it fails the run, named.
+  Tests: `test_compile.py`, `test_workspace.py`, `test_compose.py`, and `test_code_intel_docker.py` (the run image,
+  a scripted call allowed by `grant/sdlc-core/spec-author/mcp`, its result recorded by hash, answered from the
+  graph).
 
 The case-by-case rows are filled in as each unit lands.
