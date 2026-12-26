@@ -144,7 +144,8 @@ agent = create_harness(
     model=gateway_model(alias=defn.model, run_key=run.gateway_key, tags=spend_tags, trace=trace_ctx),  # §12;
                                                             # LiteLLMModel in proxy mode, headers built per call (M01 S-05)
     instructions=render_instructions(defn, change, node),   # rewritten definition body + node inputs (REQ-RUN-014)
-                                                            # + the harness contract's untrusted-content rule (§9.6)
+                                                            # + the harness contract, rewritten for this runtime and
+                                                            # prepended whole; its untrusted-content rule is §9.6's (D-73)
     builtin_tools=builtin_tools_for(defn),                  # the harness defaults (shell, file tools, generalist
                                                             # subagent, programmatic tool caller, background tasks)
                                                             # less web_search (off, D-25) and the built-in web_fetch,
@@ -348,7 +349,10 @@ the runtime starts it with `docker exec -i <container> harness-code-intel-mcp`, 
 only that run, and it needs no network. Its own guards refuse absolute, `..`, symlinked and secret-named paths, and
 its graph does not index a symlinked source outside the worktree (M01 S-11). The graph is built first, by
 `extract` in the same container, and is written to `.harness/re/` in the worktree, so it is built where the worktree
-is writable; a reviewer's read-only mount serves a graph built earlier in the run. As with every tool process, the
+is writable. In M06 only a run whose worktree is writable and whose bundle grants it code-intel tools gets the
+server, offered only the granted tools; a read-only run gets none until the reverse-engineering milestone, as every
+node is a run of its own in a fresh worktree. A required server that does not build or start fails the run before
+its first turn (D-74). As with every tool process, the
 worker kills the server at a pause or stop (§6.5). The run image (M06) provides the `harness-code-intel-mcp` command (the registry's) and Node.
 Shared MCP servers (GitHub, Jira, Figma, `model-tasks`) are reached through the gateway with the run's key.
 
@@ -804,7 +808,8 @@ the runtime exports Strands telemetry into the same trace; the gateway's spans j
 hold hashes and pointers, never content (carried content policy). The trace ID is the plan's `trace.traceId`
 (D-70). Strands' own spans can carry prompts, model output and tool input and results, so the runtime exports every
 span through a processor that keeps only an allowlist of its fields: name, kind, timings, status, the trace, span
-and parent IDs, and the counts and IDs among its attributes (token counts, model and tool names, tool-use IDs).
+and parent IDs, and the counts and IDs among its attributes (token counts, model and tool names, tool-use IDs, and
+the policy span's run, agent and tool IDs, event and decision).
 Every other attribute and every event is dropped (D-72). A test plants markers in a turn's input and results and
 finds none in an exported span.
 
@@ -824,7 +829,7 @@ PR from `sdlc init`), **New change** (request, intent or Jira feature), **Docume
 
 | From sdlc-harness | To | How |
 |-------------------|----|-----|
-| `definitions/agents/**` | `definitions/agents/**` | copy verbatim (M03); remove Claude Code and Copilot-only fields and rewrite bodies to the command map (REQ-RUN-014, M06), then meet each agent's eval threshold (D-42) |
+| `definitions/agents/**` | `definitions/agents/**` | copy verbatim (M03); remove Claude Code and Copilot-only fields and rewrite bodies to the command map (REQ-RUN-014, M06), naming only the typed tools built so far (D-73), then meet each agent's eval threshold (D-42; first scored in M06, D-73) |
 | `definitions/skills/**` (63) | `definitions/skills/**` | copy; rewrite only skills that name `harness` or `gh` commands |
 | `definitions/profiles/*.yaml` | same | copy; drop plugin references |
 | `governance/*.yaml` | same | copy; replace the per-tool bindings with one `strands` binding per alias, register version 2, carried SH-04 §2 rules 1, 2 and 6 dropped (D-41, D-45); add `build-hosts.yaml` |
@@ -832,7 +837,7 @@ PR from `sdlc init`), **New change** (request, intent or Jira feature), **Docume
 | `packages/cli` state and gate logic | `sdlc_state`, `sdlc_cli`, `sdlc_tools` | port tests first, then code |
 | `packages/hooks-runtime` | `sdlc_policy` | port each hook's cases as tool-call cases, then the rule |
 | `packages/code-intel-mcp`, `packages/model-tasks-mcp` | `mcp/code-intel`, `mcp/model-tasks` | copy; `code-intel` with the five core helpers it imports vendored, built and tested in CI (D-43) |
-| `evals/**`, `fixtures/**` | same | copy; eval runner rewritten on Strands |
+| `evals/**`, `fixtures/**` | same | copy; eval runner rewritten on Strands (M06, D-73) |
 | `docker/**` | `docker/**` | runner image, gateway, proxy and Compose kept (`carried/SH-04`, `carried/SH-08`); devcontainer and Copilot setup removed |
 | `packages/generator`, `plugins/**`, marketplace | — | not ported |
 
