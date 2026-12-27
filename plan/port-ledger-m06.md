@@ -87,7 +87,7 @@ security-gates, okf-authoring):
 | tooling-friction-defs 13, 16 | ported (arrive green) |
 | tooling-friction-defs 21, 27 | ported; `harness init --security-block-on` becomes the config set through a reviewed PR (no such `sdlc init` flag) |
 | agent-grants-defs 20 | ported: the validator is not offered `commit` and writes no file |
-| agent-grants-defs 32, 137 | ported (arrive green) |
+| agent-grants-defs 32, 137 | ported; the spec-traceability half "by the orchestrator before it dispatches the validator" replaced in batch 2 by "by its authors, with `commit`" (contract item 11) |
 | trace-counts-defs 16, 20, 37 | M04's ports; 20 names the owner's 2026-12-22 tool mapping (`read`, `find`, `ls`, `grep`) |
 | verdict-example 53, 99 (command halves deferred from M04) | ported: the JSON for the gate goes in the final report |
 | verdict-example 76, 95, 116 | M04's ports, unchanged |
@@ -98,7 +98,7 @@ security-gates, okf-authoring):
 | Upstream case | Here |
 |---|---|
 | agent-grants-defs 78 | ported: drawio-architect never deletes, returns a stray path in its final report; the Copilot-cloud half has no counterpart (path dropped) |
-| agent-grants-defs 90, 112, 122, 132 | ported: `commit` when offered it (90, 112), the builds' JSON read (122), a citation span read with `read` (132) |
+| agent-grants-defs 90, 112, 122, 132 | ported: `commit` when offered it (90), the builds' JSON read (122), a citation span read with `read` (132); 112's "otherwise by the orchestrator" replaced in batch 2 by contract item 11's "list them in your final report" |
 | agent-grants-defs 127; platform-plugin 65 | ported (arrive green) |
 | agent-grants-defs 165, 178 | replaced: the report attachment and `gh pr create` are reported (contract item 10); `npm test --prefix <server>` for the denied `cd <server> && npm test` |
 | governance-plugin 28 [model-risk] | ported: `reviewBy` and the regulated author check kept; `--pr <n>` has no counterpart (a host command's flag) |
@@ -114,6 +114,42 @@ grant has no `xvfb-run drawio`); mcp-engineer's carried "never `npm --prefix`" b
 build reported as not run. Left for the reverse-engineering milestone: the RE agents' outputs under `.harness/re/**`
 and characterisation evidence under `.harness/changes/…/evidence/**` conflict with contract item 1 (`.harness/` is
 never written); D-74 leaves it there.
+
+**Batch 2** (the orchestrator and coordination skills; `test_prompts_orchestrator.py`):
+
+| Upstream case | Here |
+|---|---|
+| agent-grants-defs 53, 63, 117, 142 | ported: the validator's files are its own (53), a path returned as to remove is reported, never deleted (63), evidence building is the orchestrator's (117, heading half green), closing clarification is the orchestrator's (142, green) |
+| agent-grants-defs 71 | replaced: `gh pr list --head` is `pr_status`, not built; the prose names what it finds |
+| agent-grants-defs 100 | replaced: authors commit their own files (contract item 11); the orchestrator stamps |
+| approved-wording 118 [orchestrator, spec-freeze] | replaced, inverted: only an approving review counts, never the lite "Approved" comment (ADR-0004, REQ-GOV-005); belongs with port-ledger-m04 row 731's "not carried" set |
+| change-request-defs 19, 24, 29, 34; stop-wording-defs 15 | ported |
+| m22b-orchestrator-defs 17, 22, 38, 58, 70, 78, 83, 89, 97, 107 | ported (83, 97 green); 22's copilot-cloud half (D-01) and 70's `--auto` half (REQ-GOV-005) have no counterpart |
+| m22b-orchestrator-defs 27, 114 | replaced: `gh auth status`/`refresh` withdrawn (no credential in the sandbox); a refusal is reported |
+| m22b-orchestrator-defs 125 (orchestrator, clarify-requirements) | the record-input file has no counterpart; reported once, never a file |
+| orchestrator-forms 18 | replaced: the worker claims; complete is not built; "the gate check takes no node" kept |
+| orchestrator-forms 26 | no counterpart: no harness command remains (`test_prompts.py` checks it) |
+| orchestrator-forms 57, 69; resume-round-defs 17, 22 | ported |
+| post-merge-defs 19 | replaced: doctor withdrawn; `grep`, `find`, `ls` granted |
+| post-merge-defs 27, 58 (merge half) | replaced: every merge needs an approving review, nothing auto-merges (REQ-GOV-005, owner 2026-12-21, over D-54's lite rule) |
+| post-merge-defs 38, 58 (nodes half), 65 | ported (65 green) |
+| tooling-friction-defs 36 | no counterpart: `plan heartbeat --lease` withdrawn; the worker renews the lease and a run stops, never waits (pinned) |
+| governance-plugin 28 [attestation, audit-log] | ported: `harness audit ship` is audit shipping (M13), `audit verify --shipped` verifying the store |
+| generate.test.ts 31, 37 [orchestrator]; mcp-gateway 43 (six orchestrator rows) | no counterpart: whole-file goldens |
+
+No inventory row reads squad-coordination, jira-feature-sync, intent-capture, conformance-register,
+implementation-plan or acceptance-criteria: they were rewritten for the detector only.
+
+Behaviour changes in batch 2: the orchestrator does what the runtime gives it (`read`, `grep`/`find`/`ls`,
+read-only git, `plan_status`, `commit`, `push`) and reports every other step; it never commits another agent's
+files (spec-traceability and migration-strategy now agree); merges need an approver's approving review in every
+profile; the lite "Approved" comment, Copilot passages (D-01), heartbeat, lease and doctor sentences are gone.
+**Conflict for the owner:** the orchestrator's `outputs:` and REQ-ORC-001 have it write
+`.harness/changes/<id>/clarifications.md`, but spec-integrity and contract item 1 deny every write under
+`.harness/`; the rewrite reports the clarifications in the final report. Kept though stale (no command named):
+host mode for the delivery and security nodes, the `.claude/settings.local.json` `env` lines, Claude Code's
+`worktree-agent-*` worktree (pinned by m22b 89), `/freeze` and `/attest`, the lite PR author's "Changes
+requested" comment, audit-log's Copilot limits sentence.
 
 **Batch 3** (release, delivery engineers, QA; `test_prompts_delivery.py`):
 
