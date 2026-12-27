@@ -144,9 +144,9 @@ Behaviour changes in batch 2: the orchestrator does what the runtime gives it (`
 read-only git, `plan_status`, `commit`, `push`) and reports every other step; it never commits another agent's
 files (spec-traceability and migration-strategy now agree); merges need an approver's approving review in every
 profile; the lite "Approved" comment, Copilot passages (D-01), heartbeat, lease and doctor sentences are gone.
-**Conflict for the owner:** the orchestrator's `outputs:` and REQ-ORC-001 have it write
-`.harness/changes/<id>/clarifications.md`, but spec-integrity and contract item 1 deny every write under
-`.harness/`; the rewrite reports the clarifications in the final report. Kept though stale (no command named):
+`clarifications.md` (REQ-ORC-001, the orchestrator's `outputs:`) is written through the typed tool
+`ask_clarifications` (SDD §5 tool table), not by hand: spec-integrity and contract item 1 deny writes under
+`.harness/`. The tool is not built, so the rewrite reports the clarifications in the final report (D-73). Kept though stale (no command named):
 host mode for the delivery and security nodes, the `.claude/settings.local.json` `env` lines, Claude Code's
 `worktree-agent-*` worktree (pinned by m22b 89), `/freeze` and `/attest`, the lite PR author's "Changes
 requested" comment, audit-log's Copilot limits sentence.
