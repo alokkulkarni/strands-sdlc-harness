@@ -1,18 +1,19 @@
 ---
 name: implementation-plan
-description: The implementation plan of a harness change — harness plan md, the docs/specs/<change-id>/plan/<node-id>.md file each build node fills before its first commit (Files, Order, Risks, Proof, Departures), the Harness-Node commit trailer, and what harness plan complete checks. Use as the orchestrator, a stack coder or the critic.
+description: The implementation plan of a harness change — the plan files, the docs/specs/<change-id>/plan/<node-id>.md file each build node fills before its first commit (Files, Order, Risks, Proof, Departures), the Harness-Node commit trailer, and what completing a node checks. Use as the orchestrator, a stack coder or the critic.
 ---
 
 # Implementation plan
 
-After `harness plan extend`, and before any build node is claimed, the orchestrator runs `harness plan md` (with
-`--agent orchestrator --run-id <id>`) and commits what it wrote: `docs/specs/<change-id>/plan.md`, an index of the
-build nodes, and one `docs/specs/<change-id>/plan/<node-id>.md` per build node. `harness plan claim` refuses a build
-node whose plan file is not committed yet. Re-running `plan md` never touches a file a coder has written.
+After the plan is extended, and before any build node is claimed, the plan files are written for the orchestrator
+and committed: `docs/specs/<change-id>/plan.md`, an index of the build nodes, and one
+`docs/specs/<change-id>/plan/<node-id>.md` per build node (writing them is not in this runtime yet: the orchestrator
+reports it, contract item 10). Claiming refuses a build node whose plan file is not committed yet. Writing them again
+never touches a file a coder has written.
 
 ## A coder's plan file
 
-Your plan file is `docs/specs/<change-id>/plan/<node-id>.md`, the one `plan md` wrote, and no other path: never a
+Your plan file is `docs/specs/<change-id>/plan/<node-id>.md`, the one the plan files' step wrote, and no other path: never a
 `plan/` folder at the repository root. If it is missing, report that and stop.
 
 Fill these sections **before any commit in your node** (yours or your QA agent's):
@@ -49,7 +50,7 @@ web/src/SeatTrend.test.tsx (REQ-SEAT-001 AC-1, AC-2); critic-verdict
 
 ## Commits
 
-End every commit message with a trailer naming your node, as its last paragraph:
+Every commit message ends with a trailer naming your node, as its last paragraph:
 
 ```text
 feat(web): seat trend per team
@@ -57,17 +58,11 @@ feat(web): seat trend per team
 Harness-Node: N06-build-react
 ```
 
-Write the message out with `-m`, one `-m` per paragraph, the trailer the last (the hooks refuse a message the shell
-computes, such as `-m "$(cat <<'EOF' …)"` or a heredoc, and an editor):
-
-```bash
-git commit -m "feat(web): seat trend per team" -m "Harness-Node: N06-build-react"
-```
-
-Tell your QA agent to use the same trailer. When several build nodes share a branch, each is judged only
+The worker writes that trailer: commit with the `commit` tool, naming each path, and leave the trailer out of your
+message (the worker refuses a message that holds one). Your QA agent's commits get the same trailer. When several build nodes share a branch, each is judged only
 on the commits that name it; an untagged commit counts for every build node.
 
-## What `harness plan complete` refuses
+## What completing a node refuses
 
 - a missing plan file, or an empty Files, Order, Risks or Proof section;
 - a first code commit (outside `docs/specs/`) before the commit that filled the plan file;

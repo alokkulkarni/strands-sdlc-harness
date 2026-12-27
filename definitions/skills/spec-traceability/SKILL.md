@@ -39,8 +39,7 @@ The trace build is not in this runtime yet: the validator reports that it did no
 never builds the map or its counts by hand. What follows is how it reads a change, so tests and code are named for
 it now.
 
-- It reads tests and code from `HEAD`, so the change is committed before it runs (by its authors, or by the
-  orchestrator before it dispatches the validator), and the evidence build refuses a
+- It reads tests and code from `HEAD`, so the change is committed before it runs (by its authors, with `commit`), and the evidence build refuses a
   traceability built before code changed (only `.harness/` and `docs/` may change after it).
 - `--results` records each test's pass/fail; a `met` row in the conformance register needs a passing one.
   Give one `--results` per report or report directory (Surefire writes one file per class); the runner is read

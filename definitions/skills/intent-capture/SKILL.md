@@ -1,6 +1,6 @@
 ---
 name: intent-capture
-description: Capture an originator's intent before any change exists — harness intent new, the intent.md sections in the originator's words, the intent PR, acceptance by a product owner, and starting the change with plan create --from-intent. Use in intent mode with the person who has the idea.
+description: Capture an originator's intent before any change exists — starting the intent, the intent.md sections in the originator's words, the intent PR, acceptance by a product owner, and starting the change from the intent. Use in intent mode with the person who has the idea.
 ---
 
 # Intent capture
@@ -11,11 +11,8 @@ owner accepts it on a PR; one accepted intent starts exactly one change.
 ## Write it
 
 The originator (or the person running the session with you) starts it — you, the requirements analyst
-in intent mode, have no shell:
-
-```bash
-harness intent new --title "Seat trend per team" --author @originator
-```
+in intent mode, run none of these steps: they start a new intent with its title (for example "Seat trend per team") and
+their own login as its author.
 
 This cuts `intent/<slug>` from the integration branch and writes `intent/<slug>.md` with chain metadata
 and five sections. You fill them with the originator, in their words — no solution design, no
@@ -29,22 +26,20 @@ requirements:
 
 ## Accept it
 
-These steps are the originator's and the product owner's; tell them what to run.
+These steps are the originator's and the product owner's; tell them what each step needs.
 
 1. Commit and open a PR from `intent/<slug>` to the integration branch that changes only `intent/`.
 2. A product owner of the repo's squad approves it (in the regulated profile, not the PR's author); a
    person merges it.
-3. Record the acceptance — the file at the reviewed commit must equal the file on the integration branch:
+3. The acceptance is recorded from the approving review's URL
+   (`https://github.com/<owner>/<repo>/pull/<n>#pullrequestreview-<id>`) — the file at the reviewed commit must equal
+   the file on the integration branch.
 
-   ```bash
-   harness intent accept intent/<slug>.md --ref https://github.com/<owner>/<repo>/pull/<n>#pullrequestreview-<id>
-   ```
-
-`harness intent list` shows every intent as proposed, accepted or consumed.
+The list of intents shows each as proposed, accepted or consumed.
 
 ## Start the change
 
-`harness plan create --from-intent intent/<slug>.md`, run by the requester (in CI the requester is `GITHUB_ACTOR`;
+Creating the plan from `intent/<slug>.md`, done by the requester (in CI the requester is `GITHUB_ACTOR`;
 the regulated profile takes nothing else), moves the file into
-`docs/specs/<change-id>/intent.md` unchanged and records it in the plan; `harness gate verify` re-checks
+`docs/specs/<change-id>/intent.md` unchanged and records it in the plan; the gate check re-checks
 that it still matches what was accepted.

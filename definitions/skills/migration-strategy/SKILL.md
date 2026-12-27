@@ -9,8 +9,8 @@ Migrate through intent, not line by line (ADR-0009): reverse engineer, character
 rules and contracts, build through the normal pipeline, prove equivalence, then cut over (SDD 06 §1). Your plan
 (`docs/migration/migration-plan.md`) is what the SMEs approve before any migration node runs (human gate
 `sme-plan-approval`). Their GitHub review binds the plan and the target-spec inputs as committed at the reviewed
-commit: both are committed before the review (with `commit` when you are offered it, otherwise by the orchestrator),
-and an edit after it needs a new review.
+commit: both are committed before the review (with `commit`; if you are not offered it, list them in your final
+report, contract item 11), and an edit after it needs a new review.
 
 ## 1. A strategy per component (SDD 06 §2)
 

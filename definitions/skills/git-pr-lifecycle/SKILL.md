@@ -1,20 +1,22 @@
 ---
 name: git-pr-lifecycle
-description: Git and PR rules for a harness change — branches cut from the integration branch, semantic commits, opening the PR with gh, and merging only through harness merge per profile. Use as the orchestrator from branch to merge.
+description: Git and PR rules for a harness change — branches cut from the integration branch, semantic commits, opening the PR, and merging only through the harness's merge per profile. Use as the orchestrator from branch to merge.
 ---
 
 # Git and PR lifecycle
 
 **A three-level change** (`"branching": "three-level"` in its plan, every greenfield change planned now) has node, phase and
-change PRs instead of the one change PR below: `harness pr open` opens and readies each, a person approves each head,
-and `harness merge --pr <n>` merges each; nothing is merged locally, no agent commits outside its own node's worktree
-or pushes, and there is no draft PR at the freeze (the `p2-spec` phase PR carries the approval). The steps are in the
-`task-dag` skill (**Three-level plans**) and the orchestrator's **Three-level changes**. The rest of this skill is the
-earlier model's, for a plan without `branching`, and its commit rules hold for both.
+change PRs instead of the one change PR below: the harness opens and readies each, a person approves each head, and
+the harness's merge merges each; nothing is merged locally, no agent commits outside its own node's worktree (`push`
+pushes only the run's own branch), and there is no draft PR at the freeze (the `p2-spec` phase PR carries the
+approval). The steps are in the `task-dag` skill (**Three-level plans**) and the orchestrator's **Three-level
+changes**. The rest of this skill is the earlier model's, for a plan without `branching`, and its commit rules hold
+for both. Opening, updating, readying and merging a PR are not in this runtime yet: do your own part and report each
+(contract item 10).
 
 ## Branches
 
-- `harness plan create` (or `harness feature start`, or `--from-intent`) cuts `feature/CHG-NNNN-<slug>`
+- Creating the plan (or starting the feature, or from an intent) cuts `feature/CHG-NNNN-<slug>`
   from the up-to-date integration branch (default `develop`), or from a `release/*` branch for a fix to a
   release candidate. Never from `main`.
 - Never commit or push to `main`, the integration branch or `release/*`. Coders work in worktrees off
@@ -23,54 +25,47 @@ earlier model's, for a plan without `branching`, and its commit rules hold for b
 ## Commits
 
 `type(scope): summary` with type `feat`, `fix`, `test`, `docs`, `refactor`, `chore`, `build` or `ci`.
-Failing tests (`test(…)`) come before the code that makes them pass (`feat(…)`). Build-node commits end
-with a `Harness-Node: <node-id>` trailer (`implementation-plan` skill).
+Failing tests (`test(…)`) come before the code that makes them pass (`feat(…)`). Every node commit ends
+with a `Harness-Node: <node-id>` trailer, which the worker writes (`implementation-plan` skill).
 
 ## The PR
 
-1. `harness gate verify` passes locally.
-2. The PR was opened as a draft at the spec freeze (`spec-freeze` skill). Write the body (the evidence summary
-   from the `evidence-pack` skill, links to the frozen spec files) to a file in `.harness/tmp/` (git-ignored; never
-   `/tmp` or a session scratchpad), update the PR and mark it ready; a plan with no freeze opens it here:
+1. The gate check passes.
+2. The PR was opened as a draft at the spec freeze (`spec-freeze` skill). Its body (the evidence summary
+   from the `evidence-pack` skill, links to the frozen spec files) goes in when it is updated and marked ready; a
+   plan with no freeze opens it here (base the integration branch, head the feature branch, a `feat: …` title). Put
+   the body in your final report; never write it to a file outside your outputs.
+3. The evidence build runs with the PR's number.
 
-   ```bash
-   gh pr edit <n> --body-file .harness/tmp/pr.md && gh pr ready <n>
-   # no freeze: gh pr create --base develop --head feature/CHG-0001-… --title "feat: …" --body-file .harness/tmp/pr.md
-   ```
+## Merging — only through the harness's merge
 
-3. `harness evidence build --pr <number>`.
+The merge runs on the change's branch with a clean tree. It runs the gate check first, then merges exactly the
+verified commit into the plan's base branch:
 
-## Merging — only through `harness merge`
-
-`harness merge [--auto] [--pr <n>]` runs on the change's branch with a clean tree. It runs
-`harness gate verify` first, then merges exactly the verified commit into the plan's base branch:
-
-- a failed check refuses; a pending one needs `--auto`, which only a base whose branch protection requires that
-  check accepts;
+- a failed or pending check refuses; nothing is auto-merged (REQ-GOV-005);
+- every merge needs a listed approver's approving review of the merged commit, in every profile (regulated: a
+  tech lead; never the requester's in regulated or without GitHub's enforcement); after the completion mark, a new
+  one of that commit;
 - a repository that runs no PR checks is refused with the ways out (a workflow on `pull_request`; in lite,
-  `github.checks: none` on the base, a person's change); under `github.checks: none` plain `harness merge` merges at
-  once;
-- **lite**: merges now (or `--auto` as above); after the completion mark run it again once the checks cover that
-  commit, with no new review;
-- **regulated**: needs an approving review of the merged commit by a listed tech lead who is not the requester (after
-  the completion mark, a new one of that commit), then always enables auto-merge.
+  `github.checks: none` on the base, a person's change); under `github.checks: none` the merge needs no check, and
+  still the approval.
 
-Never run `gh pr merge` yourself.
+Never merge a PR on GitHub yourself.
 
 ## A workflow file
 
 A PR that adds or changes a file under `.github/workflows/` (the delivery node's `ci.yml`) needs the `workflow` scope
-on the person's own `gh` login to push and merge it: the orchestrator checks it with `gh auth status` before the delivery
-node starts, and when GitHub refuses, `harness pr open` and `harness merge` name `gh auth refresh -s workflow`, which
-the person runs. In a three-level change that is the delivery node's PR into `p5-build`, then the `p5-build` phase PR
-and the change PR. The workflow runs on pull requests into the base, so the change PR waits for its check: GitHub
-Actions must run in the repository (where it does not, that PR and every later one wait on a check that never
-reports, until the person enables Actions). Never `gh auth status -t` or `gh auth token`.
+on GitHub to push and merge it. No credential is in an agent's sandbox to check it (withdrawn): when GitHub refuses a
+push or a merge for the scope, report the refusal as it is and stop, so a person grants it. In a three-level change
+that is the delivery node's PR into `p5-build`, then the `p5-build` phase PR and the change PR. The workflow runs on
+pull requests into the base, so the change PR waits for its check: GitHub Actions must run in the repository (where
+it does not, that PR and every later one wait on a check that never reports, until the person enables Actions). Never
+handle or ask for a token.
 
 ## Nodes after the merge
 
 Nodes that run after the merge (the release-manager's; in a plan laid out before docs ran before verify, the docs
-nodes) run on `docs/<the change branch without feature/ or bugfix/>`, cut from the base. `harness merge` moves the
-plan there right after a merge it makes; after an auto-merge, or for a change merged earlier, run
-`harness merge --change <id>` on the base (a second run says it is already there). Run the nodes there, open their PR
-into the base and merge it with `harness merge`: the merged nodes are never reviewed again.
+nodes) run on `docs/<the change branch without feature/ or bugfix/>`, cut from the base. The merge moves the
+plan there right after a merge it makes; for a change merged earlier, the merge is recorded on the base (a second
+run says it is already there). Run the nodes there, open their PR into the base and merge it through the harness's
+merge: the merged nodes are never reviewed again.
