@@ -24,8 +24,9 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 - **Gateway config:** only the model half of upstream `gateway-config` is ported (LiteLLM's model list from the
   register's routes). Teams, keys and the MCP reconcile go to M07.
 - **Prompt tests:** the upstream prompt-text cases are ported with the same rule in the rewritten wording. A case
-  that is only a shell command is replaced by the command map. A new test checks that no prompt or skill names a
-  `harness` or `gh` command.
+  that is only a shell command is replaced by the command map. A new test checks that no prompt, skill or skill
+  description names a `harness`, `gh` or `sdlc` command, and another that none names a typed tool not yet built or a
+  temporary-file path (owner 2026-12-26 and 2026-12-27, D-73).
 - **Docker tests run locally only.** They are marked `docker`, CI skips them, and the PR body reports the local run.
 
 ## Ledger
@@ -53,7 +54,64 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | upstream `docker/test/compose.test.mjs` | 17 | `docker/tests/` (`docker`) | Only the egress proxy and the gateway services. |
 | upstream `packages/gateway-config/test/render.test.ts` | 20 | `backend/sdlc_core/tests/test_gateway_render.py` | Model list only; teams and keys go to M07. |
 | upstream `review-authors.test.ts`, `m22b-hooks.test.ts`, `m04e-review.test.ts` | 6 | `backend/sdlc_state/tests/test_hook_records.py`; the worker's in `test_run_node.py`, `test_compose.py`, `test_run_local.py` | review-authors :88, :106, :137, :184; m22b-hooks :233; m04e-review :173. Below. |
-| upstream prompt-text cases (generator, hooks-runtime) | ~96 | `backend/sdlc_core/tests/test_prompts.py` | The rewritten wording. |
+| upstream prompt-text cases (`cli/test` 94, `generator/test` 26, `hooks-runtime` 1) | 121 | `backend/sdlc_core/tests/test_prompts.py`; M04's ports in `test_definitions.py`, `test_plan_extend.py`, `test_verdict_shape.py` | 26 ported in M04; the rest case by case in **Prompt-text cases** below, batch by batch. |
+
+## Prompt-text cases (REQ-RUN-014, D-73)
+
+The rewrite goes in batches: each a red commit of its ported cases, then the definitions. A verdict or attestation is
+reported as the last block of the final report until the record tool is built (contract item 10); a step whose tool
+is not built is described by what it does and reported as not run. Halves of a case about piping a record through a
+shell (`printf`, `\u0027`, a record-input file on stdin) have no counterpart: nothing carries it through a shell.
+
+**The contract** (`definitions/agents/_contract.md`, prepended to every agent):
+
+| Upstream case | Here |
+|---|---|
+| generate.test.ts:58 (temp files in `.harness/tmp`, within 40 lines) | ported: no temporary files (SDD §9.2; owner 2026-12-27), within 40 lines |
+| generate.test.ts:70 (agents without `git commit` told their files are committed for them) | ported: an agent not offered `commit` lists its files |
+| generate.test.ts:43 (contract copied into every agent) | ported as compose's prepend (`test_compose.py`, `test_local.py`) |
+
+**Batch 1** (critic, validator, security-reviewer, spec-author, okf-documenter; critique-rubric, spec-traceability,
+security-gates, okf-authoring):
+
+| Upstream case | Here |
+|---|---|
+| agent-record-form 37, m09d-record-quote 75 (one `printf` line) | replaced: one JSON verdict example, no `printf` |
+| agent-record-form 41 (no `'` in the example) | no counterpart: the verdict passes through no shell quote |
+| agent-record-form 49, 64 | ported: the example's own fields; filled, it validates as a gate verdict |
+| agent-record-form 111 | ported: the fields half; the `\u0027` half has no counterpart |
+| delivery-defs 228, 259, 265, 281 | ported (265 on stdout, 259 the build-only rebuild described, not named) |
+| delivery-defs 173, 194, 211; root-files-defs 14, 28, 41 | M04's ports, "extending the plan refuses" for `harness plan extend` |
+| m22b-orchestrator-defs 148 | ported: "Report once, the real verdict" |
+| m22b-orchestrator-defs 125 (okf-documenter, okf-authoring) | the record-input file has no counterpart; reported, never a file. The other agents' halves: later batches |
+| tooling-friction-defs 13, 16 | ported (arrive green) |
+| tooling-friction-defs 21, 27 | ported; `harness init --security-block-on` becomes the config set through a reviewed PR (no such `sdlc init` flag) |
+| agent-grants-defs 20 | ported: the validator is not offered `commit` and writes no file |
+| agent-grants-defs 32, 137 | ported (arrive green) |
+| trace-counts-defs 16, 20, 37 | M04's ports; 20 names the owner's 2026-12-22 tool mapping (`read`, `find`, `ls`, `grep`) |
+| verdict-example 53, 99 (command halves deferred from M04) | ported: the JSON for the gate goes in the final report |
+| verdict-example 76, 95, 116 | M04's ports, unchanged |
+| generate.test.ts 31, 37 [critic]; review.test.ts 148 | no counterpart: whole-file goldens of generated Claude Code and Copilot files |
+
+**Command forms the command map has no row for.** The prompts named 22 forms it lacks; the rewrite treats them as
+follows (the author's reading, for the owner to check):
+
+| Form | Here |
+|---|---|
+| `harness run`, `harness init`, `harness audit verify` | a person's `sdlc run`, `sdlc init`, `sdlc audit verify` on the host; no agent runs them |
+| `harness plan`, `harness pr`, `gh pr`, `harness re`, `harness characterise` (bare) | the rows of their subcommands |
+| `gh pr merge` | `merge_request` |
+| `gh pr review`, `harness approvals list` | a person's review and approval on GitHub; withdrawn for agents |
+| `gh api`, `gh api repos` | the typed GitHub tools (`pr_status`, `issue_view`); no general API |
+| `gh auth refresh`, `gh auth token` | withdrawn: no credential in the sandbox |
+| `harness up` | withdrawn: the worker runs the stack |
+| `harness models policy`, `harness models validate` | the platform admin's, on the host |
+| `harness audit ship` | the audit shipping of M13 |
+| `harness feature intake`, `harness feature unblock`, `harness intent list` | the `feature_*` and intent typed tools, not built yet |
+
+**Findings for later milestones.** A module's own build wrapper (`service/mvnw`, `android/gradlew`) has no grant and
+`cd` is denied: prompts use the root wrapper's directory flag or `mvn -f`, and an agent whose repository has only a
+module wrapper stops and reports (owner 2026-12-27; the build-node milestone decides the grant).
 
 ## Additions to the ported cases
 
