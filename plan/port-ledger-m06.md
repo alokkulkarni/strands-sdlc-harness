@@ -93,6 +93,28 @@ security-gates, okf-authoring):
 | verdict-example 76, 95, 116 | M04's ports, unchanged |
 | generate.test.ts 31, 37 [critic]; review.test.ts 148 | no counterpart: whole-file goldens of generated Claude Code and Copilot files |
 
+**Batch 4** (reverse engineering, modernisation, design, platform; `test_prompts_reverse.py`):
+
+| Upstream case | Here |
+|---|---|
+| agent-grants-defs 78 | ported: drawio-architect never deletes, returns a stray path in its final report; the Copilot-cloud half has no counterpart (path dropped) |
+| agent-grants-defs 90, 112, 122, 132 | ported: `commit` when offered it (90, 112), the builds' JSON read (122), a citation span read with `read` (132) |
+| agent-grants-defs 127; platform-plugin 65 | ported (arrive green) |
+| agent-grants-defs 165, 178 | replaced: the report attachment and `gh pr create` are reported (contract item 10); `npm test --prefix <server>` for the denied `cd <server> && npm test` |
+| governance-plugin 28 [model-risk] | ported: `reviewBy` and the regulated author check kept; `--pr <n>` has no counterpart (a host command's flag) |
+| platform-plugin 48 | ported: the tool-description lint described, reported as not run |
+| m22b-orchestrator-defs 125 (characterisation-tester, mcp-engineer) | the record-input file has no counterpart; the attestation reported, never a file |
+| generate.test.ts 316 [repo-cartographer, dependency-analyst, rules-extractor, ui-reverse-engineer, characterisation-tester] | ported as `code-intel_<tool>` with a "not on you" branch; its frontmatter half and generator-output `it` have no counterpart |
+| approved-wording 137 | not carried (as classified); none of these files holds the phrases |
+
+Behaviour changes in batch 4: drawio-architect exports with `xvfb-run drawio` itself and commits with `commit`
+(the runner image has neither, so it stops at "not found"); only drawio-architect exports (ui-reverse-engineer's
+grant has no `xvfb-run drawio`); mcp-engineer's carried "never `npm --prefix`" becomes the script-name-first
+`--prefix` form; citation-check's validator draws its own sample at the configured rate; "Done when" accepts a
+build reported as not run. Left for the reverse-engineering milestone: the RE agents' outputs under `.harness/re/**`
+and characterisation evidence under `.harness/changes/…/evidence/**` conflict with contract item 1 (`.harness/` is
+never written); D-74 leaves it there.
+
 **Command forms the command map has no row for.** The prompts named 22 forms it lacks; the rewrite treats them as
 follows (the author's reading, for the owner to check):
 
