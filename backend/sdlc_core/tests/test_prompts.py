@@ -311,9 +311,12 @@ def test_the_validator_never_commits_and_writes_no_file() -> None:  # agent-gran
 
 
 def test_the_traceability_skill_says_who_commits_and_who_builds() -> None:  # agent-grants-defs.test.ts:32, 137
+    # Replaced half: the orchestrator committed the files of an agent without `git commit`; here every writer is
+    # offered `commit` and one that is not lists its files (contract item 11), so the authors commit.
     words = text("skills/spec-traceability/SKILL.md")
     assert "Commit first:" not in words
-    assert "by the orchestrator before it dispatches the validator" in words
+    assert "committed before it runs (by its authors, with `commit`)" in words
+    assert "by the orchestrator" not in words
     assert "## Building it (the validator)" in body(DEFINITIONS / "skills/spec-traceability/SKILL.md")
 
 

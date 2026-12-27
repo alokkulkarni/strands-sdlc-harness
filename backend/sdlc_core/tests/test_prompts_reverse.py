@@ -51,12 +51,11 @@ def test_the_drawio_export_skill_says_who_commits_the_exports() -> None:  # agen
 
 
 def test_migration_strategy_commits_the_plan_before_the_review() -> None:  # agent-grants-defs.test.ts:112
+    # Replaced half: "otherwise by the orchestrator" becomes contract item 11's "list them in your final report".
     words = skill("migration-strategy")
     assert "commit both before the review" not in words
-    assert (
-        "both are committed before the review (with `commit` when you are offered it, otherwise by the orchestrator)"
-        in words
-    )
+    assert "both are committed before the review (with `commit`; if you are not offered it, list them" in words
+    assert "by the orchestrator" not in words
     assert "`git commit`" not in words
 
 
