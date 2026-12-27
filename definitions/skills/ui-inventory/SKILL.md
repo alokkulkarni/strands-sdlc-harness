@@ -1,12 +1,12 @@
 ---
 name: ui-inventory
-description: Building the static inventory of an existing UI — screens from routes, the components each renders, the APIs it calls, navigation and design tokens, each cited — with harness re ui inventory, and what to add by hand for routers and platforms it does not parse yet. Use as ui-reverse-engineer.
+description: Building the static inventory of an existing UI — screens from routes, the components each renders, the APIs it calls, navigation and design tokens, each cited — with the UI inventory build, and what to add by hand for routers and platforms it does not parse yet. Use as ui-reverse-engineer.
 ---
 
 # UI inventory
 
-`harness re ui inventory` reads the code graph and writes `.harness/re/ui/screens.json` and
-`.harness/re/ui/screen-flow.drawio`:
+The UI inventory build reads the code graph and writes `.harness/re/ui/screens.json` and
+`.harness/re/ui/screen-flow.drawio` (not in this runtime yet: report it as not run, contract item 10):
 
 - **Screens:** one per React route (`<Route path element>`, route objects `{ path, element }`); an app without a
   router is one screen, `/`, the component its entry renders.

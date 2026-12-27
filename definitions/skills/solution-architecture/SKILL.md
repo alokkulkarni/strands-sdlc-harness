@@ -43,9 +43,9 @@ your return; spec-author writes the ADR in the change's `adr/`, and the critic f
 In a plan whose mode is `brownfield`, `migration` or `upgrade`:
 
 1. **As-is first.** Write or refresh the as-is architecture (in sections 1–7, marked "As-is") from the existing
-   `docs/architecture/`, the code graph (`code-intel`), the `harness re` outputs (`.harness/re/`) and the as-is bundle
-   (`docs/knowledge/as-is/`). Cite every as-is claim; draw only what the code shows. The node carries the `citations`
-   gate.
+   `docs/architecture/`, the code graph (`code-intel`), the reverse-engineering outputs (`.harness/re/`) and the
+   as-is bundle (`docs/knowledge/as-is/`). Cite every as-is claim; draw only what the code shows. The node carries
+   the `citations` gate.
 2. **Then the to-be as a marked delta.** Mark each element the change adds, changes or removes: in the text with
    **[new]**, **[changed]** or **[removed]**, and in the views with the legend's new, changed and removed styles
    (`drawio-c4`). List each in section 11 with its reason.
@@ -65,15 +65,12 @@ and the spec freeze. On the first document, write "None yet: this is the first v
 ## Views
 
 At least C4 context, C4 container and deployment, plus the SDD 07 views the document needs (component, sequence,
-data). Each is `docs/architecture/drawio/<system>-<view>.drawio`, written to `drawio-c4`, then:
-
-```bash
-harness docs diagram lint docs/architecture/drawio/<name>.drawio     # fix every finding first
-harness docs diagram export docs/architecture/drawio/<name>.drawio   # PNG at 2x and PDF, beside drawio/
-```
+data). Each is `docs/architecture/drawio/<system>-<view>.drawio`, written to `drawio-c4`, then linted (every finding
+fixed first; the lint is not in this runtime yet: report that it did not run, contract item 10) and exported to a PNG
+at 2x and a PDF beside `drawio/` (`drawio-export`).
 
 Embed each PNG where it explains the text: `![<System> — C4 container view](png/<system>-containers.png)`, the
-inline form only (no reference images, no brackets in the alt text, no raw HTML): `harness docs render` embeds PNGs
+inline form only (no reference images, no brackets in the alt text, no raw HTML): the docs render embeds PNGs
 under `docs/architecture/` and refuses any other image. Views the
 change needs beyond the document's go to `docs/knowledge/diagrams/<change-id>/`, linted and exported the same way.
 
@@ -85,5 +82,5 @@ the first version, start the file with a `title:` only. Never write `upstream` h
 ## Check before handing over
 
 Every section and pillar present and in order; every as-is claim cited; assumptions marked; every non-distributed
-choice marked for an ADR; section 11 lists this change's delta; the three views embedded, each passing the lint and
-exported; nothing drawn or described that the requirements, the code or an approved ADR does not support.
+choice marked for an ADR; section 11 lists this change's delta; the three views embedded and exported, the lint
+reported as not run; nothing drawn or described that the requirements, the code or an approved ADR does not support.

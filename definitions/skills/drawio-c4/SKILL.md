@@ -8,7 +8,7 @@ description: Authoring C4 (context, container, component), sequence, deployment,
 Diagrams live in `docs/knowledge/diagrams/<name>.drawio` (kebab-case, view in the name:
 `accounts-containers.drawio`); the solution architecture's views in `docs/architecture/drawio/<name>.drawio`, and a
 change's extra views in `docs/knowledge/diagrams/<change-id>/`. One diagram, one purpose; at most 25 shapes besides
-the title block and the legend (`harness docs diagram lint` counts them).
+the title block and the legend (the diagram lint counts them).
 
 ## Elements
 
@@ -99,11 +99,8 @@ its shape on purpose (`verticalLabelPosition=bottom`, as for a person) is not me
 ## Check before export
 
 Every element typed by its style, every edge labelled and connected, legend and title present, no more than 25
-shapes, nothing drawn that the spec or code does not have. Then lint and export:
-
-```bash
-harness docs diagram lint <file>     # no overlaps, labels fit, edges routed, title block and legend: fix every finding
-harness docs diagram export <file>   # drawio-export
-```
+shapes, nothing drawn that the spec or code does not have. Then the lint (no overlaps, labels fit, edges routed,
+title block and legend: every finding fixed) and the export (`drawio-export`). The lint is not in this runtime yet:
+author to the rules above and report that it did not run (contract item 10).
 
 Save the file uncompressed (the lint refuses a compressed page).

@@ -8,7 +8,8 @@ description: Writing the as-is OKF document set of a brownfield repository from 
 As-is docs describe what the code does today, from `.harness/re/` (inventory, modules, dependencies, rules,
 UI catalogue), never from what old docs claim. They live under `docs/knowledge/as-is/` (folders below are
 relative to it). They are OKF concepts (`okf-authoring`) with `sources` on every
-one; `harness docs validate --as-is` enforces that.
+one; the as-is docs validation enforces that (not in this runtime yet: report that it did not run, contract item
+10).
 
 ## The set
 
@@ -26,7 +27,8 @@ one; `harness docs validate --as-is` enforces that.
 
 Your B5 node's outputs are the folders `system/`, `components/`, `apis/`, `data/`, `decisions/`, `rules/` and
 `_meta/` (and `.harness/re/coverage.json`); it runs after the diagrams and the UI catalogue (SDD 05: E8 before E9),
-so link both and run `harness re coverage` last. Every folder needs at least an `index.md` (the citations sample
+so link both; the coverage build comes last (not in this runtime yet: report that `coverage.json` was not rebuilt,
+contract item 10, and never write it yourself). Every folder needs at least an `index.md` (the citations sample
 refuses an output that does not exist): say "none found" there, with what was searched, when the code has none.
 
 ## Citations
@@ -46,7 +48,8 @@ refuses an output that does not exist): say "none found" there, with what was se
 
 ## Done
 
-`harness docs validate --as-is` passes, the validator's `citations` gate (the `citation-check` skill) passes on
-its sample, and `harness re coverage` has written `.harness/re/coverage.json`, whose figures (code cited, rules
+The as-is docs validation passes, the validator's `citations` gate (the `citation-check` skill) passes on
+its sample, and the coverage build has written `.harness/re/coverage.json`, whose figures (code cited, rules
 sme-confirmed, screens captured; characterisation not measured until M12) are in `_meta/coverage.md` with the
-graph's gaps when it is incomplete. Only `sme-confirmed` rules are stated as confirmed.
+graph's gaps when it is incomplete. Each of these this runtime cannot run yet is reported as not run (contract item
+10). Only `sme-confirmed` rules are stated as confirmed.

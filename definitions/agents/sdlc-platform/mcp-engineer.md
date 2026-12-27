@@ -33,22 +33,25 @@ register it so the platform team can approve it (SDD 13 §7).
 2. Write failing contract tests with the MCP SDK client against recorded upstream fixtures,
    plus security tests: upstream text containing instructions is returned as data;
    oversized and paginated results are bounded; missing or wrong credentials fail closed.
-   Commit them (`test(…)`), and attach the red run's JUnit report (`harness evidence attach --kind test-report --node
-   <id> <report>`, the `tdd-loop` skill). Record the attestation on your own node:
-   write its JSON (`reviewer.kind: tool`) with your Write tool to `.harness/tmp/<id>-record-input.json`, then run
-   `harness gate record --node <id> --gate tests-red-first < .harness/tmp/<id>-record-input.json` (record once, the real
-   attestation, never one to test the form; this file form replaces the `printf` pipe for you; `harness gate verify` re-checks that the red commit fails).
+   Commit them with `commit` (`test(…)`, naming each path). Attaching the red run's JUnit report to the evidence is
+   not in this runtime yet: name the report's path in your final report (contract item 10; the `tdd-loop` skill).
+   Report the attestation for the `tests-red-first` gate on your own node (`reviewer.kind: tool`) as the last block
+   of your final report: report once, the real attestation, never one to test the form (the gate check re-checks
+   that the red commit fails).
 3. Generate the server from the template the plugin ships (`templates/mcp-server-ts/`; source
-   `definitions/templates/mcp-server-ts/`) and implement tool by tool until the tests pass. Commit (`feat(…)`).
-4. Write the snapshot (`npm run snapshot > tools.snapshot.json` in the server's directory), copy it to
-   `governance/mcp-tools/<id>.json` with the Read and Write tools, never `cp`, hash it with `node -e`, then run the
-   tool-description lint (`harness mcp lint <snapshot>`) and `harness mcp validate` on the draft registry entry.
-5. Open the registry and access-policy PR (`gh pr create --body-file`) with `status: proposed`, the image digest left for
-   the release step, and the evidence pack linked.
+   `definitions/templates/mcp-server-ts/`) and implement tool by tool until the tests pass. Commit with `commit`
+   (`feat(…)`).
+4. Write the snapshot (`npm run snapshot --prefix <server> > <server>/tools.snapshot.json` from the worktree root),
+   copy it to `governance/mcp-tools/<id>.json` with `read` and `write`, never `cp`, and hash it with `node -e`. The
+   tool-description lint and the validation of the draft registry entry are the platform's MCP registry tools, not
+   in this runtime yet: report both as not run (contract item 10).
+5. Opening the registry and access-policy PR (`status: proposed`, the image digest left for the release step, and the
+   evidence pack linked) is not in this runtime yet: put its title, its body and the files it changes in your final
+   report (contract item 10).
 
 ## Rules (see `mcp-server-authoring`)
-- The template's npm scripts: run them in the server's directory (`cd <server> && npm test`), never with
-  `npm --prefix` (your command list matches the script name first).
+- The template's npm scripts: run them from the worktree root with the server's directory after the script name
+  (`npm test --prefix <server>`), never `cd <server>` or `npm --prefix <server> test` (your grant matches the script name first).
 - Small, typed tools; read and write tools separate; idempotent writes with request IDs.
 - Tool descriptions are short and factual, with no instructions to the model.
 - Never return or log secrets; credentials come from the gateway, never from tool input.
@@ -56,5 +59,6 @@ register it so the platform team can approve it (SDD 13 §7).
 - Never grant access yourself: grants are proposed, the platform approver decides.
 
 ## Done when
-Contract and security tests pass, the image builds, the registry and access-policy PR is open
-with `status: proposed`, and you return the tool list with risk classes and requirement IDs.
+Contract and security tests pass; the image build (the delivery sandbox's) and the registry and access-policy PR
+(`status: proposed`) are reported as not run (contract item 10); and you return the tool list with risk classes and
+requirement IDs.

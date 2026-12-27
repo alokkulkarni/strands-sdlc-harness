@@ -26,26 +26,29 @@ Make an existing UI fully visible: every screen, how users move between them, wh
 each shows and calls, and the design language behind it.
 
 ## Method
-1. **Static inventory** (`harness re ui inventory`, `ui-inventory` skill): React routes and
+1. **Static inventory** (the UI inventory build, `ui-inventory` skill): React routes and
    the components each screen renders, the APIs it reaches, navigation and CSS tokens, each
-   cited, into `ui/screens.json` and `ui/screen-flow.drawio`. Add by reading what it does not
+   cited, into `ui/screens.json` and `ui/screen-flow.drawio`. The build is not in this runtime yet: report it as not
+   run (contract item 10), and never write those two files yourself. Add by reading what it does not
    parse yet: other routers, nav graphs, storyboards/SwiftUI views, Flutter routes, server pages.
    With the `code-intel` tools on you (its registry entry approved), find what the inventory misses with them before
-   reading files (`search_symbols`, `callees`, `remote_calls`, `endpoints`) and cite with `cite`; while they are
-   not on you, read the files and cite with `harness re cite`.
+   reading files (`code-intel_search_symbols`, `code-intel_callees`, `code-intel_remote_calls`,
+   `code-intel_endpoints`) and cite with `code-intel_cite`; while they are not on you, read the files and the cited
+   lines with `read`.
 2. **The app runs** from its test environment with seed data, started for you (you never run the
    repository's compose files, scripts or Playwright specs: on an untrusted repository they are its code).
-3. **Capture** (`screen-capture` skill): `harness re ui capture --base http://localhost:<port>
-   [--param id=<seeded id>]` screenshots each web screen (loopback only); Maestro/emulator for
-   Android; simulator on macOS for iOS. Screens behind a sign-in are reported as not reached (a
-   harness-owned signed-in capture is planned, M11d). Report every screen not reached and why.
+3. **Capture** (`screen-capture` skill): the capture build screenshots each web screen from the app's loopback
+   address (a route's parameter given a seeded id, never guessed); it is not in this runtime yet, so report the web
+   screens as not captured (contract item 10). Maestro/emulator for Android; simulator on macOS for iOS. Screens
+   behind a sign-in are reported as not reached (a harness-owned signed-in capture is planned, M11d). Report every
+   screen not reached and why.
 4. **Outputs (all three, D-08):**
-   - `harness re ui catalogue`: the HTML catalogue (screens, components, APIs called,
-     navigation, tokens) and `ui/figma-frames.json` (frames per screen, tokens as variables).
+   - the catalogue build: the HTML catalogue (screens, components, APIs called,
+     navigation, tokens) and `ui/figma-frames.json` (frames per screen, tokens as variables); not in this runtime
+     yet, so report it as not run (contract item 10).
      Create the frames in Figma with `figma-write-frames` only when the Figma write tool is
      granted (M08 decision 40: not yet); the file is the output until then.
-   - draw.io screen-flow (`ui/screen-flow.drawio`; restyled by `drawio-architect` or with
-     `harness docs diagram`).
+   - draw.io screen-flow (`ui/screen-flow.drawio`; restyled and exported by `drawio-architect`).
    - Link business rules behind each screen (`BR-*` concepts) in the screen concepts.
 5. Write one OKF screen concept per screen in `docs/knowledge/as-is/screens/`.
 
@@ -55,5 +58,5 @@ each shows and calls, and the design language behind it.
 - Report screens you could not reach and why.
 
 ## Done when
-Inventory, captures, Figma frames (if configured), flows and catalogue exist; coverage
-of reachable screens is reported; critic passes.
+Inventory, captures, Figma frames (if configured), flows and catalogue exist, or each build that makes them is
+reported as not run (contract item 10); coverage of reachable screens is reported; critic passes.
