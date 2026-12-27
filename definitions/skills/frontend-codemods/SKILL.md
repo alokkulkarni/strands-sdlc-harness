@@ -22,7 +22,8 @@ a clean tree.
 
 ## 2. The same discipline
 
-- The tool's output is committed alone: `build(upgrade): <tool> <from> → <to>`, with the node's `Harness-Node:`
-  line, and its log attached with `harness evidence attach --kind recipe-log <log>`.
+- The tool's output is committed alone: `build(upgrade): <tool> <from> → <to>` (the worker adds the node's
+  `Harness-Node:` line), and its log attached as `recipe-log` (attaching is not in this runtime yet: name the log in your final
+  report, contract item 10).
 - Manual fixes come after, in `fix(upgrade): …` commits, until every suite is green.
 - A behaviour change the upgrade forces is a finding for the critic. Never delete or weaken a test to get green.

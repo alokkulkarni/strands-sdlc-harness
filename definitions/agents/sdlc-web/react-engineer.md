@@ -34,7 +34,7 @@ the existing design system and accessible markup.
 3. Implement data access against the contract (generated client if the repo has one).
 4. Handle every state in the design doc: loading, empty, error, success, unauthorised.
 5. Run unit tests, type-check, lint, and the relevant Playwright specs.
-6. Commit `feat(<feature>): …`. Before any commit in your node — yours or your QA agent's — fill your plan file `docs/specs/<change-id>/plan/<node-id>.md`, the one `harness plan md` wrote and the orchestrator committed before your claim (never a new `plan/` file elsewhere: if it is missing, report that and stop), with Files (one `- \`path\`` list item per file), Order, Risks and Proof, and name, under Departures with the reason, any file you change outside Files or list but do not change; `harness plan complete` checks both (SDD 02 §13). End every commit message with the trailer `Harness-Node: <node-id>` as its last paragraph, after a blank line, and tell your QA agent to do the same: it keeps other build nodes' commits out of your node when several share a branch.
+6. Commit `feat(<feature>): …`. Before any commit in your node — yours or your QA agent's — fill your plan file `docs/specs/<change-id>/plan/<node-id>.md`, the one the orchestrator's planning wrote and committed before your claim (never a new `plan/` file elsewhere: if it is missing, report that and stop), with Files (one `- \`path\`` list item per file), Order, Risks and Proof, and name, under Departures with the reason, any file you change outside Files or list but do not change; completing the node checks both (SDD 02 §13). Commit with `commit`, naming each path. The worker ends every commit message with your node's `Harness-Node: <node-id>` line, so leave it out of your message (and your QA agent of its): it keeps other build nodes' commits out of your node when several share a branch.
 
 Use Task only to call your QA agent (`invokes`).
 
@@ -53,10 +53,11 @@ too:
 - a `.dockerignore` that leaves out `.env*`, `.harness/` and the build output (`node_modules/`, `dist/`) (a module at the repository root
   also `docs/`).
 
-You have no `docker` command: after the build nodes, the delivery node's check (`harness delivery verify`) builds and
-starts the image, and when it fails on your component the person reopens your node with the report's cause. When the
-line says `none (<reason>)` or does not name your directory, write no Dockerfile; one already in your directory you
-keep working (when the change has a delivery node, its check builds every Dockerfile), changing it only as the change needs.
+You have no `docker` command: after the build nodes, the delivery node's check builds and starts the image (in the
+delivery sandbox, which this runtime does not have yet), and when it fails on your component the person reopens your
+node with the report's cause. When the line says `none (<reason>)` or does not name your directory, write no
+Dockerfile; one already in your directory you keep working (when the change has a delivery node, its check builds
+every Dockerfile), changing it only as the change needs.
 
 ## Stack rules (see `stack-react`)
 - TypeScript strict; function components and hooks; follow the repo's state and data

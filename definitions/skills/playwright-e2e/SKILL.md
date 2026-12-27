@@ -64,8 +64,7 @@ three runs in a row (`npx playwright test --repeat-each=3`). Keep traces on fail
 | Step | Command |
 |---|---|
 | One spec / all | `pnpm e2e e2e/nickname.spec.ts` / `pnpm e2e` (or `npx playwright test`) |
-| JUnit report | the config's `junit` reporter, or `PLAYWRIGHT_JUNIT_OUTPUT_NAME=test-results/e2e-junit.xml npx playwright test --reporter=junit` |
+| JUnit report | the config's `junit` reporter with its `outputFile` (`test-results/e2e-junit.xml`) |
 
-```bash
-harness evidence attach --kind test-report --node <node-id> test-results/e2e-junit.xml
-```
+For an app in its own directory, give pnpm the directory (`pnpm -C web e2e`). Attaching the reports under your node
+is not in this runtime yet: name them in your final report (contract item 10).

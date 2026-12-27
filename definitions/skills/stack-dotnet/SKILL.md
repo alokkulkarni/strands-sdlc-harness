@@ -73,13 +73,16 @@ ENTRYPOINT ["dotnet", "Accounts.Api.dll"]
 
 `APP_UID` is the non-root user the .NET 8 images ship. Probe the app's health endpoint (`MapHealthChecks("/health")`)
 or another endpoint it serves. The `.dockerignore` leaves out `.env*`, `.harness/`, `bin/` and `obj/` (at the
-repository root also `docs/`). The delivery node's check builds and starts it; the coder has no `docker` command.
+repository root also `docs/`). The delivery node's check builds and starts it (in the delivery sandbox, not in this
+runtime yet); the coder has no `docker` command.
 
 ## Test reports
 
-Write a TRX (built in) or JUnit report and attach it under your node:
+Write a TRX (built in) or JUnit report:
 
 ```bash
 dotnet test --logger "trx;LogFileName=red.trx" --results-directory TestResults
-harness evidence attach --kind test-report --node <node-id> TestResults/red.trx
 ```
+
+Attaching the reports (`TestResults/red.trx`) under your node is not in this runtime yet: name them in your final
+report (contract item 10).

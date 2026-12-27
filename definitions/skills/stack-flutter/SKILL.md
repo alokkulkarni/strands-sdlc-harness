@@ -41,6 +41,6 @@ Flutter is not in `runner-core`: Android builds run in `runner-mobile`, iOS on a
 
 ## Test reports
 
-`flutter test --machine > build/red.jsonl` records the run; attach the JUnit conversion the repo uses
-(e.g. `junitreport`) with
-`harness evidence attach --kind test-report --node <node-id> build/red.xml`.
+`flutter test --machine > build/red.jsonl` records the run, and the JUnit conversion the repo uses (e.g.
+`junitreport`) writes `build/red.xml`. Attaching the reports under your node is not in this runtime yet: name them in
+your final report (contract item 10).

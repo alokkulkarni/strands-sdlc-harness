@@ -20,9 +20,11 @@ the same rule holds — the tool's output and your manual fixes are never in one
 upgrade-assistant upgrade <project>.csproj --non-interactive --operation Inplace --targetFramework net8.0
 ```
 
-Save its output to a file outside the source tree you are upgrading, then commit only what the tool changed:
-`build(upgrade): upgrade-assistant <project> to net8.0`, with your node's `Harness-Node:` line. Attach the log:
-`harness evidence attach --kind recipe-log <log>`.
+The tool prints its log on standard output: keep no copy in a file (nothing is written outside the worktree, and no
+temporary file is kept). Commit only what the tool changed (`git diff --name-only` lists it) with `commit`, naming
+each path: `build(upgrade): upgrade-assistant <project> to net8.0` (the worker adds your node's `Harness-Node:`
+line). Attaching the log as `recipe-log` is not in this runtime yet: give its summary in your final report (contract
+item 10).
 
 ## 3. After: fix the rest
 

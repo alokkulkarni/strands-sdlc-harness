@@ -44,6 +44,8 @@ silent.
 
 ## Commands
 
+Run from the repository root; for an app in its own directory, give pnpm the directory: `pnpm -C web test`.
+
 | Step | Command |
 |---|---|
 | Install from the lock file | `pnpm install --frozen-lockfile` |
@@ -75,11 +77,14 @@ HEALTHCHECK --interval=10s --timeout=3s --retries=12 CMD wget -q --spider http:/
 
 The unprivileged image runs as its non-root user (uid 101) on port 8080; `USER 101` says so in the file. With npm, copy `package-lock.json` and run `npm ci`. The
 `.dockerignore` leaves out `.env*`, `.harness/`, `node_modules/` and `dist/` (at the repository root also `docs/`).
-The delivery node's check builds and starts it; the coder has no `docker` command.
+The delivery node's check builds and starts it (in the delivery sandbox, not in this runtime yet); the coder has no
+`docker` command.
 
 ## Test reports
 
 ```bash
 pnpm test --reporter=default --reporter=junit --outputFile.junit=test-results/unit-junit.xml
-harness evidence attach --kind test-report --node <node-id> test-results/unit-junit.xml
 ```
+
+Attaching the reports (`test-results/unit-junit.xml`) under your node is not in this runtime yet: name them in your
+final report (contract item 10).

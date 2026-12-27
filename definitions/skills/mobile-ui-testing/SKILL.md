@@ -35,7 +35,7 @@ rendering, a UI flow only for what crosses screens or the platform.
   in the test sources: every body fails (Kotlin `throw UnsupportedOperationException("not implemented")`,
   Swift `fatalError("not implemented")` with `swift test --parallel`, Dart `throw UnimplementedError()`, TS
   `throw new Error("not implemented")`), no logic and no return value a test could pass on; the coder's build
-  node replaces them. Commit `test(…)` with the node's trailer.
+  node replaces them. Commit `test(…)`; the worker adds the node's `Harness-Node` line.
 
 ## Accessibility (NFR-009, `wcag-review`)
 
@@ -49,10 +49,8 @@ Assert labels exist for every actionable element, targets are at least 44×44 pt
 | Stack | Run | Report to attach |
 |---|---|---|
 | Flutter | `flutter test` | JUnit from the repo's converter |
-| Android | `./gradlew test`, `./gradlew connectedDebugAndroidTest` | `build/test-results/**/TEST-*.xml`, `build/outputs/androidTest-results/**.xml` |
+| Android | `./gradlew test`, `./gradlew connectedDebugAndroidTest` (`-p android` for an app in its own directory) | `build/test-results/**/TEST-*.xml`, `build/outputs/androidTest-results/**.xml` |
 | iOS | `xcodebuild test …` / `swift test --xunit-output r.xml` | the JUnit export / `r.xml` |
 | React Native | `npx jest`, `maestro test .maestro/` | `junit.xml` (jest-junit), `maestro test --format junit` |
 
-```bash
-harness evidence attach --kind test-report --node <node-id> <report>
-```
+Attaching the reports under your node is not in this runtime yet: name them in your final report (contract item 10).
