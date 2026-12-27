@@ -26,7 +26,7 @@ Not ported, with the reason:
 - delivery-extend.test.ts 363 (the delivery-report evidence kind): evidence attach's, with delivery verify (M10).
 - delivery-defs.test.ts's other cases (the release manager's, the stack skills' and the critic's delivery rubric, and
   upgrade-engineer's base image): definitions content, ported with the prompt rewrite (M06, D-73) in
-  backend/sdlc_core/tests/test_prompts.py.
+  backend/sdlc_core/tests/test_prompts.py (the critic's) and test_prompts_delivery.py (the rest).
 - equivalence.test.ts 256 onward and upgrade.test.ts 235 onward: plan next's lock, characterise and the recipe command.
 - Pure CLI argument parsing (`--root` given twice in one word, `--json` printing) and dispatch, merge, Host mode and
   the run's execution (later milestones).

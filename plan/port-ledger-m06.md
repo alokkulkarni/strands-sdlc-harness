@@ -115,6 +115,31 @@ build reported as not run. Left for the reverse-engineering milestone: the RE ag
 and characterisation evidence under `.harness/changes/…/evidence/**` conflict with contract item 1 (`.harness/` is
 never written); D-74 leaves it there.
 
+**Batch 3** (release, delivery engineers, QA; `test_prompts_delivery.py`):
+
+| Upstream case | Here |
+|---|---|
+| delivery-defs 27 [java-engineer, dotnet-engineer, react-engineer], 69, 89, 110, 120, 129, 143 | ported; the delivery check described, "in the delivery sandbox, which this runtime does not have yet" (89, 110, 120, 129, 143 arrive green) |
+| delivery-defs 101 (frontmatter only; missing from the inventory) | ported (arrives green) |
+| delivery-defs 148 | ported: the check reported as not run; one JSON attestation that validates once filled. The record-input file on stdin has no counterpart |
+| delivery-defs 165 (command case) | replaced: phase 7's duties kept; "the release check (release verify)" for `harness gate verify --release` |
+| release-plugin 25, 33, 43 | ported: the release train assembles and records, never cuts; the release workflow's rules; the release PR's divergences and check |
+| m22b-orchestrator-defs 125 (backend-qa, web-qa, mobile-qa, release-manager) | the never-a-probe half ported; the record-input file has no counterpart |
+| generate.test.ts 316 [upgrade-engineer] | ported (arrives green) |
+| generate.test.ts 31, 37 [java-engineer]; mcp-gateway 43 [release-manager]; review.test.ts 148 [java-engineer] | no counterpart: whole-file goldens |
+
+Behaviour changes in batch 3: the worker appends each commit's `Harness-Node` line and `commit` refuses one in the
+message, so prompts say to leave it out; release-manager reports no `delivery-valid` attestation without a passing
+report; the OpenRewrite recipe (`sdlc upgrade recipe`, in no image) is reported and never run by hand, though the
+policy grants upgrade-engineer the Maven plugin; the recipe stamp is no longer the agent's to commit; dotnet-upgrade's
+log goes to stdout; Playwright's JUnit file comes from the config's reporter (`NAME=value` is refused);
+React Native's Android build is `./gradlew -p android`. Left for a decision: release-manager has no grant for
+`git ls-remote`, so its SHA-pinning step always reports and stops; the engineers keep "use Task only to call your
+QA agent", but this runtime builds no Task tool; `flutter` has no directory flag, so an app in its own directory
+has no working form (like the module wrapper); upgrade-engineer's frontmatter description still names
+`harness upgrade recipe` (frontmatter was out of the batch's scope; the detector reads bodies and skill
+descriptions).
+
 **Command forms the command map has no row for.** The prompts named 22 forms it lacks; the rewrite treats them as
 follows (the author's reading, for the owner to check):
 
