@@ -15,15 +15,15 @@ a reviewed PR.
 
 ## Scans
 
-Scan reports are attached as SARIF 2.1.0 (`evidence-pack`), with Trivy's JSON of each delivery image beside its SARIF; the SBOM as CycloneDX JSON.
+Every scan prints its report on standard output: nothing may be written outside the worktree, and a reviewer writes nothing. Scan reports belong in evidence as SARIF 2.1.0 (`evidence-pack`), with Trivy's JSON of each delivery image beside its SARIF, and the SBOM as CycloneDX JSON; saving them is not in this runtime yet (contract item 10).
 
 | Scan | Command | When |
 |---|---|---|
-| Secrets | `gitleaks git --redact --no-banner --log-opts="<base>..HEAD" --report-format sarif --report-path /tmp/gitleaks.sarif` | always |
-| SAST | `semgrep scan --config <rules> --sarif --output /tmp/semgrep.sarif` (the repo's rule packs when present; `--config auto` needs the network) | always |
-| Dependencies | `syft dir:. -o cyclonedx-json=/tmp/sbom.cdx.json`, then `grype sbom:/tmp/sbom.cdx.json -o sarif --file /tmp/grype.sarif` | always |
-| IaC and containers | `trivy config --format sarif --output /tmp/trivy-config.sarif .` and `trivy image --format sarif --output /tmp/trivy-image.sarif <image>` | Dockerfiles, Terraform, CloudFormation or Kubernetes changed |
-| The delivery node's images | per image ID in its report (`evidence/delivery-report/<node-id>.json`): `trivy image --format json --output /tmp/trivy-image-<service>.json <image ID>`, then `trivy convert --format sarif --output /tmp/trivy-image-<service>.sarif /tmp/trivy-image-<service>.json`; an image not on this host is rebuilt by the delivery check, build only (not in this runtime yet: contract item 10); the run sandbox has no Docker daemon, so an image it cannot reach is reported and the reviewer stops | the plan has a delivery node: every image of its report, in Host mode |
+| Secrets | `gitleaks git --redact --no-banner --verbose --log-opts="<base>..HEAD"` | always |
+| SAST | `semgrep scan --config <rules> --sarif` (the repo's rule packs when present; `--config auto` needs the network) | always |
+| Dependencies | `syft dir:. -o cyclonedx-json` (the SBOM), then `grype dir:. -o sarif` | always |
+| IaC and containers | `trivy config --format sarif .` and `trivy image --format sarif <image>` | Dockerfiles, Terraform, CloudFormation or Kubernetes changed |
+| The delivery node's images | per image ID in its report (`evidence/delivery-report/<node-id>.json`): `trivy image --format json <image ID>`; an image not on this host is rebuilt by the delivery check, build only (not in this runtime yet: contract item 10); the run sandbox has no Docker daemon, so an image it cannot reach is reported and the reviewer stops | the plan has a delivery node: every image of its report, in Host mode |
 
 These tools cover every stack the harness supports (syft and grype read each ecosystem's lockfile; semgrep
 and trivy carry per-language and per-format rules). Snyk through MCP may replace the SCA and SAST when it
@@ -41,10 +41,9 @@ delivery node's image scans are the exception: without `trivy` the security node
 
 ## SBOM and reports
 
-- The CycloneDX SBOM (`/tmp/sbom.cdx.json`) is sbom evidence and each SARIF report (`/tmp/<tool>.sarif`)
-  scan-report evidence (REQ-AGT-006); `scan-report` takes SARIF 2.1.0, and Trivy's JSON report of a delivery
-  node's image beside its SARIF. Attaching evidence is not in this runtime yet: name each file and its kind in your
-  final report (contract item 10).
+- The CycloneDX SBOM is sbom evidence and each SARIF report scan-report evidence (REQ-AGT-006); `scan-report`
+  takes SARIF 2.1.0, and Trivy's JSON report of a delivery node's image beside its SARIF. Saving evidence is not in
+  this runtime yet: say in your final report which reports are unsaved (contract item 10).
 - Verdict `fail` if any finding at a blocking severity remains; otherwise `pass` with the rest listed.
 - Report the verdict for the `security` gate: on your own node an attestation (`reviewer.kind: tool`, reports
   attached); on an author's node a review (`reviewer.kind: agent`, `authors` = that node's run records, or left

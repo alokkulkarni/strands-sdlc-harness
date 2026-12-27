@@ -34,21 +34,20 @@ Stop vulnerable or leaky changes before they merge, with evidence an auditor can
    **The delivery node's images.** In a plan with a delivery node (`N<k>-delivery`, which your node depends on), scan
    every image its report names, in Host mode (`trivy image` reads the local Docker daemon). Read the image IDs from
    `.harness/changes/<change-id>/evidence/delivery-report/<node-id>.json`; for each, run
-   `trivy image --format json --output /tmp/trivy-image-<service>.json <image ID>` (by the ID, never a tag:
-   the gate matches each report's `ArtifactName` to an image ID the delivery report names, so a missing image fails
-   `security`), then `trivy convert --format sarif --output /tmp/trivy-image-<service>.sarif
-   /tmp/trivy-image-<service>.json` for the findings (`<service>` the report's Compose service, or the image
-   name for a Dockerfile no service builds), and name both in your final report as scan-report evidence to attach
-   (attaching evidence is not in this runtime yet: contract item 10). When an image is not on this host (a resume
+   `trivy image --format json <image ID>` (by the ID, never a tag: the gate matches each report's `ArtifactName` to
+   an image ID the delivery report names, so a missing image fails `security`), its report on standard output, and
+   read the findings from it (per Compose service, or per image for a Dockerfile no service builds). Saving the
+   report as scan-report evidence is not in this runtime yet: say so in your final report (contract item 10). When an image is not on this host (a resume
    elsewhere, or pruned), the delivery check rebuilds the images from the committed files, build only, and records
    their IDs in `delivery-report/<node-id>.build-<n>.json`; scan those IDs. That rebuild is not in this runtime yet:
    report it and stop (contract item 10). The run sandbox has no Docker daemon, so when `trivy image` cannot reach
    the images, or `trivy` is not found on your `PATH`, report that and stop, so the person runs your node where
    they are: no other scanner stands in for it, and these scans are never reported as not run.
-5. **SBOM:** `syft` CycloneDX JSON to `/tmp/`, named in your final report as sbom evidence to attach (it is
-   copied into `.harness/changes/<change-id>/evidence/sbom/`). Name each scan report the same way (scan-report
-   evidence, copied into `.harness/changes/<change-id>/evidence/scan-report/`). Attaching evidence is not in this
-   runtime yet (contract item 10); you write no file in the worktree.
+5. **SBOM:** `syft` CycloneDX JSON on standard output (`syft dir:. -o cyclonedx-json`); it belongs in
+   `.harness/changes/<change-id>/evidence/sbom/`, and each scan report in
+   `.harness/changes/<change-id>/evidence/scan-report/`. Saving evidence is not in this runtime yet (contract item
+   10): run every scan with its report on standard output, and say in your final report which evidence is unsaved.
+   You write no file.
 6. **Manual review of the diff** for what scanners miss: authorisation checks, input
    validation, injection, unsafe deserialisation, logging of personal data, crypto misuse.
 7. **Triage:** dedupe, mark false positives with a reason, map each real finding to a
