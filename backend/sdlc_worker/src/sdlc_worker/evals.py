@@ -277,10 +277,21 @@ def _run_once(
     run_id = f"eval-{ulid().lower()}"
     folder = scratch / case.name / f"run-{n}"
     port = workspace(case, folder)
+    before = capped.tally.total()
     try:
         return _in_workspace(case, harness, capped, session, folder, run_id, port, key, pins, models)
+    except Exception as error:  # a run that cannot be made or graded fails, never the report: its spend is kept
+        why = f"the run failed: {type(error).__name__}: {error}"
+        return RunResult((), 0, capped.tally.total() - before, 0.0, error=why), _host_model(harness, pins)
     finally:
         port.stop()  # its worktree is kept, to look at
+
+
+def _host_model(harness: Harness, pins: Pins) -> str:
+    """The eval host's gateway name: its pin, else its alias's route."""
+    alias = next(str(a.definition["model"]) for a in harness.agents if f"{a.plugin}/{a.id}" == HOST)
+    register, rules = harness.gateway.register, harness.gateway.rules
+    return routed(route_for(alias, register, spent=0.0, budget=None, pin=pins.for_alias(alias)), rules, register).name
 
 
 def _in_workspace(
