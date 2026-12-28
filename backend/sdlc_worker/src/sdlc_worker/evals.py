@@ -298,8 +298,11 @@ def _in_workspace(
     prepared = port.prepare({"id": case.name}, run_id, BASE, BASE)
     host_run = Run(run_id, HOST, SQUAD, PROFILE, f"evals/{case.name}")
     chain = RunChain.on_volume(folder / "volume", session, run_id)  # one chain for the run, every agent's decisions
-    changes = folder / "changes"  # the run's change records, the runtime's and never the worktree's (critic F-4):
-    changes.mkdir(parents=True, exist_ok=True)  # none, as an eval run is in no change, so nothing is frozen
+    # An eval run is in no change. Its plan is empty: no open nodes (require-verdict), as upstream's hooks read no
+    # active change, and no base branch, so the rules that need one still deny. Its change records are a folder of
+    # the runner's, never the worktree's (critic F-4), and empty, so nothing is frozen.
+    changes = folder / "changes"
+    changes.mkdir(parents=True, exist_ok=True)
 
     def wired(run: Run) -> Wiring:
         return wire(
@@ -311,7 +314,7 @@ def _in_workspace(
             squad_session_id=session,
             change_id="",
             tally=capped.tally,
-            readers=Readers(changes=lambda: changes),
+            readers=Readers(plan=dict, changes=lambda: changes),
         )
 
     node = compose_host(
