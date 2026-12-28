@@ -496,3 +496,27 @@ def test_a_delegated_orchestrator_finishes_outside_any_change_and_its_answer_rea
     ]
     finishes = [d for d in decisions if d.get("agent") == "sdlc-core/orchestrator" and d.get("tool") == "after_turn"]
     assert finishes and all(d["decision"]["verdict"] != "block" for d in finishes)
+
+
+def test_a_run_that_raises_is_that_runs_error_and_the_rest_still_run(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    """A workspace that cannot be prepared, or a judge whose gateway fails, fails its run, never the report: the
+    spend so far is still reported and written."""
+
+    class NoDocker(Local):
+        def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
+            raise RuntimeError("the Docker daemon is down")
+
+    report = run(harness, tmp_path / "a", NoDocker, [case(), case(name="second")], fake(), runs=1)
+    assert [r.runs[0].error for r in report.results] == ["the run failed: RuntimeError: the Docker daemon is down"] * 2
+
+    class Down(ScriptedModel):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("the gateway is down")
+            yield {}
+
+    report = run(harness, tmp_path / "b", workspace, [case(DELEGATED, JUDGED)], fake(judge=Down), runs=1)
+    [r] = report.results[0].runs
+    assert r.error is not None and "the gateway is down" in r.error
+    assert r.cost_usd > 0 and report.spent_usd >= r.cost_usd  # the agent's spend before the judge failed
