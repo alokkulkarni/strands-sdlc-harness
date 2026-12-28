@@ -14,8 +14,8 @@ delegate too); the run is recorded as stopped, no later run starts, and the repo
 message, `llm` graders the judge (`harness/economy`). A pin (`--pin`) runs every alias, or one named alias, on one
 model through the gateway (D-28/D-29), at each alias's own max_tokens.
 
-Results go in `results.json` with the model, the Strands version and whether the models were fake; only a real run's
-results are kept results, the baseline of the regression rule.
+Results go in `aggregate-result.json` (REQ-QA-003) with the model, the Strands version and whether the models were
+fake; only a real run's results are kept results, the baseline of the regression rule.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ from sdlc_worker.run import Prepared
 HOST = "sdlc-core/eval-host"
 SQUAD, PROFILE = "evals", "lite"  # an eval run's identity: no squad of the platform's, the profile with no regulation
 CAPPED = "stopped at the cost cap"
-RESULTS = "results.json"
+RESULTS = "aggregate-result.json"
 
 Models = Callable[[str, str, int], Any]  # who asks (an agent's id, or "judge"), the gateway name, max_tokens
 Workspace = Callable[[Case, Path, str], Prepared]  # the case, the run's folder, the run ID
@@ -352,7 +352,7 @@ def _judge_model(gateway: Gateway, pins: Pins, models: Models | None, key: str, 
 
 
 def write_results(report: Report, folder: Path, *, fake: bool) -> Path:
-    """`<folder>/results.json`: the report, the Strands version and whether the models were fake."""
+    """`<folder>/aggregate-result.json`: the report, the Strands version and whether the models were fake."""
     doc = {
         "fake": fake,
         "strandsVersion": STRANDS_VERSION,
