@@ -38,6 +38,9 @@ permit(principal == Agent::"sdlc-core/critic", action == Action::"shell", resour
   || (context.command == "git show" || context.command like "git show *")
   || (context.command == "sdlc docs diagram export --check" || context.command like "sdlc docs diagram export --check *") };
 
+@id("grant/sdlc-core/eval-host/typed")
+permit(principal == Agent::"sdlc-core/eval-host", action in [Action::"plan_status"], resource);
+
 @id("grant/sdlc-core/orchestrator/typed")
 permit(principal == Agent::"sdlc-core/orchestrator", action in [Action::"chain_stamp", Action::"ci_status", Action::"commit", Action::"dispatch_node", Action::"docs_render", Action::"evidence_attach", Action::"evidence_build", Action::"feature_overlaps", Action::"feature_start", Action::"feature_status", Action::"feature_sync", Action::"freeze", Action::"gate_verify", Action::"issue_comment", Action::"issue_create", Action::"issue_view", Action::"merge_request", Action::"node_complete", Action::"plan_create", Action::"plan_extend", Action::"plan_md", Action::"plan_next", Action::"plan_reopen", Action::"plan_status", Action::"plan_validate", Action::"pr_comment", Action::"pr_edit", Action::"pr_open", Action::"pr_ready", Action::"pr_status", Action::"push", Action::"record_gate", Action::"record_verdict", Action::"rules_register", Action::"squad_status"], resource);
 

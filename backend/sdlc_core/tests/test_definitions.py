@@ -42,8 +42,8 @@ CRITIC = agent("critic")
 # ---- agents (agents.test.ts) ---------------------------------------------------------------------------------
 
 
-def test_loads_all_28_agents_from_11_plugin_folders_skipping_the_contract() -> None:
-    assert len(AGENTS) == 28
+def test_loads_all_29_agents_from_11_plugin_folders_skipping_the_contract() -> None:
+    assert len(AGENTS) == 29  # the carried 28 and the eval host (D-73, owner 2026-12-28)
     assert len({a.plugin for a in AGENTS}) == 11
     assert "_contract" not in IDS
 
