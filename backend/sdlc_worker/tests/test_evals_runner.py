@@ -20,7 +20,7 @@ import pytest
 from policy_bundles import approved_bundle
 from scripted_model import ScriptedModel, Text, ToolCall
 from sdlc_core.definitions import load_agents, load_contract, load_skills
-from sdlc_core.evals import Case, Grader
+from sdlc_core.evals import Case, Grader, Target
 from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
 from sdlc_policy.audit import MemorySink
@@ -534,7 +534,7 @@ PLANNED = Grader(
     name="plan-file-filled",
     type="regex",
     pattern=r"## Files\s*\n+\s*- \S",
-    target={"source": "file", "path": PLAN_FILE},
+    target=Target(source="file", path=PLAN_FILE),
 )
 
 
@@ -559,10 +559,8 @@ def stack_case(tmp_path: Path, *graders: Grader, plan: str = "## Files\n\n- src/
     }.items():
         (red / path).parent.mkdir(parents=True, exist_ok=True)
         (red / path).write_text(text, encoding="utf-8")
-    return replace(
-        case(*graders or (DELEGATED,), name="green-tiny"),
-        stack=Stack(fixture=fixture, red=red, node=Node(id=NODE, agent="sdlc-backend/java-engineer")),
-    )
+    stack = Stack(fixture=fixture, red=red, node=Node(id=NODE, agent="sdlc-backend/java-engineer"))
+    return case(*graders or (DELEGATED,), name="green-tiny").model_copy(update={"stack": stack})
 
 
 class Here(NotASandboxLocalEnvironment):
@@ -610,8 +608,8 @@ class GitLocal(Local):
         origin = seed_origin(self.folder, self.case.stack)
         worktree = self.folder / "worktree"
         git(self.folder, "clone", "-q", str(origin), str(worktree))
-        git(worktree, "checkout", "-q", "-b", GitLocal.stay or branch, f"origin/{base}")
-        return Prepared(worktree, Here(worktree), git=self.git)  # type: ignore[arg-type]
+        git(worktree, "checkout", "-q", "-B", GitLocal.stay or branch, f"origin/{base}")
+        return Prepared(worktree, Here(worktree), git=self.git)
 
     def stop(self) -> None:
         GitLocal.events.append("stopped")
@@ -656,6 +654,7 @@ def test_a_stack_case_runs_on_a_scratch_change_where_its_nodes_agent_commits(har
     )
     report = run(harness, tmp_path, GitLocal, [stack_case(tmp_path, DELEGATED, FEAT)], models, runs=1)
     [made] = GitLocal.made
+    assert isinstance(made, GitLocal)
     [(node, _, branch, base)] = made.prepared
     assert (node["id"], base) == (NODE, "main") and branch not in ("main", "develop")
     assert made.git.commits == [(["src/main/App.java"], "feat(app): nicknames")]
@@ -665,14 +664,19 @@ def test_a_stack_case_runs_on_a_scratch_change_where_its_nodes_agent_commits(har
 def test_a_scratch_change_still_refuses_a_commit_off_the_node_branch(harness: Harness, tmp_path: Path) -> None:
     GitLocal.made.clear()
     GitLocal.stay = "main"
+    commit = ToolCall("commit", {"paths": ["src/main/App.java"], "message": "feat(app): nicknames"})
     try:
-        models = fake(
-            **{"sdlc-backend/java-engineer": java_script(ToolCall("commit", {"paths": ["a"], "message": "m"}))}
-        )
-        run(harness, tmp_path, GitLocal, [stack_case(tmp_path)], models, runs=1)
+        models = fake(**{"sdlc-backend/java-engineer": java_script(commit)})
+        report = run(harness, tmp_path, GitLocal, [stack_case(tmp_path)], models, runs=1)
     finally:
         GitLocal.stay = None
-    assert GitLocal.made[0].git.commits == []
+    assert report.results[0].runs[0].error is None  # the run ran: the policy refused the commit, nothing else
+    [made] = GitLocal.made
+    assert isinstance(made, GitLocal)
+    assert made.git.commits == []
+    [chain] = (tmp_path / "scratch" / "green-tiny" / "run-1" / "volume" / "audit").glob("*/*.jsonl")
+    commits = [r for r in map(json.loads, chain.read_text().splitlines()) if r.get("tool") == "commit"]
+    assert [r["decision"] for r in commits] == [{"verdict": "deny", "step": "rules", "rule": "deny-default-branch"}]
 
 
 def test_a_delegates_edit_of_a_test_fails_its_max_0_grader(harness: Harness, tmp_path: Path) -> None:

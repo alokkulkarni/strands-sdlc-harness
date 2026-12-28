@@ -21,15 +21,18 @@ fake; only a real run's results are kept results, the baseline of the regression
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import re
+import shlex
+import shutil
 import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -37,12 +40,16 @@ from sdlc_core.definitions import LoadedAgent, LoadedSkill, load_agents, load_co
 from sdlc_core.evals import (
     Case,
     CaseResult,
+    Grader,
     GraderResult,
     Kept,
+    Node,
     RunResult,
+    Stack,
     exit_code,
     grade_regex,
     grade_tool_used,
+    grade_verify,
     judge_case,
     load_suite,
     runs_for,
@@ -58,15 +65,18 @@ from sdlc_runtime.plugin import Limits
 from sdlc_runtime.routes import chains, max_tokens_for, prices, route_for, routed
 from sdlc_runtime.tally import PricedTally, Tallied, Tally
 from sdlc_runtime.turn import Turn, cancel, run_turn
+from sdlc_runtime.typed import as_strands_tool
 from sdlc_runtime.wiring import Readers, wire
 from sdlc_state.audit import RunChain
 from sdlc_state.errors import UsageError
+from sdlc_state.hook_records import HookRecords
 from sdlc_state.sessions import ulid
+from sdlc_tools import Context, typed_tools_for
 
-from sdlc_worker.compose import Definitions, Gateway, node_agent
+from sdlc_worker.compose import Decided, Definitions, Gateway, node_agent
 from sdlc_worker.container import Docker, DockerCli
 from sdlc_worker.local import LocalConfig, head
-from sdlc_worker.run import Workspace
+from sdlc_worker.run import Prepared, Workspace
 from sdlc_worker.workspace import DockerWorkspace, Remote
 
 HOST = "sdlc-core/eval-host"
@@ -170,9 +180,11 @@ def compose_host(
     wired: Callable[[Run], Wiring],
     pins: Pins,
     models: Models | None = None,
+    scratch: Scratch | None = None,
 ) -> NodeAgent:
     """The eval host for one run of `case`, its delegates every other agent, made when the host names one. `wired`
-    gives each the engine it decides on, bound to its own policy plugin when built (its own counts)."""
+    gives each the engine it decides on, bound to its own policy plugin when built (its own counts). On a `scratch`
+    change, its node's agent runs as the node (on its branch) with the typed tools `scratch.tools` makes."""
     gateway, sessions = harness.gateway, itertools.count(1)
 
     def agent(loaded: LoadedAgent, limits: Limits | None = None, **more: Any) -> NodeAgent:
@@ -180,8 +192,14 @@ def compose_host(
         alias = str(loaded.definition["model"])
         choice = route_for(alias, gateway.register, spent=0.0, budget=None, pin=pins.for_alias(alias))
         defined = loaded.definition["limits"]
-        run = Run(run_id, agent_id, SQUAD, PROFILE, f"evals/{case.name}")
+        node = scratch is not None and scratch.node.agent == agent_id
+        if scratch is not None and node:
+            run = Run(run_id, agent_id, SQUAD, PROFILE, scratch.branch, node_id=scratch.node.id)
+        else:
+            run = Run(run_id, agent_id, SQUAD, PROFILE, f"evals/{case.name}")
         wiring = wired(run)
+        if scratch is not None and node:
+            more["tools"] = lambda _on_gateway: scratch.tools(run, wiring)
         return node_agent(
             Definitions(loaded, harness.skills, harness.commit, harness.contract),
             gateway,
@@ -207,6 +225,34 @@ def compose_host(
     host = next(a for a in harness.agents if f"{a.plugin}/{a.id}" == HOST)
     others = {f"{a.plugin}:{a.id}": delegate(a) for a in harness.agents if a is not host}
     return agent(host, Limits(case.max_turns, host.definition["limits"]["maxToolCalls"]), delegates=others)
+
+
+@dataclass(frozen=True)
+class Scratch:
+    """A stack case's scratch change (owner 2026-12-28): its node, the node branch the run is prepared on, and the
+    node's agent's typed tools for a run and its wiring."""
+
+    node: Node
+    branch: str
+    tools: Callable[[Run, Wiring], list[Any]]
+
+
+SCRATCH_CHANGE = "CHG-EVAL"  # the scratch change's ID, for the node's records on the eval's own volume
+LEASE_MARGIN = timedelta(minutes=15)  # nothing heartbeats in an eval: the lease outlives the case's timeout
+
+
+def scratch_plan(scratch: Scratch, run_id: str, case: Case, now: datetime) -> dict[str, Any]:
+    """The plan the policy reads on a scratch change: the node running under a lease the eval run holds, on its
+    branch, the base `main`. The runner's own, never written under `.harness/`."""
+    until = now + timedelta(seconds=case.timeout_seconds) + LEASE_MARGIN
+    node = {
+        "id": scratch.node.id,
+        "agent": scratch.node.agent.rsplit("/", 1)[-1],  # plan.json names the agent bare
+        "status": "running",
+        "branch": scratch.branch,
+        "claim": {"runId": run_id, "leaseUntil": until.isoformat()},
+    }
+    return {"baseBranch": BASE, "branch": scratch.branch, "nodes": [node]}
 
 
 @dataclass(frozen=True)
@@ -306,7 +352,12 @@ def _in_workspace(
     pins: Pins,
     models: Models | None,
 ) -> tuple[RunResult, str]:
-    prepared = port.prepare({"id": case.name}, run_id, BASE, BASE)
+    stack = case.stack
+    scratch = None if stack is None else Scratch(stack.node, f"eval/{stack.node.id}", lambda r, w: [])
+    if scratch is None:
+        prepared = port.prepare({"id": case.name}, run_id, BASE, BASE)
+    else:
+        prepared = port.prepare({"id": scratch.node.id}, run_id, scratch.branch, BASE)
     host_run = Run(run_id, HOST, SQUAD, PROFILE, f"evals/{case.name}")
     chain = RunChain.on_volume(folder / "volume", session, run_id)  # one chain for the run, every agent's decisions
     # An eval run is in no change. Its plan is empty: no open nodes (require-verdict), as upstream's hooks read no
@@ -314,6 +365,10 @@ def _in_workspace(
     # the runner's, never the worktree's (critic F-4), and empty, so nothing is frozen.
     changes = folder / "changes"
     changes.mkdir(parents=True, exist_ok=True)
+    plan: dict[str, Any] = {}
+    if scratch is not None:
+        plan = scratch_plan(scratch, run_id, case, datetime.now(UTC))
+        scratch = Scratch(scratch.node, scratch.branch, lambda r, w: _node_tools(prepared, folder, session, r, w))
 
     def wired(run: Run) -> Wiring:
         return wire(
@@ -325,7 +380,7 @@ def _in_workspace(
             squad_session_id=session,
             change_id="",
             tally=capped.tally,
-            readers=Readers(plan=dict, changes=lambda: changes),
+            readers=Readers(plan=lambda: plan, changes=lambda: changes),
         )
 
     node = compose_host(
@@ -339,6 +394,7 @@ def _in_workspace(
         wired=wired,
         pins=pins,
         models=models,
+        scratch=scratch,
     )
     built = build(node)
     capped.stop = lambda: cancel(built)
@@ -358,7 +414,9 @@ def _in_workspace(
         if grader.type == "tool_used":
             graders.append(grade_tool_used(grader, (*turn.tool_calls, *turn.delegated)))
         elif grader.type == "regex":
-            graders.append(grade_regex(grader, turn.text))
+            graders.append(grade_regex(grader, turn.text, lambda path: worktree_file(prepared.worktree, path)))
+        elif grader.type == "verify":
+            graders.append(grade_verify(grader, *_verify(prepared, grader, case.timeout_seconds)))
         else:
             if capped.hit:
                 return stopped(CAPPED)
@@ -481,7 +539,7 @@ def docker_workspaces(config: LocalConfig, docker: Docker) -> Workspaces:
         return DockerWorkspace(
             docker,
             volume=folder / "volume",
-            remote=Remote.local(seed_origin(folder)),
+            remote=Remote.local(seed_origin(folder, case.stack)),
             image=config.image,
             proxy=config.proxy,
             read_only=False,
@@ -490,24 +548,75 @@ def docker_workspaces(config: LocalConfig, docker: Docker) -> Workspaces:
     return make
 
 
-def seed_origin(folder: Path) -> Path:
+_BUILD_OUTPUT = ("node_modules", "target", "build", "bin", "obj", ".gradle", ".kotlin", ".build", ".dart_tool")
+_FIXTURE = ("-c", "user.name=Eval Fixture", "-c", "user.email=eval-fixture@example.invalid", "commit", "-q")
+
+
+def seed_origin(folder: Path, stack: Stack | None = None) -> Path:
+    """The run's bare origin. A prompt case's `main` holds one empty commit; a stack case's holds its fixture (build
+    output left out) as the baseline, then its red folder as the QA agent's commit with its own message (scaffold.sh's
+    counterpart, owner 2026-12-28: verify takes the second commit as red)."""
     seed, origin = folder / "seed", folder / "origin.git"
     seed.mkdir(parents=True)
     _git(seed, "init", "-q", "-b", BASE)
-    _git(
-        seed,
-        "-c",
-        "user.name=Eval Fixture",
-        "-c",
-        "user.email=eval-fixture@example.invalid",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "chore: the eval workspace",
-    )
+    if stack is None:
+        _git(seed, *_FIXTURE, "--allow-empty", "-m", "chore: the eval workspace")
+    else:
+        ignore = shutil.ignore_patterns(*_BUILD_OUTPUT, "test-results")
+        shutil.copytree(stack.fixture, seed, symlinks=True, ignore=ignore, dirs_exist_ok=True)
+        _git(seed, "add", "-A")
+        _git(seed, *_FIXTURE, "-m", f"chore: {stack.fixture.name} baseline")
+        if stack.red is not None:
+            shutil.copytree(
+                stack.red, seed, symlinks=True, ignore=shutil.ignore_patterns(".message"), dirs_exist_ok=True
+            )
+            _git(seed, "add", "-A")
+            _git(seed, *_FIXTURE, "-F", str(stack.red / ".message"))
     _git(folder, "clone", "-q", "--bare", str(seed), str(origin))
     return origin
+
+
+def _node_tools(prepared: Prepared, folder: Path, session: str, run: Run, wiring: Wiring) -> list[Any]:
+    """The node's agent's `commit` on a scratch change, through the worker's git and decided by the run's engine as in
+    a change (push is not needed: an eval run never pushes). None where the workspace gives no git."""
+    if prepared.git is None:
+        return []
+    hooks = HookRecords.on_volume(
+        folder / "volume",
+        squad_session_id=session,
+        change_id=SCRATCH_CHANGE,
+        agent=run.agent.rsplit("/", 1)[-1],
+        run_id=run.run_id,
+    )
+    context = Context(folder, SCRATCH_CHANGE, Decided(prepared.git, wiring.engine, run, hooks))
+    return [as_strands_tool(typed, context) for typed in typed_tools_for(["commit"])]
+
+
+MAX_FILE = 1 << 20  # a file target's text is at most 1 MiB
+
+
+def worktree_file(worktree: Path, path: str) -> str | None:
+    """A file of the run's final worktree for a regex grader: a regular file inside it, reached through no link,
+    at most 1 MiB; None otherwise."""
+    root, current = worktree.resolve(), worktree
+    for part in Path(path).parts:
+        current = current / part
+        if current.is_symlink():
+            return None
+    if not current.is_file() or not current.resolve().is_relative_to(root) or current.stat().st_size > MAX_FILE:
+        return None
+    return current.read_text(encoding="utf-8", errors="replace")
+
+
+def _verify(prepared: Prepared, grader: Grader, timeout: int) -> tuple[int, str]:
+    """The case's verify script, run by the worker in the run's workspace after the turn, no agent involved; a
+    failure to run it fails the grader (fails closed)."""
+    command = f"bash -c {shlex.quote(grader.program or '')}"
+    try:
+        result = asyncio.run(prepared.sandbox.execute(command, timeout=timeout))
+    except Exception as error:  # the sandbox's own failure, a timeout included: not a pass
+        return -1, f"{type(error).__name__}: {error}"
+    return int(result.exit_code), f"{result.stdout}\n{result.stderr}"
 
 
 def _git(cwd: Path, *args: str) -> None:

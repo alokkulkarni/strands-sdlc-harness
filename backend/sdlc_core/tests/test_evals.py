@@ -16,6 +16,7 @@ from sdlc_core.evals import (
     GraderResult,
     Kept,
     RunResult,
+    Target,
     ToolCall,
     exit_code,
     grade_regex,
@@ -246,7 +247,7 @@ def test_a_tool_used_grader_counts_the_matching_calls_between_min_and_max(tmp_pa
 @pytest.mark.parametrize("bounds", [{"min": -1}, {"max": -1}, {"min": 2, "max": 1}])
 def test_counts_below_zero_or_a_min_above_its_max_are_refused(bounds: dict[str, int]) -> None:
     with pytest.raises(ValidationError):
-        Grader(name="g", type="tool_used", tool="read", input_match="a", **bounds)
+        Grader.model_validate({"name": "g", "type": "tool_used", "tool": "read", "input_match": "a", **bounds})
 
 
 def test_a_regex_grader_may_read_a_file_of_the_final_worktree(tmp_path: Path) -> None:
@@ -268,7 +269,7 @@ def test_a_regex_grader_may_read_a_file_of_the_final_worktree(tmp_path: Path) ->
 @pytest.mark.parametrize("path", ["../outside.md", "/etc/hosts", "docs/../../x", ""])
 def test_a_file_target_is_a_relative_path_inside_the_worktree(path: str) -> None:
     with pytest.raises(ValidationError):
-        Grader(name="g", type="regex", pattern="x", target={"source": "file", "path": path})
+        Grader(name="g", type="regex", pattern="x", target=Target.model_validate({"source": "file", "path": path}))
 
 
 def test_a_verify_grader_carries_its_script_from_the_case_folder_and_passes_on_exit_0(tmp_path: Path) -> None:

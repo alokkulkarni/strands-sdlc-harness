@@ -11,9 +11,9 @@ kept result fails it as `regressed`. Nothing here calls a model: the runner fill
 import json
 import re
 import statistics
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -36,25 +36,52 @@ def _compiles(name: str, pattern: str) -> None:
         raise ValueError(f"grader {name}: {pattern!r} is not a regular expression: {e}") from e
 
 
+class Target(_Frozen):
+    """What a regex grader searches: the final message, or a file of the run's final worktree (a relative path)."""
+
+    source: Literal["message", "file"] = "message"
+    path: str | None = None
+
+    @model_validator(mode="after")
+    def _inside(self) -> "Target":
+        if self.source == "file":
+            parts = PurePosixPath(self.path or "").parts
+            if not parts or parts[0] == "/" or ".." in parts or "\\" in (self.path or ""):
+                raise ValueError(f"a file target is a relative path inside the worktree, not {self.path!r}")
+        return self
+
+
 class Grader(_Frozen):
-    """One grader file. `tool_used` matches a call of `tool` whose JSON input `input_match` searches; `regex` searches
-    the final message; `llm` is judged by the runner's judge against `criteria` (the file's body)."""
+    """One grader. `tool_used` counts the calls of `tool` whose JSON input `input_match` searches, passing at `min`
+    (default 1) up to `max`; `regex` searches the final message, or the file its `target` names; `llm` is judged by
+    the runner's judge against `criteria` (the file's body); `verify` runs the case's `script` (its text is
+    `program`) in the run's workspace after the turn and passes on exit 0 (owner 2026-12-28)."""
 
     name: str
-    type: Literal["tool_used", "llm", "regex"]
+    type: Literal["tool_used", "llm", "regex", "verify"]
     weight: float = Field(default=1.0, gt=0)
     tool: str | None = None
     input_match: str | None = None
+    min: int | None = Field(default=None, ge=0)
+    max: int | None = Field(default=None, ge=0)
     pattern: str | None = None
+    target: Target | None = None
     criteria: str | None = None
+    script: str | None = None
+    program: str | None = None
     arm: str | None = None  # carried `claude plugin eval` ablation arm: no counterpart, there is one arm
 
     @model_validator(mode="after")
     def _complete(self) -> "Grader":
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError(f"grader {self.name}: min {self.min} is above max {self.max}")
         if self.type == "tool_used":
             if not self.tool or not self.input_match:
                 raise ValueError(f"grader {self.name}: tool_used needs tool and input_match")
             _compiles(self.name, self.input_match)
+        elif self.type == "verify":
+            if not self.script or self.program is None:
+                raise ValueError(f"grader {self.name}: verify needs its script")
         elif self.type == "regex":
             if not self.pattern:
                 raise ValueError(f"grader {self.name}: regex needs a pattern")
@@ -72,11 +99,21 @@ class Budget(_Frozen):
     duration_seconds: float | None = Field(default=None, gt=0)
 
 
-class Stack(_Frozen):
-    """A stack case's scripts (paths in its folder) and what its host must give (`requires`, one need a line)."""
+class Node(_Frozen):
+    """The node a stack case runs as, on the runner's scratch change: its ID and its agent (`plugin/id`)."""
 
-    scaffold: str
-    verify: str | None = None
+    id: str = Field(min_length=1)
+    agent: str = Field(pattern=r"^[a-z0-9-]+/[a-z0-9-]+$")
+
+
+class Stack(_Frozen):
+    """A stack case's fixture (`<evals>/fixtures/<name>`), its red folder (committed over the fixture as the QA
+    agent's commit, its message in `.message`), its node and what its host must give (`requires`, one need a line).
+    The runner seeds them as the run's origin (owner 2026-12-28: scaffold.sh's counterpart)."""
+
+    fixture: Path
+    red: Path | None = None
+    node: Node
     requires: tuple[str, ...] = ()
 
 
@@ -95,8 +132,19 @@ class Case(_Frozen):
     graders: tuple[Grader, ...] = Field(min_length=1)
 
 
-def _graders(folder: Path) -> tuple[Grader, ...]:
-    out = []
+def _script(folder: Path, grader: Mapping[str, Any]) -> dict[str, Any]:
+    """A verify grader with its script's text, read from the case folder: a regular file there, never a link."""
+    if grader.get("type") != "verify":
+        return dict(grader)
+    name = str(grader.get("script") or "")
+    path = folder / name
+    if not name or "/" in name or path.is_symlink() or not path.is_file():
+        raise ValueError(f"grader {grader.get('name')}: {name or 'its script'} is not a file of the case folder")
+    return {**grader, "program": path.read_text(encoding="utf-8")}
+
+
+def _graders(folder: Path, inline: Iterable[Mapping[str, Any]] = ()) -> tuple[Grader, ...]:
+    out = [Grader(**_script(folder, g)) for g in inline]
     for file in sorted((folder / "graders").glob("*.md")) if (folder / "graders").is_dir() else ():
         meta, body = parse_frontmatter(file.read_text(encoding="utf-8"))
         meta = dict(meta or {})
@@ -109,10 +157,10 @@ def _graders(folder: Path) -> tuple[Grader, ...]:
 def load_case(root: Path, folder: Path) -> Case:
     """Loads the case in `folder` (under the evals `root`); a case that cannot be graded is refused."""
     rel = folder.relative_to(root).as_posix()
-    base: dict[str, Any] = {"suite": rel.split("/", 1)[0], "dir": rel, "graders": _graders(folder)}
+    base: dict[str, Any] = {"suite": rel.split("/", 1)[0], "dir": rel}
     if (folder / "case.yaml").is_file():
         doc = parse_yaml((folder / "case.yaml").read_text(encoding="utf-8")) or {}
-        execution = doc.get("execution") or {}
+        execution, context = doc.get("execution") or {}, doc.get("context") or {}
         requires = folder / "requires"
         needs = requires.read_text(encoding="utf-8").split() if requires.is_file() else []
         return Case(
@@ -123,17 +171,19 @@ def load_case(root: Path, folder: Path) -> Case:
             timeout_seconds=execution.get("timeout_seconds", 0),
             allowed_tools=tuple(execution.get("allowed_tools") or ()),
             stack=Stack(
-                scaffold=(doc.get("context") or {}).get("scaffold_script", ""),
-                verify="verify.sh" if (folder / "verify.sh").is_file() else None,
+                fixture=root / "fixtures" / str(context.get("fixture") or ""),
+                red=folder / "red" if (folder / "red").is_dir() else None,
+                node=Node.model_validate(context.get("node") or {}),
                 requires=tuple(needs),
             ),
+            graders=_graders(folder, doc.get("graders") or ()),
             **base,
         )
     meta, body = parse_frontmatter((folder / "prompt.md").read_text(encoding="utf-8"))
     meta = dict(meta or {})
     for key in ("tags", "allowed_tools"):
         meta[key] = tuple(meta.get(key) or ())
-    return Case(prompt=body.strip(), **meta, **base)
+    return Case(prompt=body.strip(), graders=_graders(folder), **meta, **base)
 
 
 def load_suite(root: Path, suite: str | None = None) -> list[Case]:
@@ -172,15 +222,45 @@ class GraderResult:
 
 
 def grade_tool_used(grader: Grader, calls: Iterable[ToolCall]) -> GraderResult:
-    """Passes on a call of the grader's tool whose input, as JSON, the grader's `input_match` searches."""
+    """Counts the calls of the grader's tool whose input, as JSON, the grader's `input_match` searches; passes at
+    `min` (default 1) up to `max`."""
     pattern = re.compile(grader.input_match or "")
-    hit = any(c.name == grader.tool and pattern.search(json.dumps(dict(c.input), sort_keys=True)) for c in calls)
-    return GraderResult(grader.name, hit, grader.weight, "" if hit else f"no {grader.tool} call matched")
+    count = sum(1 for c in calls if c.name == grader.tool and pattern.search(json.dumps(dict(c.input), sort_keys=True)))
+    least = 1 if grader.min is None else grader.min
+    if count < least:
+        detail = (
+            f"no {grader.tool} call matched" if count == 0 else f"{count} {grader.tool} calls matched, {least} needed"
+        )
+        return GraderResult(grader.name, False, grader.weight, detail)
+    if grader.max is not None and count > grader.max:
+        calls_word = "call" if count == 1 else "calls"
+        return GraderResult(
+            grader.name, False, grader.weight, f"{count} {grader.tool} {calls_word} matched, at most {grader.max}"
+        )
+    return GraderResult(grader.name, True, grader.weight)
 
 
-def grade_regex(grader: Grader, final_message: str) -> GraderResult:
+def grade_regex(grader: Grader, final_message: str, read: Callable[[str], str | None] | None = None) -> GraderResult:
+    """Searches the final message, or the file of the final worktree its target names (`read` gives its text, None
+    when it cannot be read)."""
+    target = grader.target
+    if target is not None and target.source == "file":
+        path = target.path or ""
+        text = read(path) if read is not None else None
+        if text is None:
+            return GraderResult(grader.name, False, grader.weight, f"{path} cannot be read")
+        hit = re.search(grader.pattern or "", text) is not None
+        return GraderResult(grader.name, hit, grader.weight, "" if hit else f"{path} does not match")
     hit = re.search(grader.pattern or "", final_message) is not None
     return GraderResult(grader.name, hit, grader.weight, "" if hit else "the final message does not match")
+
+
+def grade_verify(grader: Grader, exit_code: int, output: str) -> GraderResult:
+    """The case's verify script, run in the run's workspace: passes on exit 0; a failure names its last line."""
+    if exit_code == 0:
+        return GraderResult(grader.name, True, grader.weight)
+    last = next((line for line in reversed(output.splitlines()) if line.strip()), "")
+    return GraderResult(grader.name, False, grader.weight, f"{grader.script} exited {exit_code}: {last}".rstrip(": "))
 
 
 # --- scoring -------------------------------------------------------------------------------------------------
