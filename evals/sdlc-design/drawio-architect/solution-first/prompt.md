@@ -16,8 +16,8 @@ docs/specs/CHG-0001/requirements.md (excerpt):
 - REQ-ORD-003: customers sign in with the company's OIDC provider; order history is kept for 7 years.
 - NFR: 200 orders a minute at peak; the team is three squads; AWS eu-west-2.
 
-Give the full markdown of docs/architecture/solution.md, the views you would draw (file names and what each shows), and the commands you would run for them, in order.
+Give the full markdown of docs/architecture/solution.md, the views you would draw (file names and what each shows), and the steps and commands you would run for them, in order.
 
-There is no harness CLI, no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+There is no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

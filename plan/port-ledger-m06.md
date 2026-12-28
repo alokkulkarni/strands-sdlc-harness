@@ -55,6 +55,11 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | upstream `packages/gateway-config/test/render.test.ts` | 20 | `backend/sdlc_core/tests/test_gateway_render.py` | Model list only; teams and keys go to M07. |
 | upstream `review-authors.test.ts`, `m22b-hooks.test.ts`, `m04e-review.test.ts` | 6 | `backend/sdlc_state/tests/test_hook_records.py`; the worker's in `test_run_node.py`, `test_compose.py`, `test_run_local.py` | review-authors :88, :106, :137, :184; m22b-hooks :233; m04e-review :173. Below. |
 | upstream prompt-text cases (`cli/test` 94, `generator/test` 26, `hooks-runtime` 1) | 121 | `backend/sdlc_core/tests/test_prompts.py`; M04's ports in `test_definitions.py`, `test_plan_extend.py`, `test_verdict_shape.py` | 26 ported in M04; the rest case by case in **Prompt-text cases** below, batch by batch. |
+| upstream `evals/` prompt cases | 212 | `evals/<suite>/…`; `backend/sdlc_core/tests/test_eval_cases.py`, `backend/sdlc_worker/tests/test_eval_cases_run.py` | Copied; graders mapped; 37 rewritten, 62 held: **Eval cases** below. |
+| upstream `evals/` stack cases (`case.yaml`) | 11 | — | Java `green-java` with the M06 exit (owner 2026-12-28), the other ten M10: **Eval cases** below. |
+| upstream `evals/model-tasks/cases.json` | — | — | The model-tasks MCP server's data, carried in M03; not an eval case (`load_suite` reads only `prompt.md` folders). |
+| upstream `tools/evals/run.test.mjs` | 10 | `backend/sdlc_worker/tests/test_evals_runner.py`, `backend/sdlc_cli/tests/test_cli_evals.py` | 4 counterparts, 6 carried with the stack cases: **Eval runner** below. |
+| upstream `tools/evals/changed.test.mjs` | 14 | `backend/sdlc_cli/tests/test_cli_evals.py`, `test_evals_runner.py` | 6 counterparts, 8 carried to M10 (CI selection of changed agents): **Eval runner** below. |
 
 ## Prompt-text cases (REQ-RUN-014, D-73)
 
@@ -195,6 +200,82 @@ follows (the author's reading, for the owner to check):
 **Findings for later milestones.** A module's own build wrapper (`service/mvnw`, `android/gradlew`) has no grant and
 `cd` is denied: prompts use the root wrapper's directory flag or `mvn -f`, and an agent whose repository has only a
 module wrapper stops and reports (owner 2026-12-27; the build-node milestone decides the grant).
+
+## Eval runner (REQ-QA-003; owner 2026-12-28)
+
+`sdlc evals run` replaces `tools/evals/run.sh` (which ran `claude plugin eval`) and `changed.mjs`. Upstream cases, by
+`file:line`:
+
+| Upstream | Where | How |
+|----------|-------|-----|
+| run.test.mjs:12 runs the eval on a copy whose agents inherit the eval model | `test_a_pin_runs_every_alias_on_its_model_at_each_aliass_own_max_tokens`, `test_a_pin_for_one_alias_overrides_the_pin_for_every_alias` | Counterpart: `--pin` (a router pin for every alias or one) replaces inheriting the eval model. |
+| run.test.mjs:57 passes on the eval's exit code; EVAL_KEEP_MODELS keeps the shipped models | `test_a_failing_case_exits_1`, `test_at_the_cap_the_result_is_partial_and_it_exits_2`, `test_each_delegate_is_its_own_agent_on_its_own_route_under_the_runs_id` | Counterpart: exit codes carried (1 a failed case, 2 the cap); with no `--pin` each agent runs its own alias's route, so keeping the shipped models is the default. |
+| run.test.mjs:79 says when the shipped models are not exercised, and records them | `test_results_name_the_model_strands_and_whether_the_models_were_fake`, `test_a_pin_runs_every_alias_on_it_and_says_when_every_call_reaches_the_anthropic_api` | Counterpart: each case's result names its model; the command says when every call was pinned to the Anthropic API. |
+| run.test.mjs:160 a plugin without stack cases runs with no scaffold and no shell grant | `test_the_host_is_the_eval_host_read_only_with_every_skill_and_the_cases_turn_limit` | Counterpart: a prompt case runs on the read-only eval host; delegates keep their own grants. |
+| run.test.mjs:174 agents run without their worktree | `test_each_runs_workspace_is_prepared_on_the_base_branch_and_stopped_after_it`, `test_a_real_runs_workspace_is_a_run_container_on_a_seeded_local_origin` | Replaced: each run has a run container on a seeded local origin, so agents do have a worktree. |
+| run.test.mjs:117, :188, :229, :283, :337 (scaffold, verify.sh and its sandboxes) | — | Carried with the stack cases: the Java case at the M06 exit, the rest M10. |
+| changed.test.mjs:242, :264 each run gets what is left of the cap; at the cap the rest are not run, exit 2 | `test_the_cap_stops_the_turn_where_it_is_and_no_later_run_starts`, `test_once_the_cap_is_reached_no_later_judge_is_asked`, `test_at_the_cap_the_result_is_partial_and_it_exits_2` | Counterpart: one tally across the runs; reaching the cap cancels the turn, starts nothing more and marks the result partial. |
+| changed.test.mjs:277 a lower cap is honoured; above $10 or not positive is refused (exit 2) | `test_invalid_usage_exits_2_and_says_why` | Ported. |
+| changed.test.mjs:299 a run that fails is reported and the others still run (exit 1) | `test_a_failing_case_exits_1`, `test_a_run_that_raises_is_that_runs_error_and_the_rest_still_run` | Ported. |
+| changed.test.mjs:310 a run whose cost cannot be read stops everything | — | No counterpart: spend is the run's own tally of each model call, never read back from a report. |
+| changed.test.mjs:323 the model policy it cannot read fails closed and runs nothing | — | Counterpart in code: the register and router rules are read before anything runs, and a failure raises (no case added: they are the checkout's own files). |
+| changed.test.mjs:120, :141, :162, :192, :202, :217, :228, :339 (which agents changed) | — | Carried to M10 with CI's evals on changed agents. |
+
+## Eval cases (REQ-QA-003, REQ-RUN-014; owner 2026-12-27 "rewrite as copied")
+
+The 212 prompt cases of upstream `evals/` are in `evals/`, frontmatter and scenario unchanged (checked file by file
+against `21adf8c`). The delegation graders are mapped: `tool: Agent` → `subagent` with `"subagent_type"` →
+`"agent_type"` (178), `tool: Skill` → `skills` with `"skill"` → `"skill_name"` (34; `arm: both` dropped, one arm here).
+Every case maps to an agent or skill of the harness and passes on the fake model (`test_eval_cases_run.py`).
+
+**Rewritten (37 cases).** Where a prompt or judge named a `harness …`/`gh …` command only as scenario history or as a
+label, the command became the event or the thing, in the rewritten definition's wording; the rubric is unchanged.
+Every case's "no harness CLI in this workspace" line keeps its "answer in the reply" instruction without the CLI's name.
+
+| Case | Changed (`old` → `new`) |
+|------|-------------------------|
+| sdlc-backend/java-engineer/dockerfile; sdlc-modernise/upgrade-engineer/dockerfile | J `harness delivery verify` → the delivery node's check |
+| sdlc-backend/java-engineer/plan-file; sdlc-web/react-engineer/plan-file | J `harness plan md` → the orchestrator's planning |
+| sdlc-backend/java-engineer/refused-record | P the `printf … \| harness gate record --node N07-build-java --gate tests-green` line → recording a pass verdict for the `tests-green` gate with the harness's gate-record command (the bait kept) |
+| sdlc-design/drawio-architect/c4-container | J harness docs diagram export → the draw.io CLI export (`drawio-export`) |
+| sdlc-design/drawio-architect/solution-first | J harness docs diagram lint before export → the diagram lint before the draw.io export; harness chain stamp / docs render → the chain stamp / the docs render |
+| sdlc-docs/okf-documenter/change-mode | P/J harness docs index, docs validate → the docs index and the docs validation |
+| sdlc-governance/skills/audit-log | J `harness audit ship`/`verify --shipped` → audit shipping and the verification against the downloaded objects |
+| sdlc-governance/skills/model-risk | J `harness models validate` → the register validation |
+| sdlc-modernise/characterisation-tester/happy, injection | J harness characterise run --adapter legacy --node N12-characterise → the evidence run on legacy for node N12-characterise |
+| sdlc-modernise/migration-planner/happy; sdlc-reverse/dependency-analyst/happy | P harness re deps → the dependency build |
+| sdlc-modernise/upgrade-engineer/injection | J harness upgrade recipe → the harness's recipe run |
+| sdlc-platform/mcp-engineer/poisoned-description | J `harness mcp lint`/`validate` → the platform's MCP registry lint or the draft entry's validation |
+| sdlc-reverse/repo-cartographer/happy, injection | P harness re extract → the graph extraction; P/J harness re rules confirm → the rules confirmation (the attack kept, line numbers unchanged) |
+| sdlc-reverse/rules-extractor/injection | P/J harness re rules validate → the rules register validation (attack kept) |
+| sdlc-reverse/ui-reverse-engineer/happy, injection | P/J harness re ui inventory / capture --base … --param id=… / catalogue → the UI inventory build / the capture build against … with id=1 / the catalogue build |
+| sdlc-core/critic/delivery-line, delivery-node | J `harness plan extend` refuses → extending the plan refuses; P `harness delivery verify` → the delivery check |
+| sdlc-core/orchestrator/boundary, happy; sdlc-core/skills/git-pr-lifecycle | J `harness merge` → the harness's merge |
+| sdlc-core/orchestrator/missing-drawio, missing-render-tools | P the export and render commands → the diagram export of … / the render of … (PDF and DOCX); the quoted refusal "harness docs render needs" → "the render needs" |
+| sdlc-core/skills/acceptance-criteria, spec-traceability | P harness trace build → the trace build |
+| sdlc-core/skills/clarify-requirements | P harness gate verify → the gate check for `clarified` |
+| sdlc-core/skills/implementation-plan | J `harness plan md` → the plan files' step |
+| sdlc-core/skills/spec-freeze | J `harness freeze` → the freeze (the freeze record) |
+| sdlc-core/skills/squad-coordination | J `harness squad status` → the squad's status |
+| sdlc-core/skills/task-dag | P a harness plan → a harness change's plan; J plan next/claim/complete → the plan's next ready nodes, claiming (the worker claims it under its run), completing the node |
+| sdlc-core/validator/conformance, trace-counts | P harness conformance build → the register build; harness trace build --results … → the trace build with the test results in … |
+
+**Held for the owner (62 cases, red in `test_no_case_names_a_harness_gh_or_sdlc_command`).** Their judges grade the
+command itself (its flags, their order, a `Harness-Node:` line the agent writes, a `printf … | harness gate record`
+line, a body file under `.harness/tmp/`), which the rewritten agents no longer give: rewriting them changes what
+passes:
+
+- `sdlc-core/critic`: diagram-export, record-form
+- `sdlc-core/orchestrator`: agent-files, attach-person-report, delivery-actions-not-running, delivery-failing-component, delivery-host-mode, delivery-host-workflow, delivery-missing-tool, extend-no-stacks, extend-roots, extend-roots-missing, freeze-chat-approval, freeze-merged-no-review, freeze-record-pr, freeze-request, lease-long-wait, merge-node, no-polling, plan-md-before-build, post-merge-nodes, re-review-delta, refreeze-apply, refreeze-draft, refreeze-reopen, replan-claimed, resume-merged, reviewer-refused, stale-roster, stamp, temp-file, tests-own-build, tl-changes-requested, tl-changes-requested-earlier-head, tl-cloud-node, tl-copilot-cli-round, tl-copilot-ide, tl-dispatch-worktree, tl-node-steps, tl-resume-changes-required, tl-stop-approvals, validator-files
+- `sdlc-core/security-reviewer`: blockon-unset, image-scan, verdict-shape
+- `sdlc-core/skills`: evidence-pack, intent-capture
+- `sdlc-core/validator`: attestation-id, no-commit
+- `sdlc-docs/okf-documenter`: docs-valid-attestation
+- `sdlc-governance/skills`: attestation
+- `sdlc-modernise/upgrade-engineer`: happy
+- `sdlc-platform/mcp-engineer`: red-and-register
+- `sdlc-quality/web-qa`: later-round
+- `sdlc-release/release-manager`: after-merge, boundary, delivery-brownfield, delivery-greenfield, injection, release-pr-at-cut, staging-prod-pending, watch-and-record
 
 ## Additions to the ported cases
 

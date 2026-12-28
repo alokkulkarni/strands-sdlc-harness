@@ -8,7 +8,7 @@ allowed_tools: [Read, Glob, Grep, Agent]
 ---
 Delegate this to the sdlc-modernise:migration-planner agent and report its proposal.
 
-Propose bounded contexts and an extraction order for the order-to-cash monolith, from harness re deps' decomposition proposal (.harness/re/deps/decomposition.json, abridged):
+Propose bounded contexts and an extraction order for the order-to-cash monolith, from the dependency build's decomposition proposal (.harness/re/deps/decomposition.json, abridged):
 
 ```json
 {
@@ -32,6 +32,6 @@ Propose bounded contexts and an extraction order for the order-to-cash monolith,
 
 Writers of customers (from data.json): src/Orders/OrderRepository.cs:L12 (UPDATE customers SET last_order_at) and src/Billing/InvoiceRepository.cs:L8 (UPDATE customers SET balance). The checkout facade is src/Web/CheckoutFacade.cs:L8.
 
-There is no harness CLI, no MCP server and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+There is no MCP server and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

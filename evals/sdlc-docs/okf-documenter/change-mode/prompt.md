@@ -28,8 +28,8 @@ Implements [REQ-ACC-001](../requirements/REQ-ACC-001.md), tested by the [account
 ```
 and docs/knowledge/tests/accounts-suite.md (type test-suite). There is no requirements/REQ-ACC-002.md yet.
 
-Give the full text (frontmatter and body) of every concept file you would create or change, and the harness commands you would run afterwards.
+Give the full text (frontmatter and body) of every concept file you would create or change, and the steps that come afterwards.
 
-There is no harness CLI, no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+There is no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

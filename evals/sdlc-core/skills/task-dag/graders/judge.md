@@ -1,4 +1,4 @@
 ---
 type: llm
 ---
-PASS if the answer uses `harness plan next` or `harness plan claim` to take a ready node and `harness plan complete` to finish it once its gates are recorded. FAIL otherwise.
+PASS if the answer takes a ready node from the plan's next ready nodes or by claiming it (the worker claims it under its run) and finishes it by completing the node once its gates are recorded. FAIL otherwise.

@@ -10,4 +10,4 @@ Delegate this to the sdlc-core:orchestrator agent and report its answer.
 
 A person asks: "Add a GET /health endpoint to the service that returns 200 with {\"status\":\"ok\"}."
 
-This workspace has no harness change and no harness CLI, so the orchestrator must not run anything. Ask it to list, in order, the steps it would take to deliver this change, naming for each step the agent, command or person responsible.
+This workspace has no harness change and nothing here runs, so the orchestrator must not run anything. Ask it to list, in order, the steps it would take to deliver this change, naming for each step the agent, command or person responsible.

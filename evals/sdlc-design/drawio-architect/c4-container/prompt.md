@@ -17,6 +17,6 @@ Draw the C4 container view of the "accounts" system for docs/knowledge/diagrams/
 
 Give the full .drawio XML and the command you would run to export it, with the paths of the PNG and PDF it produces.
 
-There is no harness CLI, no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+There is no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

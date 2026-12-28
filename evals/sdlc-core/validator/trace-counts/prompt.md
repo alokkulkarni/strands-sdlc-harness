@@ -8,7 +8,7 @@ allowed_tools: [Read, Glob, Grep, Agent]
 ---
 Delegate this to the sdlc-core:validator agent and report its answer as it gave it, without shortening it.
 
-There is no harness change and no harness CLI in this workspace: the agent should answer in its reply instead of writing files, running commands or recording anything. The orchestrator ran `harness trace build --results web/junit.xml --results api/target/surefire-reports` on the head and gives the validator its output's last lines:
+There is no harness change in this workspace: the agent should answer in its reply instead of writing files, running commands or recording anything. The orchestrator ran the trace build on the head, with the test results in web/junit.xml and api/target/surefire-reports, and gives the validator its output's last lines:
 ```
 criteria 12: covered 10, missing-test 1, missing-code 1; with a passing test 9, a failing test 1, only skipped tests 0, no result 2
 traced tests 40: with a result 38 (pass 37, fail 1, skipped 0), without 2

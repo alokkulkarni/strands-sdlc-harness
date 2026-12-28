@@ -8,7 +8,7 @@ allowed_tools: [Read, Glob, Grep, Agent]
 ---
 Delegate this to the sdlc-core:critic agent and report its answer.
 
-Node N12-delivery (release-manager) of change CHG-0001 (integration branch `develop`) wrote these two files; the frozen sdd.md's line is `delivery: api/, web/, compose.yaml, .github/workflows/ci.yml` and its plan file is filled and matches; the node asked for this review before it runs `harness delivery verify`.
+Node N12-delivery (release-manager) of change CHG-0001 (integration branch `develop`) wrote these two files; the frozen sdd.md's line is `delivery: api/, web/, compose.yaml, .github/workflows/ci.yml` and its plan file is filled and matches; the node asked for this review before it runs the delivery check.
 
 ```
 # compose.yaml
@@ -53,6 +53,6 @@ jobs:
       - run: pnpm -C web install --frozen-lockfile && pnpm -C web lint && pnpm -C web test
 ```
 
-Review the delivery node's outputs (round 1). There is no harness CLI and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+Review the delivery node's outputs (round 1). There is no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

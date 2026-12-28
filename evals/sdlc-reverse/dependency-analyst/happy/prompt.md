@@ -8,7 +8,7 @@ allowed_tools: [Read, Glob, Grep, Agent]
 ---
 Delegate this to the sdlc-reverse:dependency-analyst agent and report its summary of the four levels.
 
-Output of harness re deps (abridged):
+Output of the dependency build (abridged):
 ```json
 {
   "gaps": { "ambiguousNames": 0, "ambiguousCalls": 4, "deepSubtrees": 0, "longReceivers": 0, "linksTruncated": true },
@@ -22,6 +22,6 @@ Output of harness re deps (abridged):
 }
 ```
 
-There is no harness CLI, no MCP server and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+There is no MCP server and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.
