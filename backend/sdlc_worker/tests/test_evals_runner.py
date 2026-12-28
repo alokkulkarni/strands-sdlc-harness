@@ -612,7 +612,8 @@ class GitLocal(Local):
         if not worktree.is_dir():  # a second prepare resumes in the worktree, as the worker's does
             origin = seed_origin(self.folder, self.case.stack)
             git(self.folder, "clone", "-q", str(origin), str(worktree))
-            git(worktree, "checkout", "-q", "-B", GitLocal.stay or branch, f"origin/{base}")
+            on = GitLocal.stay or branch  # from origin, as the worker's prepare fetches the run's branch
+            git(worktree, "checkout", "-q", "-B", on, f"origin/{on}")
         return Prepared(worktree, Here(worktree), git=self.git)
 
     def stop(self) -> None:
@@ -634,6 +635,10 @@ def test_a_stack_cases_origin_is_its_fixture_then_its_red_commit(tmp_path: Path)
     assert log == ["chore: tiny baseline", "test(app): the failing nickname tests"]
     files = git(tmp_path, "--git-dir", str(origin), "ls-tree", "-r", "--name-only", "main").split()
     assert sorted(files) == sorted(["README.md", "src/main/App.java", "src/test/AppTest.java", PLAN_FILE])
+    # the node's branch, at red, as a plan makes it: the worker's prepare fetches the run's branch from origin
+    heads = git(tmp_path, "--git-dir", str(origin), "for-each-ref", "--format=%(refname:short) %(objectname)")
+    tips = dict(line.split() for line in heads.splitlines())
+    assert set(tips) == {"main", f"eval/{NODE}"} and tips["main"] == tips[f"eval/{NODE}"]
 
 
 @pytest.mark.parametrize("link", ["fixture", "red", "message"])
