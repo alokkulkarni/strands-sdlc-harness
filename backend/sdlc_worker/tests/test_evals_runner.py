@@ -308,6 +308,7 @@ def test_results_name_the_model_strands_and_whether_the_models_were_fake(
 ) -> None:
     report = run(harness, tmp_path, workspace, [case()], fake(), runs=1)
     written = write_results(report, tmp_path / "logs" / "sdlc-backend" / "20261228T000000Z", fake=True)
+    assert written.name == "aggregate-result.json"  # REQ-QA-003's name
     doc = json.loads(written.read_text())
     assert doc["fake"] is True and doc["partial"] is False and doc["exitCode"] == 0
     assert doc["strandsVersion"] and doc["cap"] == 5.0
@@ -324,7 +325,7 @@ def test_a_kept_result_is_the_newest_real_one_for_the_same_case_model_and_strand
         folder.mkdir(parents=True)
         case_doc = {"name": "c", "model": model, "medianTurns": turns, "medianCostUsd": 1, "medianDurationSeconds": 2}
         doc = {"fake": fake, "strandsVersion": strands, "cases": [case_doc]}
-        (folder / "results.json").write_text(json.dumps(doc))
+        (folder / "aggregate-result.json").write_text(json.dumps(doc))
 
     kept("20261201T000000Z", fake=False, turns=10)
     kept("20261202T000000Z", fake=False, turns=12)
