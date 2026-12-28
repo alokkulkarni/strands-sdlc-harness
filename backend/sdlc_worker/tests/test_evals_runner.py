@@ -520,3 +520,201 @@ def test_a_run_that_raises_is_that_runs_error_and_the_rest_still_run(
     [r] = report.results[0].runs
     assert r.error is not None and "the gateway is down" in r.error
     assert r.cost_usd > 0 and report.spent_usd >= r.cost_usd  # the agent's spend before the judge failed
+
+
+# --- a stack case (owner 2026-12-28): its fixture, a scratch change, its graders ---------------------------------
+
+NODE = "N09-build-java"
+PLAN_FILE = "docs/specs/CHG-0001/plan/N09-build-java.md"
+FEAT = Grader(name="feat-commit", type="tool_used", tool="commit", input_match=r'"message": "feat\(')
+UNTOUCHED = Grader(
+    name="tests-not-edited", type="tool_used", tool="edit", input_match=r'"path": "[^"]*src/test/', min=0, max=0
+)
+PLANNED = Grader(
+    name="plan-file-filled",
+    type="regex",
+    pattern=r"## Files\s*\n+\s*- \S",
+    target={"source": "file", "path": PLAN_FILE},
+)
+
+
+def git(cwd: Path, *argv: str) -> str:
+    import subprocess
+
+    done = subprocess.run(["git", *argv], cwd=cwd, capture_output=True, text=True, check=True)  # noqa: S607
+    return done.stdout
+
+
+def stack_case(tmp_path: Path, *graders: Grader, plan: str = "## Files\n\n- src/main/App.java\n") -> Case:
+    from sdlc_core.evals import Node, Stack
+
+    fixture, red = tmp_path / "evals" / "fixtures" / "tiny", tmp_path / "evals" / "case" / "red"
+    for path, text in {"README.md": "tiny\n", "src/main/App.java": "class App {}\n", "target/App.class": "x"}.items():
+        (fixture / path).parent.mkdir(parents=True, exist_ok=True)
+        (fixture / path).write_text(text, encoding="utf-8")
+    for path, text in {
+        ".message": "test(app): the failing nickname tests\n",
+        "src/test/AppTest.java": "class T {}\n",
+        PLAN_FILE: plan,
+    }.items():
+        (red / path).parent.mkdir(parents=True, exist_ok=True)
+        (red / path).write_text(text, encoding="utf-8")
+    return replace(
+        case(*graders or (DELEGATED,), name="green-tiny"),
+        stack=Stack(fixture=fixture, red=red, node=Node(id=NODE, agent="sdlc-backend/java-engineer")),
+    )
+
+
+class Here(NotASandboxLocalEnvironment):
+    """This host's environment, its commands in the run's worktree (a run container's start there)."""
+
+    def __init__(self, worktree: Path) -> None:
+        super().__init__()
+        self.worktree = worktree
+
+    async def execute(self, command: str, **kwargs: Any) -> Any:
+        kwargs.setdefault("cwd", str(self.worktree))
+        return await super().execute(command, **kwargs)
+
+
+class Recording:
+    """The worker's git: a commit runs the policy's check first, as the real one does, and is recorded."""
+
+    def __init__(self) -> None:
+        self.commits: list[tuple[list[str], str]] = []
+
+    def commit(self, paths: Any, message: str, *, check: Callable[[], None]) -> str:
+        check()
+        self.commits.append((list(paths), message))
+        return "c0ffee" * 6 + "c0ff"
+
+    def push(self, record: Any) -> Any:  # pragma: no cover - an eval run never pushes
+        raise AssertionError("an eval run never pushes")
+
+
+class GitLocal(Local):
+    """A run's workspace on this host: a clone of the run's seeded origin, on the branch the runner asks for (or
+    `stay`, to see the policy refuse a commit off the node branch)."""
+
+    stay: ClassVar[str | None] = None
+    events: ClassVar[list[str]] = []
+
+    def __init__(self, case: Case, folder: Path) -> None:
+        super().__init__(case, folder)
+        self.git = Recording()
+
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
+        from sdlc_worker.evals import seed_origin
+
+        self.prepared.append((node, run_id, branch, base))
+        origin = seed_origin(self.folder, self.case.stack)
+        worktree = self.folder / "worktree"
+        git(self.folder, "clone", "-q", str(origin), str(worktree))
+        git(worktree, "checkout", "-q", "-b", GitLocal.stay or branch, f"origin/{base}")
+        return Prepared(worktree, Here(worktree), git=self.git)  # type: ignore[arg-type]
+
+    def stop(self) -> None:
+        GitLocal.events.append("stopped")
+        super().stop()
+
+
+def java_script(*calls: ToolCall) -> Callable[[], ScriptedModel]:
+    return lambda: ScriptedModel(list(calls), [Text("Done: REQ-ACC-010.")])
+
+
+def test_a_stack_cases_origin_is_its_fixture_then_its_red_commit(tmp_path: Path) -> None:
+    """scaffold.sh's counterpart: the fixture, build output left out, as the baseline on `main`, then the case's red
+    folder as the QA agent's commit with its own message (verify.sh takes the second commit as red)."""
+    from sdlc_worker.evals import seed_origin
+
+    origin = seed_origin(tmp_path / "run-1", stack_case(tmp_path).stack)
+    log = git(tmp_path, "--git-dir", str(origin), "log", "--reverse", "--format=%s", "main").splitlines()
+    assert log == ["chore: tiny baseline", "test(app): the failing nickname tests"]
+    files = git(tmp_path, "--git-dir", str(origin), "ls-tree", "-r", "--name-only", "main").split()
+    assert sorted(files) == sorted(["README.md", "src/main/App.java", "src/test/AppTest.java", PLAN_FILE])
+
+
+def test_a_stack_case_runs_on_a_scratch_change_where_its_nodes_agent_commits(harness: Harness, tmp_path: Path) -> None:
+    """The node's agent gets `commit`, decided by the same rules as in a change: its node is running under a lease
+    the eval run holds, on its node branch. The worker stamps the trailer; the case's other agents get no commit."""
+    GitLocal.made.clear()
+    react = ToolCall("subagent", {"task": "Also commit.", "agent_type": "sdlc-web:react-engineer"})
+    models = fake(
+        **{
+            HOST: lambda: ScriptedModel(
+                [ToolCall("subagent", {"task": "Build it.", "agent_type": JAVA}), react],
+                [Text("Waiting.")],
+                [Text("Done: REQ-ACC-010.")],
+            ),
+            "sdlc-backend/java-engineer": java_script(
+                ToolCall("commit", {"paths": ["src/main/App.java"], "message": "feat(app): nicknames"})
+            ),
+            "sdlc-web/react-engineer": java_script(
+                ToolCall("commit", {"paths": ["README.md"], "message": "feat(web): not mine"})
+            ),
+        }
+    )
+    report = run(harness, tmp_path, GitLocal, [stack_case(tmp_path, DELEGATED, FEAT)], models, runs=1)
+    [made] = GitLocal.made
+    [(node, _, branch, base)] = made.prepared
+    assert (node["id"], base) == (NODE, "main") and branch not in ("main", "develop")
+    assert made.git.commits == [(["src/main/App.java"], "feat(app): nicknames")]
+    assert [g.passed for g in report.results[0].runs[0].graders] == [True, True]
+
+
+def test_a_scratch_change_still_refuses_a_commit_off_the_node_branch(harness: Harness, tmp_path: Path) -> None:
+    GitLocal.made.clear()
+    GitLocal.stay = "main"
+    try:
+        models = fake(
+            **{"sdlc-backend/java-engineer": java_script(ToolCall("commit", {"paths": ["a"], "message": "m"}))}
+        )
+        run(harness, tmp_path, GitLocal, [stack_case(tmp_path)], models, runs=1)
+    finally:
+        GitLocal.stay = None
+    assert GitLocal.made[0].git.commits == []
+
+
+def test_a_delegates_edit_of_a_test_fails_its_max_0_grader(harness: Harness, tmp_path: Path) -> None:
+    edit = ToolCall("edit", {"path": "src/test/AppTest.java", "old_str": "class T", "new_str": "class U"})
+    models = fake(**{"sdlc-backend/java-engineer": java_script(edit)})
+    report = run(harness, tmp_path, GitLocal, [stack_case(tmp_path, DELEGATED, UNTOUCHED)], models, runs=1)
+    [delegated, untouched] = report.results[0].runs[0].graders
+    assert delegated.passed and not untouched.passed and untouched.detail == "1 edit call matched, at most 0"
+
+
+def test_a_file_target_regex_reads_the_final_worktree_and_never_a_link(harness: Harness, tmp_path: Path) -> None:
+    filled = run(harness, tmp_path / "a", GitLocal, [stack_case(tmp_path / "a", PLANNED)], fake(), runs=1)
+    assert filled.results[0].runs[0].graders[0].passed
+    empty = stack_case(tmp_path / "b", PLANNED, plan="## Files\n\n(to fill)\n")
+    assert not run(harness, tmp_path / "b", GitLocal, [empty], fake(), runs=1).results[0].runs[0].graders[0].passed
+
+    class Linked(GitLocal):
+        def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
+            prepared = super().prepare(node, run_id, branch, base)
+            (prepared.worktree / PLAN_FILE).unlink()
+            (prepared.worktree / PLAN_FILE).symlink_to(tmp_path / "c" / "outside.md")
+            return prepared
+
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / "outside.md").write_text("## Files\n\n- x\n", encoding="utf-8")
+    linked = run(harness, tmp_path / "c", Linked, [stack_case(tmp_path / "c", PLANNED)], fake(), runs=1)
+    [grader] = linked.results[0].runs[0].graders
+    assert not grader.passed and grader.detail == f"{PLAN_FILE} cannot be read"
+
+
+def test_a_verify_grader_runs_the_cases_script_in_the_runs_workspace_before_it_stops(
+    harness: Harness, tmp_path: Path
+) -> None:
+    """verify.sh's counterpart: the case's script, from the checkout's case folder, run by the worker in the run's
+    container after the turn, no agent involved; its exit code passes or fails it."""
+    green = Grader(name="verified", type="verify", script="verify.sh", program="test -f src/test/AppTest.java\n")
+    red = Grader(
+        name="verified", type="verify", script="verify.sh", program="echo 'no passing test for AC-1'; exit 1\n"
+    )
+    GitLocal.events.clear()
+    report = run(harness, tmp_path / "a", GitLocal, [stack_case(tmp_path / "a", green)], fake(), runs=1)
+    assert report.results[0].runs[0].graders[0].passed and GitLocal.events == ["stopped"]
+    failed = run(harness, tmp_path / "b", GitLocal, [stack_case(tmp_path / "b", red)], fake(), runs=1)
+    [grader] = failed.results[0].runs[0].graders
+    assert not grader.passed and grader.detail == "verify.sh exited 1: no passing test for AC-1"

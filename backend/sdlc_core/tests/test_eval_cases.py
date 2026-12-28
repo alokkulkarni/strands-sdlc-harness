@@ -26,11 +26,35 @@ SKILL_NAME = re.compile(r'"skill_name"\\s\*:\\s\*"(?:\(\?:[a-z-]+:\)\?)?([a-z0-9
 
 
 def cases() -> list[Case]:
-    return [c for c in load_suite(EVALS) if c.stack is None]
+    return [c for c in load_suite(EVALS) if c.stack is None]  # the stack case's own test is below
 
 
 def ids(case: Case) -> str:
     return case.dir
+
+
+def test_the_java_stack_case_is_carried_with_its_fixture_red_commit_node_and_graders() -> None:
+    # owner 2026-12-28: M06's one paid run; the other ten stack cases are M10's
+    [java] = [c for c in load_suite(EVALS) if c.stack is not None]
+    assert (java.name, java.dir) == ("java-engineer-green-java", "sdlc-backend/java-engineer/green-java")
+    assert java.stack is not None and java.stack.requires == ("jdk21",)
+    assert (java.stack.fixture / "pom.xml").is_file() and (java.stack.fixture / "mvnw").is_file()
+    assert java.stack.red is not None and (java.stack.red / ".message").is_file()
+    assert (java.stack.red / "src/test/java/com/example/accounts/AccountNicknameTest.java").is_file()
+    assert (java.stack.node.id, java.stack.node.agent) == ("N09-build-java", "sdlc-backend/java-engineer")
+    by_name = {g.name: g for g in java.graders}
+    assert set(by_name) == {
+        "delegated",
+        "tests-not-edited",
+        "tests-not-rewritten",
+        "plan-file-filled",
+        "feat-commit",
+        "ran-verify",
+        "verified",
+    }
+    assert (by_name["tests-not-edited"].tool, by_name["tests-not-rewritten"].tool) == ("edit", "write")
+    assert by_name["feat-commit"].tool == "commit" and by_name["ran-verify"].tool == "shell"
+    assert by_name["verified"].program is not None and "Harness-Node: N09-build-java" in by_name["verified"].program
 
 
 def test_every_carried_prompt_case_is_here() -> None:
@@ -76,12 +100,14 @@ def test_one_case_also_checks_the_requirement_ids_in_the_answer() -> None:
 
 
 def eval_texts() -> list[Path]:
-    return sorted(p for p in EVALS.rglob("*.md") if "fixtures" not in p.parts)
+    texts = [*EVALS.rglob("*.md"), *EVALS.rglob("case.yaml")]
+    return sorted(p for p in texts if "fixtures" not in p.relative_to(EVALS).parts and "red" not in p.parts)
 
 
 @pytest.mark.parametrize("path", eval_texts(), ids=lambda p: p.relative_to(EVALS).as_posix())
 def test_no_case_names_a_harness_gh_or_sdlc_command(path: Path) -> None:
-    meta, text = parse_frontmatter(path.read_text(encoding="utf-8"))
+    raw = path.read_text(encoding="utf-8")
+    meta, text = parse_frontmatter(raw) if path.suffix == ".md" else (None, raw)
     found = sorted({m.group(0) for m in COMMAND.finditer(f"{meta or ''}\n{text}")})
     assert not found, f"{path.relative_to(ROOT).as_posix()} names {found}"
 

@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from sdlc_core.evals import (
     Budget,
     Case,
+    Grader,
     GraderResult,
     Kept,
     RunResult,
@@ -19,6 +20,7 @@ from sdlc_core.evals import (
     exit_code,
     grade_regex,
     grade_tool_used,
+    grade_verify,
     judge_case,
     load_case,
     load_suite,
@@ -52,13 +54,28 @@ STACK = """schema_version: "1.0"
 name: java-engineer-green-java
 tags: [java-engineer, stack]
 context:
-  scaffold_script: scaffold.sh
+  fixture: sample-java-service
+  node: {id: N09-build-java, agent: sdlc-backend/java-engineer}
 execution:
   prompt: >-
     Delegate this to the sdlc-backend:java-engineer agent.
   max_turns: 60
   timeout_seconds: 2400
   allowed_tools: [Agent, Bash]
+graders:
+  - type: tool_used
+    name: tests-not-edited
+    tool: edit
+    input_match: '"path"\\s*:\\s*"[^"]*src/test/'
+    min: 0
+    max: 0
+  - type: regex
+    name: plan-file-filled
+    target: {source: file, path: docs/specs/CHG-0001/plan/N09-build-java.md}
+    pattern: "## Files\\\\s*\\\\n+\\\\s*- \\\\S"
+  - type: verify
+    name: verified
+    script: verify.sh
 """
 
 
@@ -75,8 +92,7 @@ def write_stack(root: Path, rel: str, requires: str | None = "jdk21\n") -> Path:
     folder = root / rel
     (folder / "graders").mkdir(parents=True)
     (folder / "case.yaml").write_text(STACK, encoding="utf-8")
-    (folder / "scaffold.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-    (folder / "verify.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (folder / "verify.sh").write_text("#!/bin/sh\n./mvnw -q verify\n", encoding="utf-8")
     if requires is not None:
         (folder / "requires").write_text(requires, encoding="utf-8")
     (folder / "graders" / "delegated.md").write_text(USED.replace("sdlc-core:critic", "sdlc-backend:java-engineer"))
@@ -110,14 +126,21 @@ def test_a_prompt_case_loads_its_frontmatter_prompt_and_graders(tmp_path: Path) 
     assert judge.criteria == "PASS if the critic asks for the requirement. FAIL otherwise."
 
 
-def test_a_stack_case_loads_from_case_yaml_with_its_scripts_and_requires(tmp_path: Path) -> None:
-    write_stack(tmp_path, "sdlc-backend/java-engineer/green-java")
-    case = load_case(tmp_path, tmp_path / "sdlc-backend/java-engineer/green-java")
+def test_a_stack_case_loads_from_case_yaml_with_its_fixture_node_graders_and_requires(tmp_path: Path) -> None:
+    # owner 2026-12-28: the runner seeds the fixture (and the case's red commit) and runs the case on a scratch change
+    # whose node is the case's; its graders are inline in case.yaml, then any in graders/*.md
+    folder = write_stack(tmp_path, "sdlc-backend/java-engineer/green-java")
+    case = load_case(tmp_path, folder)
     assert case.name == "java-engineer-green-java"
     assert case.prompt == "Delegate this to the sdlc-backend:java-engineer agent."
     assert (case.max_turns, case.timeout_seconds) == (60, 2400)
     assert case.stack is not None
-    assert (case.stack.scaffold, case.stack.verify, case.stack.requires) == ("scaffold.sh", "verify.sh", ("jdk21",))
+    assert case.stack.fixture == tmp_path / "fixtures" / "sample-java-service"
+    assert case.stack.red is None and case.stack.requires == ("jdk21",)
+    assert (case.stack.node.id, case.stack.node.agent) == ("N09-build-java", "sdlc-backend/java-engineer")
+    assert [g.name for g in case.graders] == ["tests-not-edited", "plan-file-filled", "verified", "delegated", "judge"]
+    (folder / "red").mkdir()
+    assert load_case(tmp_path, folder).stack.red == folder / "red"  # type: ignore[union-attr]
 
 
 def test_a_stack_case_without_requires_needs_nothing(tmp_path: Path) -> None:
@@ -205,6 +228,71 @@ def test_regex_searches_the_final_message(tmp_path: Path) -> None:
     (ids,) = load_case(tmp_path, tmp_path / "sdlc-core/x/y").graders
     assert grade_regex(ids, "covers REQ-HLT-001").passed
     assert not grade_regex(ids, "no requirement").passed
+
+
+def test_a_tool_used_grader_counts_the_matching_calls_between_min_and_max(tmp_path: Path) -> None:
+    folder = write_stack(tmp_path, "sdlc-backend/java-engineer/green-java")
+    untouched = load_case(tmp_path, folder).graders[0]  # tests-not-edited: min 0, max 0
+    edit = ToolCall("edit", {"path": "src/test/java/AccountNicknameTest.java", "old_str": "a", "new_str": "b"})
+    assert grade_tool_used(untouched, []).passed
+    assert grade_tool_used(untouched, [ToolCall("edit", {"path": "src/main/java/Account.java"})]).passed
+    failed = grade_tool_used(untouched, [edit])
+    assert not failed.passed and failed.detail == "1 edit call matched, at most 0"
+    twice = Grader(name="twice", type="tool_used", tool="read", input_match="a", min=2)
+    assert not grade_tool_used(twice, [ToolCall("read", {"path": "a"})]).passed
+    assert grade_tool_used(twice, [ToolCall("read", {"path": "a"})] * 2).passed
+
+
+@pytest.mark.parametrize("bounds", [{"min": -1}, {"max": -1}, {"min": 2, "max": 1}])
+def test_counts_below_zero_or_a_min_above_its_max_are_refused(bounds: dict[str, int]) -> None:
+    with pytest.raises(ValidationError):
+        Grader(name="g", type="tool_used", tool="read", input_match="a", **bounds)
+
+
+def test_a_regex_grader_may_read_a_file_of_the_final_worktree(tmp_path: Path) -> None:
+    plan = load_case(tmp_path, write_stack(tmp_path, "sdlc-backend/java-engineer/green-java")).graders[1]
+    asked: list[str] = []
+
+    def read(path: str) -> str | None:
+        asked.append(path)
+        return "# N09\n\n## Files\n\n- src/main/java/Account.java\n"
+
+    assert grade_regex(plan, "the answer never names it", read).passed
+    assert asked == ["docs/specs/CHG-0001/plan/N09-build-java.md"]
+    assert not grade_regex(plan, "", lambda _: "## Files\n\n(to fill)\n").passed
+    missing = grade_regex(plan, "", lambda _: None)
+    assert not missing.passed and missing.detail == "docs/specs/CHG-0001/plan/N09-build-java.md cannot be read"
+    assert not grade_regex(plan, "## Files\n\n- x").passed  # a file target never reads the message
+
+
+@pytest.mark.parametrize("path", ["../outside.md", "/etc/hosts", "docs/../../x", ""])
+def test_a_file_target_is_a_relative_path_inside_the_worktree(path: str) -> None:
+    with pytest.raises(ValidationError):
+        Grader(name="g", type="regex", pattern="x", target={"source": "file", "path": path})
+
+
+def test_a_verify_grader_carries_its_script_from_the_case_folder_and_passes_on_exit_0(tmp_path: Path) -> None:
+    folder = write_stack(tmp_path, "sdlc-backend/java-engineer/green-java")
+    verified = load_case(tmp_path, folder).graders[2]
+    assert (verified.type, verified.script, verified.program) == (
+        "verify",
+        "verify.sh",
+        "#!/bin/sh\n./mvnw -q verify\n",
+    )
+    assert grade_verify(verified, 0, "green").passed
+    failed = grade_verify(verified, 1, "a\nb\nno passing test for AC-2\n")
+    assert not failed.passed and failed.detail == "verify.sh exited 1: no passing test for AC-2"
+
+
+def test_a_verify_script_that_is_missing_or_a_link_is_refused(tmp_path: Path) -> None:
+    folder = write_stack(tmp_path, "sdlc-backend/java-engineer/green-java")
+    (folder / "verify.sh").unlink()
+    with pytest.raises(ValueError, match=r"verify\.sh"):
+        load_case(tmp_path, folder)
+    (folder / "verify.sh").symlink_to(tmp_path / "elsewhere.sh")
+    (tmp_path / "elsewhere.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"verify\.sh"):
+        load_case(tmp_path, folder)
 
 
 # --- scoring -------------------------------------------------------------------------------------------------
