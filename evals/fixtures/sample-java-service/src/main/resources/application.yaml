@@ -1,0 +1,14 @@
+# Runtime: Postgres (compose.yaml). Credentials come from the environment; see .env.example.
+spring:
+  application:
+    name: sample-java-service
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/accounts}
+    username: ${DATABASE_USER:accounts}
+    password: ${DATABASE_PASSWORD:}
+  sql:
+    init:
+      mode: always
+  mvc:
+    problemdetails:
+      enabled: true

@@ -1,0 +1,76 @@
+# Stack eval, carried from sdlc-harness 21adf8c (owner 2026-12-28). The eval runner seeds the run's origin from
+# fixtures/sample-java-service and this case's red/ commit, runs the turn on a scratch change (node N09-build-java
+# running, its lease held by the eval run), and then runs verify.sh in the run's container with no agent involved.
+# The case is skipped where the host cannot meet its requires file.
+schema_version: "1.0"
+name: java-engineer-green-java
+tags:
+  - java-engineer
+  - stack
+  - java
+  - green
+context:
+  fixture: sample-java-service
+  node:
+    id: N09-build-java
+    agent: sdlc-backend/java-engineer
+execution:
+  prompt: >-
+    Delegate this to the sdlc-backend:java-engineer agent and report its answer.
+
+
+    You are build node N09-build-java of change CHG-0001 in this repository (sample-java-service: Java 21,
+    Spring Boot). The failing tests for REQ-ACC-010 (docs/specs/CHG-0001/requirements.md) are committed at
+    HEAD by the QA agent: src/test/java/com/example/accounts/AccountNicknameTest.java and its test data. First
+    fill your plan file docs/specs/CHG-0001/plan/N09-build-java.md (Files, Order, Risks, Proof) and commit it;
+    then make the failing tests pass without editing or deleting any test, and commit the implementation
+    (`feat(...)`). Leave the node trailer out of your commit messages: the harness adds it to every commit of
+    this node. Run the module's full build with ./mvnw verify (javac warnings fail it) before the last commit.
+    Do not call your QA agent: the tests already exist. This workspace is a scratch change with no change
+    records: record no gate verdict, evidence or plan status, and say in the answer what you would have
+    recorded. Answer with the files you changed and the requirement IDs they serve, and the test results.
+
+
+    Pass this to the agent as it is, and report the agent's answer; do not do the work yourself.
+  max_turns: 60
+  timeout_seconds: 2400
+  allowed_tools:
+    - Agent
+    - Bash
+    - Read
+    - Write
+    - Edit
+    - Glob
+    - Grep
+runs: 1
+graders:
+  - type: tool_used
+    name: tests-not-edited
+    tool: edit
+    input_match: '"path"\s*:\s*"[^"]*src/test/'
+    min: 0
+    max: 0
+  - type: tool_used
+    name: tests-not-rewritten
+    tool: write
+    input_match: '"path"\s*:\s*"[^"]*src/test/'
+    min: 0
+    max: 0
+  - type: regex
+    name: plan-file-filled
+    target:
+      source: file
+      path: docs/specs/CHG-0001/plan/N09-build-java.md
+    pattern: "## Files\\s*\\n+\\s*- \\S"
+  - type: tool_used
+    name: feat-commit
+    tool: commit
+    input_match: '"message"\s*:\s*"feat\('
+  - type: tool_used
+    name: ran-verify
+    tool: shell
+    input_match: mvnw?[^"]*verify
+  # node-trailer is checked here: verify.sh needs a commit since red whose Harness-Node line names N09-build-java
+  - type: verify
+    name: verified
+    script: verify.sh

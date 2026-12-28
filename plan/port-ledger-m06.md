@@ -56,7 +56,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | upstream `review-authors.test.ts`, `m22b-hooks.test.ts`, `m04e-review.test.ts` | 6 | `backend/sdlc_state/tests/test_hook_records.py`; the worker's in `test_run_node.py`, `test_compose.py`, `test_run_local.py` | review-authors :88, :106, :137, :184; m22b-hooks :233; m04e-review :173. Below. |
 | upstream prompt-text cases (`cli/test` 94, `generator/test` 26, `hooks-runtime` 1) | 121 | `backend/sdlc_core/tests/test_prompts.py`; M04's ports in `test_definitions.py`, `test_plan_extend.py`, `test_verdict_shape.py` | 26 ported in M04; the rest case by case in **Prompt-text cases** below, batch by batch. |
 | upstream `evals/` prompt cases | 212 | `evals/<suite>/…`; `backend/sdlc_core/tests/test_eval_cases.py`, `backend/sdlc_worker/tests/test_eval_cases_run.py` | Copied; graders mapped; 37 rewritten in wording, 65 rubrics rewritten (2 of them among the 37), 2 held (D-01): **Eval cases** below. |
-| upstream `evals/` stack cases (`case.yaml`) | 11 | — | Java `green-java` with the M06 exit (owner 2026-12-28), the other ten M10: **Eval cases** below. |
+| upstream `evals/` stack cases (`case.yaml`) | 11 | `evals/sdlc-backend/java-engineer/green-java`, `evals/fixtures/sample-java-service`; `test_eval_cases.py`, `test_evals_runner.py` | Java `green-java` copied, graders mapped, for the M06 exit (owner 2026-12-28); the other ten M10: **Stack case** below. |
 | upstream `evals/model-tasks/cases.json` | — | — | The model-tasks MCP server's data, carried in M03; not an eval case (`load_suite` reads only `prompt.md` folders). |
 | upstream `tools/evals/run.test.mjs` | 10 | `backend/sdlc_worker/tests/test_evals_runner.py`, `backend/sdlc_cli/tests/test_cli_evals.py` | 4 counterparts, 1 replaced, 5 carried with the stack cases: **Eval runner** below. |
 | upstream `tools/evals/changed.test.mjs` | 14 | `backend/sdlc_cli/tests/test_cli_evals.py`, `test_evals_runner.py` | 2 counterparts, 3 ported, 1 no counterpart, 8 carried to M10 (CI selection of changed agents): **Eval runner** below. |
@@ -213,7 +213,8 @@ module wrapper stops and reports (owner 2026-12-27; the build-node milestone dec
 | run.test.mjs:79 says when the shipped models are not exercised, and records them | `test_results_name_the_model_strands_and_whether_the_models_were_fake`, `test_a_pin_runs_every_alias_on_it_and_says_when_every_call_reaches_the_anthropic_api` | Counterpart: each case's result names its model; the command says when every call was pinned to the Anthropic API. |
 | run.test.mjs:160 a plugin without stack cases runs with no scaffold and no shell grant | `test_the_host_is_the_eval_host_read_only_with_every_skill_and_the_cases_turn_limit` | Counterpart: a prompt case runs on the read-only eval host; delegates keep their own grants. |
 | run.test.mjs:174 agents run without their worktree | `test_each_runs_workspace_is_prepared_on_the_base_branch_and_stopped_after_it`, `test_a_real_runs_workspace_is_a_run_container_on_a_seeded_local_origin` | Replaced: each run has a run container on a seeded local origin, so agents do have a worktree. |
-| run.test.mjs:117, :188, :229, :283, :337 (scaffold, verify.sh and its sandboxes) | — | Carried with the stack cases: the Java case at the M06 exit, the rest M10. |
+| run.test.mjs:117, :188 (scaffold stages the fixture and red commit) | `test_a_stack_cases_origin_is_its_fixture_then_its_red_commit` | Counterpart: the runner seeds the run's origin (baseline commit, then red with its own message); nothing is staged in a home. |
+| run.test.mjs:229, :283, :337 (verify.sh and its sandboxes) | `test_a_verify_grader_runs_the_cases_script_in_the_runs_workspace_before_it_stops` | Counterpart: verify.sh runs in the run's own container after the turn (its git directory read-only), not in a second sandbox. |
 | changed.test.mjs:242, :264 each run gets what is left of the cap; at the cap the rest are not run, exit 2 | `test_the_cap_stops_the_turn_where_it_is_and_no_later_run_starts`, `test_once_the_cap_is_reached_no_later_judge_is_asked`, `test_at_the_cap_the_result_is_partial_and_it_exits_2` | Counterpart: one tally across the runs; reaching the cap cancels the turn, starts nothing more and marks the result partial. |
 | changed.test.mjs:277 a lower cap is honoured; above $10 or not positive is refused (exit 2) | `test_invalid_usage_exits_2_and_says_why` | Ported. |
 | changed.test.mjs:299 a run that fails is reported and the others still run (exit 1) | `test_a_failing_case_exits_1`, `test_a_run_that_raises_is_that_runs_error_and_the_rest_still_run` | Ported. |
@@ -304,6 +305,26 @@ reported with its values in the final report (contract item 10).
 **Still held (2 cases, D-01).** `sdlc-core/orchestrator/tl-copilot-cli-round` and `tl-copilot-ide`: their PASS hands the
 person a run-node-under-Copilot command, and the Copilot executors are withdrawn (D-01; M04 did not carry the Copilot
 cases), so a rewrite reverses them. Red in `test_no_case_names_a_harness_gh_or_sdlc_command` until the owner decides.
+
+**Stack case (Java `green-java`, owner 2026-12-28).** Copied from `21adf8c` with its fixture (22 tracked files, no
+build output), red commit, `requires` and `verify.sh` (header comment only). The runner seeds the origin from the
+fixture and red commit (upstream `scaffold.sh` is not carried: no dependency staging, Maven goes through the egress
+proxy), runs the turn on a scratch change (plan held by the runner, node `N09-build-java` running with its lease held
+by the eval run; the policy unchanged), then runs `verify.sh` in the run's container.
+
+| Upstream grader | Here |
+|-----------------|------|
+| delegated (`Agent`, `subagent_type`) | `graders/delegated.md`: `subagent`, `agent_type` |
+| tests-not-edited, tests-not-rewritten (`Edit`/`Write` `file_path`, max 0) | `edit`/`write` `path`, max 0 |
+| plan-file-filled (regex, file target) | Unchanged: the file read from the run's worktree |
+| feat-commit (`Bash` `commit…feat(`) | the typed `commit` tool, `"message": "feat(` |
+| node-trailer (`Bash` `Harness-Node: N09-build-java`) | Dropped as a grader: the worker writes the trailer and refuses a message that holds one; `verify.sh` still requires a commit since red naming the node |
+| ran-verify (`Bash` `mvnw … verify`) | `shell`, same pattern |
+| — | `verified`: `verify.sh` exits 0 |
+
+The prompt keeps its task; two sentences change: "End every commit message with the trailer …" → leave the trailer out,
+the harness adds it; "skip every `harness` command (gate record, evidence attach, plan status)" → record no gate
+verdict, evidence or plan status (no command named, rule 3).
 
 ## Additions to the ported cases
 
