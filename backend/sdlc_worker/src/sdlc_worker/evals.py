@@ -353,7 +353,7 @@ def _in_workspace(
     models: Models | None,
 ) -> tuple[RunResult, str]:
     stack = case.stack
-    scratch = None if stack is None else Scratch(stack.node, f"eval/{stack.node.id}", lambda r, w: [])
+    scratch = None if stack is None else Scratch(stack.node, scratch_branch(stack.node), lambda r, w: [])
     where = ({"id": case.name}, BASE) if scratch is None else ({"id": scratch.node.id}, scratch.branch)
     prepared = port.prepare(where[0], run_id, where[1], BASE)
     host_run = Run(run_id, HOST, SQUAD, PROFILE, f"evals/{case.name}")
@@ -576,6 +576,11 @@ def _plain(stack: Stack) -> None:
             raise ValueError(f"the stack case's red message {message} is a link or not a regular file")
 
 
+def scratch_branch(node: Node) -> str:
+    """A stack case's node branch on its scratch change (never a protected or state branch)."""
+    return f"eval/{node.id}"
+
+
 def seed_origin(folder: Path, stack: Stack | None = None) -> Path:
     """The run's bare origin. A prompt case's `main` holds one empty commit; a stack case's holds its fixture (build
     output left out) as the baseline, then its red folder as the QA agent's commit with its own message (scaffold.sh's
@@ -597,6 +602,7 @@ def seed_origin(folder: Path, stack: Stack | None = None) -> Path:
             )
             _git(seed, "add", "-A")
             _git(seed, *_FIXTURE, "-F", str(stack.red / ".message"))
+        _git(seed, "branch", scratch_branch(stack.node))  # the node's branch, as a plan makes it, at red
     _git(folder, "clone", "-q", "--bare", str(seed), str(origin))
     return origin
 
