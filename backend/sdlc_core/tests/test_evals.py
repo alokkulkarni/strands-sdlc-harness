@@ -158,6 +158,17 @@ def test_a_stack_cases_fixture_is_one_plain_folder_name(tmp_path: Path, fixture:
         load_case(tmp_path, folder)
 
 
+@pytest.mark.parametrize("linked", ["fixtures", "red"])
+def test_a_stack_case_reached_through_a_link_is_refused(tmp_path: Path, linked: str) -> None:
+    # security review 2026-12-28: a linked fixtures folder or red folder takes the case's files from elsewhere
+    root, elsewhere = tmp_path / "evals", tmp_path / "elsewhere"
+    folder = write_stack(root, "sdlc-backend/java-engineer/green-java")
+    (elsewhere / "sample-java-service").mkdir(parents=True)
+    (root / "fixtures").symlink_to(elsewhere) if linked == "fixtures" else (folder / "red").symlink_to(elsewhere)
+    with pytest.raises(ValueError, match="link"):
+        load_case(root, folder)
+
+
 def test_a_stack_case_without_requires_needs_nothing(tmp_path: Path) -> None:
     write_stack(tmp_path, "sdlc-backend/java-engineer/green-java", requires=None)
     case = load_case(tmp_path, tmp_path / "sdlc-backend/java-engineer/green-java")

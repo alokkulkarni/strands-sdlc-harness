@@ -650,6 +650,21 @@ def test_a_stack_cases_fixture_red_folder_or_message_that_is_a_link_is_refused(t
         seed_origin(tmp_path / "run-1", stack)
 
 
+def test_a_link_inside_the_fixture_or_red_tree_is_refused_before_anything_is_copied(tmp_path: Path) -> None:
+    """Security review 2026-12-28: a fixture link `x -> .git/hooks` and a red `x/pre-commit` would write a hook the
+    seed's next commit runs on the worker's host."""
+    from sdlc_worker.evals import seed_origin
+
+    stack = stack_case(tmp_path).stack
+    assert stack is not None and stack.red is not None
+    (stack.fixture / "x").symlink_to(".git/hooks")
+    (stack.red / "x").mkdir()
+    (stack.red / "x" / "pre-commit").write_text("#!/bin/sh\ntouch planted\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="link"):
+        seed_origin(tmp_path / "run-1", stack)
+    assert not (tmp_path / "run-1" / "seed" / ".git" / "hooks" / "pre-commit").exists()
+
+
 def test_a_stack_case_runs_on_a_scratch_change_where_its_nodes_agent_commits(harness: Harness, tmp_path: Path) -> None:
     """The node's agent gets `commit`, decided by the same rules as in a change: its node is running under a lease
     the eval run holds, on its node branch. The worker stamps the trailer; the case's other agents get no commit."""
