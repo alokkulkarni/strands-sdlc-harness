@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -58,7 +59,10 @@ from sdlc_state.audit import RunChain
 from sdlc_state.sessions import ulid
 
 from sdlc_worker.compose import Definitions, Gateway, node_agent
-from sdlc_worker.run import Prepared
+from sdlc_worker.container import Docker
+from sdlc_worker.local import LocalConfig
+from sdlc_worker.run import Workspace
+from sdlc_worker.workspace import DockerWorkspace, Remote
 
 HOST = "sdlc-core/eval-host"
 SQUAD, PROFILE = "evals", "lite"  # an eval run's identity: no squad of the platform's, the profile with no regulation
@@ -66,7 +70,8 @@ CAPPED = "stopped at the cost cap"
 RESULTS = "aggregate-result.json"
 
 Models = Callable[[str, str, int], Any]  # who asks (an agent's id, or "judge"), the gateway name, max_tokens
-Workspace = Callable[[Case, Path, str], Prepared]  # the case, the run's folder, the run ID
+Workspaces = Callable[[Case, Path], Workspace]  # a run's workspace, from its case and its folder
+BASE = "main"  # the branch an eval workspace is prepared on
 
 
 class Wiring(Protocol):
@@ -218,7 +223,7 @@ def run_evals(
     *,
     cap: float,
     scratch: Path,
-    workspace: Workspace,
+    workspace: Workspaces,
     key: str,
     runs: int | None = None,
     pins: Pins | None = None,
@@ -259,14 +264,33 @@ def _run_once(
     capped: Capped,
     session: str,
     scratch: Path,
-    workspace: Workspace,
+    workspace: Workspaces,
     key: str,
     pins: Pins,
     models: Models | None,
 ) -> tuple[RunResult, str]:
     run_id = f"eval-{ulid().lower()}"
     folder = scratch / case.name / f"run-{n}"
-    prepared = workspace(case, folder, run_id)
+    port = workspace(case, folder)
+    try:
+        return _in_workspace(case, harness, capped, session, folder, run_id, port, key, pins, models)
+    finally:
+        port.stop()  # its worktree is kept, to look at
+
+
+def _in_workspace(
+    case: Case,
+    harness: Harness,
+    capped: Capped,
+    session: str,
+    folder: Path,
+    run_id: str,
+    port: Workspace,
+    key: str,
+    pins: Pins,
+    models: Models | None,
+) -> tuple[RunResult, str]:
+    prepared = port.prepare({"id": case.name}, run_id, BASE, BASE)
     host_run = Run(run_id, HOST, SQUAD, PROFILE, f"evals/{case.name}")
     chain = RunChain.on_volume(folder / "volume", session, run_id)  # one chain for the run, every agent's decisions
     changes = folder / "changes"  # the run's change records, the runtime's and never the worktree's (critic F-4):
@@ -425,3 +449,47 @@ def kept_for(logs: Path, case: str, *, model: str, strands: str) -> Kept | None:
             if c.get("name") == case and c.get("model") == model:
                 return Kept(c["medianTurns"], c["medianCostUsd"], c["medianDurationSeconds"])
     return None
+
+
+# --- a real run's workspace --------------------------------------------------------------------------------------
+
+
+def docker_workspaces(config: LocalConfig, docker: Docker) -> Workspaces:
+    """A run container per run (the worker's `DockerWorkspace`), writable, on a bare origin of the run's own whose
+    `main` holds one commit."""
+
+    def make(case: Case, folder: Path) -> Workspace:
+        return DockerWorkspace(
+            docker,
+            volume=folder / "volume",
+            remote=Remote.local(seed_origin(folder)),
+            image=config.image,
+            proxy=config.proxy,
+            read_only=False,
+        )
+
+    return make
+
+
+def seed_origin(folder: Path) -> Path:
+    seed, origin = folder / "seed", folder / "origin.git"
+    seed.mkdir(parents=True)
+    _git(seed, "init", "-q", "-b", BASE)
+    _git(
+        seed,
+        "-c",
+        "user.name=Eval Fixture",
+        "-c",
+        "user.email=eval-fixture@example.invalid",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "chore: the eval workspace",
+    )
+    _git(folder, "clone", "-q", "--bare", str(seed), str(origin))
+    return origin
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)  # noqa: S603, S607
