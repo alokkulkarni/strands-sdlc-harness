@@ -152,6 +152,14 @@ def test_the_nodes_limits_reach_its_policy_plugin(bundle: Bundle, workspace: Pat
     assert policy.limits() == (Limit("turn", 0, 7), Limit("tool-call", 0, 21))
 
 
+def test_build_hands_the_policy_plugin_to_the_nodes_binder(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
+    """An eval delegate's own engine reads its own plugin's counts (limit-guard), bound when the host makes it."""
+    bound: list[Any] = []
+    agent, *_ = node(bundle, tmp_path, bind=bound.append)
+    (policy,) = [p for p in agent._plugin_registry._plugins.values() if isinstance(p, PolicyPlugin)]
+    assert bound == [policy]
+
+
 def test_a_read_only_agent_has_no_write_or_edit(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
     """Carried REQ-AGT-003: `readOnly: true` removes `write` and `edit`, nothing else."""
     agent, *_ = node(bundle, tmp_path, read_only=True)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +120,14 @@ def workspace(tmp_path: Path) -> Iterator[Callable[[Case, Path, str], Prepared]]
     yield prepare
 
 
+@dataclass
+class Unwired:
+    engine: PolicyEngine
+
+    def bind(self, plugin: Any) -> None:
+        pass
+
+
 def host(harness: Harness, tmp_path: Path, models: Any, pins: Pins | None = None, c: Case | None = None) -> Any:
     return compose_host(
         c or case(),
@@ -128,7 +137,7 @@ def host(harness: Harness, tmp_path: Path, models: Any, pins: Pins | None = None
         sandbox=NotASandboxLocalEnvironment(),
         key="key-eval",
         tally=None,
-        engine=PolicyEngine(harness.bundle, sink=MemorySink()),
+        wired=lambda run: Unwired(PolicyEngine(harness.bundle, sink=MemorySink())),
         pins=pins or Pins(),
         models=models,
     )
@@ -375,3 +384,24 @@ def test_the_judge_is_asked_through_the_gateway_on_its_pin_else_its_route(harnes
     pinned = _judge_model(harness.gateway, Pins.parse([f"{JUDGE}={HAIKU}"], RULES, REGISTER), None, "k", "eval-1")
     assert pinned.get_config()["model_id"] == f"litellm_proxy/{HAIKU}"
     assert pinned.get_config()["params"] == {"max_tokens": max_tokens_for(JUDGE, RULES)}
+
+
+def test_a_delegate_past_its_own_tool_call_limit_is_denied_by_its_own_counts(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    """Each agent of a run decides on an engine of its own, which reads its own plugin's counts: a delegate that
+    passes its own limit in one response is denied by limit-guard, never measured by the host's counts."""
+    java = next(a for a in AGENTS if a.id == "java-engineer")
+    low = replace(java, definition={**java.definition, "limits": {"maxTurns": 150, "maxToolCalls": 1}})
+    narrow = replace(harness, agents=[low if a is java else a for a in AGENTS])
+    writes = [ToolCall("write", {"path": f"/workspace/{n}.md", "content": "x"}) for n in range(3)]
+    models = fake(**{"sdlc-backend/java-engineer": lambda: ScriptedModel(writes, [Text("Done.")])})
+    run(narrow, tmp_path, workspace, [case()], models, runs=1)
+    decisions = [
+        json.loads(line)
+        for chain in (tmp_path / "scratch").rglob("audit/**/*.jsonl")
+        for line in chain.read_text().splitlines()
+    ]
+    denied = [d for d in decisions if d.get("tool") == "write" and d["decision"]["verdict"] == "deny"]
+    assert denied and all(d["agent"] == "sdlc-backend/java-engineer" for d in denied)
+    assert {d["decision"]["rule"] for d in denied} == {"limit-guard"}
