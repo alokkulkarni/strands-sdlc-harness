@@ -294,6 +294,7 @@ def node_agent(
     delegates: Mapping[str, Callable[[], NodeAgent]] | None = None,
     session_id: str | None = None,
     extractor: str = EXTRACTOR,
+    bind: Callable[[Any], None] | None = None,
 ) -> NodeAgent:
     """`definitions.agent` as one run's agent on `route`, from no plan: a node's (`compose`) or an eval's. `tools`
     makes its typed tools from the gateway's models; `extractor` is the gateway name the memory extractor is asked
@@ -329,4 +330,5 @@ def node_agent(
         tally=tally,
         tools=tools(on_gateway),
         delegates=delegates,
+        bind=bind,
     )

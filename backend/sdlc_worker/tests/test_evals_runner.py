@@ -405,3 +405,5 @@ def test_a_delegate_past_its_own_tool_call_limit_is_denied_by_its_own_counts(
     denied = [d for d in decisions if d.get("tool") == "write" and d["decision"]["verdict"] == "deny"]
     assert denied and all(d["agent"] == "sdlc-backend/java-engineer" for d in denied)
     assert {d["decision"]["rule"] for d in denied} == {"limit-guard"}
+    # the first is allowed: the run's change records are an empty folder of the runner's, so nothing is frozen
+    assert next(d["decision"]["verdict"] for d in decisions if d.get("tool") == "write") == "allow"

@@ -82,6 +82,7 @@ class NodeAgent:
     tally: Tally | None = None
     relay: EventRelay | None = None  # the turn's progress for a reader (S-09); none: no callback handler
     delegates: Mapping[str, Callable[[], NodeAgent]] | None = None  # the eval host's: agent name, its agent (D-73)
+    bind: Callable[[PolicyPlugin], None] | None = None  # given the policy plugin once made (its engine's counts)
 
 
 def builtin_tools_for(read_only: bool) -> list[BuiltinToolName]:
@@ -128,6 +129,8 @@ def build(node: NodeAgent) -> Built:
         classifier=node.classifier,
         tally=node.tally,
     )
+    if node.bind is not None:
+        node.bind(policy)
     extractor = node.extractor if node.tally is None else Tallied(node.extractor, node.tally, node.run, EXTRACTOR)
     builtin = builtin_tools_for(node.read_only)
     tools = list(node.tools)

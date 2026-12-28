@@ -5,7 +5,8 @@ A carried case ran in a Claude Code session that delegated to the agent it names
 skill, read-only, the case's turn limit. Its delegates are the other agents, each built only when the host names it,
 as its own principal on its own route with its own limits, under the run's ID. A run is outside any change: no plan,
 no typed tool, a scratch folder of its own (memory, sessions, audit chain) and the workspace the caller prepares. Its
-engine is a node run's (`Wired`: the stateful rules and stop rules, its decisions on the run's own chain).
+engine is a node run's (`Wired`: the stateful rules and stop rules); each agent of the run has its own, reading its
+own counts, and all of them decide onto the run's one chain.
 
 Every model call (the host's, each delegate's, the memory extractor's and the judge's) is priced on one tally across
 the whole command. The call that reaches the cap stops the turn where it is (`cancel`, which reaches a working
@@ -27,7 +28,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from sdlc_core.definitions import LoadedAgent, LoadedSkill
 from sdlc_core.evals import (
@@ -66,6 +67,14 @@ RESULTS = "aggregate-result.json"
 
 Models = Callable[[str, str, int], Any]  # who asks (an agent's id, or "judge"), the gateway name, max_tokens
 Workspace = Callable[[Case, Path, str], Prepared]  # the case, the run's folder, the run ID
+
+
+class Wiring(Protocol):
+    """A run principal's engine and the binder of its policy plugin (`Wired`)."""
+
+    engine: PolicyEngine
+
+    def bind(self, plugin: Any) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -148,11 +157,12 @@ def compose_host(
     sandbox: Any,
     key: str,
     tally: Tally | None,
-    engine: PolicyEngine,
+    wired: Callable[[Run], Wiring],
     pins: Pins,
     models: Models | None = None,
 ) -> NodeAgent:
-    """The eval host for one run of `case`, its delegates every other agent, made when the host names one."""
+    """The eval host for one run of `case`, its delegates every other agent, made when the host names one. `wired`
+    gives each the engine it decides on, bound to its own policy plugin when built (its own counts)."""
     gateway, sessions = harness.gateway, itertools.count(1)
 
     def agent(loaded: LoadedAgent, limits: Limits | None = None, **more: Any) -> NodeAgent:
@@ -160,12 +170,15 @@ def compose_host(
         alias = str(loaded.definition["model"])
         choice = route_for(alias, gateway.register, spent=0.0, budget=None, pin=pins.for_alias(alias))
         defined = loaded.definition["limits"]
+        run = Run(run_id, agent_id, SQUAD, PROFILE, f"evals/{case.name}")
+        wiring = wired(run)
         return node_agent(
             Definitions(loaded, harness.skills, harness.commit, harness.contract),
             gateway,
             routed(choice, gateway.rules, gateway.register),
-            run=Run(run_id, agent_id, SQUAD, PROFILE, f"evals/{case.name}"),
-            engine=engine,
+            run=run,
+            engine=wiring.engine,
+            bind=wiring.bind,
             sandbox=sandbox,
             key=key,
             volume=folder / "volume",
@@ -255,17 +268,23 @@ def _run_once(
     folder = scratch / case.name / f"run-{n}"
     prepared = workspace(case, folder, run_id)
     host_run = Run(run_id, HOST, SQUAD, PROFILE, f"evals/{case.name}")
-    wired = wire(
-        harness.bundle,
-        run=host_run,
-        worktree=prepared.worktree,
-        git_dir=prepared.git_dir,
-        chain=RunChain.on_volume(folder / "volume", session, run_id),
-        squad_session_id=session,
-        change_id="",
-        tally=capped.tally,
-        readers=Readers(),
-    )
+    chain = RunChain.on_volume(folder / "volume", session, run_id)  # one chain for the run, every agent's decisions
+    changes = folder / "changes"  # the run's change records, the runtime's and never the worktree's (critic F-4):
+    changes.mkdir(parents=True, exist_ok=True)  # none, as an eval run is in no change, so nothing is frozen
+
+    def wired(run: Run) -> Wiring:
+        return wire(
+            harness.bundle,
+            run=run,
+            worktree=prepared.worktree,
+            git_dir=prepared.git_dir,
+            chain=chain,
+            squad_session_id=session,
+            change_id="",
+            tally=capped.tally,
+            readers=Readers(changes=lambda: changes),
+        )
+
     node = compose_host(
         case,
         harness,
@@ -274,12 +293,11 @@ def _run_once(
         sandbox=prepared.sandbox,
         key=key,
         tally=capped,
-        engine=wired.engine,
+        wired=wired,
         pins=pins,
         models=models,
     )
     built = build(node)
-    wired.bind(built.plugin)
     capped.stop = lambda: cancel(built)
     before = capped.tally.total()
     turn, seconds, timed_out = _timed(built, case)
