@@ -22,7 +22,7 @@ from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import PolicyEngine, Run
 from sdlc_runtime.build import NodeAgent, build, build_agent
 from sdlc_runtime.plugin import Limits
-from sdlc_runtime.turn import run_turn
+from sdlc_runtime.turn import cancel, run_turn
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 
 HOST = "sdlc-core/critic"  # a read-only principal standing in for the host
@@ -56,6 +56,7 @@ def spec(
     *,
     read_only: bool = False,
     delegates: Mapping[str, Callable[[], NodeAgent]] | None = None,
+    tally: Any = None,
 ) -> NodeAgent:
     return NodeAgent(
         model=model,
@@ -72,6 +73,7 @@ def spec(
         limits=Limits(20, 60),
         read_only=read_only,
         delegates=delegates,
+        tally=tally,
     )
 
 
@@ -84,12 +86,18 @@ def delegation(agent_type: str) -> list[Any]:
 
 
 def host_with(
-    bundle: Bundle, tmp_path: Path, sink: MemorySink, child: str, child_model: ScriptedModel, built: list[str]
+    bundle: Bundle,
+    tmp_path: Path,
+    sink: MemorySink,
+    child: str,
+    child_model: ScriptedModel,
+    built: list[str],
+    tally: Any = None,
 ) -> NodeAgent:
     def make(agent: str, read_only: bool) -> Callable[[], NodeAgent]:
         def factory() -> NodeAgent:
             built.append(agent)
-            return spec(bundle, tmp_path, agent, child_model, sink, read_only=read_only)
+            return spec(bundle, tmp_path, agent, child_model, sink, read_only=read_only, tally=tally)
 
         return factory
 
@@ -102,6 +110,7 @@ def host_with(
         sink,
         read_only=True,
         delegates={"sdlc-core:spec-author": make(WRITER, False), "sdlc-core:validator": make(READER, True)},
+        tally=tally,
     )
 
 
@@ -173,3 +182,39 @@ def test_a_turn_reports_only_its_own_calls_after_an_earlier_turn(bundle: Bundle,
     second = run_turn(built, "two")
     assert [c.input["path"] for c in first.tool_calls] == ["a.md"]
     assert [c.input["path"] for c in second.tool_calls] == ["b.md"] and second.text == "Second."
+
+
+def test_the_turn_reports_its_delegates_calls_apart_from_the_hosts(
+    bundle: Bundle, tmp_path: Path, workspace: Path
+) -> None:
+    """The stack cases grade the delegate's own calls (a test file edited, the build run), never the host's."""
+    child = ScriptedModel([ToolCall("write", {"path": "/workspace/notes.md", "content": "notes"})], [Text("Written.")])
+    turn = run_turn(build(host_with(bundle, tmp_path, MemorySink(), "sdlc-core:spec-author", child, [])), "go")
+    assert [(c.name, c.input["path"]) for c in turn.delegated] == [("write", "/workspace/notes.md")]
+    assert "write" not in {c.name for c in turn.tool_calls}
+
+
+class Cutting:
+    """A tally that cancels the turn at its delegate's `at`-th model call, as the eval's cost cap does."""
+
+    def __init__(self, at: int) -> None:
+        self.at, self.calls, self.built = at, 0, None
+
+    def add(self, run: Run, alias: str, usage: Any, served: Any = None, *, side: bool = False) -> None:
+        if side or run.agent != WRITER:
+            return
+        self.calls += 1
+        if self.calls == self.at:
+            cancel(self.built)  # type: ignore[arg-type]
+
+
+def test_a_cancel_while_a_delegate_works_stops_the_delegate_too(
+    bundle: Bundle, tmp_path: Path, workspace: Path
+) -> None:
+    """The cap's stop reaches the agent spending, not only the host waiting on it: no reply is taken after it."""
+    child = ScriptedModel(*[[ToolCall("read", {"path": f"/workspace/{i}.md"})] for i in range(10)])
+    tally = Cutting(at=2)
+    built = build(host_with(bundle, tmp_path, MemorySink(), "sdlc-core:spec-author", child, [], tally))
+    tally.built = built  # type: ignore[assignment]
+    run_turn(built, "go")
+    assert len(child.requests) == 2
