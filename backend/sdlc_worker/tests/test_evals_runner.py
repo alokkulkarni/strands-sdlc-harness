@@ -14,7 +14,7 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from policy_bundles import approved_bundle
@@ -109,15 +109,29 @@ def fake(**over: Callable[[], ScriptedModel]) -> Fake:
 
 
 @pytest.fixture
-def workspace(tmp_path: Path) -> Iterator[Callable[[Case, Path, str], Prepared]]:
-    made = list[Path]()
+def workspace(tmp_path: Path) -> Iterator[Callable[[Case, Path], Local]]:
+    yield Local
 
-    def prepare(c: Case, folder: Path, run_id: str) -> Prepared:
-        (folder / "worktree").mkdir(parents=True)
-        made.append(folder)
-        return Prepared(folder / "worktree", NotASandboxLocalEnvironment())
 
-    yield prepare
+class Local:
+    """A run's workspace as the worker's port gives it, on this host; what it was asked for and whether it stopped."""
+
+    made: ClassVar[list[Local]] = []
+
+    def __init__(self, case: Case, folder: Path) -> None:
+        self.case, self.folder, self.prepared, self.stopped = case, folder, list[tuple[Any, ...]](), False
+        Local.made.append(self)
+
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
+        (self.folder / "worktree").mkdir(parents=True)
+        self.prepared.append((node, run_id, branch, base))
+        return Prepared(self.folder / "worktree", NotASandboxLocalEnvironment())
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def discard(self) -> None:  # pragma: no cover - the runner keeps a run's worktree to look at
+        raise AssertionError("an eval run's worktree is kept")
 
 
 @dataclass
@@ -407,3 +421,45 @@ def test_a_delegate_past_its_own_tool_call_limit_is_denied_by_its_own_counts(
     assert {d["decision"]["rule"] for d in denied} == {"limit-guard"}
     # the first is allowed: the run's change records are an empty folder of the runner's, so nothing is frozen
     assert next(d["decision"]["verdict"] for d in decisions if d.get("tool") == "write") == "allow"
+
+
+def test_each_runs_workspace_is_prepared_on_the_base_branch_and_stopped_after_it(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    """The worker's workspace port: prepared for the case on `main`, and stopped after the run, a failed one too;
+    its worktree is kept to look at."""
+    Local.made.clear()
+
+    class Broken(ScriptedModel):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("the gateway is down")
+            yield {}
+
+    run(harness, tmp_path, workspace, [case()], fake(**{HOST: Broken}), runs=2)
+    assert len(Local.made) == 2 and all(w.stopped for w in Local.made)
+    [(node, run_id, branch, base)] = Local.made[0].prepared
+    assert (node, branch, base) == ({"id": "delegates-java"}, "main", "main") and run_id.startswith("eval-")
+    assert Local.made[0].folder == tmp_path / "scratch" / "delegates-java" / "run-1"
+
+
+def test_a_real_runs_workspace_is_a_run_container_on_a_seeded_local_origin(tmp_path: Path) -> None:
+    """Each run gets a bare origin of its own with one commit on `main`, and the worker's Docker workspace on it:
+    writable (the delegates write), with the configured image and egress proxy, on the run's own volume."""
+    import subprocess
+
+    from sdlc_worker.evals import docker_workspaces
+    from sdlc_worker.local import LocalConfig
+    from sdlc_worker.workspace import DockerWorkspace
+
+    config = LocalConfig("http://gateway.test", "key", "runner:test", "proxy-net", tmp_path / "vol", tmp_path / "mem")
+    made = docker_workspaces(config, docker=object())(case(), tmp_path / "run-1")  # type: ignore[arg-type]
+    assert isinstance(made, DockerWorkspace) and not made.read_only
+    assert (made.image, made.proxy, made.volume) == ("runner:test", "proxy-net", tmp_path / "run-1" / "volume")
+    origin = Path(made.remote.url)
+    heads = subprocess.run(
+        ["git", "--git-dir", str(origin), "for-each-ref", "--format=%(refname)"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert heads == ["refs/heads/main"]
