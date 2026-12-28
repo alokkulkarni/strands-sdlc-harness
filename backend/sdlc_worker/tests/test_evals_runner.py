@@ -673,6 +673,21 @@ def test_a_link_inside_the_fixture_or_red_tree_is_refused_before_anything_is_cop
     assert not (tmp_path / "run-1" / "seed" / ".git" / "hooks" / "pre-commit").exists()
 
 
+@pytest.mark.parametrize(("tree", "where"), [("fixture", ".git"), ("red", ".git"), ("red", "sub/.GIT")])
+def test_a_git_folder_inside_the_fixture_or_red_tree_is_refused(tmp_path: Path, tree: str, where: str) -> None:
+    """Security review 2026-12-28: copied over the seed's own, a `.git/config` holding core.fsmonitor runs a command
+    on the seed's next git call, hooks disabled or not."""
+    from sdlc_worker.evals import seed_origin
+
+    stack = stack_case(tmp_path).stack
+    assert stack is not None and stack.red is not None
+    planted = (stack.fixture if tree == "fixture" else stack.red) / where
+    planted.mkdir(parents=True)
+    (planted / "config").write_text("[core]\n\tfsmonitor = touch planted\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\.git"):
+        seed_origin(tmp_path / "run-1", stack)
+
+
 def test_a_stack_case_runs_on_a_scratch_change_where_its_nodes_agent_commits(harness: Harness, tmp_path: Path) -> None:
     """The node's agent gets `commit`, decided by the same rules as in a change: its node is running under a lease
     the eval run holds, on its node branch. The worker stamps the trailer; the case's other agents get no commit."""
