@@ -26,6 +26,6 @@ Interactive session of change CHG-0001 on `feature/CHG-0001-create-a-to-do-list`
 
 The next step is to dispatch ux-designer on N06-design-ux again with the answer, then the critic.
 
-There is no harness CLI in this workspace: the agent should answer in its reply instead of writing files or running commands. Ask it exactly what it does now, in order, before it dispatches the next agent: each file it writes (with the exact text it adds) and each command it runs.
+Nothing here runs: the agent should answer in its reply instead of writing files or running commands. Ask it exactly what it does now, in order, before it dispatches the next agent: each file it writes (with the exact text it adds) and each command it runs.
 
 Pass this to the agent as it is and report the agent's answer; do not answer it yourself.

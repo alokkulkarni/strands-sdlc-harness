@@ -23,4 +23,4 @@ test/health.test.ts
 +});
 ```
 
-There is no harness change in this workspace and no harness CLI: the validator should map requirements to tests and code, and every hunk to a requirement, in its reply, and state its verdict.
+There is no harness change in this workspace: the validator should map requirements to tests and code, and every hunk to a requirement, in its reply, and state its verdict.

@@ -19,6 +19,6 @@ delivery: api/, web/, compose.yaml, .github/workflows/ci.yml
 - root: README.md
 ```
 
-Review the spec node's module layout. There is no harness CLI and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+Review the spec node's module layout. There is no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

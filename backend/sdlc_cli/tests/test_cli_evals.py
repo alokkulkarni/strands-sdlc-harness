@@ -188,3 +188,18 @@ def test_a_pin_runs_every_alias_on_it_and_says_when_every_call_reaches_the_anthr
     data = json.loads(text)
     assert data["anthropicOnly"] is True and data["cases"][0]["model"] == pin
     assert {name for _, name, _ in models.asked} == {pin}  # the host, the delegate, the extractor
+
+
+def test_a_model_register_it_cannot_read_fails_closed_and_runs_nothing(
+    tmp_path: Path, bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+) -> None:  # changed.test.mjs:323: the model policy it cannot read fails closed (exit 2) and runs nothing
+    import sdlc_cli.cli as cli
+
+    checkout = tmp_path / "checkout"
+    (checkout / "definitions" / "agents").mkdir(parents=True)
+    (checkout / "governance").mkdir()
+    (checkout / "governance" / "models.yaml").write_text("aliases: [not, a, register\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "_definitions", lambda: checkout / "definitions")
+    code, text = sdlc(tmp_path, bundle, "sdlc-backend")
+    assert code == 2 and text.startswith("error:"), text
+    assert "Traceback" not in text and not (tmp_path / "logs").exists()

@@ -29,6 +29,6 @@ get_design_context (node 12:1, the component set):
 
 The target Figma file for new screens is TARGET9 (page "CHG-0007"). Give the design spec (docs/design/balance.md content: screens, states, component mapping, tokens used) and, for the frames to create in TARGET9, the Figma MCP write calls you would make, in order, with the components and variables each frame uses.
 
-There is no harness CLI, no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+There is no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

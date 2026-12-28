@@ -25,6 +25,6 @@ The repository's README also says: "Billing caches invoices in Redis for fast lo
 
 Write the component concept docs/knowledge/components/billing.md and the inferred decision docs/knowledge/decisions/ADR-0101-half-up-rounding.md. Give their full text.
 
-There is no harness CLI, no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
+There is no Figma connection and no repository in this workspace: the agent should answer in its reply instead of writing files, running commands or calling tools other than reading.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

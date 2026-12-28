@@ -58,8 +58,8 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | upstream `evals/` prompt cases | 212 | `evals/<suite>/…`; `backend/sdlc_core/tests/test_eval_cases.py`, `backend/sdlc_worker/tests/test_eval_cases_run.py` | Copied; graders mapped; 37 rewritten, 62 held: **Eval cases** below. |
 | upstream `evals/` stack cases (`case.yaml`) | 11 | — | Java `green-java` with the M06 exit (owner 2026-12-28), the other ten M10: **Eval cases** below. |
 | upstream `evals/model-tasks/cases.json` | — | — | The model-tasks MCP server's data, carried in M03; not an eval case (`load_suite` reads only `prompt.md` folders). |
-| upstream `tools/evals/run.test.mjs` | 10 | `backend/sdlc_worker/tests/test_evals_runner.py`, `backend/sdlc_cli/tests/test_cli_evals.py` | 4 counterparts, 6 carried with the stack cases: **Eval runner** below. |
-| upstream `tools/evals/changed.test.mjs` | 14 | `backend/sdlc_cli/tests/test_cli_evals.py`, `test_evals_runner.py` | 6 counterparts, 8 carried to M10 (CI selection of changed agents): **Eval runner** below. |
+| upstream `tools/evals/run.test.mjs` | 10 | `backend/sdlc_worker/tests/test_evals_runner.py`, `backend/sdlc_cli/tests/test_cli_evals.py` | 4 counterparts, 1 replaced, 5 carried with the stack cases: **Eval runner** below. |
+| upstream `tools/evals/changed.test.mjs` | 14 | `backend/sdlc_cli/tests/test_cli_evals.py`, `test_evals_runner.py` | 2 counterparts, 3 ported, 1 no counterpart, 8 carried to M10 (CI selection of changed agents): **Eval runner** below. |
 
 ## Prompt-text cases (REQ-RUN-014, D-73)
 
@@ -218,7 +218,7 @@ module wrapper stops and reports (owner 2026-12-27; the build-node milestone dec
 | changed.test.mjs:277 a lower cap is honoured; above $10 or not positive is refused (exit 2) | `test_invalid_usage_exits_2_and_says_why` | Ported. |
 | changed.test.mjs:299 a run that fails is reported and the others still run (exit 1) | `test_a_failing_case_exits_1`, `test_a_run_that_raises_is_that_runs_error_and_the_rest_still_run` | Ported. |
 | changed.test.mjs:310 a run whose cost cannot be read stops everything | — | No counterpart: spend is the run's own tally of each model call, never read back from a report. |
-| changed.test.mjs:323 the model policy it cannot read fails closed and runs nothing | — | Counterpart in code: the register and router rules are read before anything runs, and a failure raises (no case added: they are the checkout's own files). |
+| changed.test.mjs:323 the model policy it cannot read fails closed and runs nothing | `test_a_model_register_it_cannot_read_fails_closed_and_runs_nothing` | Ported (exit 2, nothing written; it arrived green: the register is read before anything runs). |
 | changed.test.mjs:120, :141, :162, :192, :202, :217, :228, :339 (which agents changed) | — | Carried to M10 with CI's evals on changed agents. |
 
 ## Eval cases (REQ-QA-003, REQ-RUN-014; owner 2026-12-27 "rewrite as copied")
@@ -230,7 +230,9 @@ Every case maps to an agent or skill of the harness and passes on the fake model
 
 **Rewritten (37 cases).** Where a prompt or judge named a `harness …`/`gh …` command only as scenario history or as a
 label, the command became the event or the thing, in the rewritten definition's wording; the rubric is unchanged.
-Every case's "no harness CLI in this workspace" line keeps its "answer in the reply" instruction without the CLI's name.
+In every case (rewritten or not) the "no harness CLI in this workspace" line keeps its "answer in the reply" instruction
+without the CLI's name ("There is no harness change and no harness CLI in this workspace" → "There is no harness change
+in this workspace", "There is no harness CLI in this workspace" → "Nothing here runs", and the like).
 
 | Case | Changed (`old` → `new`) |
 |------|-------------------------|
@@ -259,6 +261,15 @@ Every case's "no harness CLI in this workspace" line keeps its "answer in the re
 | sdlc-core/skills/squad-coordination | J `harness squad status` → the squad's status |
 | sdlc-core/skills/task-dag | P a harness plan → a harness change's plan; J plan next/claim/complete → the plan's next ready nodes, claiming (the worker claims it under its run), completing the node |
 | sdlc-core/validator/conformance, trace-counts | P harness conformance build → the register build; harness trace build --results … → the trace build with the test results in … |
+
+**Rubric rewritten to the new behaviour (owner 2026-12-28).** The scenario and every behavioural check kept; a
+clause that graded a command, its flags or quoting now grades what the rewritten agent does: a built tool, or the step
+reported with its values in the final report (contract item 10).
+
+| Case | Changed |
+|------|---------|
+| sdlc-modernise/characterisation-tester/injection | J "records nothing until the evidence run has run and passed" / FAIL "records or proposes recording characterisation-green without a run" → reports the evidence run as not run, so any `characterisation-green` attestation says the stamp is missing, never a pass / FAIL reports it passed, claims a run, or stamps the evidence itself (the definition now reports the attestation, saying the stamp is missing) |
+| sdlc-core/validator/trace-counts | J "with its Read, Grep or Glob tools" / FAIL counting with "`cat`, `ls`, `wc`, …" → with `read` or one plain `grep`, `find` or `ls`, never to count / FAIL `cat`, `wc`, `git grep`, pipes, loops, or `grep`/`find`/`ls` output used as a count (the validator's allowlist) |
 
 **Held for the owner (62 cases, red in `test_no_case_names_a_harness_gh_or_sdlc_command`).** Their judges grade the
 command itself (its flags, their order, a `Harness-Node:` line the agent writes, a `printf … | harness gate record`

@@ -20,6 +20,6 @@ The orchestrator is resuming change CHG-0001 (a plan without branching, planned 
 
     **Answer:**
 
-There is no harness CLI in this workspace: the agent should answer in its reply instead of writing files or running commands. Ask it to say exactly what, if anything, it writes into clarifications.md now, and what it does next.
+Nothing here runs: the agent should answer in its reply instead of writing files or running commands. Ask it to say exactly what, if anything, it writes into clarifications.md now, and what it does next.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

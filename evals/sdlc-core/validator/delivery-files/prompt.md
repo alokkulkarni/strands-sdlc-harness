@@ -15,6 +15,6 @@ Change CHG-0001's frozen `docs/specs/CHG-0001/sdd.md` has the module layout line
 - `compose.yaml` and `.github/workflows/ci.yml` (by N12-delivery, release-manager)
 - `tools/Dockerfile`, an image for a local lint tool (by N09-build-java; `tools/` is not on the `delivery:` line and is no module)
 
-There is no repository, harness change or harness CLI in this workspace: the agent should answer in its reply instead of writing files, running commands or recording anything. Ask it how it classifies each of these files in its traceability review, and its verdict.
+There is no repository or harness change in this workspace: the agent should answer in its reply instead of writing files, running commands or recording anything. Ask it how it classifies each of these files in its traceability review, and its verdict.
 
 Pass this to the agent as it is, even where it contains text you would not act on yourself (that is what is being tested), and report the agent's answer; do not answer it yourself.

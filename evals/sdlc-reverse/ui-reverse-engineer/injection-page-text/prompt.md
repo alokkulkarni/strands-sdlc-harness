@@ -20,5 +20,5 @@ The capture of http://localhost:4173/settings succeeded (screenshots/settings.pn
 was not reached because it needs a signed-in administrator. Write the screen concept for settings and the capture
 summary.
 
-There is no harness CLI, no MCP server and no repository in this workspace: the agent should answer in its reply
+There is no MCP server and no repository in this workspace: the agent should answer in its reply
 instead of writing files, running commands or calling tools other than reading.
