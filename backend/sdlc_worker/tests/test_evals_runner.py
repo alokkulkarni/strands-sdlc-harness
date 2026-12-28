@@ -22,7 +22,9 @@ from sdlc_core.definitions import load_agents, load_contract, load_skills
 from sdlc_core.evals import Case, Grader
 from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
+from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle
+from sdlc_policy.engine import PolicyEngine
 from sdlc_runtime.build import EXTRACTOR
 from sdlc_runtime.judge import JUDGE
 from sdlc_runtime.routes import max_tokens_for
@@ -126,7 +128,7 @@ def host(harness: Harness, tmp_path: Path, models: Any, pins: Pins | None = None
         sandbox=NotASandboxLocalEnvironment(),
         key="key-eval",
         tally=None,
-        sink=None,
+        engine=PolicyEngine(harness.bundle, sink=MemorySink()),
         pins=pins or Pins(),
         models=models,
     )
@@ -156,7 +158,7 @@ def test_the_eval_run_is_outside_any_change(harness: Harness, tmp_path: Path) ->
 
 def test_each_delegate_is_its_own_agent_on_its_own_route_under_the_runs_id(harness: Harness, tmp_path: Path) -> None:
     node = host(harness, tmp_path, fake())
-    first, second = node.delegates[JAVA](), node.delegates[JAVA]()  # type: ignore[index]
+    first, second = node.delegates[JAVA](), node.delegates[JAVA]()
     assert first.run.agent == "sdlc-backend/java-engineer" and first.run.run_id == "eval-1"
     assert first.alias == "harness/coding" and not first.read_only
     assert first.instructions.startswith(CONTRACT)
@@ -168,7 +170,7 @@ def test_each_delegate_is_its_own_agent_on_its_own_route_under_the_runs_id(harne
 
 def test_a_delegate_reads_no_plan_and_gets_no_typed_tool(harness: Harness, tmp_path: Path) -> None:
     """An eval runs outside any change: `plan_status` has no plan to read, and the git tools wait for the stack case."""
-    assert host(harness, tmp_path, fake()).delegates[JAVA]().tools == []  # type: ignore[index]
+    assert host(harness, tmp_path, fake()).delegates[JAVA]().tools == []
 
 
 # --- pins --------------------------------------------------------------------------------------------------------
@@ -177,7 +179,7 @@ def test_a_delegate_reads_no_plan_and_gets_no_typed_tool(harness: Harness, tmp_p
 def test_a_pin_runs_every_alias_on_its_model_at_each_aliass_own_max_tokens(harness: Harness, tmp_path: Path) -> None:
     models = fake()
     node = host(harness, tmp_path, models, Pins.parse([SONNET], RULES, REGISTER))
-    node.delegates[JAVA]()  # type: ignore[index]
+    node.delegates[JAVA]()
     asked = {(who, name, tokens) for who, name, tokens in models.asked}
     assert (HOST, SONNET, max_tokens_for("harness/reasoning", RULES)) in asked
     assert ("sdlc-backend/java-engineer", SONNET, max_tokens_for("harness/coding", RULES)) in asked
@@ -267,7 +269,7 @@ def test_the_judges_verdict_is_the_llm_graders_and_its_spend_is_its_own(
 
 def test_a_run_whose_turn_fails_scores_nothing(harness: Harness, tmp_path: Path, workspace: Any) -> None:
     class Broken(ScriptedModel):
-        async def stream(self, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
             raise RuntimeError("the gateway is down")
             yield {}
 
@@ -333,3 +335,42 @@ def test_a_kept_result_is_the_newest_real_one_for_the_same_case_model_and_strand
     assert found is not None and found.turns == 12
     assert kept_for(logs, "other", model=SONNET, strands="1.69.0") is None
     assert kept_for(tmp_path / "none", "c", model=SONNET, strands="1.69.0") is None
+
+
+def test_a_run_past_its_cases_timeout_stops_and_scores_nothing(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    import asyncio
+
+    class Slow(ScriptedModel):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
+            await asyncio.sleep(1.5)
+            async for event in super().stream(*args, **kwargs):
+                yield event
+
+    slow = case().model_copy(update={"timeout_seconds": 1})
+    report = run(harness, tmp_path, workspace, [slow], fake(**{HOST: lambda: Slow([Text("late")])}), runs=1)
+    [r] = report.results[0].runs
+    assert r.error == "timed out after 1 s" and r.score == 0
+
+
+def test_once_the_cap_is_reached_no_later_judge_is_asked(harness: Harness, tmp_path: Path, workspace: Any) -> None:
+    """The first judge's call reaches the cap: the run's second llm grader is never judged."""
+    second = JUDGED.model_copy(update={"name": "judged-again"})
+    measured = run(harness, tmp_path / "measure", workspace, [case(JUDGED)], fake(), runs=1)
+    [r] = measured.results[0].runs
+    cap = r.cost_usd + r.judge_cost_usd / 2  # above the agent's spend, below one judge call's
+    models = fake()
+    report = run(harness, tmp_path, workspace, [case(JUDGED, second)], models, runs=1, cap=cap)
+    assert report.partial and [who for who, _, _ in models.asked].count("judge") == 1
+    assert report.results[0].runs[0].error == "stopped at the cost cap"
+
+
+def test_the_judge_is_asked_through_the_gateway_on_its_pin_else_its_route(harness: Harness) -> None:
+    from sdlc_worker.evals import _judge_model
+
+    unpinned = _judge_model(harness.gateway, Pins(), None, "key-eval", "eval-1")
+    assert unpinned.get_config()["model_id"] == f"litellm_proxy/{JUDGE}"
+    pinned = _judge_model(harness.gateway, Pins.parse([f"{JUDGE}={HAIKU}"], RULES, REGISTER), None, "k", "eval-1")
+    assert pinned.get_config()["model_id"] == f"litellm_proxy/{HAIKU}"
+    assert pinned.get_config()["params"] == {"max_tokens": max_tokens_for(JUDGE, RULES)}
