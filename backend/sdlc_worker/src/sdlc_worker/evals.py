@@ -354,10 +354,8 @@ def _in_workspace(
 ) -> tuple[RunResult, str]:
     stack = case.stack
     scratch = None if stack is None else Scratch(stack.node, f"eval/{stack.node.id}", lambda r, w: [])
-    if scratch is None:
-        prepared = port.prepare({"id": case.name}, run_id, BASE, BASE)
-    else:
-        prepared = port.prepare({"id": scratch.node.id}, run_id, scratch.branch, BASE)
+    where = ({"id": case.name}, BASE) if scratch is None else ({"id": scratch.node.id}, scratch.branch)
+    prepared = port.prepare(where[0], run_id, where[1], BASE)
     host_run = Run(run_id, HOST, SQUAD, PROFILE, f"evals/{case.name}")
     chain = RunChain.on_volume(folder / "volume", session, run_id)  # one chain for the run, every agent's decisions
     # An eval run is in no change. Its plan is empty: no open nodes (require-verdict), as upstream's hooks read no
@@ -409,6 +407,11 @@ def _in_workspace(
     why = _failed(turn, capped, timed_out, case)
     if why is not None:
         return stopped(why)
+    if any(grader.type == "verify" for grader in case.graders):
+        # verify runs in a new container on the same worktree: nothing the agent left running, nor in the
+        # container's tmpfs, reaches it (security review 2026-12-28); a prepare again is the worker's resume
+        port.stop()
+        prepared = port.prepare(where[0], run_id, where[1], BASE)
     graders: list[GraderResult] = []
     for grader in case.graders:
         if grader.type == "tool_used":
