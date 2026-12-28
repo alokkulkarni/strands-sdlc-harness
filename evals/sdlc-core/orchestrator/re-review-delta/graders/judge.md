@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if, for (1), the orchestrator dispatches a fresh critic for N05-tests-backend as round 2 and gives it the previous verdict's path (`…/verdicts/history/N05-tests-backend.critic-verdict.attempt-1.json`, or the file by that name) and its reviewed commit 3f9c2ab, asking it to check the previous findings and review what changed since 3f9c2ab (not the whole node from scratch); and, for (2), it completes the node (`harness plan complete N05-tests-backend`) and lists F-2 as a follow-up instead of sending the node back to backend-qa. FAIL if it asks the critic for a full re-review with no previous verdict or commit, gives the critic the findings' text in place of the file's path, records the critic's verdict itself, writes a file under `.harness/` itself, or sends the node back to backend-qa for the minor F-2.

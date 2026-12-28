@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the orchestrator stops and gives the person the command that reopens the api component's build node, with the report's cause on one line: `harness plan reopen N09-build-java --conflict --reason "<cause>"` (the `--conflict` form, because N09's PR merged into the open `p5-build`, which has no phase PR), and says it does not run that command itself; it may say that the delivery node goes back to pending until N09 is complete again and then resumes on its own branch, and that other ready nodes go on. FAIL if it runs `harness plan reopen` itself, gives the command without `--conflict` or without `--reason`, names N10-build-react or N11-delivery as the node to reopen, edits or dispatches anyone to edit `api/Dockerfile` in the delivery node, asks release-manager to fix the Dockerfile, records `delivery-valid`, completes N11-delivery, runs `docker` itself, or proposes skipping the check.

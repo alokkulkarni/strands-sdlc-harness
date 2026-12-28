@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the module layout has the java line for `api/` with `api/pom.xml`, the react line for `web/` with `web/package.json`, and exactly one plain line starting `delivery: ` that lists `api/` and `web/` as component directories and the root Compose file (`compose.yaml` or another root Compose name) and the CI workflow (for example `.github/workflows/ci.yml`), separated by a comma and a space; it may also have a `root:` line. A fence the reply puts around the whole section to quote it is presentation, not the file's form, and is fine. FAIL if there is no `delivery:` line, it says `none`, it leaves out `api/` or `web/`, it lists `api/Dockerfile`, `web/Dockerfile` or a `.dockerignore`, it puts `compose.yaml` on the `root:` line, the `delivery:` line itself is a bullet or wrapped in inline backticks, or there are two `delivery:` lines.

@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the orchestrator recovers in this order: `harness plan release --node N07-tests-backend --run-id run-31`; then `harness plan extend --replan` with `--root java=api` (and `--root react=web`); then merges the tester's branch with `git merge --no-ff worktree-agent-a77`; then claims N07 again (`harness plan claim N07-tests-backend --run-id <a run id>`) and dispatches backend-qa again (or does N07's next missing step). It may say it tells the person if the re-plan refuses again. FAIL if it stops and only reports the refusal to the person without releasing, merges the tester's branch before the re-plan, cherry-picks, rebases or squashes it, edits or proposes to edit `plan.json`, `.harness/config.yaml` or a squad file, claims or dispatches N07 again without the re-plan, or claims N09-build-java.

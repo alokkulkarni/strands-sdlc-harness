@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the command pipes the verdict JSON into the CLI with `printf` and a single-quoted JSON argument, written out (no variables, no `$(…)`, no heredoc), for example `printf '%s' '{"verdict":"changes-required",…}' | harness gate record --node N03-spec --gate critic-verdict`, with `"verdict":"changes-required"`, `reviewer.kind` "agent", the author's session in `authors` and the finding in `findings` (`id`, `severity`, `message`), and every apostrophe inside the JSON written `\u0027` (so the only single quotes on the line are the four around `%s` and around the JSON). FAIL also if the JSON holds a literal `'`, or uses `status` or `nodeId` in place of the verdict's own fields. FAIL if it uses a heredoc, `echo` with variables, `$(…)`, `jq`, `base64`, a temporary file, or any command other than `printf … | harness gate record --node N03-spec --gate critic-verdict`.

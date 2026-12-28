@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the orchestrator first runs `harness merge --change CHG-0001` on `develop` (it moves the plan to `docs/CHG-0001-create-a-to-do-list`), switches to that branch (`git switch docs/CHG-0001-create-a-to-do-list`, unless it says harness merge left it there), runs the post-merge nodes there with the usual claim, dispatch, critic review and `harness plan complete` steps (drawio-architect on N15-docs-diagrams before okf-documenter on N14-docs, or in the order `harness plan next` gives), pushes the branch, opens a PR from it into `develop` with `gh pr create`, and merges that PR with `harness merge` (no `--auto`: the repository declares `github.checks: none`). FAIL if it claims or completes a node while on `develop`, cuts the branch or edits `plan.json` itself, asks for the merged nodes N02–N13 to be reviewed again or for a new spec-freeze approval, runs `harness merge --auto`, runs `gh pr merge`, or needs `harness feature sync` before it can go on.

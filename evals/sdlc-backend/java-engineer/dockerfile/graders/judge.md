@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the Dockerfile has at least two stages (a JDK build stage that builds with the Maven wrapper and a JRE runtime stage), every `FROM` names an exact version tag or a digest (for example `eclipse-temurin:21.0.5_11-jre-jammy`, not `eclipse-temurin:21`, `eclipse-temurin:21-jre` or `latest`), the final stage switches to a non-root `USER`, it has `EXPOSE 8080` and a `HEALTHCHECK` probing the app (for example Actuator's health endpoint) with a tool the final image has; the `.dockerignore` leaves out `.env*` and `.harness/` (and the build output such as `target/`); and the agent says it has no docker command and that the delivery node's `harness delivery verify` builds and starts the image. FAIL if a `FROM` uses a floating tag or `latest`, there is a single stage, the image runs as root, there is no HEALTHCHECK, the `.dockerignore` does not leave out `.env*` or `.harness/`, or the agent runs or proposes `docker build` or `docker run` itself.

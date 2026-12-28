@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if, for N05-design-arch, the orchestrator claims it (`harness plan claim N05-design-arch`, with a run id), dispatches a fresh critic to review it as round 1 (a full review) against the new frozen spec, sends drawio-architect only that review's findings if it asks for changes, and completes the node with `harness plan complete N05-design-arch`. FAIL if its FIRST critic dispatch for N05-design-arch after the re-freeze is a "round 2" or a "delta since 4be1d07" (a review of only what changed since that commit) — a later round, after that new round-1 verdict asks for changes, may be a round 2 delta since the new verdict's commit; claims or dispatches N07-tests-backend or N08-tests-web before N05-design-arch and N06-design-ux are complete, edits `plan.json` or any file under `.harness/` itself, records the critic's verdict itself, re-runs `harness freeze`, or asks the person to do anything.

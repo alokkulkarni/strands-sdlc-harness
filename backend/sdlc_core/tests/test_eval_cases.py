@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[3]
 EVALS = ROOT / "evals"
 AGENTS = {f"{a.plugin}:{a.id}" for a in load_agents(ROOT / "definitions/agents")} - {"sdlc-core:eval-host"}
 SKILLS = {s.name for s in load_skills(ROOT / "definitions/skills")}
-AGENT_TYPE = re.compile(r'"agent_type"\\s\*:\\s\*"([a-z-]+:[a-z-]+)"')
-SKILL_NAME = re.compile(r'"skill_name"\\s\*:\\s\*"(?:\(\?:[a-z-]+:\)\?)?([a-z-]+)"')
+AGENT_TYPE = re.compile(r'"agent_type"\\s\*:\\s\*"([a-z0-9-]+:[a-z0-9-]+)"')
+SKILL_NAME = re.compile(r'"skill_name"\\s\*:\\s\*"(?:\(\?:[a-z-]+:\)\?)?([a-z0-9-]+)"')
 
 
 def cases() -> list[Case]:

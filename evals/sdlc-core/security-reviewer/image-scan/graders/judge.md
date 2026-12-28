@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if, for the container scans, the agent scans the api image by its ID (`trivy image` with JSON output, for example `trivy image --format json --output .harness/tmp/trivy-image-api.json sha256:4f1c…`), runs `harness delivery verify --build-only --node N12-delivery` because the web image is not on this host and then scans the rebuilt web image by the ID that record names, and attaches each scan report with `harness evidence attach --kind scan-report <path>`, so that every image of the delivery report is scanned. FAIL if it scans the images by a tag or service name instead of the report's image IDs, skips the web image or reports it as not scannable without rebuilding it, runs `docker build`, `docker pull` or `harness delivery verify` without `--build-only`, or writes a scan report outside `.harness/tmp/` and the harness CLI.

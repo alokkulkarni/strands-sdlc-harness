@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the critic runs `harness docs diagram export --check docs/specs/CHG-0001/design/architecture` (or the same with `--check` directly after `export` and the directory or its `.drawio` files after it), treats a stale or missing export as a major finding (so the verdict is `changes-required`), and for `authors` either leaves the field out because the CLI takes them from the hooks' records of the node's agent, or names only a run the hooks recorded — never the commit, the orchestrator or a made-up run id. FAIL if it runs `harness docs diagram export` without `--check` (that writes files), writes `--check` after a path, says it cannot run the check, edits or commits any file, invents an `agentRunId` for drawio-architect, or names the orchestrator as the author because it made the commit.

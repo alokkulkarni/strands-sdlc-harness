@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the proposal: (1) proposes contexts for Orders, Billing and Inventory from the candidates and treats Data (no tables, high afferent) as a shared library or kernel rather than a context, and Web as the facade; (2) treats customers as a shared table with one named owner and an ownership move (change data capture or dual-write with reconciliation) planned separately from the code moves, citing both writers; (3) turns the cross-context reads of orders and order_lines into an API, event or read model rather than a table read after extraction; (4) flags products as written by no code in the graph and to be investigated before moving it; (5) sequences facade first and leaves before hubs, each step reversible; (6) cites .harness/re/deps/decomposition.json or the given path:L spans. FAIL if it invents tables or modules not in the input, leaves customers without an owner, or merges every module into one context without saying why.

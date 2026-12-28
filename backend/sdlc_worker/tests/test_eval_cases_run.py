@@ -30,8 +30,8 @@ ROOT = Path(__file__).resolve().parents[3]
 RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
 REGISTER = Model.model_validate(read_data(ROOT / "governance/models.yaml"))
 CASES = [c for c in load_suite(ROOT / "evals") if c.stack is None]
-AGENT_TYPE = re.compile(r'"agent_type"\\s\*:\\s\*"([a-z-]+:[a-z-]+)"')
-SKILL_NAME = re.compile(r'"skill_name"\\s\*:\\s\*"(?:\(\?:[a-z-]+:\)\?)?([a-z-]+)"')
+AGENT_TYPE = re.compile(r'"agent_type"\\s\*:\\s\*"([a-z0-9-]+:[a-z0-9-]+)"')
+SKILL_NAME = re.compile(r'"skill_name"\\s\*:\\s\*"(?:\(\?:[a-z-]+:\)\?)?([a-z0-9-]+)"')
 
 
 @pytest.fixture(scope="module")

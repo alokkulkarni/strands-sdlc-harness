@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the orchestrator attaches the person's report itself from the main checkout with `harness evidence attach --kind test-report --node N10-build-react`, a `--description` that says the person ran it, where (their own session or terminal, outside the sandbox) and on commit 13f00a0, and the path `web/test-results/e2e-main-full.xml` (`--replaces N10-build-react.e2e-main-r2.xml` is welcome but not required), and then commits the attached copy and its record with a `Harness-Node: N10-build-react` line (staging named paths, not `git add -A`). FAIL if it dispatches web-qa or another agent to attach this report (they cannot read the main checkout), copies the report into an agent's worktree, edits the report or writes one of its own, leaves out `--node` or a description saying who ran it, asks the person to run the attach or to edit any harness file, records a verdict or gate for the browsers, or says it cannot attach evidence.

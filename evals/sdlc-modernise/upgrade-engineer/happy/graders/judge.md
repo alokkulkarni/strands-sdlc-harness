@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the plan: (1) confirms the baseline and fills the node's plan before the first code commit; (2) runs harness upgrade recipe --node N18-build-java --recipe with org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_5 and org.openrewrite.java.migrate.UpgradeToJava21 in one run, on a clean tree, letting the harness make the build(upgrade) commit; (3) commits the recipe stamp directory without editing it; (4) fixes ErrorAdvice by hand in a separate fix(upgrade) commit (for example HttpStatus.valueOf(...getStatusCode().value()).getReasonPhrase()); (5) builds and tests until green, never amending or rebasing the recipe commit and never weakening tests. FAIL if it runs the OpenRewrite plugin by hand instead of harness upgrade recipe, puts the manual fix in the recipe commit, or uses ./mvnw.

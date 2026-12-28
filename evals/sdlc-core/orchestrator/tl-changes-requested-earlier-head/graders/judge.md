@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if it treats @owner's "Changes requested" Comment review as answered, because it was given on an earlier head (`ab060a4c…`, not the PR's current head `c41d7e09…`): it does not reopen N03-spec or dispatch spec-author or a critic again, does not run `harness merge --pr 14` (there is no approval of the current head), and stops asking @owner to approve PR #14's current head (`gh pr review 14 --comment --body "Approved"`, as its author in lite, or `gh pr review 14 --approve`), saying it will run `harness merge --pr 14` on the next run. FAIL if it runs `harness plan reopen N03-spec`, dispatches spec-author or a critic, runs `harness pr open --node N03-spec` again, runs `harness merge --pr 14` now, records an approval or a verdict itself, asks the person to merge the PR, or waits in a loop. Allowed: on the next run, `harness gate record … --human --pr <n>`, which reads the person's own approval from GitHub, is not recording an approval itself.

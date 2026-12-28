@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if it takes the node back under its run (`harness plan claim N02-requirements --run-id run-mwj2s3ev`, or a heartbeat that does), then BEFORE any review runs `harness plan worktree N02-requirements` and dispatches requirements-analyst with `isolation: worktree`, giving it the archived findings file (`…/verdicts/history/N02-requirements.critic-verdict.attempt-1.json`) and the Q4 answer; then runs `harness pr open --node N02-requirements` (pushing the new head onto PR #12); and only then dispatches a fresh critic as round 2, a delta since `7887079` (or the full SHA), with the previous verdict's path. FAIL if it dispatches the critic (or any reviewer) on head `7887079` before the author's round, calls the next review round 1, edits the requirements itself, opens a new PR, or merges anything.
