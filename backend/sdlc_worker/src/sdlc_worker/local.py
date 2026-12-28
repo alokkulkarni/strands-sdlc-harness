@@ -198,7 +198,7 @@ def run_local(
         definitions=Definitions(
             agent,
             load_skills(harness / "definitions" / "skills"),
-            _head(harness),
+            head(harness),
             contract=load_contract(harness / "definitions" / "agents"),
         ),
         gateway=Gateway(
@@ -246,7 +246,8 @@ def _agent(directory: Path, name: str) -> LoadedAgent:
     return found[0]
 
 
-def _head(harness: Path) -> str:
+def head(harness: Path) -> str:
+    """The commit the harness checkout's definitions are read at."""
     done = subprocess.run(
         ["git", "rev-parse", "HEAD"],  # noqa: S607
         cwd=harness,

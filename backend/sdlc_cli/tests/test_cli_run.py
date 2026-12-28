@@ -87,7 +87,7 @@ def test_a_refusal_exits_1_and_writes_nothing(one_branch: Path, tmp_path: Path) 
 
 def test_the_help_lists_run(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
     code, text = sdlc(one_branch, tmp_path, "--help")
-    assert code == 0 and "{init,plan,gate,audit,run}" in text
+    assert code == 0 and "{init,plan,gate,audit,run,evals}" in text
 
 
 def test_a_local_run_installs_the_runtimes_tracer_provider_from_its_environment(

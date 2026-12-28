@@ -19,9 +19,9 @@ from policy_bundles import approved_bundle
 from scripted_model import ScriptedModel, Text
 from sdlc_cli.cli import EvalSeams, run
 from sdlc_policy.compile import Bundle
-from test_cli_run import env
-from test_evals_runner import HOST, Local, fake
-from test_local import KEY
+from sdlc_worker.evals import HOST
+from test_evals_runner import Local, fake
+from test_local import KEY, config
 
 PROMPT = """---
 name: delegates-java
@@ -44,6 +44,18 @@ type: regex
 pattern: 'REQ-[A-Z]+-\\d{3}'
 ---
 """
+
+
+def env(tmp_path: Path) -> dict[str, str]:
+    c = config(tmp_path)
+    return {
+        "SDLC_GATEWAY_URL": c.gateway_url,
+        "SDLC_TEST_GATEWAY_KEY": KEY,
+        "SDLC_RUN_IMAGE": c.image,
+        "SDLC_EGRESS_PROXY": c.proxy,
+        "SDLC_RUN_VOLUME": str(c.volume),
+        "SDLC_MEMORY_ROOT": str(c.memory_root),
+    }
 
 
 @pytest.fixture(scope="module")

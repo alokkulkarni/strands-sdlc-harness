@@ -23,15 +23,17 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from sdlc_core.definitions import LoadedAgent, LoadedSkill
+from sdlc_core.definitions import LoadedAgent, LoadedSkill, load_agents, load_contract, load_skills
 from sdlc_core.evals import (
     Case,
     CaseResult,
@@ -42,10 +44,12 @@ from sdlc_core.evals import (
     grade_regex,
     grade_tool_used,
     judge_case,
+    load_suite,
     runs_for,
 )
+from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model as Register
-from sdlc_policy.compile import Bundle
+from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import PolicyEngine, Run
 from sdlc_runtime.build import EXTRACTOR, STRANDS_VERSION, Built, NodeAgent, build
 from sdlc_runtime.gateway import GatewayModel
@@ -56,11 +60,12 @@ from sdlc_runtime.tally import PricedTally, Tallied, Tally
 from sdlc_runtime.turn import Turn, cancel, run_turn
 from sdlc_runtime.wiring import Readers, wire
 from sdlc_state.audit import RunChain
+from sdlc_state.errors import UsageError
 from sdlc_state.sessions import ulid
 
 from sdlc_worker.compose import Definitions, Gateway, node_agent
-from sdlc_worker.container import Docker
-from sdlc_worker.local import LocalConfig
+from sdlc_worker.container import Docker, DockerCli
+from sdlc_worker.local import LocalConfig, head
 from sdlc_worker.run import Workspace
 from sdlc_worker.workspace import DockerWorkspace, Remote
 
@@ -493,3 +498,82 @@ def seed_origin(folder: Path) -> Path:
 
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)  # noqa: S603, S607
+
+
+# --- the command -------------------------------------------------------------------------------------------------
+
+MAX_CAP = 10.0  # USD: the owner's rule for a paid run, carried from `changed.mjs`
+DEFAULT_CAP = 5.0  # carried from `tools/evals/run.sh`
+_AMOUNT = re.compile(r"\d+(\.\d{1,2})?")
+
+
+def parse_cap(value: str) -> float:
+    cap = float(value) if _AMOUNT.fullmatch(value) else 0.0
+    if not 0 < cap <= MAX_CAP:
+        raise UsageError(f"--max-cost-usd {value}: a positive amount in USD, at most {MAX_CAP:g} (the owner's rule)")
+    return cap
+
+
+@dataclass(frozen=True)
+class EvalsRan:
+    report: Report
+    results: Path
+    pins: Pins
+
+
+def evals_run(
+    harness_root: Path,
+    *,
+    env: Mapping[str, str],
+    suite: str | None,
+    names: Sequence[str] = (),
+    runs: int | None = None,
+    cap: float = DEFAULT_CAP,
+    pin: Sequence[str] = (),
+    models: Models | None = None,
+    workspaces: Workspaces | None = None,
+    root: Path | None = None,
+    logs: Path | None = None,
+    bundle: Bundle | None = None,
+) -> EvalsRan:
+    """`sdlc evals run`: the cases of `suite` (or every suite) under `root` (the checkout's `evals/`), configured
+    from `env` as local mode is; `models`, `workspaces` and `bundle` stand in for the gateway's models, the run
+    containers and the checkout's bundle (a test's), and a run on `models` is fake. Everything is checked before
+    anything runs or is written."""
+    registers = harness_root / "governance"
+    register = Register.model_validate(read_data(registers / "models.yaml"))
+    rules = json.loads((registers / "router-rules.json").read_text(encoding="utf-8"))
+    try:
+        pins = Pins.parse(pin, rules, register)
+        cases = load_suite(root or harness_root / "evals", suite)
+    except ValueError as error:
+        raise UsageError(str(error)) from None
+    unknown = sorted(set(names) - {c.name for c in cases})
+    if unknown:
+        raise UsageError(f"no eval case {', '.join(unknown)}{f' in {suite}' if suite else ''}")
+    chosen = [c for c in cases if not names or c.name in names]
+    config = LocalConfig.from_env(env)
+    definitions = harness_root / "definitions"
+    harness = Harness(
+        load_agents(definitions / "agents"),
+        load_skills(definitions / "skills"),
+        load_contract(definitions / "agents"),
+        head(harness_root),
+        Gateway(config.gateway_url, register, rules),
+        bundle or compile_bundle(harness_root),
+    )
+    fake, logs = models is not None, logs or harness_root / ".build-logs" / "evals"
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    report = run_evals(
+        harness,
+        chosen,
+        cap=cap,
+        scratch=config.volume / "evals" / stamp,
+        workspace=workspaces or docker_workspaces(config, DockerCli()),
+        key=config.gateway_key,
+        runs=runs,
+        pins=pins,
+        models=models,
+        kept=None if fake else lambda c, model: kept_for(logs, c.name, model=model, strands=STRANDS_VERSION),
+    )
+    return EvalsRan(report, write_results(report, logs / (suite or "all") / stamp, fake=fake), pins)

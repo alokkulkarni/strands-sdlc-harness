@@ -1,7 +1,10 @@
 """The `sdlc` command (D-50, D-51; SDD §5): `init`, `plan status|validate|md|reopen|abandon`, `gate verify|record` and
-`audit verify`, each a thin wrapper over the `sdlc_state` function of the same name; and `run --node <id> --local`
+`audit verify`, each a thin wrapper over the `sdlc_state` function of the same name; `run --node <id> --local`
 (SDD §6.4), the worker in-process (`sdlc_worker.local`, imported only by that command), configured from the
-environment (`.env.example`), whose exit code is 0 only when the run succeeded.
+environment (`.env.example`), whose exit code is 0 only when the run succeeded; and `evals run [suite]` (carried
+REQ-QA-003, D-73), the eval cases on the eval host (`sdlc_worker.evals`), configured as local mode is, whose exit code
+is 1 when a case failed or regressed and 2 when the cost cap stopped it (`--json`'s `partial` tells that from invalid
+usage).
 
 Ported from sdlc-harness `21adf8c` `packages/cli/src/cli.ts` (`run`, `out`, `fail` and these commands' actions),
 `bin.ts` and `index.ts`. `run` returns the exit code: 0 ok, 1 refused (a rule, a failed gate or check, git), 2 invalid
@@ -61,6 +64,19 @@ class LocalSeams:
     bundle: Any = None
 
 
+@dataclass(frozen=True)
+class EvalSeams:
+    """What `sdlc evals run` is given in place of the environment, the gateway's models (a fake run's), the run
+    containers, the checkout's `evals/` and `.build-logs/evals/`, and its bundle (a test's); None takes the real one."""
+
+    env: Mapping[str, str] | None = None
+    models: Any = None
+    workspaces: Any = None
+    root: Path | None = None
+    logs: Path | None = None
+    bundle: Any = None
+
+
 class _ExitError(Exception):
     def __init__(self, code: int) -> None:
         super().__init__(code)
@@ -100,7 +116,7 @@ def _parser(out: Callable[[str], None]) -> _Parser:
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="machine-readable output")
     p = parser_class(prog="sdlc", description="State, plans and gates of a change (D-51).", parents=[common])
     cmds = p.add_subparsers(
-        dest="command", required=True, metavar="{init,plan,gate,audit,run}", parser_class=parser_class
+        dest="command", required=True, metavar="{init,plan,gate,audit,run,evals}", parser_class=parser_class
     )
 
     def sub(group: Any, name: str, help_: str, **kw: Any) -> Any:
@@ -162,7 +178,26 @@ def _parser(out: Callable[[str], None]) -> _Parser:
     r.add_argument("--node", required=True, help="node ID; a paused node resumes under its run")
     r.add_argument("--local", action="store_true", help="in this process, on a local bare origin, with the test key")
     r.add_argument("--prompt", help="what the run is asked (default: the node, its description, inputs and outputs)")
+
+    ev = sub(cmds, "evals", "the agents' eval cases (carried REQ-QA-003)")
+    ec = ev.add_subparsers(dest="evals_command", required=True, metavar="{run}")
+    er = sub(ec, "run", "run eval cases on the eval host under a cost cap: exit 1 a case failed, 2 the cap stopped it")
+    er.add_argument("suite", nargs="?", help="one suite, a folder of evals/ (default: every suite)")
+    er.add_argument("--case", action="append", default=[], metavar="NAME", help="only this case (repeatable)")
+    er.add_argument("--runs", type=_runs, help="runs of each case (default: at least 3, REQ-QA-003)")
+    er.add_argument(
+        "--max-cost-usd", default="5", metavar="USD", help="the cap of the whole run, at most 10 (default 5)"
+    )
+    er.add_argument(
+        "--pin", action="append", default=[], metavar="[ALIAS=]PIN", help="every alias, or one, on a gateway pin"
+    )
     return p
+
+
+def _runs(value: str) -> int:
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"--runs takes a whole number of at least 1, not {value}")
+    return int(value)
 
 
 def _minutes(value: str) -> int:
@@ -198,9 +233,11 @@ class _Command:
         github: Hub | None,
         stdin: Callable[[], str] | None,
         local: LocalSeams | None = None,
+        evals: EvalSeams | None = None,
     ) -> None:
         self.args = args
         self.local = local or LocalSeams()
+        self.evals = evals or EvalSeams()
         self.json = bool(getattr(args, "json", False))
         self.cwd = Path(getattr(args, "cwd", None) or os.getcwd()).resolve()
         self.write = out
@@ -562,6 +599,70 @@ class _Command:
             return self.out(data, lines)
         return self.failed(data, lines)
 
+    # --- evals -------------------------------------------------------------------------------------------------------
+
+    def evals_run(self) -> int:
+        a = self.args
+        from sdlc_runtime import telemetry
+        from sdlc_worker.evals import evals_run, parse_cap  # the worker only for this command
+
+        seams = self.evals
+        environ = os.environ if seams.env is None else seams.env
+        cap = parse_cap(a.max_cost_usd)
+        telemetry.install(environ)
+        ran = evals_run(
+            _definitions().parent,
+            env=environ,
+            suite=a.suite,
+            names=a.case,
+            runs=a.runs,
+            cap=cap,
+            pin=a.pin,
+            models=seams.models,
+            workspaces=seams.workspaces,
+            root=seams.root,
+            logs=seams.logs,
+            bundle=seams.bundle,
+        )
+        report = ran.report
+        cases = [
+            {
+                "name": r.name,
+                "status": r.status,
+                "passes": r.passes,
+                "runs": len(r.runs),
+                "meanScore": r.mean_score,
+                "model": report.models.get(r.name, ""),
+                "reasons": list(r.reasons),
+                "errors": [run.error for run in r.runs if run.error],
+            }
+            for r in report.results
+        ]
+        data = {
+            "cases": cases,
+            "spentUsd": report.spent_usd,
+            "cap": cap,
+            "partial": report.partial,
+            "anthropicOnly": ran.pins.anthropic_only,
+            "results": str(ran.results),
+        }
+        lines = []
+        for r in report.results:
+            lines.append(f"{r.name}: {r.status} ({r.passes} of {len(r.runs)} runs, mean score {r.mean_score:.2f})")
+            lines += [f"  {why}" for why in [*r.reasons, *(run.error for run in r.runs if run.error)]]
+        stopped = "; stopped at the cap: the result is partial" if report.partial else ""
+        lines.append(f"spent ${report.spent_usd:.4f} of ${cap:g}{stopped}")
+        if ran.pins.anthropic_only:
+            lines.append("every model call was pinned to the Anthropic API")
+        lines.append(f"results: {ran.results}")
+        code = report.exit_code
+        if self.json:
+            self.write(json.dumps({"ok": code == OK, "code": code, **data}, indent=2))
+        else:
+            for line in lines:
+                self.write(line)
+        return code
+
 
 def run(
     argv: Sequence[str],
@@ -570,6 +671,7 @@ def run(
     github: Hub | None = None,
     stdin: Callable[[], str] | None = None,
     local: LocalSeams | None = None,
+    evals: EvalSeams | None = None,
 ) -> int:
     """Runs `sdlc` with `argv` (no program name) and returns its exit code. `github` defaults to the person's `gh`,
     `local` to the environment, the Docker daemon and the gateway."""
@@ -585,13 +687,14 @@ def run(
 
     try:
         args = _parser(write).parse_args(list(argv))
-        cmd = _Command(args, write, github, stdin, local)
+        cmd = _Command(args, write, github, stdin, local, evals)
         action: Callable[[], int] = {
             "init": cmd.init,
             "plan": lambda: getattr(cmd, f"plan_{args.plan}")(),
             "gate": lambda: getattr(cmd, f"gate_{args.gate_command}")(),
             "audit": lambda: getattr(cmd, f"audit_{args.audit_command}")(),
             "run": cmd.run_node,
+            "evals": lambda: getattr(cmd, f"evals_{args.evals_command}")(),
         }[args.command]
         return action()
     except _ExitError as done:
