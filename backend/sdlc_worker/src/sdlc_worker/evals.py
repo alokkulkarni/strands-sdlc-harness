@@ -552,11 +552,7 @@ def docker_workspaces(config: LocalConfig, docker: Docker) -> Workspaces:
 
 
 _BUILD_OUTPUT = ("node_modules", "target", "build", "bin", "obj", ".gradle", ".kotlin", ".build", ".dart_tool")
-_FIXTURE = (
-    *("-c", "user.name=Eval Fixture", "-c", "user.email=eval-fixture@example.invalid"),
-    *("-c", "core.hooksPath=/dev/null"),  # no hook runs on the worker's host, whatever the trees hold
-    *("commit", "-q"),
-)
+_FIXTURE = ("-c", "user.name=Eval Fixture", "-c", "user.email=eval-fixture@example.invalid", "commit", "-q")
 
 
 def _plain(stack: Stack) -> None:
@@ -570,6 +566,8 @@ def _plain(stack: Stack) -> None:
         for inside in path.rglob("*"):  # an overlay writes through a link the first copy made (x -> .git/hooks)
             if inside.is_symlink():
                 raise ValueError(f"the stack case's {what} holds a link: {inside.relative_to(path).as_posix()}")
+            if inside.name.lower() == ".git":  # copied over the seed's own: its config could name a program
+                raise ValueError(f"the stack case's {what} holds a .git: {inside.relative_to(path).as_posix()}")
     if stack.red is not None:
         message = stack.red / ".message"
         if message.is_symlink() or not message.is_file():
@@ -651,7 +649,10 @@ def _verify(prepared: Prepared, grader: Grader, timeout: int) -> tuple[int, str]
 
 
 def _git(cwd: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)  # noqa: S603, S607
+    """A host-side git call of the runner's, with no hook (the seed's trees are a case's files; security review
+    2026-12-28)."""
+    command = ["git", "-c", "core.hooksPath=/dev/null", *args]
+    subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=True)  # noqa: S603
 
 
 # --- the command -------------------------------------------------------------------------------------------------
