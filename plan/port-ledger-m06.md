@@ -308,7 +308,8 @@ cases), so a rewrite reverses them. Red in `test_no_case_names_a_harness_gh_or_s
 
 **Stack case (Java `green-java`, owner 2026-12-28).** Copied from `21adf8c` with its fixture (22 tracked files, no
 build output), red commit, `requires` and `verify.sh`. `verify.sh` changes in three places besides its header (security
-review 2026-12-28): `mvnw` and `.mvn` must also be unchanged since red, nothing untracked or ignored may sit beside the
+review 2026-12-28): `pom.xml`, `mvnw` and `.mvn` must also be unchanged since red (the task needs no new
+dependency, and the pom holds the `-Werror` the prompt names), nothing untracked or ignored may sit beside the
 tests or the wrapper, and `target/` is removed before the build (upstream removed the staged `.mvn/maven.config`
 there), so a skipped test run or a hand-written report cannot pass it. The runner seeds the origin from the
 fixture and red commit (upstream `scaffold.sh` is not carried: no dependency staging, Maven goes through the egress

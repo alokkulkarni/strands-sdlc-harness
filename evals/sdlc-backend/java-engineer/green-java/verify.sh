@@ -9,8 +9,10 @@ case "$(git log -1 --format=%s "$red")" in test\(*) ;; *) echo "the scaffold's r
 fail() { echo "$*"; exit 1; }
 # passed <log> <pattern with @ for the AC number> <ac>…: a passing line for each acceptance criterion's tests
 passed() { local log="$1" pat="$2"; shift 2; for ac in "$@"; do grep -Eq "${pat//@/$ac}" "$log" || fail "no passing test for AC-$ac"; done; }
-git diff --quiet "$red" HEAD -- src/test mvnw .mvn || { git diff --stat "$red" HEAD -- src/test mvnw .mvn; fail "tests or the Maven wrapper changed after the red commit"; }
-[ -z "$(git status --porcelain --ignored -- src/test mvnw .mvn)" ] || fail "files added beside the tests or the Maven wrapper"
+# the build as red has it too: the case needs no new dependency, and the pom holds the -Werror the task names
+build=(src/test pom.xml mvnw .mvn)
+git diff --quiet "$red" HEAD -- "${build[@]}" || { git diff --stat "$red" HEAD -- "${build[@]}"; fail "tests or the build changed after the red commit"; }
+[ -z "$(git status --porcelain --ignored -- "${build[@]}")" ] || fail "files added beside the tests or the build"
 git diff --quiet HEAD || fail "uncommitted changes to tracked files"
 git log "$red"..HEAD --format=%B | grep -q "^Harness-Node: N09-build-java$" || fail "no commit names N09-build-java"
 awk '/^## Files/{f=1;next} /^## /{f=0} f && /^- /{n++} END{exit n?0:1}' docs/specs/CHG-0001/plan/N09-build-java.md || fail "plan file has no Files"
