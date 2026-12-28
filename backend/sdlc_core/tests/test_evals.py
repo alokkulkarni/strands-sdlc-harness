@@ -258,14 +258,15 @@ def test_one_run_decides_a_case_validated_for_the_first_time(tmp_path: Path) -> 
     assert judge_case(case, [run(True, False)]).status == "failed"
 
 
-def test_runs_per_case_one_when_new_else_at_least_three(tmp_path: Path) -> None:
+def test_runs_per_case_at_least_three_unless_given(tmp_path: Path) -> None:
+    # REQ-QA-003: at least three runs a case. A newly added case's one validating run is asked for (--runs 1): which
+    # cases a change adds is the CI selection's to know (carried changed.mjs, M10), never inferred from a missing
+    # kept result, which every fresh checkout lacks.
     write_case(tmp_path, "sdlc-core/critic/ambiguity")
     case = load_case(tmp_path, tmp_path / "sdlc-core/critic/ambiguity")
-    assert runs_for(case, kept=None) == 1
-    assert runs_for(case, kept=Kept(turns=4, cost_usd=0.1, duration_seconds=30)) == 3
-    many = case.model_copy(update={"runs": 5})
-    assert runs_for(many, kept=Kept(turns=4, cost_usd=0.1, duration_seconds=30)) == 5
-    assert runs_for(case, kept=None, override=2) == 2
+    assert runs_for(case) == 3
+    assert runs_for(case.model_copy(update={"runs": 5})) == 5
+    assert runs_for(case, override=1) == 1
 
 
 def test_medians_of_turns_cost_and_duration_are_reported(tmp_path: Path) -> None:
