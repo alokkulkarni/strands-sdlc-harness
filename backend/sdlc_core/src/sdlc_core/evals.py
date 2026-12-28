@@ -165,6 +165,15 @@ def _fixture_name(name: object) -> str:
     return name
 
 
+def _unlinked(root: Path, *parts: str) -> Path:
+    """`<root>/<parts>` with no link on the way from the evals root (security review 2026-12-28): a linked fixtures
+    or red folder would take a stack case's files from elsewhere."""
+    path = root.joinpath(*parts)
+    if path.resolve() != root.resolve().joinpath(*parts):
+        raise ValueError(f"the stack case's {'/'.join(parts)} is reached through a link")
+    return path
+
+
 def load_case(root: Path, folder: Path) -> Case:
     """Loads the case in `folder` (under the evals `root`); a case that cannot be graded is refused."""
     rel = folder.relative_to(root).as_posix()
@@ -182,8 +191,8 @@ def load_case(root: Path, folder: Path) -> Case:
             timeout_seconds=execution.get("timeout_seconds", 0),
             allowed_tools=tuple(execution.get("allowed_tools") or ()),
             stack=Stack(
-                fixture=root / "fixtures" / _fixture_name(context.get("fixture")),
-                red=folder / "red" if (folder / "red").is_dir() else None,
+                fixture=_unlinked(root, "fixtures", _fixture_name(context.get("fixture"))),
+                red=_unlinked(root, rel, "red") if (folder / "red").is_dir() else None,
                 node=Node.model_validate(context.get("node") or {}),
                 requires=tuple(needs),
             ),

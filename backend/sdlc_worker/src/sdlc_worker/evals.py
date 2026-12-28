@@ -549,17 +549,24 @@ def docker_workspaces(config: LocalConfig, docker: Docker) -> Workspaces:
 
 
 _BUILD_OUTPUT = ("node_modules", "target", "build", "bin", "obj", ".gradle", ".kotlin", ".build", ".dart_tool")
-_FIXTURE = ("-c", "user.name=Eval Fixture", "-c", "user.email=eval-fixture@example.invalid", "commit", "-q")
+_FIXTURE = (
+    *("-c", "user.name=Eval Fixture", "-c", "user.email=eval-fixture@example.invalid"),
+    *("-c", "core.hooksPath=/dev/null"),  # no hook runs on the worker's host, whatever the trees hold
+    *("commit", "-q"),
+)
 
 
 def _plain(stack: Stack) -> None:
     """The fixture and red folders are real folders and the red message a regular file, never links: copytree follows
     a linked root and `commit -F` a linked message, either taking a host file into the run's origin (security review
-    2026-12-28). Links inside them are copied as links."""
+    2026-12-28). No link inside them either: the red overlay would write through one the fixture's copy made."""
     folders = [("fixture", stack.fixture)] + ([("red folder", stack.red)] if stack.red is not None else [])
     for what, path in folders:
         if path.is_symlink() or not path.is_dir():
             raise ValueError(f"the stack case's {what} {path} is a link or not a folder")
+        for inside in path.rglob("*"):  # an overlay writes through a link the first copy made (x -> .git/hooks)
+            if inside.is_symlink():
+                raise ValueError(f"the stack case's {what} holds a link: {inside.relative_to(path).as_posix()}")
     if stack.red is not None:
         message = stack.red / ".message"
         if message.is_symlink() or not message.is_file():
