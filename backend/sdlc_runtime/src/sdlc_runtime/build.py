@@ -95,16 +95,20 @@ class Built:
     agent: Agent
     plugin: PolicyPlugin
     relay: EventRelay | None = None
+    children: list[Agent] = field(default_factory=list)  # the delegates' agents, in the order the host made them
 
 
-def delegate_tool(delegates: Mapping[str, Callable[[], NodeAgent]]) -> AgentTool:
-    """`subagent` with one preset an agent: each built as its own run's agent, its prompt, tools and model its own."""
+def delegate_tool(delegates: Mapping[str, Callable[[], NodeAgent]], children: list[Agent]) -> AgentTool:
+    """`subagent` with one preset an agent: each built as its own run's agent, its prompt, tools and model its own,
+    and kept in `children`, whose calls the turn reports."""
 
     def builder(spec: AgentSpec) -> Agent:
         name = spec.agent_type or ""
         if name not in delegates:
             raise ValueError(f"no agent {name!r}: choose one of {', '.join(delegates)}")
-        return build(delegates[name]()).agent
+        child = build(delegates[name]()).agent
+        children.append(child)
+        return child
 
     presets = {name: Preset(description=f"the harness's {name} agent") for name in delegates}
     return make_subagent(builder=builder, presets=presets, instructions=Fixed(), tools=Fixed(), model=Fixed())
@@ -127,9 +131,10 @@ def build(node: NodeAgent) -> Built:
     extractor = node.extractor if node.tally is None else Tallied(node.extractor, node.tally, node.run, EXTRACTOR)
     builtin = builtin_tools_for(node.read_only)
     tools = list(node.tools)
+    children = list[Agent]()
     if node.delegates:
         builtin = [name for name in builtin if name != "subagent"]
-        tools.append(delegate_tool(node.delegates))
+        tools.append(delegate_tool(node.delegates, children))
     agent = create_harness(
         model=node.model,
         instructions=node.instructions,
@@ -148,4 +153,4 @@ def build(node: NodeAgent) -> Built:
         if node.relay is not None
         else None,  # None: Strands' default prints to stdout
     )
-    return Built(agent, policy, node.relay)
+    return Built(agent, policy, node.relay, children)

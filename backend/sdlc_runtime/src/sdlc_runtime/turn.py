@@ -1,8 +1,8 @@
 """One turn of a node's agent, for the worker (SDD §6.1 steps 4-5): the seam where only `sdlc_runtime` touches Strands.
 
 `run_turn` invokes the built agent once and reports its stop reason, how the policy plugin saw the turn end
-(`Ended`), its final text and the agent's own tool calls in this turn (the eval graders', D-73), and any
-error, for `outcome` to map to the run's and node's status. A plugin state that cannot be read
+(`Ended`), its final text, the agent's own tool calls in this turn and its delegates' (the eval graders', D-73), and
+any error, for `outcome` to map to the run's and node's status. A plugin state that cannot be read
 after the turn is an error (fail closed), never a finish.
 
 The invocation runs on a daemon thread of its own and the caller waits for it, so Ctrl-C there (`KeyboardInterrupt`)
@@ -33,6 +33,7 @@ class Turn:
     interrupts: tuple[Any, ...] = ()  # the pending asks of a paused turn, as Strands gives them
     text: str = ""  # the final message's text blocks
     tool_calls: tuple[ToolCall, ...] = ()  # the agent's own calls in this turn, never a delegate's
+    delegated: tuple[ToolCall, ...] = ()  # the calls of the delegates it made in this turn
 
 
 def cancel(built: Built) -> None:
@@ -48,7 +49,7 @@ def run_turn(built: Built, prompt: Any) -> Turn:
     """`prompt`: the node's task, a reopened run's note, or a paused run's interrupt responses."""
     done = threading.Event()
     box: dict[str, Any] = {}
-    before = len(built.agent.messages)
+    before, made = len(built.agent.messages), len(built.children)
     context = contextvars.copy_context()  # the caller's trace reaches each model call
 
     def invoke() -> None:
@@ -85,6 +86,7 @@ def run_turn(built: Built, prompt: Any) -> Turn:
         tuple(result.interrupts or ()),
         text=_text(result.message),
         tool_calls=_calls(built.agent.messages[before:]),
+        delegated=tuple(call for child in built.children[made:] for call in _calls(child.messages)),
     )
 
 
