@@ -144,6 +144,20 @@ def test_a_stack_case_loads_from_case_yaml_with_its_fixture_node_graders_and_req
     assert load_case(tmp_path, folder).stack.red == folder / "red"  # type: ignore[union-attr]
 
 
+@pytest.mark.parametrize("fixture", ["../outside", "a/b", "/abs", ".hidden", '""'])
+def test_a_stack_cases_fixture_is_one_plain_folder_name(tmp_path: Path, fixture: str) -> None:
+    # security review 2026-12-28: the runner copies the fixture into the run's origin, where an agent reads it
+    folder = write_stack(tmp_path, "sdlc-backend/java-engineer/green-java")
+    text = (
+        (folder / "case.yaml")
+        .read_text(encoding="utf-8")
+        .replace("fixture: sample-java-service", f"fixture: {fixture}")
+    )
+    (folder / "case.yaml").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="fixture"):
+        load_case(tmp_path, folder)
+
+
 def test_a_stack_case_without_requires_needs_nothing(tmp_path: Path) -> None:
     write_stack(tmp_path, "sdlc-backend/java-engineer/green-java", requires=None)
     case = load_case(tmp_path, tmp_path / "sdlc-backend/java-engineer/green-java")

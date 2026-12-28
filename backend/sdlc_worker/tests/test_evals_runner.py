@@ -11,6 +11,7 @@ tally; when it reaches the cap the turn stops where it is and the report is part
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -630,6 +631,23 @@ def test_a_stack_cases_origin_is_its_fixture_then_its_red_commit(tmp_path: Path)
     assert log == ["chore: tiny baseline", "test(app): the failing nickname tests"]
     files = git(tmp_path, "--git-dir", str(origin), "ls-tree", "-r", "--name-only", "main").split()
     assert sorted(files) == sorted(["README.md", "src/main/App.java", "src/test/AppTest.java", PLAN_FILE])
+
+
+@pytest.mark.parametrize("link", ["fixture", "red", "message"])
+def test_a_stack_cases_fixture_red_folder_or_message_that_is_a_link_is_refused(tmp_path: Path, link: str) -> None:
+    """Security review 2026-12-28: a link would copy (or `commit -F` read) a host file into the run's origin."""
+    from sdlc_worker.evals import seed_origin
+
+    stack = stack_case(tmp_path).stack
+    assert stack is not None and stack.red is not None
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "host.txt").write_text("a host file\n", encoding="utf-8")
+    moved = {"fixture": stack.fixture, "red": stack.red, "message": stack.red / ".message"}[link]
+    shutil.rmtree(moved) if moved.is_dir() else moved.unlink()
+    moved.symlink_to(elsewhere / "host.txt" if link == "message" else elsewhere)
+    with pytest.raises(ValueError, match="link"):
+        seed_origin(tmp_path / "run-1", stack)
 
 
 def test_a_stack_case_runs_on_a_scratch_change_where_its_nodes_agent_commits(harness: Harness, tmp_path: Path) -> None:
