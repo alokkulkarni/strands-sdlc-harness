@@ -26,7 +26,9 @@ def test_the_eval_host_is_a_valid_read_only_agent() -> None:
     agent = load_agent(HOST)
     assert (agent.id, agent.plugin) == ("eval-host", "sdlc-core")
     assert agent.definition["readOnly"] is True
-    assert agent.definition["role"] == "orchestrator"
+    # reviewer, not orchestrator: no person's verdict to record, no GitHub or Jira grant, and no stop rule that reads a
+    # plan an eval run has none of (require-verdict); its one stop rule (verdict-written) applies only in a change
+    assert agent.definition["role"] == "reviewer"
     assert agent.definition["model"] == "harness/orchestrator"
     assert agent.definition["outputs"] == []
     assert "Bash" not in agent.definition["tools"] and "Write" not in agent.definition["tools"]
