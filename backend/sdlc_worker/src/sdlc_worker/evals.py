@@ -552,6 +552,20 @@ _BUILD_OUTPUT = ("node_modules", "target", "build", "bin", "obj", ".gradle", ".k
 _FIXTURE = ("-c", "user.name=Eval Fixture", "-c", "user.email=eval-fixture@example.invalid", "commit", "-q")
 
 
+def _plain(stack: Stack) -> None:
+    """The fixture and red folders are real folders and the red message a regular file, never links: copytree follows
+    a linked root and `commit -F` a linked message, either taking a host file into the run's origin (security review
+    2026-12-28). Links inside them are copied as links."""
+    folders = [("fixture", stack.fixture)] + ([("red folder", stack.red)] if stack.red is not None else [])
+    for what, path in folders:
+        if path.is_symlink() or not path.is_dir():
+            raise ValueError(f"the stack case's {what} {path} is a link or not a folder")
+    if stack.red is not None:
+        message = stack.red / ".message"
+        if message.is_symlink() or not message.is_file():
+            raise ValueError(f"the stack case's red message {message} is a link or not a regular file")
+
+
 def seed_origin(folder: Path, stack: Stack | None = None) -> Path:
     """The run's bare origin. A prompt case's `main` holds one empty commit; a stack case's holds its fixture (build
     output left out) as the baseline, then its red folder as the QA agent's commit with its own message (scaffold.sh's
@@ -562,6 +576,7 @@ def seed_origin(folder: Path, stack: Stack | None = None) -> Path:
     if stack is None:
         _git(seed, *_FIXTURE, "--allow-empty", "-m", "chore: the eval workspace")
     else:
+        _plain(stack)
         ignore = shutil.ignore_patterns(*_BUILD_OUTPUT, "test-results")
         shutil.copytree(stack.fixture, seed, symlinks=True, ignore=ignore, dirs_exist_ok=True)
         _git(seed, "add", "-A")

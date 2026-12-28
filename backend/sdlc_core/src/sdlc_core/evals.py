@@ -154,6 +154,17 @@ def _graders(folder: Path, inline: Iterable[Mapping[str, Any]] = ()) -> tuple[Gr
     return tuple(out)
 
 
+_FIXTURE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _fixture_name(name: object) -> str:
+    """A stack case's fixture is one folder of `<evals>/fixtures`, named plainly: the runner copies it into the run's
+    origin, where an agent reads it (security review 2026-12-28)."""
+    if not isinstance(name, str) or not _FIXTURE_NAME.fullmatch(name):
+        raise ValueError(f"a stack case's fixture is one plain folder name under fixtures/, not {name!r}")
+    return name
+
+
 def load_case(root: Path, folder: Path) -> Case:
     """Loads the case in `folder` (under the evals `root`); a case that cannot be graded is refused."""
     rel = folder.relative_to(root).as_posix()
@@ -171,7 +182,7 @@ def load_case(root: Path, folder: Path) -> Case:
             timeout_seconds=execution.get("timeout_seconds", 0),
             allowed_tools=tuple(execution.get("allowed_tools") or ()),
             stack=Stack(
-                fixture=root / "fixtures" / str(context.get("fixture") or ""),
+                fixture=root / "fixtures" / _fixture_name(context.get("fixture")),
                 red=folder / "red" if (folder / "red").is_dir() else None,
                 node=Node.model_validate(context.get("node") or {}),
                 requires=tuple(needs),
