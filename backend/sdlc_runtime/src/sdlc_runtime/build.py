@@ -8,13 +8,15 @@ policy plugin, the session and memory folders and the sandbox) and makes three r
 - the built-in web tools: `web_search` is off (D-25) and the built-in `web_fetch` is left out, since the worker's
   own fetch takes the egress proxy's web route (§9.6, S-16).
 
-A read-only agent also loses `write` and `edit` (carried REQ-AGT-003). The inputs arrive resolved: the gateway model,
+A read-only agent also loses `write` and `edit` (carried REQ-AGT-003). An agent given delegates (the eval host, D-73)
+has, in place of the generalist `subagent`, a `subagent` whose presets are those agents, each built as its own run's
+agent: the model picks only which. The inputs arrive resolved: the gateway model,
 the rendered instructions and the typed tools are built by their own modules.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from pathlib import Path
@@ -24,8 +26,11 @@ from sdlc_core.definitions import LoadedSkill
 from sdlc_policy.engine import PolicyEngine, Run
 from strands import Agent
 from strands.models import Model
+from strands.multiagent import AgentSpec, Fixed, Preset
 from strands.sandbox import Sandbox
+from strands.types.tools import AgentTool
 from strands.vended_plugins.skills import Skill
+from strands.vended_tools.subagent import make_subagent
 from strands_harness import create_harness
 from strands_harness.types.agent import BuiltinToolName
 
@@ -76,6 +81,7 @@ class NodeAgent:
     classifier: Classifier | None = None
     tally: Tally | None = None
     relay: EventRelay | None = None  # the turn's progress for a reader (S-09); none: no callback handler
+    delegates: Mapping[str, Callable[[], NodeAgent]] | None = None  # the eval host's: agent name, its agent (D-73)
 
 
 def builtin_tools_for(read_only: bool) -> list[BuiltinToolName]:
@@ -89,6 +95,19 @@ class Built:
     agent: Agent
     plugin: PolicyPlugin
     relay: EventRelay | None = None
+
+
+def delegate_tool(delegates: Mapping[str, Callable[[], NodeAgent]]) -> AgentTool:
+    """`subagent` with one preset an agent: each built as its own run's agent, its prompt, tools and model its own."""
+
+    def builder(spec: AgentSpec) -> Agent:
+        name = spec.agent_type or ""
+        if name not in delegates:
+            raise ValueError(f"no agent {name!r}: choose one of {', '.join(delegates)}")
+        return build(delegates[name]()).agent
+
+    presets = {name: Preset(description=f"the harness's {name} agent") for name in delegates}
+    return make_subagent(builder=builder, presets=presets, instructions=Fixed(), tools=Fixed(), model=Fixed())
 
 
 def build_agent(node: NodeAgent) -> Agent:
@@ -106,13 +125,18 @@ def build(node: NodeAgent) -> Built:
         tally=node.tally,
     )
     extractor = node.extractor if node.tally is None else Tallied(node.extractor, node.tally, node.run, EXTRACTOR)
+    builtin = builtin_tools_for(node.read_only)
+    tools = list(node.tools)
+    if node.delegates:
+        builtin = [name for name in builtin if name != "subagent"]
+        tools.append(delegate_tool(node.delegates))
     agent = create_harness(
         model=node.model,
         instructions=node.instructions,
-        tools=list(node.tools),
+        tools=tools,
         plugins=[policy, DataEnvironment()],
         builtin_plugins=[],  # drops only the default environment plugin; every other default stays (S-01)
-        builtin_tools=builtin_tools_for(node.read_only),
+        builtin_tools=builtin,
         mcp_servers=dict(node.mcp_servers) if node.mcp_servers else None,
         skills=list(node.skills),  # instances: the default would read skill folders through the sandbox (S-08)
         session={"id": node.session_id, "dir": str(node.session_dir)},

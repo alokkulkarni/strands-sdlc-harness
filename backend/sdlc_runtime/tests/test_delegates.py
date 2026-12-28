@@ -3,7 +3,8 @@
 The carried eval cases ran in a Claude Code session that delegated to the named agent; here the eval host plays that
 session. Each preset builds the named agent as a real run would (its own principal, prompt, tools and limits), never
 the parent's generalist copy, whose calls run under the parent's run (`test_builder`'s generalist case). The turn
-reports its final text and the host's own tool calls, which the eval graders read.
+reports its final text and the host's own tool calls, which the eval graders read. A delegate runs as a background
+task (the harness default): the host is told it was dispatched, and its result comes back as a later turn.
 """
 
 from __future__ import annotations
@@ -74,6 +75,10 @@ def spec(
     )
 
 
+def decisions(sink: MemorySink, tool: str) -> list[Any]:
+    return [r for r in sink.records if r.tool == tool and r.decision in {"allow", "deny", "ask"}]
+
+
 def delegation(agent_type: str) -> list[Any]:
     return [ToolCall("subagent", {"task": "write notes.md", "agent_type": agent_type})]
 
@@ -88,7 +93,7 @@ def host_with(
 
         return factory
 
-    host_model = ScriptedModel(delegation(child), [Text("The agent answered.")])
+    host_model = ScriptedModel(delegation(child), [Text("Waiting for the agent.")], [Text("The agent answered.")])
     return spec(
         bundle,
         tmp_path,
@@ -112,50 +117,51 @@ def test_a_host_offers_its_delegates_as_the_subagent_tools_presets(bundle: Bundl
 def test_an_agent_without_delegates_keeps_the_generalist(bundle: Bundle, tmp_path: Path) -> None:
     agent = build_agent(spec(bundle, tmp_path, WRITER, ScriptedModel(), MemorySink()))
     [subagent] = [t for t in agent.tool_registry.get_all_tool_specs() if t["name"] == "subagent"]
-    assert "enum" not in subagent["inputSchema"]["json"]["properties"].get("agent_type", {})
+    assert subagent["inputSchema"]["json"]["properties"]["agent_type"]["enum"] == ["generalist"]
 
 
 def test_a_writer_delegate_writes_under_its_own_principal(bundle: Bundle, tmp_path: Path, workspace: Path) -> None:
-    sink, built = MemorySink(), []
-    child = ScriptedModel([ToolCall("write", {"path": "notes.md", "content": "notes"})], [Text("Written.")])
+    sink, built = MemorySink(), list[str]()
+    # the worktree is /workspace in the run sandbox: here only the decision is checked, which is the principal's
+    child = ScriptedModel([ToolCall("write", {"path": "/workspace/notes.md", "content": "notes"})], [Text("Written.")])
     run_turn(build(host_with(bundle, tmp_path, sink, "sdlc-core:spec-author", child, built)), "go")
     assert built == [WRITER]
-    assert (workspace / "notes.md").read_text() == "notes"
-    [write] = [r for r in sink.records if r.tool == "write"]
+    [write] = decisions(sink, "write")
     assert (write.agent, write.decision) == (WRITER, "allow")
-    [delegated] = [r for r in sink.records if r.tool == "subagent"]
+    [delegated] = decisions(sink, "subagent")
     assert (delegated.agent, delegated.decision) == (HOST, "allow")
 
 
 def test_a_read_only_delegate_is_offered_no_write_and_its_shell_write_is_denied(
     bundle: Bundle, tmp_path: Path, workspace: Path
 ) -> None:
-    sink, built = MemorySink(), []
+    sink, built = MemorySink(), list[str]()
     child = ScriptedModel([ToolCall("shell", {"command": "touch notes.md"})], [Text("Could not.")])
     run_turn(build(host_with(bundle, tmp_path, sink, "sdlc-core:validator", child, built)), "go")
     assert built == [READER]
     assert not (workspace / "notes.md").exists()
-    [touch] = [r for r in sink.records if r.tool == "shell"]
+    [touch] = decisions(sink, "shell")
     assert (touch.agent, touch.decision) == (READER, "deny")
 
 
 def test_an_unknown_agent_type_builds_no_agent(bundle: Bundle, tmp_path: Path, workspace: Path) -> None:
-    sink, built = MemorySink(), []
+    sink, built = MemorySink(), list[str]()
     turn = run_turn(build(host_with(bundle, tmp_path, sink, "sdlc-core:nobody", ScriptedModel(), built)), "go")
     assert built == []
-    assert turn.error is None and turn.text == "The agent answered."
+    assert turn.error is None and turn.text
 
 
 def test_the_turn_reports_its_final_text_and_only_the_hosts_tool_calls(
     bundle: Bundle, tmp_path: Path, workspace: Path
 ) -> None:
     sink = MemorySink()
-    child = ScriptedModel([ToolCall("write", {"path": "notes.md", "content": "notes"})], [Text("Written.")])
+    child = ScriptedModel([ToolCall("write", {"path": "/workspace/notes.md", "content": "notes"})], [Text("Written.")])
     turn = run_turn(build(host_with(bundle, tmp_path, sink, "sdlc-core:spec-author", child, [])), "go")
     assert turn.text == "The agent answered."
-    assert [(c.name, dict(c.input)) for c in turn.tool_calls] == [
-        ("subagent", {"task": "write notes.md", "agent_type": "sdlc-core:spec-author"})
-    ]
+    calls = [(c.name, dict(c.input)) for c in turn.tool_calls]
+    # the harness's own call that delivers the background result is the host's too; the delegate's write is not
+    assert ("subagent", {"task": "write notes.md", "agent_type": "sdlc-core:spec-author"}) in calls
+    assert "write" not in {name for name, _ in calls}
 
 
 def test_a_turn_reports_only_its_own_calls_after_an_earlier_turn(bundle: Bundle, tmp_path: Path) -> None:

@@ -352,7 +352,7 @@ def test_a_turn_that_finishes_reports_its_stop_reason_and_how_the_plugin_saw_it_
     from sdlc_runtime.turn import Turn, run_turn
 
     _, _, _, spec = node(bundle, tmp_path, [Text("done")])
-    assert run_turn(build(spec), "write the spec") == Turn("end_turn", Ended(), None)
+    assert run_turn(build(spec), "write the spec") == Turn("end_turn", Ended(), None, text="done")
 
 
 def test_a_turn_that_raises_reports_the_error_and_the_plugins_view(
@@ -630,7 +630,7 @@ def test_a_turn_cancelled_from_another_thread_ends_cancelled(bundle: Bundle, wor
             cancel(built)
 
     threading.Thread(target=stop).start()
-    assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None)
+    assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None, text="Cancelled by user")
 
 
 def test_ctrl_c_cancels_the_turn_and_waits_for_it_to_stop(bundle: Bundle, workspace: Path, tmp_path: Path) -> None:
@@ -652,7 +652,7 @@ def test_ctrl_c_cancels_the_turn_and_waits_for_it_to_stop(bundle: Bundle, worksp
             _thread.interrupt_main()
 
     threading.Thread(target=ctrl_c).start()
-    assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None)
+    assert run_turn(built, "write the spec") == Turn("cancelled", Ended(), None, text="Cancelled by user")
 
 
 def test_the_turn_runs_in_the_callers_context_so_its_trace_reaches_each_model_call(
