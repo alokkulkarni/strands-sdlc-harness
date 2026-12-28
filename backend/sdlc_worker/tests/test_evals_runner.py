@@ -572,6 +572,7 @@ class Here(NotASandboxLocalEnvironment):
         self.worktree = worktree
 
     async def execute(self, command: str, **kwargs: Any) -> Any:
+        GitLocal.events.append("executed")
         kwargs.setdefault("cwd", str(self.worktree))
         return await super().execute(command, **kwargs)
 
@@ -605,11 +606,13 @@ class GitLocal(Local):
     def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
         from sdlc_worker.evals import seed_origin
 
+        GitLocal.events.append("prepared")
         self.prepared.append((node, run_id, branch, base))
-        origin = seed_origin(self.folder, self.case.stack)
         worktree = self.folder / "worktree"
-        git(self.folder, "clone", "-q", str(origin), str(worktree))
-        git(worktree, "checkout", "-q", "-B", GitLocal.stay or branch, f"origin/{base}")
+        if not worktree.is_dir():  # a second prepare resumes in the worktree, as the worker's does
+            origin = seed_origin(self.folder, self.case.stack)
+            git(self.folder, "clone", "-q", str(origin), str(worktree))
+            git(worktree, "checkout", "-q", "-B", GitLocal.stay or branch, f"origin/{base}")
         return Prepared(worktree, Here(worktree), git=self.git)
 
     def stop(self) -> None:
@@ -743,15 +746,22 @@ def test_a_file_target_regex_reads_the_final_worktree_and_never_a_link(harness: 
 def test_a_verify_grader_runs_the_cases_script_in_the_runs_workspace_before_it_stops(
     harness: Harness, tmp_path: Path
 ) -> None:
-    """verify.sh's counterpart: the case's script, from the checkout's case folder, run by the worker in the run's
-    container after the turn, no agent involved; its exit code passes or fails it."""
+    """verify.sh's counterpart: the case's script, from the checkout's case folder, run by the worker after the turn
+    in a new container on the run's worktree (nothing the agent left running or in the container's tmpfs; security
+    review 2026-12-28), no agent involved; its exit code passes or fails it."""
     green = Grader(name="verified", type="verify", script="verify.sh", program="test -f src/test/AppTest.java\n")
     red = Grader(
         name="verified", type="verify", script="verify.sh", program="echo 'no passing test for AC-1'; exit 1\n"
     )
     GitLocal.events.clear()
     report = run(harness, tmp_path / "a", GitLocal, [stack_case(tmp_path / "a", green)], fake(), runs=1)
-    assert report.results[0].runs[0].graders[0].passed and GitLocal.events == ["stopped"]
+    assert report.results[0].runs[0].graders[0].passed
+    events = GitLocal.events  # "executed": every command in the sandbox, the turn's own included
+    assert [e for e in events if e != "executed"] == ["prepared", "stopped", "prepared", "stopped"]
+    again = len(events) - 1 - events[::-1].index("prepared")
+    assert events[again + 1 :] == ["executed", "stopped"]  # the verify script alone, in the new container
+    [made] = GitLocal.made[-1:]
+    assert made.prepared[0] == made.prepared[1]
     failed = run(harness, tmp_path / "b", GitLocal, [stack_case(tmp_path / "b", red)], fake(), runs=1)
     [grader] = failed.results[0].runs[0].graders
     assert not grader.passed and grader.detail == "verify.sh exited 1: no passing test for AC-1"
