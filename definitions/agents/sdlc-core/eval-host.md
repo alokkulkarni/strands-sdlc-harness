@@ -4,14 +4,14 @@ id: eval-host
 plugin: sdlc-core
 displayName: Eval host
 description: Plays the session an eval case runs in. Delegates the case's task, unchanged, to the agent it names and reports that agent's answer as it is, or loads the skill it names. Read-only. Only the eval runner builds it.
-role: orchestrator
+role: reviewer
 model: harness/orchestrator
 tools: [Read, Grep, Glob, Task]
 skills: ["acceptance-criteria", "as-is-docs", "attestation", "audit-log", "aws-oidc-deploy", "business-rule-extraction", "characterisation-testing", "citation-check", "clarify-requirements", "code-graph-queries", "coding-standards", "conformance-register", "contract-testing", "critique-rubric", "dependency-levels", "design-tokens", "dotnet-upgrade", "drawio-c4", "drawio-export", "evidence-pack", "fastlane-mobile", "figma-design-context", "figma-write-frames", "frontend-codemods", "gh-actions-release", "git-pr-lifecycle", "implementation-plan", "intent-capture", "jira-feature-sync", "legacy-angularjs-reader", "legacy-cobol-reader", "legacy-dotnetfx-reader", "legacy-vb6-reader", "mcp-registry-entry", "mcp-security-review", "mcp-server-authoring", "migration-strategy", "mobile-ui-testing", "model-risk", "numeric-semantics", "okf-authoring", "okf-graph", "openrewrite-recipes", "playwright-e2e", "release-train", "screen-capture", "security-gates", "solution-architecture", "spec-freeze", "spec-traceability", "squad-coordination", "stack-dotnet", "stack-flutter", "stack-java-spring", "stack-kotlin-android", "stack-react", "stack-react-native", "stack-swift", "strangler-decomposition", "task-dag", "tdd-loop", "ui-inventory", "wcag-review"]
 readOnly: true
 inputs: ["an eval case's prompt"]
 outputs: []
-limits: { maxTurns: 300, maxToolCalls: 1000 }
+limits: { maxTurns: 60, maxToolCalls: 200 }
 version: 0.1.0
 ---
 

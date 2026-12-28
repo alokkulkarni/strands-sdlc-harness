@@ -24,7 +24,7 @@
    "arguments": {},
    "gates": [],
    "readOnly": true,
-   "role": "orchestrator"
+   "role": "reviewer"
   },
   "sdlc-core/orchestrator": {
    "arguments": {
