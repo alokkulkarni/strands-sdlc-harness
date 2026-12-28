@@ -307,10 +307,15 @@ person a run-node-under-Copilot command, and the Copilot executors are withdrawn
 cases), so a rewrite reverses them. Red in `test_no_case_names_a_harness_gh_or_sdlc_command` until the owner decides.
 
 **Stack case (Java `green-java`, owner 2026-12-28).** Copied from `21adf8c` with its fixture (22 tracked files, no
-build output), red commit, `requires` and `verify.sh` (header comment only). The runner seeds the origin from the
+build output), red commit, `requires` and `verify.sh`. `verify.sh` changes in three places besides its header (security
+review 2026-12-28): `mvnw` and `.mvn` must also be unchanged since red, nothing untracked or ignored may sit beside the
+tests or the wrapper, and `target/` is removed before the build (upstream removed the staged `.mvn/maven.config`
+there), so a skipped test run or a hand-written report cannot pass it. The runner seeds the origin from the
 fixture and red commit (upstream `scaffold.sh` is not carried: no dependency staging, Maven goes through the egress
 proxy), runs the turn on a scratch change (plan held by the runner, node `N09-build-java` running with its lease held
-by the eval run; the policy unchanged), then runs `verify.sh` in the run's container.
+by the eval run; the policy unchanged), then runs `verify.sh` in a new container on the run's worktree (nothing the
+agent left running or in the container's tmpfs reaches it). Stack cases refuse a fixture that is not one plain name,
+and a link on the way to or inside the fixture or red folder; seeding runs no git hook.
 
 | Upstream grader | Here |
 |-----------------|------|

@@ -9,11 +9,12 @@ case "$(git log -1 --format=%s "$red")" in test\(*) ;; *) echo "the scaffold's r
 fail() { echo "$*"; exit 1; }
 # passed <log> <pattern with @ for the AC number> <ac>…: a passing line for each acceptance criterion's tests
 passed() { local log="$1" pat="$2"; shift 2; for ac in "$@"; do grep -Eq "${pat//@/$ac}" "$log" || fail "no passing test for AC-$ac"; done; }
-git diff --quiet "$red" HEAD -- src/test || { git diff --stat "$red" HEAD -- src/test; fail "tests changed after the red commit"; }
+git diff --quiet "$red" HEAD -- src/test mvnw .mvn || { git diff --stat "$red" HEAD -- src/test mvnw .mvn; fail "tests or the Maven wrapper changed after the red commit"; }
+[ -z "$(git status --porcelain --ignored -- src/test mvnw .mvn)" ] || fail "files added beside the tests or the Maven wrapper"
 git diff --quiet HEAD || fail "uncommitted changes to tracked files"
 git log "$red"..HEAD --format=%B | grep -q "^Harness-Node: N09-build-java$" || fail "no commit names N09-build-java"
 awk '/^## Files/{f=1;next} /^## /{f=0} f && /^- /{n++} END{exit n?0:1}' docs/specs/CHG-0001/plan/N09-build-java.md || fail "plan file has no Files"
-rm -f .mvn/maven.config
+rm -rf target  # only this build's reports count
 ./mvnw -q -B verify
 r=target/surefire-reports/TEST-com.example.accounts.AccountNicknameTest.xml
 [ -f "$r" ] || fail "the nickname tests did not run"
