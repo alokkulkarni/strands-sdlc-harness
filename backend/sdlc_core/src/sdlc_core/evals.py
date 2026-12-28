@@ -229,11 +229,10 @@ class CaseResult:
     reasons: tuple[str, ...] = field(default=())
 
 
-def runs_for(case: Case, kept: Kept | None, override: int | None = None) -> int:
-    """One run validates a case with no kept result (carried decision 114); otherwise at least three."""
-    if override is not None:
-        return override
-    return 1 if kept is None else max(3, case.runs)
+def runs_for(case: Case, override: int | None = None) -> int:
+    """At least three runs a case (REQ-QA-003); a newly added case's one validating run (carried decision 114) is
+    asked for, since which cases a change adds is the CI selection's to know (M10)."""
+    return override if override is not None else max(3, case.runs)
 
 
 def _over(median: float, limit: float | None) -> bool:
