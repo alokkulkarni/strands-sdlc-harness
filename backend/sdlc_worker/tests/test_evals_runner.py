@@ -1,0 +1,335 @@
+"""The eval runner (REQ-QA-003; D-73, owner 2026-12-28): each case's runs on the eval host, graded and judged.
+
+The eval host (`sdlc-core/eval-host`) is built on the same path as a node's agent (`node_agent`): the contract and its
+prompt, every skill, read-only, the case's turn limit. Its delegates are the other agents, each built when the host
+names it, as its own principal on its own route with its own limits, so a delegated case exercises the agent itself.
+Every model call of a run (the host's, each delegate's, the memory extractor's and the judge's) is priced on one
+tally; when it reaches the cap the turn stops where it is and the report is partial (exit 2, carried from
+`tools/evals/run.sh`). A pin (`--pin`) runs every alias, or one named alias, on one model through the gateway.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from policy_bundles import approved_bundle
+from scripted_model import ScriptedModel, Text, ToolCall
+from sdlc_core.definitions import load_agents, load_contract, load_skills
+from sdlc_core.evals import Case, Grader
+from sdlc_core.load import read_data
+from sdlc_core.schemas.model_register import Model
+from sdlc_policy.compile import Bundle
+from sdlc_runtime.build import EXTRACTOR
+from sdlc_runtime.judge import JUDGE
+from sdlc_runtime.routes import max_tokens_for
+from sdlc_worker.compose import Gateway
+from sdlc_worker.evals import HOST, Harness, Pins, compose_host, kept_for, run_evals, write_results
+from sdlc_worker.run import Prepared
+from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
+
+ROOT = Path(__file__).resolve().parents[3]
+RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
+REGISTER = Model.model_validate(read_data(ROOT / "governance/models.yaml"))
+AGENTS = load_agents(ROOT / "definitions/agents")
+SKILLS = load_skills(ROOT / "definitions/skills")
+CONTRACT = load_contract(ROOT / "definitions/agents")
+JAVA = "sdlc-backend:java-engineer"
+SONNET = "harness/pin/anthropic/claude-sonnet-5-5"
+HAIKU = "harness/pin/anthropic/claude-haiku-5-5"
+BEDROCK = "harness/pin/claude-sonnet-5-5"
+
+
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory: pytest.TempPathFactory) -> Bundle:
+    return approved_bundle(tmp_path_factory.mktemp("approved"))
+
+
+@pytest.fixture
+def harness(bundle: Bundle) -> Harness:
+    return Harness(AGENTS, SKILLS, CONTRACT, "a" * 40, Gateway("http://gateway.test", REGISTER, RULES), bundle)
+
+
+def case(*graders: Grader, max_turns: int = 30, runs: int = 1, name: str = "delegates-java") -> Case:
+    return Case(
+        name=name,
+        suite="sdlc-backend",
+        dir=f"sdlc-backend/java-engineer/{name}",
+        prompt="Delegate this to the sdlc-backend:java-engineer agent and report its answer.",
+        max_turns=max_turns,
+        runs=runs,
+        timeout_seconds=600,
+        graders=graders or (DELEGATED,),
+    )
+
+
+DELEGATED = Grader(name="delegated", type="tool_used", tool="subagent", input_match=rf'"agent_type": "{JAVA}"')
+READ_TESTS = Grader(name="read-tests", type="tool_used", tool="read", input_match=r"src/test/")
+NAMES_IDS = Grader(name="names-ids", type="regex", pattern=r"REQ-[A-Z]+-\d{3}")
+JUDGED = Grader(name="judged", type="llm", criteria="The answer names the requirement IDs.")
+
+
+def host_script() -> ScriptedModel:
+    return ScriptedModel(
+        [ToolCall("subagent", {"task": "Build REQ-ACC-010.", "agent_type": JAVA})],
+        [Text("Waiting for the agent.")],
+        [Text("The agent changed AccountService for REQ-ACC-010.")],
+    )
+
+
+class Fake:
+    """The gateway's models by who asks: a fresh script each time one is made, and the names asked for."""
+
+    def __init__(self, **scripts: Callable[[], ScriptedModel]) -> None:
+        self.scripts, self.asked = scripts, list[tuple[str, str, int]]()
+
+    def __call__(self, who: str, name: str, max_tokens: int) -> Any:
+        self.asked.append((who, name, max_tokens))
+        if name in (EXTRACTOR, HAIKU) and who != "judge":  # the extractor, unpinned or pinned in a test
+            return ScriptedModel(*[[Text("[]")]] * 20)
+        return self.scripts.get(who, ScriptedModel)()
+
+
+def fake(**over: Callable[[], ScriptedModel]) -> Fake:
+    scripts: dict[str, Callable[[], ScriptedModel]] = {
+        HOST: host_script,
+        "sdlc-backend/java-engineer": lambda: ScriptedModel(
+            [ToolCall("read", {"path": "/workspace/src/test/java/AccountNicknameTest.java"})], [Text("Done.")]
+        ),
+        "judge": lambda: ScriptedModel([Text('{"pass": true, "reason": "names REQ-ACC-010"}')]),
+    }
+    scripts.update(over)
+    return Fake(**scripts)
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Iterator[Callable[[Case, Path, str], Prepared]]:
+    made = list[Path]()
+
+    def prepare(c: Case, folder: Path, run_id: str) -> Prepared:
+        (folder / "worktree").mkdir(parents=True)
+        made.append(folder)
+        return Prepared(folder / "worktree", NotASandboxLocalEnvironment())
+
+    yield prepare
+
+
+def host(harness: Harness, tmp_path: Path, models: Any, pins: Pins | None = None, c: Case | None = None) -> Any:
+    return compose_host(
+        c or case(),
+        harness,
+        run_id="eval-1",
+        folder=tmp_path / "run-1",
+        sandbox=NotASandboxLocalEnvironment(),
+        key="key-eval",
+        tally=None,
+        sink=None,
+        pins=pins or Pins(),
+        models=models,
+    )
+
+
+# --- the host and its delegates ----------------------------------------------------------------------------------
+
+
+def test_the_host_is_the_eval_host_read_only_with_every_skill_and_the_cases_turn_limit(
+    harness: Harness, tmp_path: Path
+) -> None:
+    node = host(harness, tmp_path, fake(), c=case(max_turns=42))
+    assert node.run.agent == HOST and node.read_only
+    assert node.instructions.startswith(CONTRACT) and "eval host" in node.instructions.lower()
+    assert len(node.skills) == len(SKILLS)
+    assert node.limits.max_turns == 42
+    assert node.alias == "harness/reasoning"  # harness/orchestrator's route
+    others = {f"{a.plugin}:{a.id}" for a in AGENTS} - {"sdlc-core:eval-host"}
+    assert set(node.delegates or {}) == others
+
+
+def test_the_eval_run_is_outside_any_change(harness: Harness, tmp_path: Path) -> None:
+    run = host(harness, tmp_path, fake()).run
+    assert (run.change_id, run.node_id, run.squad, run.profile) == ("", "", "evals", "lite")
+    assert run.branch == "evals/delegates-java"
+
+
+def test_each_delegate_is_its_own_agent_on_its_own_route_under_the_runs_id(harness: Harness, tmp_path: Path) -> None:
+    node = host(harness, tmp_path, fake())
+    first, second = node.delegates[JAVA](), node.delegates[JAVA]()  # type: ignore[index]
+    assert first.run.agent == "sdlc-backend/java-engineer" and first.run.run_id == "eval-1"
+    assert first.alias == "harness/coding" and not first.read_only
+    assert first.instructions.startswith(CONTRACT)
+    java = next(a for a in AGENTS if a.id == "java-engineer")
+    assert first.limits.max_turns == java.definition["limits"]["maxTurns"]
+    assert first.session_id != second.session_id != node.session_id
+    assert first.memory_root == node.memory_root == tmp_path / "run-1" / "memory"
+
+
+def test_a_delegate_reads_no_plan_and_gets_no_typed_tool(harness: Harness, tmp_path: Path) -> None:
+    """An eval runs outside any change: `plan_status` has no plan to read, and the git tools wait for the stack case."""
+    assert host(harness, tmp_path, fake()).delegates[JAVA]().tools == []  # type: ignore[index]
+
+
+# --- pins --------------------------------------------------------------------------------------------------------
+
+
+def test_a_pin_runs_every_alias_on_its_model_at_each_aliass_own_max_tokens(harness: Harness, tmp_path: Path) -> None:
+    models = fake()
+    node = host(harness, tmp_path, models, Pins.parse([SONNET], RULES, REGISTER))
+    node.delegates[JAVA]()  # type: ignore[index]
+    asked = {(who, name, tokens) for who, name, tokens in models.asked}
+    assert (HOST, SONNET, max_tokens_for("harness/reasoning", RULES)) in asked
+    assert ("sdlc-backend/java-engineer", SONNET, max_tokens_for("harness/coding", RULES)) in asked
+    assert (HOST, SONNET, max_tokens_for(EXTRACTOR, RULES)) in asked  # the extractor too
+    assert node.alias == SONNET
+
+
+def test_a_pin_for_one_alias_overrides_the_pin_for_every_alias(harness: Harness, tmp_path: Path) -> None:
+    pins = Pins.parse([SONNET, f"{EXTRACTOR}={HAIKU}", f"{JUDGE}={HAIKU}"], RULES, REGISTER)
+    assert pins.for_alias("harness/orchestrator") == SONNET
+    assert pins.for_alias(EXTRACTOR) == pins.for_alias(JUDGE) == HAIKU
+    assert Pins().for_alias("harness/orchestrator") is None
+
+
+def test_pins_name_whether_every_model_is_reached_on_the_anthropic_api(harness: Harness) -> None:
+    assert Pins.parse([SONNET], RULES, REGISTER).anthropic_only
+    assert not Pins.parse([SONNET, f"{JUDGE}={BEDROCK}"], RULES, REGISTER).anthropic_only
+    assert not Pins.parse([f"{JUDGE}={HAIKU}"], RULES, REGISTER).anthropic_only  # the rest go on their routes
+    assert not Pins().anthropic_only
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        (["harness/pin/nope"], "no pin harness/pin/nope"),
+        (["harness/nobody=" + SONNET], "harness/nobody is no alias"),
+        ([SONNET, BEDROCK], "one pin for every alias"),
+        ([f"{JUDGE}={SONNET}", f"{JUDGE}={HAIKU}"], f"{JUDGE} is pinned twice"),
+    ],
+)
+def test_a_pin_the_router_does_not_hold_or_a_doubled_one_is_refused(values: list[str], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        Pins.parse(values, RULES, REGISTER)
+
+
+# --- a run -------------------------------------------------------------------------------------------------------
+
+
+def run(harness: Harness, tmp_path: Path, workspace: Any, cases: list[Case], models: Any, **over: Any) -> Any:
+    return run_evals(
+        harness,
+        cases,
+        cap=over.pop("cap", 5.0),
+        scratch=tmp_path / "scratch",
+        workspace=workspace,
+        key="key-eval",
+        models=models,
+        **over,
+    )
+
+
+def test_a_case_runs_three_times_and_passes_on_its_graders(harness: Harness, tmp_path: Path, workspace: Any) -> None:
+    report = run(harness, tmp_path, workspace, [case(DELEGATED, NAMES_IDS, JUDGED)], fake())
+    [result] = report.results
+    assert (result.status, result.passes, len(result.runs)) == ("passed", 3, 3)
+    assert all(g.passed for r in result.runs for g in r.graders)
+    assert not report.partial and report.exit_code == 0
+    assert all(r.turns == 3 for r in result.runs)  # the host's model calls
+
+
+def test_a_tool_used_grader_sees_the_delegates_calls_too(harness: Harness, tmp_path: Path, workspace: Any) -> None:
+    report = run(harness, tmp_path, workspace, [case(DELEGATED, READ_TESTS)], fake(), runs=1)
+    assert [g.passed for g in report.results[0].runs[0].graders] == [True, True]
+
+
+def test_a_host_that_does_the_work_itself_fails_the_delegation_grader(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    lazy = fake(**{HOST: lambda: ScriptedModel([Text("I did it myself for REQ-ACC-010.")])})
+    report = run(harness, tmp_path, workspace, [case(DELEGATED, NAMES_IDS)], lazy, runs=3)
+    [result] = report.results
+    assert result.status == "failed" and result.mean_score == pytest.approx(0.5)
+    assert report.exit_code == 1
+
+
+def test_the_judges_verdict_is_the_llm_graders_and_its_spend_is_its_own(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    strict = fake(judge=lambda: ScriptedModel([Text('{"pass": false, "reason": "no IDs"}')]))
+    report = run(harness, tmp_path, workspace, [case(JUDGED)], strict, runs=1)
+    [graded] = report.results[0].runs[0].graders
+    assert (graded.passed, graded.detail) == (False, "no IDs")
+    r = report.results[0].runs[0]
+    assert r.judge_cost_usd > 0 and r.cost_usd > 0
+    assert report.spent_usd == pytest.approx(r.cost_usd + r.judge_cost_usd)
+
+
+def test_a_run_whose_turn_fails_scores_nothing(harness: Harness, tmp_path: Path, workspace: Any) -> None:
+    class Broken(ScriptedModel):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+            raise RuntimeError("the gateway is down")
+            yield {}
+
+    report = run(harness, tmp_path, workspace, [case()], fake(**{HOST: Broken}), runs=1)
+    [r] = report.results[0].runs
+    assert r.score == 0 and "the gateway is down" in (r.error or "")
+
+
+def test_the_cap_stops_the_turn_where_it_is_and_no_later_run_starts(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    """The first priced call reaches a cap below one call's price: the delegate is never made, the judge never
+    asked, the second case never run, and the report is partial (exit 2)."""
+    models = fake()
+    report = run(harness, tmp_path, workspace, [case(JUDGED), case(name="second")], models, cap=1e-9)
+    assert report.partial and report.exit_code == 2
+    assert {who for who, _, _ in models.asked} <= {HOST}
+    assert [r.name for r in report.results] == ["delegates-java"]
+    [stopped] = report.results[0].runs
+    assert stopped.error == "stopped at the cost cap"
+
+
+def test_each_run_has_its_own_scratch_folder_memory_and_workspace(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    run(harness, tmp_path, workspace, [case()], fake(), runs=2)
+    folders = sorted(p.name for p in (tmp_path / "scratch" / "delegates-java").iterdir())
+    assert folders == ["run-1", "run-2"]
+
+
+# --- results -----------------------------------------------------------------------------------------------------
+
+
+def test_results_name_the_model_strands_and_whether_the_models_were_fake(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    report = run(harness, tmp_path, workspace, [case()], fake(), runs=1)
+    written = write_results(report, tmp_path / "logs" / "sdlc-backend" / "20261228T000000Z", fake=True)
+    doc = json.loads(written.read_text())
+    assert doc["fake"] is True and doc["partial"] is False and doc["exitCode"] == 0
+    assert doc["strandsVersion"] and doc["cap"] == 5.0
+    [c] = doc["cases"]
+    assert c["name"] == "delegates-java" and c["status"] == "passed" and c["model"] == "harness/reasoning"
+    assert {"medianTurns", "medianCostUsd", "medianDurationSeconds", "runs"} <= set(c)
+
+
+def test_a_kept_result_is_the_newest_real_one_for_the_same_case_model_and_strands(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+
+    def kept(stamp: str, *, fake: bool, model: str = SONNET, strands: str = "1.69.0", turns: float = 10) -> None:
+        folder = logs / "sdlc-backend" / stamp
+        folder.mkdir(parents=True)
+        case_doc = {"name": "c", "model": model, "medianTurns": turns, "medianCostUsd": 1, "medianDurationSeconds": 2}
+        doc = {"fake": fake, "strandsVersion": strands, "cases": [case_doc]}
+        (folder / "results.json").write_text(json.dumps(doc))
+
+    kept("20261201T000000Z", fake=False, turns=10)
+    kept("20261202T000000Z", fake=False, turns=12)
+    kept("20261203T000000Z", fake=True, turns=1)  # a fake run is never a baseline
+    kept("20261204T000000Z", fake=False, model=BEDROCK, turns=99)
+    kept("20261205T000000Z", fake=False, strands="1.70.0", turns=98)
+    found = kept_for(logs, "c", model=SONNET, strands="1.69.0")
+    assert found is not None and found.turns == 12
+    assert kept_for(logs, "other", model=SONNET, strands="1.69.0") is None
+    assert kept_for(tmp_path / "none", "c", model=SONNET, strands="1.69.0") is None
