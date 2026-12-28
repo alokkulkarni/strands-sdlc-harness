@@ -463,3 +463,36 @@ def test_a_real_runs_workspace_is_a_run_container_on_a_seeded_local_origin(tmp_p
         check=True,
     ).stdout.split()
     assert heads == ["refs/heads/main"]
+
+
+def test_a_delegated_orchestrator_finishes_outside_any_change_and_its_answer_reaches_the_host(
+    harness: Harness, tmp_path: Path, workspace: Any
+) -> None:
+    """The orchestrator's stop rule (require-verdict) reads the plan's open nodes; an eval run is in no change, so
+    it has none, as upstream's hook read no active change: the finish is not blocked and the answer comes back."""
+    orchestrate = Grader(
+        name="delegated", type="tool_used", tool="subagent", input_match=r'"agent_type": "sdlc-core:orchestrator"'
+    )
+    hosts: list[ScriptedModel] = []
+
+    def host() -> ScriptedModel:
+        made = ScriptedModel(
+            [ToolCall("subagent", {"task": "Plan CHG-0001.", "agent_type": "sdlc-core:orchestrator"})],
+            [Text("Waiting for the agent.")],
+            [Text("The orchestrator answered.")],
+        )
+        hosts.append(made)
+        return made
+
+    models = fake(**{HOST: host, "sdlc-core/orchestrator": lambda: ScriptedModel([Text("PLAN-READY-7f3")])})
+    report = run(harness, tmp_path, workspace, [case(orchestrate)], models, runs=1)
+    assert report.results[0].status == "passed"
+    seen = json.dumps([r.messages for r in hosts[0].requests])
+    assert "PLAN-READY-7f3" in seen
+    decisions = [
+        json.loads(line)
+        for chain in (tmp_path / "scratch").rglob("audit/**/*.jsonl")
+        for line in chain.read_text().splitlines()
+    ]
+    finishes = [d for d in decisions if d.get("agent") == "sdlc-core/orchestrator" and d.get("tool") == "after_turn"]
+    assert finishes and all(d["decision"]["verdict"] != "block" for d in finishes)
