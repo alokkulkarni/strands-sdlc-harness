@@ -35,8 +35,8 @@ from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
 from sdlc_runtime.build import EXTRACTOR, STRANDS_VERSION, NodeAgent, skill_of
 from sdlc_runtime.gateway import GatewayModel
 from sdlc_runtime.plugin import Limits
-from sdlc_runtime.routes import choice_of, max_tokens_for, prices, route_for, routed
-from sdlc_runtime.tally import Tallied
+from sdlc_runtime.routes import Routed, choice_of, max_tokens_for, prices, route_for, routed
+from sdlc_runtime.tally import Tallied, Tally
 from sdlc_runtime.typed import as_strands_tool
 from sdlc_runtime.web import WebProxy, make_web_fetch
 from sdlc_runtime.wiring import Readers
@@ -160,10 +160,7 @@ def compose(
     )
     route = routed(choice, gateway.rules, gateway.register)
     agent_id = f"{agent.plugin}/{agent.id}"
-    by_name = {skill.name: skill for skill in definitions.skills}
-    skills = [skill_of(by_name[name]) for name in agent.definition.get("skills") or []]
     defined = agent.definition["limits"]
-    extractor_tokens = max_tokens_for(EXTRACTOR, gateway.rules)
 
     trace = trace_id_of(a.plan, a.change_id)  # D-70: the plan's, else the one the claim's write backfills
     graph_tools = [
@@ -198,40 +195,25 @@ def compose(
     def built(started: Started) -> NodeAgent:
         raised = started.node.get("limits") or {}
         servers, tool_names = per_run_servers(started)
-
-        def on_gateway(name: str, max_tokens: int) -> Any:
-            if models is not None:
-                return models(name, max_tokens)
-            return GatewayModel(
-                name,
-                base_url=gateway.base_url,
-                key=started.key,
-                run_id=started.run.run_id,
-                agent_id=agent_id,
-                max_tokens=max_tokens,
-            )
-
-        return NodeAgent(
-            model=on_gateway(route.name, route.max_tokens),
-            instructions=f"{definitions.contract}\n\n{agent.prompt.strip()}",
-            engine=started.engine,
+        return node_agent(
+            definitions,
+            gateway,
+            route,
             run=started.run,
-            alias=route.name,
+            engine=started.engine,
             sandbox=started.prepared.sandbox,
-            session_id=started.run.run_id,
-            session_dir=volume / "sessions",
+            key=started.key,
+            volume=volume,
             memory_root=memory_root,
             repository=repository,
-            extractor=on_gateway(EXTRACTOR, extractor_tokens),
             limits=Limits(
                 raised.get("maxTurns", defined["maxTurns"]), raised.get("maxToolCalls", defined["maxToolCalls"])
             ),
-            read_only=read_only,
+            tally=started.tally,
+            tools=lambda on_gateway: tools(started, on_gateway),
+            models=models,
             mcp_servers=servers,
             tool_names=tool_names,
-            skills=skills,
-            tally=started.tally,
-            tools=tools(started, on_gateway),
         )
 
     writer = is_writer_node(a.plan, node)
@@ -289,3 +271,62 @@ def _run_budget(root: Path, node: Mapping[str, Any]) -> float | None:
         return float(node["budgetUsd"])
     per_run = (load_config(root).get("budgets") or {}).get("perRunUsd")
     return None if per_run is None else float(per_run)
+
+
+def node_agent(
+    definitions: Definitions,
+    gateway: Gateway,
+    route: Routed,
+    *,
+    run: Run,
+    engine: PolicyEngine,
+    sandbox: Any,
+    key: str,
+    volume: Path,
+    memory_root: Path,
+    repository: str,
+    limits: Limits,
+    tally: Tally | None,
+    tools: Callable[[Callable[[str, int], Any]], list[Any]] = lambda _: [],
+    models: Callable[[str, int], Any] | None = None,
+    mcp_servers: Mapping[str, Any] | None = None,
+    tool_names: Mapping[str, str] | None = None,
+    delegates: Mapping[str, Callable[[], NodeAgent]] | None = None,
+    session_id: str | None = None,
+    extractor: str = EXTRACTOR,
+) -> NodeAgent:
+    """`definitions.agent` as one run's agent on `route`, from no plan: a node's (`compose`) or an eval's. `tools`
+    makes its typed tools from the gateway's models; `extractor` is the gateway name the memory extractor is asked
+    for (a pin's, in an eval), at `harness/bounded`'s max_tokens. The session is the run's unless `session_id`."""
+    agent = definitions.agent
+    agent_id = f"{agent.plugin}/{agent.id}"
+    by_name = {skill.name: skill for skill in definitions.skills}
+
+    def on_gateway(name: str, max_tokens: int) -> Any:
+        if models is not None:
+            return models(name, max_tokens)
+        return GatewayModel(
+            name, base_url=gateway.base_url, key=key, run_id=run.run_id, agent_id=agent_id, max_tokens=max_tokens
+        )
+
+    return NodeAgent(
+        model=on_gateway(route.name, route.max_tokens),
+        instructions=f"{definitions.contract}\n\n{agent.prompt.strip()}",
+        engine=engine,
+        run=run,
+        alias=route.name,
+        sandbox=sandbox,
+        session_id=session_id or run.run_id,
+        session_dir=volume / "sessions",
+        memory_root=memory_root,
+        repository=repository,
+        extractor=on_gateway(extractor, max_tokens_for(EXTRACTOR, gateway.rules)),
+        limits=limits,
+        read_only=bool(agent.definition.get("readOnly")),
+        mcp_servers=mcp_servers,
+        tool_names=dict(tool_names or {}),
+        skills=[skill_of(by_name[name]) for name in agent.definition.get("skills") or []],
+        tally=tally,
+        tools=tools(on_gateway),
+        delegates=delegates,
+    )
