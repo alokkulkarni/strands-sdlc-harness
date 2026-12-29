@@ -154,6 +154,7 @@ def test_the_gateway_fails_closed_on_a_secret_it_cannot_read_or_that_is_empty() 
     script = services()["gateway"]["entrypoint"][-1]
     assert 'k="$$(cat /run/secrets/gateway_master_key)" && p="$$(cat /run/secrets/gateway_db_password)" &&' in script
     assert '[ -n "$$k" ] && [ -n "$$p" ] &&' in script
+    assert '[ "$${#k}" -ge 32 ] &&' in script  # security review 2026-12-29: a key up.sh wrote short is refused too
     assert script.rstrip().endswith("exec litellm --config /app/config.yaml --port 4000")
 
 
@@ -179,12 +180,51 @@ def test_the_database_and_the_router_are_internal_and_each_reached_by_the_gatewa
     assert on["gateway-db"] == {"db"}
 
 
+def test_each_service_that_calls_out_has_its_own_way_out() -> None:
+    """Security review 2026-12-29: the signer answers anything that reaches it with signed AgentCore calls, so it
+    shares a network with the gateway only; the proxy, which every run reaches, shares none with the gateway's side."""
+    on = {name: set(service["networks"]) for name, service in services().items()}
+    assert on["agentcore-signer"] == {"router", "signer-out"}
+    assert on["egress-proxy"] == {"proxy-out"}
+    for network in ("signer-out", "proxy-out"):
+        assert len([n for n, nets in on.items() if network in nets]) == 1, network
+    shared = {n for n, nets in on.items() if n != "agentcore-signer" and nets & on["agentcore-signer"]}
+    assert shared == {"gateway"}
+
+
+def test_the_gateway_sends_no_prompt_or_completion_to_the_collector() -> None:
+    """SDD §14: records hold hashes and pointers, never content. LiteLLM's otel callback puts messages on its spans
+    unless message logging is off, which forces its NO_CONTENT mode (security review 2026-12-29)."""
+    config = yaml.safe_load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text(encoding="utf-8"))
+    assert "otel" in config["litellm_settings"]["callbacks"]
+    assert config["litellm_settings"]["turn_off_message_logging"] is True
+
+
 def test_the_gateways_config_and_the_signer_are_the_spikes_read_only_until_m07() -> None:
     """Owner 2026-12-29: M07 renders LiteLLM's config; until then the spike's, edited from the golden model list."""
     assert services()["gateway"]["volumes"] == ["../spikes/gateway/litellm.yaml:/app/config.yaml:ro"]
     assert services()["agentcore-signer"]["volumes"] == ["../spikes/gateway/agentcore_signer.py:/app/signer.py:ro"]
     for path in ("spikes/gateway/litellm.yaml", "spikes/gateway/agentcore_signer.py"):
         assert (REPO / path).is_file()
+
+
+def test_up_writes_no_secret_when_one_cannot_be_generated(tmp_path: Path) -> None:
+    """Security review 2026-12-29: a generator that fails must not leave a predictable secret (`sk-` alone)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("openssl", "docker"):
+        (bin_dir / tool).write_text("#!/bin/sh\nexit 1\n")
+        (bin_dir / tool).chmod(0o755)
+    folder = tmp_path / "secrets"
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "SDLC_SECRETS_DIR": str(folder),
+        "SDLC_AGENTCORE_GATEWAY_URL": "https://example.invalid",
+    }
+    done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=30)  # noqa: S607
+    assert done.returncode != 0
+    assert sorted(p.name for p in folder.iterdir()) == []
 
 
 @pytest.mark.parametrize("folder", ["relative/secrets", str(REPO / "secrets")])
