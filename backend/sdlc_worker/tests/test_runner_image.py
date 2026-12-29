@@ -103,7 +103,11 @@ def test_maven_takes_the_images_settings_naming_the_egress_proxy_the_worker_sets
 
     settings = (DOCKERFILE.parent / "maven-settings.xml").read_text(encoding="utf-8")
     proxies = re.findall(r"<protocol>(\w+)</protocol>\s*<host>([^<]+)</host>\s*<port>(\d+)</port>", settings)
-    assert sorted(proxies) == [("http", PROXY_ALIAS, str(PROXY_PORT)), ("https", PROXY_ALIAS, str(PROXY_PORT))]
+    assert proxies == [("https", PROXY_ALIAS, str(PROXY_PORT))]  # every registry it may reach is https
+    # it replaces the distribution's global settings, so it keeps their blocker of external http repositories
+    blocker = re.search(r"<mirror>\s*<id>maven-default-http-blocker</id>(.*?)</mirror>", settings, re.DOTALL)
+    assert blocker is not None and "<mirrorOf>external:http:*</mirrorOf>" in blocker.group(1)
+    assert "<blocked>true</blocked>" in blocker.group(1)
     assert not re.search(r"<(username|password)>", settings)  # the shell's port takes no credential
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     assert "COPY docker/runner/maven-settings.xml /etc/sdlc/maven-settings.xml" in dockerfile
