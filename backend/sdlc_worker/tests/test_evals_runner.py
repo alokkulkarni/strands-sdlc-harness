@@ -134,6 +134,12 @@ class Local:
     def discard(self) -> None:  # pragma: no cover - the runner keeps a run's worktree to look at
         raise AssertionError("an eval run's worktree is kept")
 
+    def expired(self) -> bool:  # pragma: no cover - the eval runner runs its turn without the node run's watchers
+        return False
+
+    def stop_processes(self) -> None:  # pragma: no cover - as above
+        raise AssertionError("an eval run's processes are stopped with its container")
+
 
 @dataclass
 class Unwired:

@@ -220,6 +220,13 @@ class DockerWorkspace:
             self._container.remove()
             self._container = None
 
+    def expired(self) -> bool:
+        return self._container is not None and self._container.expired()
+
+    def stop_processes(self) -> None:
+        if self._container is not None:
+            self._container.stop_processes()
+
     def discard(self) -> None:
         self.stop()
         if self._paths is not None:  # nothing named before a prepare: never the working directory

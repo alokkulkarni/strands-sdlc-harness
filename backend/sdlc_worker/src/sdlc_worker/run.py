@@ -92,11 +92,14 @@ class Prepared:
 class Workspace(Protocol):
     """The run's git directory, worktree and container (SDD §6.1 step 3, §6.5). `stop` removes the container and keeps
     the worktree on the run volume, for a run that goes on (paused, asked, or quit): it resumes there (§6.1 5a).
-    `discard` removes both, for a run that ended."""
+    `discard` removes both, for a run that ended. `expired` is true once the container has had its wall time, and
+    `stop_processes` stops every process in it (REQ-RUN-004)."""
 
     def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared: ...
     def stop(self) -> None: ...
     def discard(self) -> None: ...
+    def expired(self) -> bool: ...
+    def stop_processes(self) -> None: ...
 
 
 CHANGED = "its record changed under its claim"  # a resume whose record the claim's fetch changed
@@ -109,6 +112,7 @@ class Ports:
     workspace: Workspace
     heartbeat: Callable[..., Any] = heartbeat
     beat: float = 300.0  # seconds between lease renewals; the lease is LEASE_MINUTES
+    watch: float = 5.0  # seconds between checks of the container's wall time
 
 
 @dataclass(frozen=True)
@@ -184,6 +188,32 @@ class Heartbeat:
     def __exit__(self, *_: object) -> None:
         self._stop.set()
         self._thread.join()  # no plan write of the heartbeat's races the run's end
+
+
+class WallTime:
+    """Checks the container's wall time every `every` seconds while the turn runs (REQ-RUN-004, SDD §6.5): once it has
+    passed, cancels the turn, then stops the container's processes, so a call blocked on one returns and the turn
+    reaches its safe point; it ends `cancelled`, so the run `aborted` and its node `pending`."""
+
+    def __init__(self, workspace: Workspace, every: float, expire: Callable[[], None]) -> None:
+        self._workspace, self._every, self._expire = workspace, every, expire
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="wall-time", daemon=True)
+
+    def _run(self) -> None:
+        while not self._stop.wait(self._every):
+            if self._workspace.expired():
+                self._expire()
+                self._workspace.stop_processes()
+                return
+
+    def __enter__(self) -> WallTime:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        self._thread.join()
 
 
 def run_node(
@@ -393,7 +423,10 @@ def _turn(
             root, node_id, run_id, catalogue=catalogue, change=change, lease_minutes=setup.lease_minutes
         )
 
-    with Heartbeat(renew, ports.beat, setup.lease_minutes * 60.0, lambda: cancel(built)):
+    with (
+        Heartbeat(renew, ports.beat, setup.lease_minutes * 60.0, lambda: cancel(built)),
+        WallTime(ports.workspace, ports.watch, lambda: cancel(built)),
+    ):
         return run_turn(built, prompt)
 
 
