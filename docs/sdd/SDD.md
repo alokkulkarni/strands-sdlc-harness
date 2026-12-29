@@ -117,7 +117,7 @@ Numbers match diagram A03.
    agent, model alias, Strands version and policy bundle hash (REQ-RUN-002).
 3. **Prepare.** The worker fetches the repository into a git directory of the run's own (one per run, so a run sees
    no other run's branches, NFR-015), checks out the node's worktree on its
-   node branch (carried three-level branching, §6.6), starts the run container (§6.5) — or, for a node that needs
+   node branch (carried three-level branching, §6.6; the change branch in a one-branch plan, D-82), starts the run container (§6.5) — or, for a node that needs
    macOS, prepares the run's user and folder on the build host (§6.5) — and opens the run's session directory on the
    run volume and the memory directory of the node's repository and agent role in the memory store (§8).
 4. **Build.** `sdlc_runtime` builds the agent (§6.2).
@@ -252,12 +252,12 @@ and sqlglot. Each joins with the milestone whose agents first run it: M10 for th
 designers and the delivery check, M11 for reverse engineering (*author's reading*).
 
 Cancelling a tool call stops only the worker's `docker exec` client; the process keeps running in the container
-(M01 S-06, S-11). So at a pause, a stop or a cancel the worker restarts the container, which replaces every process,
+(M01 S-06, S-11). So at a pause or the run's end the worker removes the container. At the container's wall time
+(2 h, the build's default) the worker cancels the turn and restarts the container, which replaces every process,
 PID 1 included (no check from inside the sandbox proves a kill took them all, and when the process limit is full
-`docker exec` itself cannot start), once any freeze for a git write ends (§6.6): the worktree is a bind mount and
-survives, the `tmpfs` does not. At the container's wall time (2 h) the worker cancels the turn and restarts the
-container, so a call blocked on a process returns; the run ends `aborted` and its node `pending`. A wall time that
-cannot be read counts as passed, and a restart that fails removes the container (D-88). Start-up measured about 0.5 s with the network and proxy,
+`docker exec` itself cannot start), once any freeze for a git write ends (§6.6), so a call blocked on a process
+returns: the worktree is a bind mount and survives, the `tmpfs` does not. The run ends `aborted` and its node
+`pending`. A wall time that cannot be read counts as passed, and a restart that fails removes the container (D-88). Start-up measured about 0.5 s with the network and proxy,
 and `docker exec` 30–37 ms (M01 S-06).
 
 **macOS nodes (v1, D-17; built in M07, D-86).** A node needs macOS when its repository's `stacks` in `platform.yaml` include `swift`
@@ -468,10 +468,10 @@ carry over from `carried/SH-02-orchestration-and-state.md` and `carried/SH-10-go
   a plan without one gets one at its next plan write, and none is ever changed (§14).
 - **Run queue**: derived, never stored separately — ready nodes in `plan.json`, run requests recorded by the API
   and by `dispatch_node`, and paused runs on the run volume (REQ-STA-005).
-- **Run-local state** on the run volume, under `changes/<change-id>/`: `sessions/<run-id>/` (Strands snapshot,
-  interrupts, offloaded results), the worktrees of paused runs, and the worktrees of ended runs whose branch has
-  commits origin lacks (D-85). The worker's hook records (carried D-27) are at `changes/<change-id>/sessions/` in the
-  carried agent-session hook's layout, apart from the run's Strands session: a session and a node record after the
+- **Run-local state** on the run volume: `sessions/<run-id>/` (Strands snapshot, interrupts, offloaded results),
+  the worktrees of paused runs, and the worktrees of ended runs whose branch has commits origin lacks (D-85). The
+  worker's hook records (carried D-27) are at `changes/<change-id>/sessions/`, in the carried agent-session hook's
+  layout, apart from the run's Strands session: a session and a node record after the
   workspace is prepared, and each push's move, recorded before the push sends anything; a record that cannot be
   written fails the tool call (D-79). Apart from the hook records, which the carried review checks read, it is never
   read by a gate. It is kept until the
