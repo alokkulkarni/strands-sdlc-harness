@@ -15,7 +15,16 @@ from sdlc_runtime.build import EXTRACTOR
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.plan_dag import active_plan
-from sdlc_worker.local import ENV, LocalConfig, StaticKey, default_prompt, local_origin, memory_key, run_local
+from sdlc_worker.local import (
+    ENV,
+    LocalConfig,
+    StaticKey,
+    default_prompt,
+    local_origin,
+    memory_key,
+    run_local,
+    safe_path,
+)
 from test_branches import BRANCH, CATALOGUE
 from test_run_local import OUTPUT, ROOT, Racing, bundle, git, one_branch, scripted  # noqa: F401
 
@@ -292,6 +301,16 @@ def test_hostile_inputs_are_read_in_linear_time_and_unsafe_ones_left_out() -> No
     assert time.monotonic() - started < 1
     assert prompt == "Run plan node N01-x.\nInputs: docs/a.md\nOutputs: b.md"
     assert default_prompt({"id": "N01-x", "inputs": ["/etc/passwd"], "outputs": []}) == "Run plan node N01-x."
+
+
+def test_a_folder_the_plan_names_with_a_trailing_slash_is_named_in_the_prompt() -> None:
+    """The plan templates name folders as `contracts/`, `adr/`, `docs/knowledge/as-is/` (critic, 2026-12-29): one
+    trailing `/` is a folder; an empty part elsewhere is still left out."""
+    node = {"id": "N03-spec", "inputs": ["docs/knowledge/as-is/", "a//"], "outputs": ["spec/sdd.md", "spec/contracts/"]}
+    assert default_prompt(node) == (
+        "Run plan node N03-spec.\nInputs: docs/knowledge/as-is/\nOutputs: spec/sdd.md, spec/contracts/"
+    )
+    assert not safe_path("/") and not safe_path("a//")
 
 
 # --- security review of 59c5b4f ---------------------------------------------------------------------------------------
