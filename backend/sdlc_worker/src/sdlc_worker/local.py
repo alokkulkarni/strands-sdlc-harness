@@ -263,11 +263,12 @@ _PATH_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 
 
 def safe_path(path: object) -> bool:
-    """A path the prompt may name (sdlc-harness `SAFE_PATH`, run.test.ts:457): relative, no empty, `.` or `..` part,
-    only `[A-Za-z0-9._/-]`, at most `PATH_MAX` characters. One pass, no backtracking."""
+    """A path the prompt may name (run.test.ts:457; stricter than sdlc-harness `SAFE_PATH`, which also takes `a//b`
+    and `./a`): relative, only `[A-Za-z0-9._/-]`, at most `PATH_MAX` characters, no empty, `.` or `..` part but one
+    trailing `/`, which names a folder (`contracts/`). One pass, no backtracking."""
     if not isinstance(path, str) or not path or len(path) > PATH_MAX or not _PATH_CHARS.issuperset(path):
         return False
-    return all(part not in ("", ".", "..") for part in path.split("/"))
+    return all(part not in ("", ".", "..") for part in path.removesuffix("/").split("/"))
 
 
 def default_prompt(node: Mapping[str, Any]) -> str:
