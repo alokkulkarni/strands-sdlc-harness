@@ -2,8 +2,8 @@
 
 ``GatewayModel`` is Strands' ``LiteLLMModel`` in proxy mode, so agents name only ``harness/<alias>``. Its request
 headers are built at each call, not at construction: ``traceparent`` comes from the span current at that moment
-(Strands makes the model-invoke span current), and the run and agent ids become spend tags through the gateway's
-``extra_spend_tag_headers``.
+(Strands makes the model-invoke span current), and the run's ids (run, agent, and in a change its change, node and
+squad: REQ-MDL-003) become spend tags through the gateway's ``extra_spend_tag_headers``, which lists ``TAG_HEADERS``.
 
 Each call's response headers reach the model through LiteLLM's success logging, so ``served`` says which model served
 it (S-19: the signer's ``x-harness-served-model``; else LiteLLM's deployment), which the spend tally prices (D-33).
@@ -139,13 +139,33 @@ def _router() -> _ServedRouter:
     return _ROUTER
 
 
+TAG_HEADERS = (
+    "x-harness-run-id",
+    "x-harness-agent-id",
+    "x-harness-change-id",
+    "x-harness-node-id",
+    "x-harness-squad",
+)
+
+
 class GatewayModel(LiteLLMModel):
     def __init__(
-        self, alias: str, *, base_url: str, key: str, run_id: str, agent_id: str, max_tokens: int | None = None
+        self,
+        alias: str,
+        *,
+        base_url: str,
+        key: str,
+        run_id: str,
+        agent_id: str,
+        max_tokens: int | None = None,
+        change_id: str = "",
+        node_id: str = "",
+        squad: str = "",
     ) -> None:
         if not alias.startswith("harness/"):
             raise ValueError(f"a gateway model names an alias, harness/<alias>, not {alias!r}")
-        self._tags = {"x-harness-run-id": run_id, "x-harness-agent-id": agent_id}
+        values = (run_id, agent_id, change_id, node_id, squad)
+        self.tags = {name: value for name, value in zip(TAG_HEADERS, values, strict=True) if value}
         self.served_calls: dict[str, Served] = {}  # call id -> what served it
         self._last_call: str | None = None
         self._served_cond = threading.Condition()
@@ -159,7 +179,7 @@ class GatewayModel(LiteLLMModel):
     @property
     def client_args(self) -> dict[str, Any]:
         """Read by every ``litellm.acompletion`` call, so the headers belong to that call's context."""
-        headers = dict(self._tags)
+        headers = dict(self.tags)
         if (call_id := _CALL.get()) is not None:
             headers["x-harness-call-id"] = call_id
         propagate.inject(headers)

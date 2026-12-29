@@ -161,6 +161,9 @@ litellm_settings:
   extra_spend_tag_headers:
     - x-harness-run-id
     - x-harness-agent-id
+    - x-harness-change-id
+    - x-harness-node-id
+    - x-harness-squad
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL

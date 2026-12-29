@@ -307,7 +307,15 @@ def node_agent(
         if models is not None:
             return models(name, max_tokens)
         return GatewayModel(
-            name, base_url=gateway.base_url, key=key, run_id=run.run_id, agent_id=agent_id, max_tokens=max_tokens
+            name,
+            base_url=gateway.base_url,
+            key=key,
+            run_id=run.run_id,
+            agent_id=agent_id,
+            max_tokens=max_tokens,
+            change_id=run.change_id,
+            node_id=run.node_id,
+            squad=run.squad,
         )
 
     return NodeAgent(
