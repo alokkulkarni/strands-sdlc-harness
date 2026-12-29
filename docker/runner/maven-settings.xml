@@ -12,12 +12,15 @@
       <host>egress-proxy</host>
       <port>3128</port>
     </proxy>
-    <proxy>
-      <id>egress-http</id>
-      <active>true</active>
-      <protocol>http</protocol>
-      <host>egress-proxy</host>
-      <port>3128</port>
-    </proxy>
   </proxies>
+  <!-- These settings replace the distribution's, so they keep its blocker: no repository over plain http. -->
+  <mirrors>
+    <mirror>
+      <id>maven-default-http-blocker</id>
+      <mirrorOf>external:http:*</mirrorOf>
+      <name>Pseudo repository to mirror external repositories initially using HTTP.</name>
+      <url>http://0.0.0.0/</url>
+      <blocked>true</blocked>
+    </mirror>
+  </mirrors>
 </settings>
