@@ -33,6 +33,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
+from sdlc_policy.state import PUSHED
 from sdlc_runtime.sandbox import run_sandbox
 from sdlc_state.node_trailer import nodes_named
 from sdlc_tools import ToolError
@@ -125,6 +126,7 @@ class DockerWorkspace:
                 self._transfer(["fetch", "--no-tags", self.remote.url, own, config])
                 self._git(["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
                 self._git(["checkout", "-q", "-f", branch])
+                self._git(["update-ref", PUSHED, f"refs/heads/{branch}"])  # what origin has (critic M1)
                 (git_dir / PREPARED).write_text(f"{branch}\n")
             spec = RunSpec(
                 run_id, self.image, worktree, git_dir, self.read_only, self.proxy, self.limits, self.toolchain
@@ -211,6 +213,8 @@ class DockerWorkspace:
                 if record:
                     record(start, to)
                 self._transfer(["push", "--porcelain", self.remote.url, f"{ref}:{ref}"])
+                # origin has it now; a write that fails leaves the ref behind, which only holds the finish again
+                self._git(["update-ref", PUSHED, to])
             except GitBoundaryError as error:
                 raise ToolError(str(error)) from None
         return Pushed(self._branch, start, to)
@@ -226,6 +230,16 @@ class DockerWorkspace:
     def stop_processes(self) -> None:
         if self._container is not None:
             self._container.stop_processes()
+
+    def unpushed(self) -> bool:
+        """True while the branch has commits past `PUSHED`, or they cannot be counted (critic M1): the worker keeps
+        such a workspace. Nothing prepared: nothing to keep."""
+        if self._paths is None:
+            return False
+        try:
+            return int(self._git(["rev-list", "--count", f"{PUSHED}..HEAD"]).strip()) > 0
+        except (GitBoundaryError, OSError, ValueError, subprocess.TimeoutExpired):
+            return True
 
     def discard(self) -> None:
         self.stop()

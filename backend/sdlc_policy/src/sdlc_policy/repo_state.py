@@ -16,7 +16,7 @@ from typing import Any
 from sdlc_core.load import parse_yaml
 
 from sdlc_policy.paths import GIT, WORKTREE
-from sdlc_policy.state import Branches, Limit, Node, Spend
+from sdlc_policy.state import PUSHED, Branches, Limit, Node, Spend
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
 MAX_TEXT = 1024 * 1024  # bytes a commit may record for deny-secrets to read, within its 2 s budget
@@ -297,6 +297,13 @@ class RepoState:
                 draft = status == "complete" and live and _REFREEZE.search(branch) is not None
                 return Node(status, str(entry.get("agent") or ""), branch, live, draft)
         return None
+
+    def unpushed(self) -> int:
+        """`State.unpushed`: `git rev-list --count PUSHED..HEAD` in the run's git directory; a ref git cannot read
+        raises (fail closed: the worker writes it at every prepare)."""
+        if self._git_dir is None:
+            return 0
+        return int(self._git("rev-list", "--count", f"{PUSHED}..HEAD").strip())
 
     def _has(self, ref: str) -> bool:
         try:

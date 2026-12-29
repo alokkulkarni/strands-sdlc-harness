@@ -21,7 +21,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -93,13 +93,15 @@ class Workspace(Protocol):
     """The run's git directory, worktree and container (SDD §6.1 step 3, §6.5). `stop` removes the container and keeps
     the worktree on the run volume, for a run that goes on (paused, asked, or quit): it resumes there (§6.1 5a).
     `discard` removes both, for a run that ended. `expired` is true once the container has had its wall time, and
-    `stop_processes` stops every process in it (REQ-RUN-004)."""
+    `stop_processes` stops every process in it (REQ-RUN-004). `unpushed` is true while the branch has commits origin
+    lacks, or they cannot be counted: an ended run's workspace is then stopped and kept, never discarded (critic M1)."""
 
     def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared: ...
     def stop(self) -> None: ...
     def discard(self) -> None: ...
     def expired(self) -> bool: ...
     def stop_processes(self) -> None: ...
+    def unpushed(self) -> bool: ...
 
 
 CHANGED = "its record changed under its claim"  # a resume whose record the claim's fetch changed
@@ -148,12 +150,14 @@ class Setup:
 
 @dataclass(frozen=True)
 class Ran:
-    """How the run ended: its outcome, what its turn spent, and why its end could not be written, if it could not."""
+    """How the run ended: its outcome, what its turn spent, and why its end could not be written, if it could not.
+    `kept`: the worktree of an ended run kept on the run volume for its commits origin lacks (critic M1)."""
 
     run_id: str
     outcome: Outcome
     taken: Taken
     problem: str | None = None
+    kept: Path | None = None
 
 
 class Heartbeat:
@@ -227,6 +231,13 @@ class WallTime:
     def __exit__(self, *_: object) -> None:
         self._stop.set()
         self._thread.join()
+
+
+def _unpushed(workspace: Workspace) -> bool:
+    try:
+        return workspace.unpushed()
+    except Exception:  # fail closed: commits that cannot be counted are kept
+        return True
 
 
 def _done(step: Callable[[], None]) -> bool:
@@ -419,6 +430,9 @@ def _run(
             turn = Turn(None, Ended(), error)
         ran = _end(root, node_id, run_id, turn, tally, fields, catalogue=catalogue, change=change)
         goes_on = ran.problem is None and ran.outcome.node in GOES_ON
+        if prepared and not goes_on and _unpushed(ports.workspace):  # the owner, 2026-12-29: kept, never discarded
+            goes_on = True
+            ran = replace(ran, kept=where.worktree)
         return ran
     finally:
         if key is not None:

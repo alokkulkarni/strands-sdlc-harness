@@ -520,4 +520,16 @@ def verdict_written(run: Run, view: View) -> Deny | None:
     return Deny(reason, "verdict-written")
 
 
-STOP_RULES: tuple[StopRule, ...] = (require_verdict, verdict_written)
+def pushed(run: Run, view: View) -> Deny | None:
+    """A run in a change cannot finish while its branch has commits origin lacks (critic M1, owner 2026-12-29): its
+    workspace goes at its end, and they with it. A run outside a change (an eval's scratch node) never pushes."""
+    if not run.change_id:
+        return None
+    ahead = view.state.unpushed()
+    if not ahead:
+        return None
+    reason = f"{run.agent}'s branch has {ahead} commit(s) origin lacks: push them (push), then finish"
+    return Deny(reason, "pushed")
+
+
+STOP_RULES: tuple[StopRule, ...] = (require_verdict, verdict_written, pushed)

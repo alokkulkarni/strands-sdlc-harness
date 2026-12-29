@@ -5,6 +5,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import NoReturn, Protocol, cast
 
+PUSHED = "refs/harness/pushed"
+"""Where the worker's git directory keeps what origin has of the run's branch: written at prepare and after each push,
+never by the agent (the git directory is mounted read-only); the `pushed` stop rule counts the commits past it."""
+
 
 @dataclass(frozen=True)
 class Branches:
@@ -56,6 +60,11 @@ class State(Protocol):
 
     def verdict_runs(self) -> frozenset[str]:
         """The runs a verdict of the run's change names, `verdicts/history/` included. Raises when unreadable."""
+        ...
+
+    def unpushed(self) -> int:
+        """The commits on the checked-out branch past `PUSHED` (critic M1): what origin lacks. Zero outside a run (no
+        git directory named); raises when a run's git directory cannot count them."""
         ...
 
     def spend(self) -> Sequence[Spend]:

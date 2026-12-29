@@ -592,9 +592,12 @@ class _Command:
             "pausedReason": o.paused_reason,
             "reason": o.reason,
             "problem": ran.problem,
+            "kept": None if ran.kept is None else str(ran.kept),
         }
         lines = [f"{a.node}: run {o.run}; node {o.node} ({ran.run_id})"]
         lines += [f"  {why}" for why in (o.paused_reason, o.reason, ran.problem) if why]
+        if ran.kept is not None:  # critic M1: the run's commits are there, not on origin
+            lines.append(f"  kept its workspace at {ran.kept}: it has commits origin lacks")
         if o.run == "succeeded" and ran.problem is None:
             return self.out(data, lines)
         return self.failed(data, lines)
