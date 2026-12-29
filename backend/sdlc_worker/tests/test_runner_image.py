@@ -91,5 +91,21 @@ def test_the_build_context_is_only_what_the_image_builds_from() -> None:
         "docker/runner/code-intel-extract.mjs",
         "docker/runner/apt-install.sh",
         "docker/runner/fetch-jvm.sh",
+        "docker/runner/maven-settings.xml",
     }
     assert {"mcp/code-intel/node_modules/", "mcp/code-intel/dist/"} <= {line for line in lines if "!" not in line}
+
+
+def test_maven_takes_the_images_settings_naming_the_egress_proxy_the_worker_sets() -> None:
+    """Owner 2026-12-28 (the Java eval's dry run): Maven's resolver reads no proxy from the environment, so the image
+    gives it a global settings file through MAVEN_ARGS; its host and port are the worker's proxy alias and port."""
+    from sdlc_worker.container import PROXY_ALIAS, PROXY_PORT
+
+    settings = (DOCKERFILE.parent / "maven-settings.xml").read_text(encoding="utf-8")
+    proxies = re.findall(r"<protocol>(\w+)</protocol>\s*<host>([^<]+)</host>\s*<port>(\d+)</port>", settings)
+    assert sorted(proxies) == [("http", PROXY_ALIAS, str(PROXY_PORT)), ("https", PROXY_ALIAS, str(PROXY_PORT))]
+    assert not re.search(r"<(username|password)>", settings)  # the shell's port takes no credential
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    assert "COPY docker/runner/maven-settings.xml /etc/sdlc/maven-settings.xml" in dockerfile
+    assert "MAVEN_ARGS=--global-settings=/etc/sdlc/maven-settings.xml" in dockerfile
+    assert re.search(r'apt-install "\$\{UBUNTU_SNAPSHOT\}" git curl unzip', dockerfile)  # mvnw's zip, via https_proxy

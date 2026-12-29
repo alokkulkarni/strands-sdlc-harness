@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -99,6 +100,26 @@ def test_the_code_intel_mcp_server_answers_over_docker_exec(run: RunContainer) -
     assert replies[1]["result"]["serverInfo"]["name"], done.stderr
     names = {tool["name"] for tool in replies[2]["result"]["tools"]}
     assert {"search_symbols", "get_symbol", "callers", "cite"} <= names
+
+
+def test_the_maven_wrapper_fetches_the_zip_its_checksum_pins_through_the_proxy(
+    run: RunContainer, tmp_path: Path
+) -> None:
+    """Owner 2026-12-28 (the Java eval's dry run): with unzip and curl in the image, mvnw takes the zip it pins, not
+    the tar.gz it falls back to, through https_proxy; without them the checksum never matched."""
+    fixture = ROOT / "evals" / "fixtures" / "sample-java-service"
+    shutil.copy2(fixture / "mvnw", tmp_path / "worktree" / "mvnw")
+    shutil.copytree(fixture / ".mvn", tmp_path / "worktree" / ".mvn")
+    pinned = re.search(r"apache-maven-(\S+)-bin\.zip", (fixture / ".mvn/wrapper/maven-wrapper.properties").read_text())
+    assert pinned is not None and f"Apache Maven {pinned.group(1)}" in out(run, "./mvnw -B -v")
+
+
+def test_maven_resolves_an_artifact_from_central_through_the_proxy(run: RunContainer) -> None:
+    """Owner 2026-12-28: Maven's resolver ignores https_proxy and the JVM's proxy properties; the image's settings
+    file names the egress proxy, through MAVEN_ARGS, for mvn and every wrapper's Maven alike."""
+    get = "mvn -B -q dependency:get -Dartifact=org.slf4j:slf4j-api:2.0.16 -Dtransitive=false"
+    got = out(run, f"{get} && ls $HOME/.m2/repository/org/slf4j/slf4j-api/2.0.16")
+    assert "slf4j-api-2.0.16.jar" in got
 
 
 def test_the_image_holds_no_credential_and_no_github_or_agent_cli(run: RunContainer) -> None:
