@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from local_sandbox import NotASandboxLocalEnvironment
 from policy_bundles import approved_bundle
 from scratch import IDENTITY, git
 from sdlc_core.definitions import load_agent, load_skills
@@ -25,7 +26,6 @@ from sdlc_runtime.routes import ECONOMY, chains, max_tokens_for, model_of, price
 from sdlc_runtime.wiring import Readers
 from sdlc_worker.compose import Definitions, Gateway, Identity, compose
 from sdlc_worker.run import Prepared, Started
-from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 from test_plan_claim import edit, plan
 
 pytestmark = pytest.mark.usefixtures("no_actor")

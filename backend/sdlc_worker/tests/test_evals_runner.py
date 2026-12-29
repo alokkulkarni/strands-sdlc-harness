@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from local_sandbox import NotASandboxLocalEnvironment
 from policy_bundles import approved_bundle
 from scripted_model import ScriptedModel, Text, ToolCall
 from sdlc_core.definitions import load_agents, load_contract, load_skills
@@ -33,7 +34,6 @@ from sdlc_runtime.routes import max_tokens_for
 from sdlc_worker.compose import Gateway
 from sdlc_worker.evals import HOST, Harness, Pins, compose_host, kept_for, run_evals, write_results
 from sdlc_worker.run import Prepared
-from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 
 ROOT = Path(__file__).resolve().parents[3]
 RULES = json.loads((ROOT / "governance/router-rules.json").read_text())

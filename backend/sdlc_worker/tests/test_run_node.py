@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from local_sandbox import NotASandboxLocalEnvironment
 from policy_bundles import approved_bundle
 from scripted_model import ScriptedModel, Text
 from sdlc_policy.compile import Bundle
@@ -24,7 +25,6 @@ from sdlc_runtime.wiring import Readers
 from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import heartbeat, release
 from sdlc_worker.run import Ports, Prepared, Setup, Started, WallTime, run_node
-from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 from test_plan_claim import CATALOGUE, edit, node, plan, take
 from test_run_records import record
 
