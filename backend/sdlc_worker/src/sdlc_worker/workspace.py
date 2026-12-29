@@ -217,7 +217,7 @@ class DockerWorkspace:
 
     def stop(self) -> None:
         if self._container is not None:
-            self._container.remove()
+            self._container.remove()  # raises while it is still there: kept, so the next stop or discard tries again
             self._container = None
 
     def expired(self) -> bool:

@@ -318,8 +318,15 @@ class RunContainer:
 
     def remove(self) -> None:
         """Remove what this instance made, by the IDs Docker gave it: the container, the proxy's connection and the
-        network; each step runs even when one fails. An instance that never started removes nothing."""
+        network; each step runs even when one fails. An instance that never started removes nothing. The steps do not
+        check, so it lists again by the instance's label, as `recover` does: one still there, or a list that fails,
+        raises (security review, 2026-12-29)."""
         self._undo()
+        if self._ran:
+            label = f"label=sdlc.instance={self.instance}"
+            left = self.docker("ps", "--all", "--quiet", "--filter", label, check=False)
+            if left.returncode != 0 or left.stdout.split():
+                raise DockerError(f"a container of run {self.spec.run_id} is still there after its removal")
 
     @staticmethod
     def recover(docker: Docker, spec: RunSpec) -> None:

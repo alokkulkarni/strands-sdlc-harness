@@ -194,7 +194,8 @@ class WallTime:
     """Checks the container's wall time every `every` seconds while the turn runs (REQ-RUN-004, SDD §6.5): once it has
     passed, cancels the turn, then stops the container's processes, so a call blocked on one returns and the turn
     reaches its safe point; it ends `cancelled`, so the run `aborted` and its node `pending`. It fails closed (security
-    review, 2026-12-29): a clock that cannot be read counts as passed, and a stop that fails removes the container."""
+    review, 2026-12-29): a clock that cannot be read counts as passed, and a stop that fails removes the container,
+    tried again at each check until it goes or the turn ends (the run's discard then tries, and raises)."""
 
     def __init__(self, workspace: Workspace, every: float, expire: Callable[[], None]) -> None:
         self._workspace, self._every, self._expire = workspace, every, expire
@@ -204,12 +205,14 @@ class WallTime:
     def _run(self) -> None:
         while not self._stop.wait(self._every):
             if self._passed():
-                self._expire()
-                try:
-                    self._workspace.stop_processes()
-                except Exception:  # a restart that failed: no sandbox process may outlive its limit
-                    self._workspace.stop()
-                return
+                break
+        else:
+            return  # the turn ended first
+        self._expire()
+        if _done(self._workspace.stop_processes):
+            return
+        while not _done(self._workspace.stop) and not self._stop.wait(self._every):
+            pass  # a restart that failed: no sandbox process may outlive its limit
 
     def _passed(self) -> bool:
         try:
@@ -224,6 +227,14 @@ class WallTime:
     def __exit__(self, *_: object) -> None:
         self._stop.set()
         self._thread.join()
+
+
+def _done(step: Callable[[], None]) -> bool:
+    try:
+        step()
+    except Exception:
+        return False
+    return True
 
 
 def run_node(
