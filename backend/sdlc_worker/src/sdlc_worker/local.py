@@ -258,11 +258,24 @@ def head(harness: Path) -> str:
     return done.stdout.strip()
 
 
+PATH_MAX = 4096
+_PATH_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-")
+
+
+def safe_path(path: object) -> bool:
+    """A path the prompt may name (sdlc-harness `SAFE_PATH`, run.test.ts:457): relative, no empty, `.` or `..` part,
+    only `[A-Za-z0-9._/-]`, at most `PATH_MAX` characters. One pass, no backtracking."""
+    if not isinstance(path, str) or not path or len(path) > PATH_MAX or not _PATH_CHARS.issuperset(path):
+        return False
+    return all(part not in ("", ".", "..") for part in path.split("/"))
+
+
 def default_prompt(node: Mapping[str, Any]) -> str:
-    """What a node's run is asked when the person gives no prompt: the node, its description, inputs and outputs."""
+    """What a node's run is asked when the person gives no prompt: the node, its description, and the inputs and
+    outputs it names by a safe path (standing rule a: a path, never text; anything else is left out)."""
     lines = [f"Run plan node {node['id']}.", str(node.get("description") or "")]
-    if node.get("inputs"):
-        lines.append("Inputs: " + ", ".join(node["inputs"]))
-    if node.get("outputs"):
-        lines.append("Outputs: " + ", ".join(node["outputs"]))
+    for label, key in (("Inputs", "inputs"), ("Outputs", "outputs")):
+        named = [path for path in node.get(key) or () if safe_path(path)]
+        if named:
+            lines.append(f"{label}: " + ", ".join(named))
     return "\n".join(line for line in lines if line)
