@@ -455,6 +455,26 @@ def test_a_run_that_pushed_everything_is_discarded_and_keeps_nothing(
     assert workspace.ends == ["discard"] and result.kept is None
 
 
+class Lingering(Workspace):
+    """A workspace whose container is still there after its removal (`RunContainer.remove` raises)."""
+
+    def discard(self) -> None:
+        self.ends.append("discard")
+        raise OSError("a container of run run-1 is still there after its removal")
+
+
+def test_a_container_left_after_the_run_raises_once_its_end_is_written(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Security review 2026-12-29: a container still there is never reported as a clean end. The run's end is written
+    first, so the record and the node say how it ended; then the removal's failure is raised to the caller."""
+    repo, keys = change(), Keys()
+    with pytest.raises(OSError, match="still there"):
+        ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]), keys=keys, workspace=Lingering(tmp_path))
+    assert node(repo, "N01-clarify")["status"] == "awaiting-gates"
+    assert keys.revoked == keys.minted  # the key goes before the workspace
+
+
 class NoKeys(Keys):
     def mint(self, run_id: str) -> str:
         raise ConnectionError("the gateway did not answer")
