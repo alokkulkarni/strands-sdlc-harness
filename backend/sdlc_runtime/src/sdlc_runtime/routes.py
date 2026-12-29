@@ -7,7 +7,9 @@
 - `model_list`: LiteLLM's `model_list`, rendered from the routes of the register's enabled aliases (a route only
   disabled aliases bind is left out: the kill switch, gateway-config render.test.ts:96), `harness/economy` and the
   pins in `governance/router-rules.json`. Each route is priced at its chain's dearest model and each pin at its
-  model, from `prices` (D-33), so the key's hard stop is conservative.
+  model, from `prices` (D-33), so the key's hard stop is conservative. An entry whose models the rules list under
+  `chat_completions` goes through LiteLLM's OpenAI provider to the gateway's `/inference/v1`, every other through its
+  Anthropic provider (D-75): a chain never mixes the two, since the gateway falls back with the request's own body.
 - `prices`: the one price map of the tally and the model list (owner 2026-12-24): the map bundled in LiteLLM at its
   exact pin, never `litellm.model_cost` (fetched from LiteLLM's main branch at import), and the router rules'
   reviewed `prices` for models the pin lacks. An override fills a gap; it never moves a pinned price.
@@ -144,6 +146,15 @@ def _price(models: list[str], priced: Mapping[str, Mapping[str, Any]]) -> dict[s
     return {key: max(float(priced[m][key]) for m in models) for key in RATES[:2]}
 
 
+def _dialect(name: str, models: list[str], rules: Mapping[str, Any]) -> str:
+    """LiteLLM's provider for an entry: `openai` when every model is served over Chat Completions, else `anthropic`."""
+    chat = set(rules.get("chat_completions", {}).get("models", []))
+    formats = {model in chat for model in models}
+    if len(formats) != 1:
+        raise ValueError(f"{name} mixes Chat Completions and Messages models: a rule falls back with one body (D-75)")
+    return "openai" if formats == {True} else "anthropic"
+
+
 def model_list(register: Model, rules: Mapping[str, Any], *, api_base: str) -> list[dict[str, Any]]:
     routes = sorted({a.bindings.strands.route for a in register.aliases.values() if not a.disabled} | {ECONOMY})
     chain_of = chains(rules)
@@ -155,7 +166,9 @@ def model_list(register: Model, rules: Mapping[str, Any], *, api_base: str) -> l
 
     def entry(name: str, model: str, priced: list[str], **more: Any) -> dict[str, Any]:
         rates = _price(priced, priced_at)
-        params = {"model": f"anthropic/{model}", "api_base": api_base, "api_key": KEY_PLACEHOLDER, **rates}
+        dialect = _dialect(name, priced, rules)
+        base = f"{api_base}/v1" if dialect == "openai" else api_base  # LiteLLM's OpenAI provider adds /chat/completions
+        params = {"model": f"{dialect}/{model}", "api_base": base, "api_key": KEY_PLACEHOLDER, **rates}
         return {"model_name": name, "litellm_params": {**params, **more}}
 
     entries = [

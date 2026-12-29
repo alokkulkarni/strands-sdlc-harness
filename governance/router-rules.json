@@ -1,5 +1,5 @@
 {
-  "_comment": "The model router's rules (SDD §12; D-27, D-28, D-55, D-58), promoted from M01's spike (owner 2026-12-23): the AgentCore Gateway m01-model-router's rules as created in M01 (eu-west-2, target 'bedrock' = bedrock-runtime connector), and harness-economy (D-55), not yet created in AgentCore: it is created for M06's paid exit run, after the owner's OK. Task routes are matched exactly; pins address the target directly and skip the rules. Each rule names its best model first and falls back (403 included, circuit breaker on); the API allows at most two fallbacks. Every chain model has a pin. A change here is a change of every alias bound to the route, with their evals (REQ-MDL-004). The offline checks are backend/sdlc_runtime/tests/test_routes.py; LiteLLM's model list is rendered from this file and the register (sdlc_runtime.routes.model_list). harness/bounded (D-41) has no rule yet: it waits for the owner. max_tokens: Each route's max_tokens (SDD §6.7, owner 2026-12-23): the gateway reserves calls in flight times max_tokens against the run key, so each is the most a call of the route should write. Values confirmed by the owner 2026-12-24; M10 reviews them against eval traces. Kept beside the rules, which are AgentCore's shapes.",
+  "_comment": "The model router's rules (SDD §12; D-27, D-28, D-55, D-58), promoted from M01's spike (owner 2026-12-23): the AgentCore Gateway m01-model-router's rules as created in M01 (eu-west-2, target 'bedrock' = bedrock-runtime connector), and the M06 rules harness-economy (D-55) and harness-bounded (D-75), which the owner allowed creating on 2026-12-29. Task routes are matched exactly; pins address the target directly and skip the rules. Each rule names its best model first and falls back (403 included, circuit breaker on); the API allows at most two fallbacks. Every chain model has a pin. A change here is a change of every alias bound to the route, with their evals (REQ-MDL-004). The offline checks are backend/sdlc_runtime/tests/test_routes.py; LiteLLM's model list is rendered from this file and the register (sdlc_runtime.routes.model_list). harness/bounded (D-75, amending D-41's chain) is Qwen-only over OpenAI Chat Completions: the gateway speaks no Converse and never converts a body between schemas, and Nova Pro serves only its own Invoke body and Converse. max_tokens: Each route's max_tokens (SDD §6.7, owner 2026-12-23): the gateway reserves calls in flight times max_tokens against the run key, so each is the most a call of the route should write. Values confirmed by the owner 2026-12-24; M10 reviews them against eval traces. Kept beside the rules, which are AgentCore's shapes.",
   "gateway": "m01-model-router",
   "target": "bedrock",
   "rules": [
@@ -94,6 +94,24 @@
           "eu.anthropic.claude-sonnet-4-6"
         ]
       }
+    },
+    {
+      "priority": 150,
+      "alias": "harness-bounded",
+      "model": "qwen.qwen3-coder-480b-a35b-v1:0",
+      "fallback": {
+        "on": [
+          "403",
+          "429",
+          "5XX",
+          "CONNECTION_ERROR",
+          "FIRST_BYTE_TIMEOUT",
+          "UNROUTABLE"
+        ],
+        "to": [
+          "qwen.qwen3-coder-next"
+        ]
+      }
     }
   ],
   "pins": {
@@ -102,14 +120,17 @@
     "harness/pin/claude-haiku-4-5": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
     "harness/pin/claude-sonnet-4-6": "eu.anthropic.claude-sonnet-4-6",
     "harness/pin/claude-opus-5-5": "eu.anthropic.claude-opus-5-5",
-    "harness/pin/claude-fable-5-2": "global.anthropic.claude-fable-5-2"
+    "harness/pin/claude-fable-5-2": "global.anthropic.claude-fable-5-2",
+    "harness/pin/qwen3-coder-480b": "qwen.qwen3-coder-480b-a35b-v1:0",
+    "harness/pin/qwen3-coder-next": "qwen.qwen3-coder-next"
   },
   "litellm_aliases": {
     "harness/fast": "harness-fast",
     "harness/policy-classifier": "harness-policy-classifier",
     "harness/reasoning": "harness-reasoning",
     "harness/coding": "harness-coding",
-    "harness/economy": "harness-economy"
+    "harness/economy": "harness-economy",
+    "harness/bounded": "harness-bounded"
   },
   "max_tokens": {
     "harness/fast": 4096,
@@ -125,6 +146,18 @@
   "outside_region": {
     "_comment": "NFR-008 destinations: models here are processed outside the EU and need an owner decision. Every other Bedrock model must be an eu.* profile.",
     "global.anthropic.claude-fable-5-2": "D-30, D-58: Bedrock offers Fable 5.2 only as a global cross-region profile; requests may be processed in any AWS commercial region. Pin only since D-58 (2026-12-16): it is in no routed chain, and it is served only under the aws_review data-retention mode, which the owner has not set."
+  },
+  "in_region": {
+    "_comment": "NFR-008: base models served on demand in the gateway's own region, eu-west-2, which Bedrock offers there with no eu.* profile. Each names the decision that chose it.",
+    "qwen.qwen3-coder-480b-a35b-v1:0": "D-75: harness/bounded's first model (owner 2026-12-29), on demand in eu-west-2.",
+    "qwen.qwen3-coder-next": "D-75: harness/bounded's fallback (owner 2026-12-29), on demand in eu-west-2."
+  },
+  "chat_completions": {
+    "_comment": "Models the Bedrock target serves over OpenAI Chat Completions (/inference/v1/chat/completions) and LiteLLM reaches with its OpenAI provider; every other model takes the Anthropic Messages format (S-19). A rule's models share a format: the gateway falls back with the request's own body (owner 2026-12-29, D-75).",
+    "models": [
+      "qwen.qwen3-coder-480b-a35b-v1:0",
+      "qwen.qwen3-coder-next"
+    ]
   },
   "anthropic": {
     "_comment": "D-29 (approved by the owner 2026-12-11): Anthropic API as an opt-in alternative provider. AgentCore target 'anthropic' (inference connector 'anthropic', API key from the AgentCore token vault). Reached only by these pins, never by a rule's fallback chain: it processes outside eu-west-2 (NFR-008 destination recorded per binding). Model ids confirmed from /inference/v1/models on 2026-12-11 (target 6YREW2JIMQ; listed as anthropic/<id>, undated).",
