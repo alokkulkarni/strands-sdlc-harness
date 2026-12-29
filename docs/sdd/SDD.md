@@ -737,15 +737,17 @@ the worker's egress list.
 **The model router (D-27).** LiteLLM keeps keys, budgets, tags and MCP grants; its model routes go to the Amazon
 Bedrock AgentCore Gateway, whose rules pick the model for each task and fall back down a chain. LiteLLM cannot sign
 calls to AgentCore's inference endpoint, so a signing hop (SigV4) sits between them. Targets: Bedrock, and the
-Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCore token vault, D-29).
+Anthropic API through AgentCore's Anthropic connector (its key is in the AgentCore token vault, D-29). The Claude routes
+speak Anthropic Messages and `harness/bounded` OpenAI Chat Completions (D-75): the router never converts a request
+body from one format to another, so the models of one rule share a format.
 
-| Task route | Chain (order is the author's (D-31), except reasoning and coding (D-58) and economy (D-55), the owner's) | Served on 2026-12-16 (S-19 rerun) |
+| Task route | Chain (order is the author's (D-31), except reasoning and coding (D-58), economy (D-55) and bounded (D-75), the owner's) | Served on 2026-12-16 (S-19 rerun) |
 |------------|--------------------------------------------------|-----------------------------------|
 | `harness/fast`, `harness/policy-classifier` | Haiku 5.5 → Haiku 4.5 | Haiku 5.5 |
 | `harness/reasoning` | Opus 5.5 → Sonnet 5.5 → Sonnet 4.6 | Opus 5.5 |
 | `harness/coding` | Opus 5.5 → Sonnet 5.5 → Sonnet 4.6 | Opus 5.5 |
-| `harness/bounded` (D-41) | Nova Pro → Qwen3 Coder, in `eu-west-2` | not in S-19 (Nova Pro in M01) |
-| `harness/economy` (D-55) | Sonnet 5.5 → Sonnet 4.6, EU profiles | — (the rule is created in M06) |
+| `harness/bounded` (D-41, D-75) | Qwen3 Coder 480B → Qwen3 Coder Next, on demand in `eu-west-2`, over Chat Completions | — (the rule was created in M06) |
+| `harness/economy` (D-55) | Sonnet 5.5 → Sonnet 4.6, EU profiles | — (the rule was created in M06) |
 
 - **Role aliases and task routes** (D-32). The register keeps the carried role aliases
   (`harness/orchestrator`, `harness/critic`, `harness/coder` and the rest, REQ-MDL-001), and each alias's `strands`
