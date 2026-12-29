@@ -312,9 +312,12 @@ review 2026-12-28): `pom.xml`, `mvnw` and `.mvn` must also be unchanged since re
 dependency, and the pom holds the `-Werror` the prompt names), nothing untracked or ignored may sit beside the
 tests or the wrapper, and `target/` is removed before the build (upstream removed the staged `.mvn/maven.config`
 there), so a skipped test run or a hand-written report cannot pass it. The runner seeds the origin from the
-fixture and red commit (upstream `scaffold.sh` is not carried: no dependency staging). Open (owner, 2026-12-28): the
-dry run found the runner image cannot yet build Maven through the egress proxy (no `unzip`, so the wrapper takes the
-`.tar.gz` and its zip checksum fails; the JVM ignores `https_proxy`; Maven's resolver needs a `settings.xml` proxy), runs the turn on a scratch change (plan held by the runner, node `N09-build-java` running with its lease held
+fixture and red commit (upstream `scaffold.sh` is not carried: no dependency staging; Maven goes through the egress
+proxy). The dry run in the runner image found Maven could not (no `unzip`, so the wrapper took the `.tar.gz` and its
+zip checksum failed; the JVM ignores `https_proxy`; Maven's resolver needs a `settings.xml` proxy): owner 2026-12-28
+"image + env fix", so the image has `curl` and `unzip` and a global Maven settings file through `MAVEN_ARGS`
+(`test_runner_image_docker.py`), and on it the untouched red commit builds cold in 13 s and fails on exactly its 7
+nickname tests. `test_evals_docker.py` keeps the dry run's prepare-and-verify check, runs the turn on a scratch change (plan held by the runner, node `N09-build-java` running with its lease held
 by the eval run; the policy unchanged), then runs `verify.sh` in a new container on the run's worktree (nothing the
 agent left running or in the container's tmpfs reaches it). Stack cases refuse a fixture that is not one plain name,
 and a link on the way to or inside the fixture or red folder; seeding runs no git hook.
