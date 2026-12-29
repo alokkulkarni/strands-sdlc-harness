@@ -46,13 +46,13 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | `spikes/tests/test_s07_cedar_timing.py` | 4 | — | Already ported in M05 (`sdlc_policy`). |
 | `spikes/tests/test_s08_skills.py`, `test_s09_streaming.py` | 3 | `backend/sdlc_runtime/tests/test_builder.py`; S-09's also `test_events.py` | S-08 in the builder; S-09's two cases against `build()` and `run_turn`: the turn runs on a thread of its own, so the spike's asyncio heartbeat is a thread's. |
 | `spikes/tests/test_s11_code_intel.py` | 8 | `backend/sdlc_worker/tests/test_container.py` | `docker`. |
-| `spikes/tests/test_router_rules.py` | 8 | `backend/sdlc_core/tests/test_router_rules.py` | Reads `governance/router-rules.json`. |
+| `spikes/tests/test_router_rules.py` | 8 | `backend/sdlc_runtime/tests/test_routes.py` | The governance file's checks; the spike's file and its 8 cases stay as M01's record (**Routes** below). |
 | `spikes/tests/test_real_models.py`, `test_signer.py` | 20 | — | Live AWS; stay in the spike (the exit run covers the path). |
-| upstream `packages/cli/test/run.test.ts` | 35 | `backend/sdlc_worker/tests/test_local_run.py` | Case-by-case below. |
+| upstream `packages/cli/test/run.test.ts` | 35 | `backend/sdlc_worker/tests/test_local.py`, `test_run_local.py`, `test_run_node.py`, `test_compose.py`; `backend/sdlc_cli/tests/test_cli_run.py`; M04's `sdlc_state` claim and session tests | 7 ported, 13 replaced, 3 deferred, 9 no counterpart, 3 open for the owner: **run.test.ts** below. |
 | upstream `packages/cli/test/spend.test.ts` | 21 | `backend/sdlc_runtime/tests/test_tally.py` | The gateway-pull cases are replaced by D-33. |
 | upstream `docker/test/docker.test.mjs` | 39 | `backend/sdlc_worker/tests/test_runner_image.py`, `test_runner_image_docker.py` (`docker`) | 8 ported, 2 counterparts, 26 carried, 3 no counterpart: case by case below. |
-| upstream `docker/test/compose.test.mjs` | 17 | `docker/tests/` (`docker`) | Only the egress proxy and the gateway services. |
-| upstream `packages/gateway-config/test/render.test.ts` | 20 | `backend/sdlc_core/tests/test_gateway_render.py` | Model list only; teams and keys go to M07. |
+| upstream `docker/test/compose.test.mjs` | 17 | `backend/sdlc_worker/tests/test_local_stack.py`; `test_container.py`, `test_container_docker.py` (`docker`) | 5 ported, 3 replaced, 8 deferred, 1 no counterpart: **compose.test.mjs** below. |
+| upstream `packages/gateway-config/test/render.test.ts` | 20 | `backend/sdlc_runtime/tests/test_routes.py`, the golden file `tests/golden/litellm-model-list.json` | Model list only; teams and keys go to M07 (**Gateway config** below). |
 | upstream `review-authors.test.ts`, `m22b-hooks.test.ts`, `m04e-review.test.ts` | 6 | `backend/sdlc_state/tests/test_hook_records.py`; the worker's in `test_run_node.py`, `test_compose.py`, `test_run_local.py` | review-authors :88, :106, :137, :184; m22b-hooks :233; m04e-review :173. Below. |
 | upstream prompt-text cases (`cli/test` 94, `generator/test` 26, `hooks-runtime` 1) | 121 | `backend/sdlc_core/tests/test_prompts.py`; M04's ports in `test_definitions.py`, `test_plan_extend.py`, `test_verdict_shape.py` | 26 ported in M04; the rest case by case in **Prompt-text cases** below, batch by batch. |
 | upstream `evals/` prompt cases | 212 | `evals/<suite>/…`; `backend/sdlc_core/tests/test_eval_cases.py`, `backend/sdlc_worker/tests/test_eval_cases_run.py` | 210 copied; graders mapped; 37 rewritten in wording, 65 rubrics rewritten (2 of them among the 37); 2 not carried (D-01, owner 2026-12-28): **Eval cases** below. |
@@ -214,7 +214,7 @@ module wrapper stops and reports (owner 2026-12-27; the build-node milestone dec
 | run.test.mjs:160 a plugin without stack cases runs with no scaffold and no shell grant | `test_the_host_is_the_eval_host_read_only_with_every_skill_and_the_cases_turn_limit` | Counterpart: a prompt case runs on the read-only eval host; delegates keep their own grants. |
 | run.test.mjs:174 agents run without their worktree | `test_each_runs_workspace_is_prepared_on_the_base_branch_and_stopped_after_it`, `test_a_real_runs_workspace_is_a_run_container_on_a_seeded_local_origin` | Replaced: each run has a run container on a seeded local origin, so agents do have a worktree. |
 | run.test.mjs:117, :188 (scaffold stages the fixture and red commit) | `test_a_stack_cases_origin_is_its_fixture_then_its_red_commit` | Counterpart: the runner seeds the run's origin (baseline commit, then red with its own message); nothing is staged in a home. |
-| run.test.mjs:229, :283, :337 (verify.sh and its sandboxes) | `test_a_verify_grader_runs_the_cases_script_in_the_runs_workspace_before_it_stops` | Counterpart: verify.sh runs in the run's own container after the turn (its git directory read-only), not in a second sandbox. |
+| run.test.mjs:229, :283, :337 (verify.sh and its sandboxes) | `test_a_verify_grader_runs_the_cases_script_in_the_runs_workspace_before_it_stops` | Counterpart: verify.sh runs after the turn in a new container from the run's image on the same worktree (the agent's processes and temporary files gone; D-73), not in a second sandbox. |
 | changed.test.mjs:242, :264 each run gets what is left of the cap; at the cap the rest are not run, exit 2 | `test_the_cap_stops_the_turn_where_it_is_and_no_later_run_starts`, `test_once_the_cap_is_reached_no_later_judge_is_asked`, `test_at_the_cap_the_result_is_partial_and_it_exits_2` | Counterpart: one tally across the runs; reaching the cap cancels the turn, starts nothing more and marks the result partial. |
 | changed.test.mjs:277 a lower cap is honoured; above $10 or not positive is refused (exit 2) | `test_invalid_usage_exits_2_and_says_why` | Ported. |
 | changed.test.mjs:299 a run that fails is reported and the others still run (exit 1) | `test_a_failing_case_exits_1`, `test_a_run_that_raises_is_that_runs_error_and_the_rest_still_run` | Ported. |
@@ -400,7 +400,7 @@ verdict, evidence or plan status (no command named, rule 3).
   run, with the owner's OK. The spike's copy and `spikes/tests/test_router_rules.py` stay as M01's record; the
   governance file's checks are `test_routes.py`. `route_for` chooses once at a run's start (a running node keeps its
   model); `model_list` renders LiteLLM's list, each route at its chain's dearest price from LiteLLM 1.106.12's map
-  (the economy route's dearest is its fallback, Sonnet 4.6). `max_tokens` is not rendered: the run sets it per call.
+  (the economy route's dearest is its fallback, Sonnet 4.6). `max_tokens` is rendered per route (**max_tokens** below).
 - **Plan spend** (SDD §6.7, REQ-RUN-013; owner 2026-12-23): `sdlc_state.plan_spend.add_run_spend` is the rule the
   worker's run-end plan write applies with the run record (the runner unit). sdlc-harness `spend.test.ts`: ported
   :78, :89, :99, :124 (the spend never goes down: a negative or non-finite amount is refused), :137; replaced by
@@ -413,9 +413,9 @@ verdict, evidence or plan status (no command named, rule 3).
   aliases bind is left out; one disabled alias of a shared route is refused by `route_for`); :168's region rule is the
   register schema and `test_routes.py`'s EU checks. Replaced by register v2 (D-41, D-45: one `strands` binding, no
   per-tool bindings, shared routes): :42, :69, :80, :111, :118, :159, :179, :192 (a route change is a PR to the rules,
-  D-32, D-35); :206 by `GatewayModel`'s own headers (S-05); :25's snapshot waits for the bounded rule. Not ported, as
-  upstream's :57 shows (non-Claude Bedrock models through Converse, not the Messages format), which bears on the bounded
-  question below. Teams, keys and general settings (:217, :242, :260, :279) and the MCP reconcile are M07's.
+  D-32, D-35); :206 by `GatewayModel`'s own headers (S-05); :25's snapshot is the golden file (**`harness/bounded`**
+  below). :57 not ported: upstream reached non-Claude Bedrock models through Converse; D-75 reaches them over Chat
+  Completions. Teams, keys and general settings (:217, :242, :260, :279) and the MCP reconcile are M07's.
 - **max_tokens** (SDD §6.7: "each alias sets a realistic `max_tokens`"): `GatewayModel` takes it per run, but register
   v2 has no field for it and the render no longer carries the spike's 400. Owner 2026-12-23: a `max_tokens` map per
   route in `governance/router-rules.json` (`routes.max_tokens_for`), rendered into the model list; the values (fast
@@ -447,14 +447,38 @@ verdict, evidence or plan status (no command named, rule 3).
   model list (values confirmed by the owner 2026-12-24; M10 reviews them). A worker run's chain is on the run volume,
   `<run volume>/audit/<squadSessionId>/<agentRunId>.jsonl` (`RunChain.on_volume`), never mounted; `sdlc audit verify
   --dir` checks it and fails closed on a folder with nothing to check (security review 2026-12-24); M07 ships it.
-  `harness/bounded` gets a Converse path in M06 (owner: not a Claude stand-in). The plugin's `Ended.failed` is new:
+  `harness/bounded` gets a Converse path in M06 (owner: not a Claude stand-in; superseded by D-75's Chat Completions,
+  below). The plugin's `Ended.failed` is new:
   Strands ends a model call the plugin cancelled as `end_turn`, so without it the stop rules judged a refused call a
   finish.
-- **`harness/bounded`** (D-41: Nova Pro → Qwen3 Coder in `eu-west-2`; owner 2026-12-23: a Converse path in M06). It has no router rule yet:
-  M01's S-19 routed Anthropic models only, and the signing hop speaks the Anthropic Messages format, which a Nova or
-  Qwen model does not take through AgentCore's Bedrock connector as far as M01 shows. The memory extractor uses
-  `harness/bounded` (owner 2026-12-23), so the paid exit run needs it. `model_list` refuses the register until a rule
-  exists, and `test_every_route_the_register_binds_has_a_rule_but_bounded` breaks when it lands.
+- **`harness/bounded`** (D-75, owner 2026-12-29, amending D-41's chain and the 2026-12-23 "Converse path" answer):
+  Qwen3 Coder 480B (`qwen.qwen3-coder-480b-a35b-v1:0`), then Qwen3 Coder Next (`qwen.qwen3-coder-next`), both on demand
+  in `eu-west-2`, through the model router over OpenAI Chat Completions. AgentCore's inference targets speak Bedrock
+  Invoke, Chat Completions, Responses and Anthropic Messages, not Converse, and never convert a body from one schema to
+  another; Nova Pro serves only its own Invoke body and Converse, so it cannot share a rule with Qwen (AWS docs,
+  2026-12-29). The `harness-economy` (priority 140) and `harness-bounded` (150) rules were created on
+  `m01-model-router` on 2026-12-29 with the owner's OK and read back ACTIVE; the probe calls wait for the gateway stack,
+  which the owner starts (`spikes/gateway/up.sh` copies their AWS profile).
+  - `governance/router-rules.json`: the rule, two Qwen pins, `in_region` (base models with no `eu.*` profile, each
+    naming D-75) and `chat_completions` (the models LiteLLM reaches with its OpenAI provider at `/inference/v1`).
+    `model_list` takes an entry's format from its models and refuses a chain that mixes the two.
+  - The signer reads ahead only until an answer names its model (an OpenAI stream has no `message_start`, so it held
+    up to 256 KiB before the client got a byte), and reports Bedrock on the Chat Completions path (D-29: the Anthropic
+    target is reached by Messages pins only).
+  - Rule-10 disclosures: `test_every_route_the_register_binds_has_a_rule_but_bounded` is replaced by
+    `test_every_route_the_register_binds_has_a_rule`, as its docstring said it would be when the rule landed; the
+    `harness-coding` stand-ins in `rendered()` and the kill-switch case are removed, so those cases now render the real
+    rules; the no-rule case builds its unruled rules by dropping bounded's alias; the EU check also accepts an
+    `in_region` model with a decision, and a new case requires each to name one and be a base id, not a profile.
+  - `render.test.ts:25` ported: the rendered list is the golden file `backend/sdlc_runtime/tests/golden/
+    litellm-model-list.json` (teams and the rate-limit variant are M07's, with keys).
+  - Owner 2026-12-29: rendering LiteLLM's config from `model_list` is M07's. For M06's paid runs the spike's
+    `spikes/gateway/litellm.yaml` takes its routes and pins from the golden file (prices, max_tokens, economy, bounded,
+    the Qwen pins); its comparison and mock routes and settings are unchanged.
+  - Open (M10's price review): the Qwen ids are base ids, so LiteLLM 1.106.12 prices them at its base rate, while its
+    own `bedrock/eu-west-2/qwen.qwen3-coder-next` entry is about 1.5 times higher (7.8e-7 against 5e-7 input). The
+    bounded hard stop and its tally run slightly low in `eu-west-2`, against D-33's conservative intent; cents in M06.
+    An override cannot move a pinned price by design.
 - **SDD re-freeze proposal, collected** (for the PR; SDD is frozen): §9.3/§9.6 `web-destination` and the security
   narrowing (above); §8 hook records at the run volume's `changes/<id>/sessions/`, in the hook's layout, apart from the run's session
   store at `sessions/<run-id>/`; §12 the
@@ -709,11 +733,116 @@ verdict, evidence or plan status (no command named, rule 3).
   of its own in a fresh worktree, so a reviewer has no graph unless an earlier node committed one, which none does
   in M06 (SDD §6.8's "a graph built earlier in the run" waits for the reverse-engineering milestone). A resume builds
   the graph again. The container's removal at the run's end ends the server (no `docker exec` is left, tested);
-  nothing restarts a container mid-run in M06 (`stop_processes` has no caller until M07's interrupt lease). `extract`
+  a container is restarted mid-run only once its wall time has passed (**Review fixes** below; M07's interrupt
+  lease adds the stop at a pause). `extract`
   runs under the Docker CLI's 60 s timeout: a repository too large for it fails the run, named.
   Tests: `test_compile.py`, `test_workspace.py`, `test_compose.py`, `test_run_node.py` (both failures, and the
   same dead server under Strands' default finishing without its tools), and `test_code_intel_docker.py` (the run image,
   a scripted call allowed by `grant/sdlc-core/spec-author/mcp`, its result recorded by hash, answered from the
   graph).
+
+- **Upstream `packages/cli/test/run.test.ts` (35 cases):** 7 ported, 13 replaced, 3 deferred, 9 no counterpart, 3
+  open for the owner (:155 in part, :658, :708). A row that mixes classes counts by its headline.
+
+| upstream line | title | classification | destination or reason |
+|---|---|---|---|
+| 112 | runs the plugin's orchestrator headless in Claude Code, with one squad session and the run agent | replaced | Executor half (`claude -p`, `--agent`, `--allowedTools`, `acceptEdits`, the person's `ANTHROPIC_CUSTOM_HEADERS` kept): no counterpart, D-01 (Strands replaces Claude Code and Copilot). Identity half: `test_compose.py:161 test_the_run_identity_is_the_definitions_agent_on_the_plans_change_and_node`. Tag half: `sdlc_runtime/tests/test_gateway_model.py:63 test_every_call_carries_the_run_tags_its_call_id_and_its_trace` (run and agent IDs only; see :155). No blanket permission: the policy plugin and the per-agent Cedar grants replace it (ADR-0005, SDD §9.2). The prompt names the node, not the branch: `test_local.py:277`. |
+| 155 | tags the gateway's logs with SDD 12 §7's names: squad, change.id, jira.key and agent (NFR-002, DEV-093) | **open for the owner** (in part) | Each call carries `x-harness-run-id`, `x-harness-agent-id`, `x-harness-call-id` and `traceparent` (the plan's `trace.traceId`, D-70); no squad, change or node tag. REQ-MDL-003 asks for agent, change, node and run in the gateway's logs: whether D-70's trace counts as the change tag, or the tags are added, is the owner's. `jira.key` is M13's. |
+| 184 | runs it in Copilot CLI, naming the qualified agent and only the tools it needs | no counterpart | D-01: there is no Copilot CLI executor. |
+| 203 | mints a new squad session per run, whatever the environment carries | replaced (inverted) | Local mode reuses the session: `HARNESS_SQUAD_SESSION_ID` when it is set, else the checkout's cached `SQS-<squad>-<ULID>` (`local.py:214`, "the checkout's, as a person's hooks named it (D-27)"). Ledger "Hook records": "Local mode names the checkout's squad session (`squad_session`), as a person's hooks do." Tests (M04): `sdlc_state/tests/test_sessions.py:51 test_mints_a_squad_session_caches_it_and_reuses_it`, `:61 test_uses_harness_squad_session_id_when_it_is_set`. |
+| 218 | --dry-run prints the command and environment without running it | no counterpart | No executor command or environment exists to print: the node runs in-process (SDD §6.4, local mode). `sdlc run` has no `--dry-run` (`cli.py:177-180`). D-01. |
+| 233 | passes on the executor's exit code | replaced | `sdlc run` exits on the run's outcome: `test_cli_run.py:43 test_a_local_run_prints_its_outcome_and_exits_0`, `:59 test_a_run_that_did_not_succeed_exits_1`, `:82 test_a_refusal_exits_1_and_writes_nothing`. |
+| 240 | refuses an executor that is not headless, unknown or not enabled | no counterpart | D-01: there is no executor choice (the claim's executor is `strands`). |
+| 254 | refuses a plan that is complete, abandoned or at its budget | ported (abandoned) + differs (complete) + deferred (budget); counted as ported | Complete: there is no plan-level check. The claim refuses a complete *node* ("already complete"), `test_plan_claim.py:268 test_blocked_and_complete_nodes_are_never_claimable` (M04). Upstream refuses a *plan* whose status is complete, so this counterpart differs. Abandoned: `test_plan_abandon.py:364 test_afterwards_every_plan_write_and_plan_md_refuse_naming_the_record` and `:383` (M04). A refused claim mints no key and prepares nothing: `test_run_node.py:192`. At its budget: the claim's budget refusal is M13 (`plan_claim.py` docstring; port-ledger-m04 "Departures in PR 3", owner 2026-12-15). In M06 a run on a plan at its budget is held to reads by cost-guard instead (`sdlc_policy/tests/test_rules.py:770 test_the_plan_budget_binds_too`, M05). No worker test starts a run on a plan that is already at its budget. |
+| 278 | lite: a live run prints the warning once and is not blocked | no counterpart | REQ-MDL-003 (changed): "All model traffic goes through the gateway, with no exception". The worker never reads `models.access` (it is still in `harness_config.py:19`, `BYPASS`, for the carried schema). |
+| 290 | lite: --dry-run carries the warning in its text and JSON, and the JSON still parses | no counterpart | Same as :278. There is no `--dry-run` either. |
+| 301 | gateway (the default) and bedrock-oidc print no warning | no counterpart | Same as :278. |
+| 316 | refuse a plan that is paused or has spent its budget (plan claim, plan dispatch) | deferred (M13) | The claim's budget refusal is M13 (`plan_claim.py` docstring; port-ledger-m04 departures, owner 2026-12-15). `plan dispatch` is the orchestrator's and is not built. M06's own counterpart is cost-guard (`test_rules.py:770`, M05). |
+| 347 | grants the stack agents' build commands in Claude Code and Copilot CLI | replaced | Each agent's `bashAllow` compiles to its own Cedar grant in the policy bundle (SDD §9.2, ADR-0005, M05): `sdlc_policy/tests/test_compile.py:47 test_the_golden_bundle_is_what_the_definitions_compile_to`, `:256 test_every_granted_command_is_a_runner_or_named_as_none`. No session-wide grant exists. |
+| 385 | grants only the enabled plugins' commands | replaced | A node's run gets only its own agent's grants (stricter than per enabled plugin). Same tests as :347. |
+| 395 | passes Claude Code worktree.baseRef head for the session; Copilot CLI gets no such setting | replaced | The worker prepares the run's own worktree on the claimed node's branch (carried D-48): `test_run_node.py:159 test_a_writer_node_of_a_three_level_plan_runs_on_its_node_branch_with_its_claims_notes_first`, `:181`, `test_workspace.py:61`. The `--settings`/`syncClaudeAiPlugins` half has no counterpart (D-01). |
+| 413 | gives Claude Code's print mode an hour for background agents, the claim lease; Copilot CLI gets nothing | no counterpart | A Claude Code environment variable (D-01). Background tasks belong to the run and are cancelled at a stop (SDD §6.3); Ctrl-C cancels them too (ledger "Cancel and Ctrl-C"). |
+| 422 | takes the ceiling from the config's lease (plan.leaseMinutes) | no counterpart | Same variable (D-01). The lease bound itself is M04's port: `test_plan_claim.py:379 test_the_bound_is_the_repositorys_plan_lease_minutes`. |
+| 431 | keeps a ceiling the person set | no counterpart | Same variable (D-01). |
+| 440 | names the committed request in the prompt as data; without one the prompt is unchanged | ported (in part) | `test_local.py:277 test_the_default_prompt_names_the_node_and_what_it_has`: it names the inputs' paths, never their text, and has no Inputs line when there are none. "As data" comes from contract item 4 (`definitions/agents/_contract.md:18`), prepended to every agent (`test_local.py:220`), not from the prompt's own wording. |
+| 457 | reads hostile clarify inputs in linear time and leaves unsafe ones out (standing rule a) | ported | `test_local.py::test_hostile_inputs_are_read_in_linear_time_and_unsafe_ones_left_out`: `local.safe_path` (upstream `SAFE_PATH`: relative, no empty, `.` or `..` part, `[A-Za-z0-9._/-]` only, at most `PATH_MAX`) in one pass; the inputs and outputs a safe path does not name are left out (`49a83e7`). The file-exists half has no counterpart: the prompt is built from the plan, not the worktree. The description stays verbatim (plan data the harness writes). |
+| 481 | refuses Claude Code when sdlc-core is not enabled, and says how to enable it | replaced | The policy plugin is part of every agent the runtime builds, and no settings file can turn it off (ADR-0005, SDD §6.2). The tests: `sdlc_runtime/tests/test_builder.py:346 test_build_gives_the_agent_and_its_policy_plugin`, `:142 test_only_the_environment_plugin_is_replaced` (the plugin set is fixed), `:217`–`:257` (S-02 hook coverage). |
+| 493 | refuses when a settings file turns hooks off or a higher scope disables the plugin | replaced | Same as :481. There is no `disableAllHooks` counterpart. |
+| 507 | refuses Copilot CLI without sdlc-core in its settings; the user's COPILOT_HOME settings count | replaced | Same as :481 (D-01 for Copilot). |
+| 530 | mints the session for the plan's squad | ported (weaker) | The session is `squad_session(root, gov.squad)`, with the squad taken from the change's record (D-35; `local.py:214`). `test_local.py:202 test_a_local_run_claims_commits_pushes_and_ends_with_the_real_bundle` asserts `squadSessionId` starts with `SQS-default-` (line 217), so only the default squad is tested. `test_sessions.py:70` covers the cache being one squad's. |
+| 540 | runs only on the plan's branch | ported (at the claim, M04) | `test_plan_claim.py:148 test_refuses_a_claim_from_another_branch_even_with_change_read_only_works`. A refused claim prepares nothing: `test_run_node.py:192`. No `sdlc run --local` case. |
+| 550 | a missing executor CLI is a refusal that says so | replaced | Docker is now the executor: `test_container.py:384 test_a_missing_docker_binary_fails_closed`. A missing local-mode variable: `test_cli_run.py:76`. |
+| 566 | a run killed by a signal exits 128 + its number | replaced | There is no child executor. Ctrl-C ends the run `aborted` and its node `pending` (owner 2026-12-24): `test_run_node.py:287`, `:429`. `sdlc run` exits 1 when the run does not succeed (`test_cli_run.py:59`). Nothing for SIGTERM or 128+n. |
+| 580 | sends no gateway tags when the executor is not behind a gateway, and never hands the spend key to the run | replaced | "Not behind a gateway": no counterpart (REQ-MDL-003, no bypass). The key never reaches the run: `test_container.py:110 test_the_environment_names_the_proxy_and_git_and_carries_no_credential`, `test_local.py:66 test_the_key_is_never_in_the_configurations_text` (CLAUDE.md rule 20). |
+| 596 | records the run's spend afterwards; a gateway that cannot be read does not change the run's exit code | replaced (D-33) | The run's own tally goes on its record and on `plan.spentUsd` in the run-end write: `sdlc_runtime/tests/test_tally.py:31`, `:82`; `sdlc_state/tests/test_plan_spend.py:17`; `sdlc_state/tests/test_node_run.py:167`. The ledger's spend.test notes replace the gateway pull with D-33. The "gateway unreadable" half has no counterpart, because nothing is read from the gateway after a run. |
+| 619 | renews every live lease of the change on harness-state on its timer, with no model turn | ported (plan half) + deferred (M13) | `test_run_node.py:272 test_a_long_turn_renews_its_lease_until_the_turn_ends`, `test_heartbeat.py:52 test_a_renewal_moves_the_leases_end`. The harness-state lease is M13 (port-ledger-m04 rows 473, 484 and departures). |
+| 658 | stops renewing a node plan.maxNodeMinutes after its claim, and says so (M16c round 3, J1a) | **open for the owner** | The container's wall time is now enforced (`WallTime`, **Review fixes** below), but the claim's `plan.maxNodeMinutes` cap on lease renewal is not: `Heartbeat` renews until the turn ends, and nothing reads `max_node_minutes`. One question with :708 / :658: M06 or M07's lifecycle. |
+| 708 | a claim dated in the future is still capped (M16c round-4 minor 1) | **open for the owner** | The container's wall time is now enforced (`WallTime`, **Review fixes** below), but the claim's `plan.maxNodeMinutes` cap on lease renewal is not: `Heartbeat` renews until the turn ends, and nothing reads `max_node_minutes`. One question with :708 / :658: M06 or M07's lifecycle. |
+| 743 | harness plan release gives back a lease its earlier run left after the plan was written (round-4 minor 2) | deferred (M13) | It is about the harness-state lease, which is M13 (port-ledger-m04 departures, owner 2026-12-15). The plan half of release is M04's (`test_plan_claim.py:440`). |
+| 764 | harness plan release clears a crashed run's lease and claim, only for that run; another run claims after (J1b) | ported (M04) | port-ledger-m04.md:546. `test_plan_claim.py:440 test_release_clears_a_crashed_runs_claim_only_for_that_run_another_run_claims_after`. The harness-state half is M13. |
+| 784 | leaves a lease whose run is not the plan's claim to expire, and another run claims the node after (M16c delta J1) | deferred (M13) | The harness-state lease is M13 (as :743). Plan half: a heartbeat from a run that holds no claim refuses (`test_plan_claim.py:413`), and an expired claim is taken over (`test_plan_claim.py:281`), both M04. |
+
+
+- **Upstream `docker/test/compose.test.mjs` (17 cases):** 5 ported, 3 replaced, 8 deferred, 1 no counterpart. The
+  egress proxy and the gateway are Compose services in M06 (owner 2026-12-29), which resolves the conflict the first
+  map found.
+
+| upstream line | title | classification | destination or reason |
+|---|---|---|---|
+| 40 | the stack has SDD 08 §2's services, each image from versions.env by digest | ported (in part) | `test_local_stack.py::test_every_image_is_pinned_by_digest_and_the_proxy_is_the_one_the_docker_tests_prove`: every image by digest, inline as the collector's is (no `harness up` writes an env file yet), the proxy's the Docker tests' `SQUID_IMAGE`. The API, worker, Dex and console services follow M07 and M08. |
+| 55 | the runner is sandboxed: non-root, no capabilities, read-only root, no new privileges, only the workspace | replaced (ADR-0007, SDD §6.5) | A per-run container replaces the Compose runner: `test_container.py:76 test_the_container_runs_non_root_without_capabilities_on_a_read_only_root` (also nnp and the tmpfs), `:85 test_every_limit_is_set` (pids), `:93 test_only_the_worktree_and_the_read_only_git_directory_are_mounted`, `:110` (proxy env), `:161` (its own network); `docker`: `test_container_docker.py:149`, `:162`, `:191`. `runner-home` is replaced by HOME on the tmpfs (`test_runner_image_docker.py:46`, `docker`). `shm_size` for draw.io goes to M10 (draw.io is not in M06's image, SDD §6.5). NO_PROXY gateway/collector has no counterpart: the run container reaches neither, because model calls and spans leave from the worker. "Publishes no port" is not asserted. |
+| 90 | no service mounts the Docker socket or the host's home, and none is privileged | ported (run-container half) + deferred | The run container: `test_container.py:93` (no `docker.sock` in its args), `:76` (no `--privileged`); `docker`: `test_container_docker.py:149 test_the_host_is_untouched_and_there_is_no_docker_socket_or_writable_root`. The stack file is M07 (PLT-007). Its worker service will use the Docker API (SDD §13), so the upstream rule cannot carry over as written. |
+| 98 | networks: the sandbox is internal; only the proxy and the gateway reach out; the database only from the gateway | replaced + ported (gateway half) | The run's network: `test_container.py:193`, `:209`; `docker`: `test_container_docker.py:162`, `:275`. The gateway's: `test_the_database_and_the_router_are_internal_and_each_reached_by_the_gateway_only`, `test_each_service_that_calls_out_has_its_own_way_out`. |
+| 152 | the OKF viewer serves, read-only and unprivileged, what harness up and harness docs viewer package (M08) | deferred (M11) | REQ-DOC-003 (OKF viewer), carried DOC → M11 (build-plan traceability). |
+| 166 | code-intel is the real server for host IDEs: one repository read-only, non-root, a token, 127.0.0.1 only (Q19) | no counterpart | D-01: there is no IDE route. Code-intel runs per writable run over stdio in the run container (D-74, SDD §6.8): `test_compose.py:449`, `test_workspace.py:518`, `test_code_intel_docker.py:35` (`docker`). |
+| 243 | published ports are bound to 127.0.0.1 only, from variables a second stack can change | ported | `test_only_the_gateway_publishes_a_port_and_only_on_loopback` (127.0.0.1:4000). A second stack's port variables come with `harness up`'s counterpart (M07). |
+| 254 | every long-running service but the distroless collector has a healthcheck, so up --wait means healthy | deferred (M07) | Same as :243. The docker tests' proxy fixture waits for Squid itself (`test_container_docker.py:97`). |
+| 279 | the egress proxy allows only the allowlist, over CONNECT to 443 or plain 80 | ported | Static, in CI: `test_local_stack.py` (`dstdomain -n`, CONNECT only to 443, `deny all` last, the shell port only the allowlist, the web port's denials before its allow; the registries and GitHub named, each host by name, no model provider). Behaviour, `docker`: `test_container_docker.py:162`, `:182`, `:294`–`:330`. |
+| 314 | the services the runner can reach, and the observability profile's, drop every capability and new privileges | ported (gateway and signer) | `test_the_gateway_and_the_signer_drop_every_capability_and_new_privileges`; the proxy's and Postgres's images start as root to drop to their own users. The observability profile follows :366. |
+| 329 | only the gateway holds AWS credentials; the runner gets the gateway and its own scoped key | replaced (inverted) + ported | Ours: `test_only_the_signer_holds_aws_credentials` (LiteLLM's routes go through the signer, D-27, so it holds none). The runner half inverted: no key or gateway URL enters the sandbox (`test_container.py:110`, `test_runner_image_docker.py:125`, `docker`). |
+| 366 | the observability profile: Grafana, Tempo and Loki only under it, read-only roots, data on volumes | deferred (M07/M08) | The M06 ledger ("Upstream `docker/test/docker.test.mjs`" note) sends upstream's `observability.sh` to M07/M08. `docker/otel-collector.yaml`'s header says trace-store exporters come "with the services that emit (M06, M07)". SDD §13's Compose services name no Grafana, Tempo or Loki, so whether they come at all is the owner's call. |
+| 392 | Grafana: no anonymous access, the admin password from the stack's .env, nothing fetched from the internet | deferred (M07/M08) | Same as :366. |
+| 414 | the collector runs alone by default and sends traces to Tempo and logs to Loki with the profile | deferred (M07/M08) | The Tempo and Loki exporters follow :366. The collector's own skeleton (`docker/otel-collector.yaml`, debug exporter only, M02) is untested. Its comment says "exporters to a trace store are added with the services that emit (M06, M07)". The runtime's OTLP export is tested at `test_cli_run.py:93`. |
+| 432 | Tempo and Loki keep their data on their volumes and send no usage reports | deferred (M07/M08) | Same as :366. |
+| 443 | the audit store: MinIO with a locked bucket under the observability profile, its key from the stack's .env (M13) | deferred (M12) | Audit shipping is in the regulated profile, M12 (build-plan M12). |
+| 488 | the audit collector writes only logs, synchronously, to the locked bucket as OTLP JSON (M13) | deferred (M12) | Same as :443. |
+
+
+- **Review fixes** (critic and validator, 2026-12-29, and the security reviews of each fix):
+  - *Wall time* (critic M2, REQ-RUN-004, SDD §6.5): `WallTime` checks the container's clock every `Ports.watch`
+    seconds while a turn runs; once it has passed, it cancels the turn and restarts the container, so a call blocked
+    in it returns. The run ends `aborted`, its node `pending`. Security reviews: a restart unpauses, so it waits for a
+    worker's freeze (one lock); a clock that cannot be read counts as passed; a restart that fails removes the
+    container, tried again at each check until it goes or the turn ends; `remove()` lists again by the instance's
+    label, as `recover()` does, and raises while one is left, and the workspace keeps its container until it is gone,
+    so the run's discard tries again and raises after the run's end is written (pinned by a test).
+  - *Unpushed commits* (critic M1, owner 2026-12-29): the workspace writes `refs/harness/pushed` at a fresh prepare
+    and after each push; the `pushed` stop rule holds a finish in a change while the branch has commits past it,
+    telling the agent to push. A run that ends anyway, with such commits or a count it cannot read, is stopped and
+    kept, never discarded; `Ran.kept` and `sdlc run` name where. A run outside a change (an eval's scratch node, which
+    has no `push`) is never held. A rule of this repository's (no upstream counterpart).
+  - *Imports* (F-9): the worker's tests take Strands' local environment from `sdlc_runtime`'s tests
+    (`local_sandbox.py`).
+  - *Prompt paths* (F-5): run.test.ts:457, above.
+  - *Local stack* (F-6, owner 2026-12-29: both services in M06): `docker/compose.yaml` gains the egress proxy and the
+    gateway (LiteLLM, signer, Postgres); `docker/up.sh` fills `SDLC_SECRETS_DIR` (absolute, outside the repository,
+    0700) with Docker secrets. Security review of 3201d3f: a secret is written only once generated and its length
+    checked, and the gateway refuses an empty or short admin key; the signer and the proxy each leave on a network no
+    other service joins; LiteLLM's message logging is off, so its otel callback runs in `NO_CONTENT` (SDD §14). Run
+    on Docker with throwaway secrets: every service healthy, the admin API refusing no key and a wrong one, no secret
+    in a container's configured environment, an empty admin key stopping the gateway, the proxy unable to resolve
+    the signer.
+  - *Swift nodes* (validator F-3, D-62, owner 2026-12-29): deferred wholly to M07 with the SSH sandbox; nothing in M06
+    reads a repository's `stacks` for the OS.
+  - *Rule 10 disclosure:* `ae5dc4b` relaxed `daee206`'s red assertion on the run-level wall-time case (it raced the
+    cancel, which ends the turn before the watcher's next check); the retry is asserted exactly by
+    `test_the_watcher_tries_a_failed_removal_again_while_a_blocked_turn_runs`. The proxy's network assertion moved
+    from `outbound` to `proxy-out` with the security review's design (stricter).
+- **Open minors, for the PR** (critic 2026-12-29): cache tokens priced twice in `tally.py` (latent: no route reports
+  them yet); submodules not wired (`git_boundary`'s submodule calls have no caller; a gitlink fails closed); an eval's
+  turns count only the host's calls; tool names in exported span names (D-72's allowlist keeps names); the lease
+  deadline measured from the turn's start, not the claim; `sdlc evals run` has no fake-model flag;
+  `definitionsCommit` ignores a dirty `definitions/`, and `SDLC_MEMORY_ROOT` is not checked to lie outside the
+  worktree. `Remote.auth`'s https seam serves only M07 (rule 7, disclosed).
 
 The case-by-case rows are filled in as each unit lands.
