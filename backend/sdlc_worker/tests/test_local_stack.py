@@ -241,3 +241,16 @@ def test_up_refuses_a_secrets_folder_that_is_relative_or_inside_the_repository(f
     done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=30)  # noqa: S607
     assert done.returncode == 2, done.stderr
     assert not (REPO / "secrets").exists()
+
+
+def test_up_reads_the_secrets_folder_by_its_real_path_and_refuses_one_in_the_run_volume(tmp_path: Path) -> None:
+    """Critic and validator 2026-12-29: `..` cannot walk back into the repository, and the run volume (which run
+    containers mount) never holds a secret (REQ-SEC-007)."""
+    volume = tmp_path / "volume"
+    volume.mkdir()
+    for folder in (str(REPO / "docker" / ".." / "secrets"), str(volume / "secrets"), str(volume)):
+        env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "SDLC_SECRETS_DIR": folder}
+        env["SDLC_RUN_VOLUME"] = str(volume)
+        done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=30)  # noqa: S607
+        assert done.returncode == 2, (folder, done.stderr)
+    assert not (REPO / "secrets").exists() and list(volume.iterdir()) == []
