@@ -303,6 +303,31 @@ def test_a_run_past_its_wall_time_is_cancelled_its_processes_stopped_and_it_ends
     assert node(repo, "N01-clarify")["status"] == "pending"
 
 
+class Unreadable(Workspace):
+    """A workspace whose wall-time clock raises, and whose processes cannot be stopped."""
+
+    def expired(self) -> bool:
+        raise OSError("docker inspect failed")
+
+    def stop_processes(self) -> None:
+        self.ends.append("stop_processes failed")
+        raise OSError("docker restart failed")
+
+
+def test_a_wall_time_that_cannot_be_read_or_enforced_fails_closed(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """Security review 2026-12-29: the watcher never dies quietly. A clock that cannot be read counts as expired, and a
+    restart that fails falls back to removing the container, so the limit holds either way."""
+    repo = change()
+    model = Streaming(seconds=30.0)
+    started = time.monotonic()
+    result, _, workspace = ran(repo, tmp_path, bundle, model, workspace=Unreadable(tmp_path), watch=0.05)
+    assert time.monotonic() - started < 10
+    assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
+    assert workspace.ends == ["stop_processes failed", "stop", "discard"]
+
+
 def test_a_long_turn_renews_its_lease_until_the_turn_ends(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle
 ) -> None:

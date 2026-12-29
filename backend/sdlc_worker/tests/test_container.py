@@ -275,6 +275,23 @@ def test_frozen_pauses_the_container_and_unpauses_it_even_when_the_write_fails(t
     assert not held.held
 
 
+def test_a_stop_of_processes_waits_for_a_freeze_to_end(tmp_path: Path) -> None:
+    """Security review 2026-12-29: a restart unpauses the container, so one inside a worker's freeze would let the
+    sandbox change files between the policy's check and the git write. It waits for the freeze to end."""
+    import threading
+
+    docker = FakeDocker()
+    container = RunContainer(docker, spec(tmp_path))
+    stopper = threading.Thread(target=container.stop_processes)
+    with container.frozen():
+        stopper.start()
+        stopper.join(0.3)
+        assert stopper.is_alive()  # still waiting: the freeze holds
+        assert ("restart", "--time", "0", "sdlc-run-RUN-1") not in docker.calls
+    stopper.join(5)
+    assert [c[0] for c in docker.calls] == ["pause", "unpause", "restart"]
+
+
 def test_a_container_that_cannot_be_paused_refuses_the_write(tmp_path: Path) -> None:
     docker = FakeDocker(fail={"pause": 1})
     container = RunContainer(docker, spec(tmp_path))
