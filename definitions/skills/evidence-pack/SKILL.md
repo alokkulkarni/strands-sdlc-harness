@@ -1,6 +1,6 @@
 ---
 name: evidence-pack
-description: Assemble a harness change's evidence pack — attaching scan reports, SBOMs and deploy records with harness evidence attach, building evidence.json before and after the PR, and the summary for the PR body. Use as the orchestrator or release manager (the security reviewer attaches its own reports).
+description: Assemble a harness change's evidence pack — attaching scan reports, SBOMs and deploy records, building evidence.json before and after the PR, and the summary for the PR body. Use as the orchestrator or release manager (the security reviewer attaches its own reports).
 ---
 
 # Evidence pack
@@ -11,14 +11,13 @@ scans, SBOM and versions. Nothing in it is made up; it is built from the change'
 
 ## Attach reports
 
-```bash
-harness evidence attach --kind scan-report .harness/tmp/semgrep.sarif     # SARIF 2.1.0 (or Trivy JSON of a delivery image)
-harness evidence attach --kind sbom sbom.cdx.json
-harness evidence attach --kind deploy-record deploy-dev.json --description "dev deploy of the merge"
-```
+Attaching a report copies it into `evidence/<kind>/` with its kind and description, for example a SARIF 2.1.0 scan
+report (or the Trivy JSON of a delivery image) as `scan-report`, a CycloneDX SBOM as `sbom`, and the merge's dev
+deploy as a `deploy-record` described "dev deploy of the merge". Attaching is not in this runtime yet: name each
+report's path, kind and description in your final report (contract item 10).
 
 Kinds: `recipe-log`, `equivalence-diff`, `parallel-run-plan`, `scan-report`, `sbom`, `test-report`
-(a node's red or green run: `--node <node-id>` names the copy `<node-id>.<file>`), `deploy-record`,
+(a node's red or green run: naming its node names the copy `<node-id>.<file>`), `deploy-record`,
 `other`. The file must be inside the repository; it is copied into `evidence/<kind>/`.
 
 `evidence.json` also gets `tddCommits[]` (REQ-AGT-007): per acceptance criterion named in the test names,
@@ -31,11 +30,13 @@ listed in one warning; any other criterion without an entry warns on its own.
 
 ## Build it
 
-Building the pack is the orchestrator's; a release manager attaches its deploy record and reads the pack.
+Building the pack is the orchestrator's; a release manager attaches its deploy record and reads the pack. The evidence
+build is not in this runtime yet (contract item 10).
 
 1. Before opening the PR, the validator's `traceability.json` must be current (built after the last code
-   commit) and committed; then run `harness evidence build`.
-2. Open the PR (see `git-pr-lifecycle`), then `harness evidence build --pr <number>` and commit the result.
+   commit) and committed; then the evidence build runs.
+2. The PR is opened (see `git-pr-lifecycle`), then the evidence build runs again with the PR's number and its result
+   is committed.
 
 A plan with a freeze node needs the freeze first. The regulated profile waits for the audit log (M04) and
 `evidence-complete` (M13).

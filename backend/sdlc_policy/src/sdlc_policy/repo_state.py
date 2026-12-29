@@ -16,7 +16,7 @@ from typing import Any
 from sdlc_core.load import parse_yaml
 
 from sdlc_policy.paths import GIT, WORKTREE
-from sdlc_policy.state import Branches, Node, Spend
+from sdlc_policy.state import PUSHED, Branches, Limit, Node, Spend
 
 MAX_LINKS = 40  # as Linux's own limit on links followed in one path
 MAX_TEXT = 1024 * 1024  # bytes a commit may record for deny-secrets to read, within its 2 s budget
@@ -46,21 +46,28 @@ class RepoState:
         self,
         root: Path | str,
         *,
+        git_dir: Path | None = None,
         plan: Callable[[], Mapping[str, Any] | None] = lambda: None,
         squad: Callable[[], Mapping[str, Any] | None] = lambda: None,
         platform: Callable[[], Mapping[str, Any] | None] = lambda: None,
         changes: Callable[[], Path | None] = lambda: None,
         spend: Callable[[], Sequence[Spend]] = tuple,
+        limits: Callable[[], Sequence[Limit]] = tuple,
         verdicts: Callable[[], Iterable[str] | None] = lambda: None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
-        """`root` is the run's worktree on the host. The readers give what the worker holds from the coordination
-        repository; None means it cannot be read, and what needs it denies:
+        """`root` is the run's worktree on the host; `git_dir` the worker's git directory for it, read by name, never
+        found by discovery, so a `.git` the agent writes in the worktree is never read (SDD §6.6; None: the worktree's
+        own repository, as a checkout outside a run has it). The readers give what the worker holds from the
+        coordination repository; None means it cannot be read, and what needs it denies:
         - `plan`, the change's plan (commits and pushes); `squad`, the run's squad file (scoped MCP calls);
         - `platform`, the squad's platform.yaml, which gives its repositories' owners;
         - `changes`, the change records' `.harness/changes` (what is frozen: every write and commit);
-        - `spend`, the runtime's spend tallies; `verdicts`, the runs the change's verdicts name."""
+        - `spend`, the runtime's spend tallies; `limits`, the run's counts against its limits;
+        - `verdicts`, the runs the change's verdicts name."""
         self._root = Path(root)
+        self._git_dir = git_dir
+        self._limits_reader = limits
         self._plan_reader, self._squad_reader, self._spend_reader, self._now = plan, squad, spend, now
         self._verdicts_reader, self._platform_reader, self._changes_reader = verdicts, platform, changes
         self._committed: dict[tuple[str, ...], dict[str, str]] = {}  # the engine builds one per decision
@@ -228,6 +235,10 @@ class RepoState:
         """`State.spend`."""
         return tuple(self._spend_reader())
 
+    def limits(self) -> Sequence[Limit]:
+        """`State.limits`."""
+        return tuple(self._limits_reader())
+
     def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
         """`State.scope`."""
         squad = self._squad_reader()
@@ -272,18 +283,27 @@ class RepoState:
         return owner
 
     def node(self, node_id: str) -> Node | None:
-        """`State.node`: its branch is the node's own, or the plan's branch with `--<node>` (three-level branching)."""
+        """`State.node`: its branch is the node's own, else the plan's branch with `--<node>` in a three-level plan, or
+        the plan's branch itself in a one-branch plan (carried D-48), the branch the worker checks out."""
         plan = self._plan()
         for entry in plan.get("nodes") or []:
             if isinstance(entry, Mapping) and entry.get("id") == node_id:
                 claim = entry.get("claim")
                 until = claim.get("leaseUntil") if isinstance(claim, Mapping) else None
                 live = isinstance(until, str) and datetime.fromisoformat(until) > self._now()
-                branch = str(entry.get("branch") or f"{plan['branch']}--{node_id}")
+                three = plan.get("branching") == "three-level"
+                branch = str(entry.get("branch") or (f"{plan['branch']}--{node_id}" if three else plan["branch"]))
                 status = str(entry.get("status"))
                 draft = status == "complete" and live and _REFREEZE.search(branch) is not None
                 return Node(status, str(entry.get("agent") or ""), branch, live, draft)
         return None
+
+    def unpushed(self) -> int:
+        """`State.unpushed`: `git rev-list --count PUSHED..HEAD` in the run's git directory; a ref git cannot read
+        raises (fail closed: the worker writes it at every prepare)."""
+        if self._git_dir is None:
+            return 0
+        return int(self._git("rev-list", "--count", f"{PUSHED}..HEAD").strip())
 
     def _has(self, ref: str) -> bool:
         try:
@@ -339,6 +359,8 @@ class RepoState:
         agent writes)."""
         command = [GIT, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", str(self._root), *args]
         env = {**_ENV, "GIT_CEILING_DIRECTORIES": str(self._root.resolve().parent)}
+        if self._git_dir is not None:  # no discovery: the worktree's own .git, if any, is never read
+            env |= {"GIT_DIR": str(self._git_dir), "GIT_WORK_TREE": str(self._root)}
         done = subprocess.run(command, capture_output=True, check=False, timeout=10, env=env)  # noqa: S603
         if done.returncode != 0:
             raise ValueError(f"git {args[0]} failed: {os.fsdecode(done.stderr).strip()[:200]}")

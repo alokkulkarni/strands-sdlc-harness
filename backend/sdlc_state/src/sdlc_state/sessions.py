@@ -137,13 +137,17 @@ class Call:
     record: dict[str, Any]
 
 
-def recorded_calls(root: Path | str, folder: str, change_id: str) -> list[Call]:
+def recorded_calls(root: Path | str, folder: str, change_id: str, *, sessions: Path | None = None) -> list[Call]:
     """The agent-session hook's fresh records of the runs that called an operation (carried M05e, DEV-211): one file per
     run at `.harness/tmp/sessions/<folder>/<change>/<run>.json` in the main checkout, within CALL_SECONDS and none from
     the future, naming its run. A record it cannot read names no run; never a run ID from the caller or the
-    environment."""
-    top = sessions_root(root)
-    rel = f".harness/tmp/sessions/{folder}/{change_id}"
+    environment. With `sessions`, the worker's folder on the run volume (owner 2026-12-23, M06), the same layout is
+    read there and nowhere else."""
+    top, rel = (
+        (sessions, f"{folder}/{change_id}")
+        if sessions
+        else (sessions_root(root), f".harness/tmp/sessions/{folder}/{change_id}")
+    )
     now = datetime.now(UTC)
     calls: list[Call] = []
     for name in (n for n in listing(top, rel) if n.endswith(".json")):

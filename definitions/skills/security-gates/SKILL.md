@@ -7,23 +7,23 @@ description: The security reviewer's scans per stack (secrets, SAST, dependencie
 
 The `security` gate passes only when no finding at a severity in `security.blockOn`
 (`.harness/config.yaml`, e.g. `[critical, high]`) remains. In the regulated profile an agent never lowers
-the threshold (`security-reviewer.md`). `harness init` writes the profile's threshold
+the threshold (`security-reviewer.md`). Onboarding writes the profile's threshold
 (lite `critical, high`, regulated `critical, high, medium`); the profile's is a floor the config can add to but
 never lower: the gate applies `security.blockOn` together with the floor. A config that sets none gets the
-profile's: the verdict's summary says so, and a person writes it with
-`harness init --security-block-on <severities>` through a reviewed PR.
+profile's: the verdict's summary says so, and a person sets `security.blockOn` in `.harness/config.yaml` through
+a reviewed PR.
 
 ## Scans
 
-Scan reports are attached as SARIF 2.1.0 (`evidence-pack`), with Trivy's JSON of each delivery image beside its SARIF; the SBOM as CycloneDX JSON.
+Every scan prints its report on standard output: nothing may be written outside the worktree, and a reviewer writes nothing. Scan reports belong in evidence as SARIF 2.1.0 (`evidence-pack`), with Trivy's JSON of each delivery image beside its SARIF, and the SBOM as CycloneDX JSON; saving them is not in this runtime yet (contract item 10).
 
 | Scan | Command | When |
 |---|---|---|
-| Secrets | `gitleaks git --redact --no-banner --log-opts="<base>..HEAD" --report-format sarif --report-path .harness/tmp/gitleaks.sarif` | always |
-| SAST | `semgrep scan --config <rules> --sarif --output .harness/tmp/semgrep.sarif` (the repo's rule packs when present; `--config auto` needs the network) | always |
-| Dependencies | `syft dir:. -o cyclonedx-json=.harness/tmp/sbom.cdx.json`, then `grype sbom:.harness/tmp/sbom.cdx.json -o sarif --file .harness/tmp/grype.sarif` | always |
-| IaC and containers | `trivy config --format sarif --output .harness/tmp/trivy-config.sarif .` and `trivy image --format sarif --output .harness/tmp/trivy-image.sarif <image>` | Dockerfiles, Terraform, CloudFormation or Kubernetes changed |
-| The delivery node's images | per image ID in its report (`evidence/delivery-report/<node-id>.json`): `trivy image --format json --output .harness/tmp/trivy-image-<service>.json <image ID>`, then `trivy convert --format sarif --output .harness/tmp/trivy-image-<service>.sarif .harness/tmp/trivy-image-<service>.json`; an image not on this host is rebuilt with `harness delivery verify --build-only --node <delivery node id>` | the plan has a delivery node: every image of its report, in Host mode |
+| Secrets | `gitleaks git --redact --no-banner --verbose --log-opts="<base>..HEAD"` | always |
+| SAST | `semgrep scan --config <rules> --sarif` (the repo's rule packs when present; `--config auto` needs the network) | always |
+| Dependencies | `syft dir:. -o cyclonedx-json` (the SBOM), then `grype dir:. -o sarif` | always |
+| IaC and containers | `trivy config --format sarif .` and `trivy image --format sarif <image>` | Dockerfiles, Terraform, CloudFormation or Kubernetes changed |
+| The delivery node's images | per image ID in its report (`evidence/delivery-report/<node-id>.json`): `trivy image --format json <image ID>`; an image not on this host is rebuilt by the delivery check, build only (not in this runtime yet: contract item 10); the run sandbox has no Docker daemon, so an image it cannot reach is reported and the reviewer stops | the plan has a delivery node: every image of its report, in Host mode |
 
 These tools cover every stack the harness supports (syft and grype read each ecosystem's lockfile; semgrep
 and trivy carry per-language and per-format rules). Snyk through MCP may replace the SCA and SAST when it
@@ -41,18 +41,17 @@ delivery node's image scans are the exception: without `trivy` the security node
 
 ## SBOM and reports
 
-- The CycloneDX SBOM is attached with `harness evidence attach --kind sbom .harness/tmp/sbom.cdx.json`;
-  each SARIF report with `harness evidence attach --kind scan-report .harness/tmp/<tool>.sarif`
-  (REQ-AGT-006); `scan-report` takes SARIF 2.1.0, and Trivy's JSON report of a delivery node's image beside its
-  SARIF.
+- The CycloneDX SBOM is sbom evidence and each SARIF report scan-report evidence (REQ-AGT-006); `scan-report`
+  takes SARIF 2.1.0, and Trivy's JSON report of a delivery node's image beside its SARIF. Saving evidence is not in
+  this runtime yet: say in your final report which reports are unsaved (contract item 10).
 - Verdict `fail` if any finding at a blocking severity remains; otherwise `pass` with the rest listed.
-- Record with `harness gate record --node <id> --gate security`: on your own node an attestation
-  (`reviewer.kind: tool`, reports attached); on an author's node a review (`reviewer.kind: agent`,
-  `authors` = that node's run records, or left out: the CLI takes them from the hooks' records).
+- Report the verdict for the `security` gate: on your own node an attestation (`reviewer.kind: tool`, reports
+  attached); on an author's node a review (`reviewer.kind: agent`, `authors` = that node's run records, or left
+  out: the record takes them from the worker's records).
 
 ## The verdict's shape
 
-Generated from the gate-verdict schema; `harness gate record` refuses anything else and names every problem at once:
+Generated from the gate-verdict schema; the record refuses anything else and names every problem at once:
 
 - Top level: only verdict, reviewer, authors, reviewedCommit, summary and findings; the CLI fills the change, node, gate, time and hashes, and `reviewedCommit` with HEAD (leave it out: only a tests-red-first attestation names its red commit, and a person's approval the commit reviewed).
 - `verdict`: pass, changes-required or fail.
@@ -83,8 +82,6 @@ A minimal valid verdict on your own node (an attestation; on an author's node `k
 }
 ```
 
-Record once, the real verdict: never a verdict to test the form (it is a real record on the node); if the line is refused, report the refusal as it is and stop. Pipe it on one line in single quotes: `printf '%s' '<the JSON>' | harness gate record --node <id> --gate security`. Write an
-apostrophe inside the JSON as `\u0027`, never `'` (a `'` ends the quoted JSON), or leave it out. A writer agent or a
-person may give the verdict as a file in the checkout instead, named without "verdict" or "attestation"
-(such as `.harness/tmp/<node>-record-input.json`; a file so named is a record's, which agents never write): `harness gate record --node <id> --gate security --file <path>`
-(a reviewer is read-only and pipes it).
+Report once, the real verdict: never a verdict to test the form (it becomes a real record on the node). This
+runtime does not record verdicts yet, so the JSON for the `security` gate is the last block of your final report
+(contract item 10), never a file in the checkout.

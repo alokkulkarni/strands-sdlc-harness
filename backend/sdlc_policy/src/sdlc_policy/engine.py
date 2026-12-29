@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import unquote, unquote_plus, urlsplit
 
 import cedarpy
 
@@ -599,7 +599,8 @@ class PolicyEngine:
         """Hashes and pointers, never content (SDD §9.5): the deny's reason, which quotes the call, stays out."""
         rule = decision.rule if isinstance(decision, Deny) else grants
         kind: Literal["allow", "deny"] = "deny" if isinstance(decision, Deny) else "allow"
-        return self._entry(run, call.tool, kind, step, rule, _arguments_sha256(call), call.span_id)
+        record = self._entry(run, call.tool, kind, step, rule, _arguments_sha256(call), call.span_id)
+        return replace(record, destination=_destination(call))
 
     def _entry(
         self,
@@ -623,6 +624,52 @@ class PolicyEngine:
             trace_id=run.trace_id,
             span_id=span_id,
         )
+
+
+def printable_url(url: str) -> bool:
+    """Whether `url` is plain printable ASCII, so the string scanned is the string parsed and fetched: urlsplit drops
+    tab, CR and LF (bpo-43882), which could split a key shape for the scanner (security review, 2026-12-23)."""
+    return url.isascii() and all(" " < char < "\x7f" for char in url)
+
+
+DECODE_BOUND = 3
+
+
+def decoded_urls(url: str) -> tuple[str, ...] | None:
+    """Every reading of `url` the secret check scans: the URL and each reading of it decoded with `+` kept (`unquote`)
+    and with `+` as a space first (`unquote_plus`), breadth first, at most DECODE_BOUND rounds; None when a reading
+    still percent-decodes past the bound. The fetcher and the site decode it, `+` is part of an AWS secret key and a
+    form reads it as a space, so no single decoder is enough (security reviews, 2026-12-23)."""
+    readings = dict.fromkeys([url])
+    frontier = [url]
+    for _ in range(DECODE_BOUND):
+        frontier = [d for r in frontier for d in dict.fromkeys((unquote(r), unquote_plus(r))) if d not in readings]
+        readings.update(dict.fromkeys(frontier))
+        if not frontier:
+            return tuple(readings)
+    if any(unquote(r) != r for r in frontier):
+        return None
+    readings.update(dict.fromkeys(unquote_plus(r) for r in frontier))  # a last `+` read as a space
+    return tuple(readings)
+
+
+WITHHELD = "(withheld: the URL holds a secret)"
+
+
+def _destination(call: Call) -> str:
+    """A web call's host, as it is audited (SDD §9.6), at most a DNS name's 253 characters; empty for any other call
+    or a URL with no readable host. A URL holding a secret has its host withheld: the host is lowercased, which a key
+    shape would no longer match (security review, 2026-12-23)."""
+    url = call.arguments.get("url")
+    if call.tool != "web_fetch" or not isinstance(url, str) or not printable_url(url):
+        return ""
+    readings = decoded_urls(url)
+    if readings is None or any(secret_shapes.find(reading) is not None for reading in readings):
+        return WITHHELD
+    try:
+        return (urlsplit(url).hostname or "").rstrip(".")[:253]
+    except ValueError:
+        return ""
 
 
 def _distinct_people(approver: str, requester: str) -> bool:

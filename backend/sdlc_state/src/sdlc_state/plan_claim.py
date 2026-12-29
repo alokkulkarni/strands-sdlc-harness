@@ -14,7 +14,7 @@ ends it (`run_records`, D-52). A merged three-level change is claimed no more: i
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -36,7 +36,7 @@ from sdlc_state.plan_dag import (
 from sdlc_state.plan_md import plan_file_problem
 from sdlc_state.plan_write import Change, by_id, write_plan
 from sdlc_state.platform import mapping
-from sdlc_state.run_records import check_run_id, end_run, start_run, together
+from sdlc_state.run_records import PAUSED, check_agent_fields, check_run_id, end_run, start_run, together
 
 LEASE_MINUTES = 15
 _GLOB = re.compile(r"[*?]")
@@ -174,10 +174,12 @@ def claim(
     lease_minutes: int | None = None,
     now: Callable[[], datetime] | None = None,
     notes: list[str] | None = None,
+    fields: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Claims `node_id` for a run: running, under a lease of `lease_minutes` (default LEASE_MINUTES) in the plan's
     claim, committed and pushed. A stale lease is taken over; the same run renews its own. A refused claim writes
-    nothing. In a three-level plan a writer node's phase and node branches are cut and pushed first; `notes` receives
+    nothing. A worker's claim gives the record its agent run's `fields` (`run_records.AGENT_FIELDS`). In a
+    three-level plan a writer node's phase and node branches are cut and pushed first; `notes` receives
     what its agent must do first (merge the change branch into its node branch, carried D-51 (4))."""
     clock = now or (lambda: datetime.now(UTC))
     at = clock()
@@ -185,6 +187,7 @@ def claim(
     minutes = _minutes(first.root, lease_minutes)
     run = run_id if run_id is not None else _run_id(at)
     check_run_id(run)  # the run's record is named by it
+    check_agent_fields(fields or {})
     by_id(first.plan, node_id)
     merged = _merged_problem(first)
     if merged:
@@ -227,7 +230,7 @@ def claim(
             "claimedAt": iso(t),
         }
         try:
-            started = start_run(a, node, node["claim"], who="plan claim")
+            started = start_run(a, node, node["claim"], who="plan claim", fields=fields)
         except BaseException:
             together(ended).undo()
             raise
@@ -298,12 +301,13 @@ def release(
 ) -> dict[str, Any]:
     """A run that stopped gives its node back: pending again, its claim dropped, only when the plan runs the node
     under that run. A complete node's claim is a re-freeze's draft run (carried D-48, D-51 Q1): released, the node
-    stays complete. The run's record ends as released."""
+    stays complete. A paused node's run is given up, the node pending again (owner 2026-12-23). The run's record ends
+    as released."""
     clock = now or (lambda: datetime.now(UTC))
     a = active_plan(root, change)
 
     def runs(n: dict[str, Any]) -> bool:
-        return bool(n["status"] in ("running", "complete") and (n.get("claim") or {}).get("runId") == run_id)
+        return bool(n["status"] in ("running", "complete", *PAUSED) and (n.get("claim") or {}).get("runId") == run_id)
 
     if not runs(by_id(a.plan, node_id)):
         raise RefusedError(f"{node_id} is not running under {run_id}: nothing to release")
@@ -313,9 +317,10 @@ def release(
         if not runs(n):
             raise RefusedError(f"{node_id} is not running under {run_id}: nothing to release")
         ended = end_run(p, n, n["claim"], "released", at=clock(), who="plan release")
-        if n["status"] == "running":
+        if n["status"] != "complete":
             n["status"] = "pending"
         n.pop("claim", None)
+        n.pop("pausedReason", None)
         return Change(f"chore(harness): release {node_id} ({run_id})", n, paths=ended.paths, undo=ended.undo)
 
     return write_plan(a.root, change, mutate, catalogue=catalogue)

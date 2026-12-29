@@ -1,0 +1,3 @@
+test(api): failing tests for account nicknames (REQ-ACC-010)
+
+Harness-Node: N07-tests-backend

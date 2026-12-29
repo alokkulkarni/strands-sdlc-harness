@@ -1,12 +1,16 @@
 ---
 name: gh-actions-release
-description: The harness release workflow (harness-release.yml) and the release lifecycle around it — which push deploys where, the release PR, prod-release-approval in both enforcement modes, the tag job, concurrency and rollback. Use as the release manager watching, recording or changing releases.
+description: The release workflow (harness-release.yml) and the release lifecycle around it — which push deploys where, the release PR, prod-release-approval in both enforcement modes, the tag job, concurrency and rollback. Use as the release manager watching, recording or changing releases.
 ---
 
 # Releases with GitHub Actions
 
-`harness-release.yml` (written by `harness init`) does every deploy, tag and GitHub release. You watch and record
-it; you never deploy, approve, merge, cut or tag (SDD 02 §6, SDD 12 §6).
+`harness-release.yml`, the repository's release workflow, does every deploy, tag and GitHub release. You watch and
+record it; you never deploy, approve, merge, cut or tag (SDD 02 §6, SDD 12 §6).
+
+Reading and dispatching workflow runs, opening and editing PRs, reading a GitHub release and the release check are
+not in this runtime yet: where a step below uses one, put what it would do or record in your final report and stop
+(contract item 10).
 
 ## What runs when
 
@@ -29,9 +33,9 @@ it; you never deploy, approve, merge, cut or tag (SDD 02 §6, SDD 12 §6).
 - `enforcement: github`: the `prod` environment's required reviewers (the release approvers) approve the waiting
   prod job.
 - `enforcement: harness-fallback`: a release approver's approving review of the release branch's head on the
-  release PR. The prod job's first step after its checkout runs
-  `harness gate verify --release <version> --gate prod-release-approval` and stops without it. Once the review
-  exists, re-run with `gh workflow run harness-release.yml --ref release/<version>` (staging re-runs too).
+  release PR. The prod job's first step after its checkout runs the release check for `prod-release-approval` and
+  stops without it. Once the review exists, the release workflow is dispatched again on `release/<version>`
+  (staging re-runs too).
 - Comments never count. In the regulated profile the approver is not a requester of an included change.
 
 ## The release PR (the release record before M16)
@@ -44,9 +48,9 @@ Open it right after the cut: `release/<version>` → `main`, body from a file:
 - **accepted divergences**: every row of an included change's `conformance.json` that is not `met`, as a table row
   `| <change> | <requirement> | <status> | <divergence> | <debt> |` (the first two cells exactly the ids; release
   verify reads them so);
-- the release-level deploy records (staging, prod) as they happen (`gh pr edit`).
+- the release-level deploy records (staging, prod) as they happen (an edit of the PR's body).
 
-`harness gate verify --release <version>` checks it: each included change's own verify and evidence pack,
+The release check (release verify, for `<version>`) checks it: each included change's own verify and evidence pack,
 `feature-acceptance` (a product owner's approving review on the release PR, without Jira), the divergence lines and
 `prod-release-approval`. `harness-gates.yml` runs it on the PR and re-runs it on reviews and when a release run ends.
 
@@ -56,9 +60,9 @@ and the merge-back's head is the commit tagged `v<version>`.
 
 ## After the merge
 
-The human merges the release PR into `main` with a merge commit; `publish` tags and releases. Check with
-`gh release view v<version>`; if it is missing, stop and report. Then open the merge-back PR `main` → the
-integration branch (`gh pr create --base develop --head main`); a person merges it, and its check passes only when
+The human merges the release PR into `main` with a merge commit; `publish` tags and releases. Check that the GitHub
+release `v<version>` exists; if it is missing, stop and report. Then open the merge-back PR `main` → the
+integration branch (base `develop`, head `main`); a person merges it, and its check passes only when
 `main`'s head is the commit tagged `v<version>`.
 
 ## Rollback

@@ -1,6 +1,6 @@
 ---
 name: conformance-register
-description: Build a harness change's conformance and divergence register — one row per requirement and acceptance criterion with status, evidence, divergence and debt — through harness conformance build, and how conformance-accepted is satisfied on the PR. Use as the validator in phase 6.
+description: Build a harness change's conformance and divergence register — one row per requirement and acceptance criterion with status, evidence, divergence and debt — through the register build, and how conformance-accepted is satisfied on the PR. Use as the validator in phase 6.
 ---
 
 # Conformance register
@@ -11,7 +11,7 @@ writes it on the phase 6 validator node; people accept any divergence on the cha
 
 ## Rows
 
-Pipe a JSON array to `harness conformance build`, one object per requirement **and** per acceptance
+The register build takes a JSON array, one object per requirement **and** per acceptance
 criterion (`REQ-SEAT-001` and `REQ-SEAT-001/AC-1`, `REQ-SEAT-001/AC-2`, …):
 
 ```json
@@ -33,7 +33,7 @@ criterion (`REQ-SEAT-001` and `REQ-SEAT-001/AC-1`, `REQ-SEAT-001/AC-2`, …):
 - **`inspected`** is for a criterion no automated test can prove, verified by reading code or config. Its
   `evidence` is one inspection instead of a list:
   `{ "kind": "inspection", "cite": "api/src/main/resources/application.properties:L3-L6" }` — a committed file and
-  its lines, which must exist at HEAD. The CLI adds `reviewer` (your run). It needs no divergence or debt, but the
+  its lines, which must exist at HEAD. The record adds `reviewer` (your run). It needs no divergence or debt, but the
   product owner accepts it on the change PR like a divergence, so never use it where a test could prove the row.
 - **Anything else** needs `divergence` (what differs from the intent, requirements or plan, and why) and
   `debt` (`type`: tech, feature, test, doc or security; `severity`: critical, high, medium or low;
@@ -52,29 +52,21 @@ criterion (`REQ-SEAT-001` and `REQ-SEAT-001/AC-1`, `REQ-SEAT-001/AC-2`, …):
 
 ## Building and checking
 
-As the validator (your allowlist has exactly these):
-
-```bash
-harness trace build --out --results api/target/surefire-reports --results web/test-results/e2e-junit.xml
-harness conformance build <<'ROWS'
-[ { "requirement": "REQ-SEAT-001/AC-1", "status": "met", "evidence": ["…"] }, … ]
-ROWS
-harness conformance verify
-```
-
-You have no file tools: pass the rows on stdin with a quoted heredoc as above (an apostrophe in the text needs no
-escaping there). Leave out `--agent` and `--run-id`: the hooks record which run called the command, and that run is
-the register's author (an `--agent` or `--run-id` you give must match that record; `--author` is a person's). A
-refusal of rows that are not JSON names the position of the error. Build the register in the same run that records the validator verdict:
-`harness conformance verify` checks the register is that run's, and `harness plan complete` refuses the validator
-node without a current register. A refusal lists every refused row with its reason and, for a `met` row without a
-passing result, the closest testcase in the attached test reports.
+As the validator: the trace build (reading the test results, such as `api/target/surefire-reports` and
+`web/test-results/e2e-junit.xml`), the register build (the rows above) and the register check. None of them is in
+this runtime yet (contract item 10): put the rows, as the JSON array above, in your final report, say that the trace
+and the register were not built, and you write no file. The worker records which run called the build, and that run
+is the register's author (an agent or run named must match that record; an author is a person's). A refusal of rows
+that are not JSON names the position of the error. The register is built in the same run that reports the validator
+verdict: the register check confirms the register is that run's, and completing the node refuses the validator node
+without a current register. A refusal lists every refused row with its reason and, for a `met` row without a passing
+result, the closest testcase in the attached test reports.
 
 It writes `.harness/changes/<id>/conformance.json` and renders `docs/specs/<id>/conformance.md`. You do not
-commit: the orchestrator commits them with the node's other records
-(`git add .harness/changes/<id>/traceability.json .harness/changes/<id>/conformance.json
-docs/specs/<id>/conformance.md`). Never edit `conformance.md` by hand — `verify` checks it is exactly the
-rendering.
+commit them (you are not offered `commit`): they are committed with the node's other records
+(`.harness/changes/<id>/traceability.json`, `.harness/changes/<id>/conformance.json`,
+`docs/specs/<id>/conformance.md`). Never edit `conformance.md` by hand — the register check confirms it is exactly
+the rendering.
 
 ## Acceptance (`conformance-accepted`)
 
@@ -82,4 +74,4 @@ rendering.
 - Otherwise (any `inspected`, `partial`, `diverged`, `deferred` or `dropped` row) the change PR needs approving reviews of the **current** register (the review
   binds to the register's content, not its build time: building it again with the same rows, the same upstream — the same
   `traceability.json` — and the same reviewer on its inspected rows keeps it; any other change means a new review): lite — a product owner; regulated — a product owner and a tech lead,
-  two different people, neither the requester. `harness gate verify` and `harness merge` check it.
+  two different people, neither the requester. The gate check and the merge check it.

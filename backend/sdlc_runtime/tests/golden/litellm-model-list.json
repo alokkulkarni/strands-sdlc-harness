@@ -1,0 +1,188 @@
+[
+  {
+    "model_name": "harness/bounded",
+    "litellm_params": {
+      "model": "openai/harness-bounded",
+      "api_base": "http://agentcore-signer:8080/inference/v1",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 5e-07,
+      "output_cost_per_token": 1.8e-06,
+      "max_tokens": 4096
+    }
+  },
+  {
+    "model_name": "harness/coding",
+    "litellm_params": {
+      "model": "anthropic/harness-coding",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 4.4e-06,
+      "output_cost_per_token": 2.2e-05,
+      "max_tokens": 16000
+    }
+  },
+  {
+    "model_name": "harness/economy",
+    "litellm_params": {
+      "model": "anthropic/harness-economy",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 3.3e-06,
+      "output_cost_per_token": 1.65e-05,
+      "max_tokens": 16000
+    }
+  },
+  {
+    "model_name": "harness/fast",
+    "litellm_params": {
+      "model": "anthropic/harness-fast",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 1.1e-06,
+      "output_cost_per_token": 5.5e-06,
+      "max_tokens": 4096
+    }
+  },
+  {
+    "model_name": "harness/policy-classifier",
+    "litellm_params": {
+      "model": "anthropic/harness-policy-classifier",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 1.1e-06,
+      "output_cost_per_token": 5.5e-06,
+      "max_tokens": 1024
+    }
+  },
+  {
+    "model_name": "harness/reasoning",
+    "litellm_params": {
+      "model": "anthropic/harness-reasoning",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 4.4e-06,
+      "output_cost_per_token": 2.2e-05,
+      "max_tokens": 16000
+    }
+  },
+  {
+    "model_name": "harness/pin/claude-fable-5-2",
+    "litellm_params": {
+      "model": "anthropic/bedrock/global.anthropic.claude-fable-5-2",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 8e-06,
+      "output_cost_per_token": 4e-05
+    }
+  },
+  {
+    "model_name": "harness/pin/claude-haiku-4-5",
+    "litellm_params": {
+      "model": "anthropic/bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 1.1e-06,
+      "output_cost_per_token": 5.5e-06
+    }
+  },
+  {
+    "model_name": "harness/pin/claude-haiku-5-5",
+    "litellm_params": {
+      "model": "anthropic/bedrock/eu.anthropic.claude-haiku-5-5",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 1.1e-07,
+      "output_cost_per_token": 5.5e-07
+    }
+  },
+  {
+    "model_name": "harness/pin/claude-opus-5-5",
+    "litellm_params": {
+      "model": "anthropic/bedrock/eu.anthropic.claude-opus-5-5",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 4.4e-06,
+      "output_cost_per_token": 2.2e-05
+    }
+  },
+  {
+    "model_name": "harness/pin/claude-sonnet-4-6",
+    "litellm_params": {
+      "model": "anthropic/bedrock/eu.anthropic.claude-sonnet-4-6",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 3.3e-06,
+      "output_cost_per_token": 1.65e-05
+    }
+  },
+  {
+    "model_name": "harness/pin/claude-sonnet-5-5",
+    "litellm_params": {
+      "model": "anthropic/bedrock/eu.anthropic.claude-sonnet-5-5",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 2.2e-06,
+      "output_cost_per_token": 1.1e-05
+    }
+  },
+  {
+    "model_name": "harness/pin/qwen3-coder-480b",
+    "litellm_params": {
+      "model": "openai/bedrock/qwen.qwen3-coder-480b-a35b-v1:0",
+      "api_base": "http://agentcore-signer:8080/inference/v1",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 4.5e-07,
+      "output_cost_per_token": 1.8e-06
+    }
+  },
+  {
+    "model_name": "harness/pin/qwen3-coder-next",
+    "litellm_params": {
+      "model": "openai/bedrock/qwen.qwen3-coder-next",
+      "api_base": "http://agentcore-signer:8080/inference/v1",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 5e-07,
+      "output_cost_per_token": 1.2e-06
+    }
+  },
+  {
+    "model_name": "harness/pin/anthropic/claude-fable-5-2",
+    "litellm_params": {
+      "model": "anthropic/anthropic/claude-fable-5-2",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 8e-06,
+      "output_cost_per_token": 4e-05
+    }
+  },
+  {
+    "model_name": "harness/pin/anthropic/claude-haiku-5-5",
+    "litellm_params": {
+      "model": "anthropic/anthropic/claude-haiku-5-5",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 1e-07,
+      "output_cost_per_token": 5e-07
+    }
+  },
+  {
+    "model_name": "harness/pin/anthropic/claude-opus-5-5",
+    "litellm_params": {
+      "model": "anthropic/anthropic/claude-opus-5-5",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 4e-06,
+      "output_cost_per_token": 2e-05
+    }
+  },
+  {
+    "model_name": "harness/pin/anthropic/claude-sonnet-5-5",
+    "litellm_params": {
+      "model": "anthropic/anthropic/claude-sonnet-5-5",
+      "api_base": "http://agentcore-signer:8080/inference",
+      "api_key": "signer-replaces-this",
+      "input_cost_per_token": 2e-06,
+      "output_cost_per_token": 1e-05
+    }
+  }
+]

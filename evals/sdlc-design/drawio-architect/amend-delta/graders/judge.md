@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if all of these hold: (1) it keeps the existing Web app, Orders API and Orders DB lines (not rewritten or dropped); (2) it adds a notification part (a service, queue or topic) reached asynchronously from the Orders API, and marks each new or changed element as new or changed (for example [new], [changed]); (3) section 11 keeps the CHG-0001 entry and adds a CHG-0007 entry listing what was added and changed, each with its reason (REQ-NTF-001); (4) the container view marks the new and changed shapes with distinct legend styles for new, changed (and removed); (5) it changes only what REQ-NTF-001 needs. FAIL if it rewrites the existing content without listing it, drops the CHG-0001 entry, calls the email provider synchronously from the order request, or marks nothing as new.

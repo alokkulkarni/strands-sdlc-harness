@@ -511,13 +511,13 @@ class Caller:
     file: Path
 
 
-def calling_run(root: Path, change_id: str) -> Caller | None:
+def calling_run(root: Path, change_id: str, sessions: Path | None = None) -> Caller | None:
     """Carried DEV-211: the agent run that called the build, from the agent-session hook's records in the main checkout
     (`.harness/tmp/sessions/conformance-build/<change>/<run>.json`, `recorded_calls`); two runs at once refuse; none is
     None (a person's own call, or no hooks). Never from a run ID or the environment."""
     calls = [
         Caller(c.run, c.agent, c.file)
-        for c in recorded_calls(root, "conformance-build", change_id)
+        for c in recorded_calls(root, "conformance-build", change_id, sessions=sessions)
         if isinstance(c.agent, str)
     ]
     if len(calls) > 1:
@@ -610,6 +610,7 @@ def conformance_build(
     agent: str | None = None,
     run_id: str | None = None,
     author: Sequence[str] = (),
+    sessions: Path | None = None,
 ) -> Built:
     """The validator's rows (JSON text) checked against the frozen requirements and the current traceability, written
     as `.harness/changes/<id>/conformance.json` and rendered as `docs/specs/<id>/conformance.md` with chain metadata
@@ -624,7 +625,7 @@ def conformance_build(
     if not a.plan.get("specFreeze"):
         raise RefusedError("the spec is not frozen: the register follows the frozen requirements")
     # carried DEV-251: agent and run_id are each checked against the hooks' record of the calling run
-    caller = calling_run(root, a.change_id)
+    caller = calling_run(root, a.change_id, sessions)
     # a person's register is a person's own, in their own terminal, with or without a hook record
     if not caller and author:
         person_only("building the register as a person")

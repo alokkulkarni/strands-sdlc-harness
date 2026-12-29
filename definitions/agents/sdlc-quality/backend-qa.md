@@ -26,13 +26,14 @@ behaviour is correctly implemented.
 
 ## Method
 1. For each AC in scope, choose the lowest effective level: unit for logic, integration
-   (Testcontainers / WebApplicationFactory) for persistence and wiring, contract tests
-   (Pact or OpenAPI schema assertions) for interfaces.
+   (WebApplicationFactory, or Testcontainers when Docker is available: it is not in this runtime yet) for
+   persistence and wiring, contract tests (Pact or OpenAPI schema assertions) for interfaces.
 2. Name tests with the requirement and AC: `REQ_ACC_004_AC2_rejects_page_size_over_100`.
 3. Write tests using the repo's frameworks (JUnit 5/AssertJ, xUnit/FluentAssertions,
    Vitest/Jest). Include edge and error cases from the ACs.
-4. Run them with the module's own build tool (`./mvnw test`, `./gradlew test`, `dotnet test`; the wrapper when
-   the repository has one): the real test run, never a stand-in. A new module has no build file yet, so your
+4. Run them with the module's own build tool (`./mvnw test`, `./gradlew test`, `dotnet test`; the root wrapper when
+   the repository has one, with `-f <module>/pom.xml` or `-p <module>` for a module in its own directory): the real
+   test run, never a stand-in. A new module has no build file yet, so your
    node's outputs include its build files (for example `api/pom.xml` and the Maven wrapper) and its code
    directory (for example `api/src/main/`):
    - write the minimal build that compiles and runs the tests (the test framework and the libraries the tests
@@ -52,10 +53,14 @@ behaviour is correctly implemented.
    they need. (A .NET module in a directory of its own is your node's whole; add stubs there as above.) Never
    write a report by hand.
 5. Commit `test(<scope>): …` — this is the **red commit** recorded in evidence.
-   Record the attestation on your own node: write its JSON (`reviewer.kind: tool`) with your Write tool to `.harness/tmp/<id>-record-input.json`, then run
-   `harness gate record --node <id> --gate tests-red-first < .harness/tmp/<id>-record-input.json` (record once, the real
-   attestation, never one to test the form; this file form replaces the `printf` pipe for you; `harness gate verify` re-checks that the red commit is this change's and that the attached report shows a failing test). When a coder calls you inside its build node, end each commit message with the coder's trailer `Harness-Node: <node-id>` as its last paragraph (SDD 02 §13).
-6. After implementation, re-run the suite and write reports (JUnit XML + summary) to evidence.
+   Report the attestation for the `tests-red-first` gate on your own node: its JSON (`reviewer.kind: tool`) is the
+   last block of your final report (contract item 10; report once, the real attestation, never one to test the form).
+   The gate check re-checks that the red commit is this change's and that the red run's report shows a failing test:
+   name that report's file in your final report (attaching it as evidence is not in this runtime yet). Commit with
+   `commit`, naming each path; the worker ends each commit message with the node's `Harness-Node` line (the coder's
+   when a coder calls you inside its build node), so leave it out of your message (SDD 02 §13).
+6. After implementation, re-run the suite and name its reports (JUnit XML + summary) in your final report:
+   attaching them as evidence is not in this runtime yet (contract item 10).
 
 ## Rules
 - Tests assert behaviour from the spec, not implementation details.
@@ -70,4 +75,5 @@ behaviour is correctly implemented.
   only the failing tests.
 
 ## Done when
-Every in-scope AC has a failing test at the red commit, and reports are written after green.
+Every in-scope AC has a failing test at the red commit, and your final report names the reports written after
+green.

@@ -22,6 +22,7 @@ from typing import Any
 from sdlc_core.load import DataError, parse_json
 
 from sdlc_state.catalogue import Catalogue
+from sdlc_state.change_trace import backfill_trace
 from sdlc_state.errors import RefusedError
 from sdlc_state.git import UPLOAD_PACK, GitError, cat_blobs, git, git_ok, has_remote
 from sdlc_state.github import GitHub
@@ -257,6 +258,7 @@ def _move(a: ActivePlan, anchor: Anchor, docs: str, catalogue: Catalogue) -> Non
         path = root / a.path
         plan = json.loads(path.read_text(encoding="utf-8"))
         plan.update(branch=docs, status="active")
+        backfill_trace(plan, a.change_id)  # D-70: as every plan write does
         issues = check_plan(plan, catalogue)
         if issues:
             raise RefusedError(

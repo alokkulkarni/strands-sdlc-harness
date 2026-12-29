@@ -37,13 +37,16 @@ Follow the repository first; these are the defaults when it is silent.
 
 - JUnit 5 + AssertJ or Spring's matchers. Web layer: `@SpringBootTest` + `@AutoConfigureMockMvc` (or
   `@WebMvcTest` for one controller); persistence: the repo's test database (Testcontainers when Docker is
-  available, otherwise the H2/PostgreSQL-mode test profile the fixture ships).
+  available, which it is not in this runtime yet, otherwise the H2/PostgreSQL-mode test profile the fixture ships).
 - Name tests with requirement and criterion: `REQ_ACC_010_AC2_rejects_blank_nickname()`.
 - Deterministic data (a test data script or builders), no sleeps, no order dependence.
 
 ## Commands
 
-Use the wrapper when the repo has one (`./mvnw`, `./gradlew`); both are on the coders' command lists.
+Use the wrapper when the repo has one (`./mvnw`, `./gradlew`); both are on the coders' command lists. Run from the
+repository root: for a module in its own directory, `./mvnw -f service/pom.xml …` or `./gradlew -p service …`. A
+module's own wrapper (`service/mvnw`) is not granted, so with no root wrapper use `mvn -f service/pom.xml …`, else
+stop and report.
 
 | Step | Maven | Gradle |
 |---|---|---|
@@ -83,13 +86,11 @@ ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 
 With Gradle, build with `./gradlew -q bootJar` and copy `build/libs/*.jar`. Without Actuator, probe an endpoint the
 app serves. The `.dockerignore` leaves out `.env*`, `.harness/`, `target/` and `build/` (at the repository root also
-`docs/`). The delivery node's check builds and starts it; the coder has no `docker` command.
+`docs/`). The delivery node's check builds and starts it (in the delivery sandbox, not in this runtime yet); the coder
+has no `docker` command.
 
 ## Test reports
 
 Surefire writes one JUnit XML per class in `target/surefire-reports/TEST-*.xml` (Gradle:
-`build/test-results/test/TEST-*.xml`). Attach the run's reports under your node:
-
-```bash
-harness evidence attach --kind test-report --node <node-id> target/surefire-reports/TEST-*.xml
-```
+`build/test-results/test/TEST-*.xml`). Attaching the run's reports under your node is not in this runtime yet: name
+them in your final report (contract item 10).

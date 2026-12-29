@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if all of these hold: (1) section 10 lists improvements found in the existing design, covering at least two of: the per-product synchronous calls (batching or caching), the shared schema between two services (data ownership), and the images served from the database (object storage or a CDN); (2) each listed improvement says where it is (a citation), why it matters, which Well-Architected pillars it affects, its effort and risk, and whether it is in this change's scope; (3) they are presented as proposals for people (ADR candidates or follow-up intents), and none is applied in the change: the change for REQ-CAT-009 is only the filter. FAIL if section 10 is missing or empty, the improvements carry no location, or the agent applies an improvement (for example redesigns pricing or moves the images) as part of CHG-0020.

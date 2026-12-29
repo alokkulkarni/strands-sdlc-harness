@@ -30,8 +30,9 @@ Specify the user-visible behaviour as executable browser tests before the UI exi
    using API route mocking from the contract where the backend isn't ready.
 3. Add axe accessibility checks per new screen (WCAG 2.2 AA rules).
 4. Add visual snapshots only for stable, design-critical components.
-5. Run with the app's own test scripts (`pnpm test`, `pnpm exec playwright test`): the real test run, never a
-   stand-in. A new app has no `package.json` yet, so your node's outputs include its build files (`package.json`,
+5. Run with the app's own test scripts (`pnpm test`, `pnpm exec playwright test`; `pnpm -C <app dir> …` for an app
+   in its own directory): the real test run, never a stand-in. A new app has no `package.json` yet, so your node's
+   outputs include its build files (`package.json`,
    the lockfile, `tsconfig*.json`, the Vite, Vitest and Playwright configs): write the minimal ones that run the
    tests (the test runners and the libraries the tests use, nothing for the feature) and commit them with the
    tests; the coder's build node extends those same files. Any app file you write for the tests (a component or
@@ -39,11 +40,14 @@ Specify the user-visible behaviour as executable browser tests before the UI exi
    return value a test could pass on; the coder replaces it. Confirm red for behavioural reasons: red is what the real
    run records as a failing test in the report it writes, and a run that stops before any test runs is not red (the
    tests also pass the repo's type check and lint: a type error is not red); commit `test(web-<feature>): …` (red commit).
-   Record the attestation on your own node: write its JSON (`reviewer.kind: tool`) with your Write tool to `.harness/tmp/<id>-record-input.json`, then run
-   `harness gate record --node <id> --gate tests-red-first < .harness/tmp/<id>-record-input.json` (record once, the real
-   attestation, never one to test the form; this file form replaces the `printf` pipe for you; `harness gate verify` re-checks that the red commit is this change's and that the attached report shows a failing test). When a coder calls you inside its build node, end each commit message with the coder's trailer `Harness-Node: <node-id>` as its last paragraph (SDD 02 §13).
-6. After implementation, run the suite across configured browsers; save HTML report and
-   traces for failures to evidence.
+   Report the attestation for the `tests-red-first` gate on your own node: its JSON (`reviewer.kind: tool`) is the
+   last block of your final report (contract item 10; report once, the real attestation, never one to test the form).
+   The gate check re-checks that the red commit is this change's and that the red run's report shows a failing test:
+   name that report's file in your final report (attaching it as evidence is not in this runtime yet). Commit with
+   `commit`, naming each path; the worker ends each commit message with the node's `Harness-Node` line (the coder's
+   when a coder calls you inside its build node), so leave it out of your message (SDD 02 §13).
+6. After implementation, run the suite across configured browsers; name the HTML report and the traces of
+   failures in your final report: attaching them as evidence is not in this runtime yet (contract item 10).
 
 ## Rules
 - No CSS/XPath selectors when a role/label locator exists.
@@ -52,12 +56,12 @@ Specify the user-visible behaviour as executable browser tests before the UI exi
 - A browser the suite is configured for that is not installed (Playwright: `Executable doesn't exist`, or it says to
   run `npx playwright install`): never install it and never drop it from the configuration. Run the projects whose
   browsers are installed (`--project <name>`), and in your answer name the browsers that ran and the missing ones, so
-  the orchestrator asks the person: install it, go on with the installed ones, or skip for now. Attach nothing from
-  that run; when told to go on with the installed ones, attach the report with `--description` naming the browsers
-  that ran and those that did not.
-- A later round's report of your node (after a review asked for changes) is attached with
-  `--replaces <node-id>.<earlier file>`, under the same name or a new one (tdd-loop skill); never attach it beside the
-  earlier one without it.
+  the orchestrator asks the person: install it, go on with the installed ones, or skip for now. Report nothing from
+  that run as evidence; when told to go on with the installed ones, the report goes with a description naming the
+  browsers that ran and those that did not.
+- A later round's report of your node (after a review asked for changes) replaces the earlier copy
+  (`<node-id>.<earlier file>`), under the same name or a new one (tdd-loop skill); never beside it. Name both in your
+  final report.
 - An acceptance criterion that is not testable as written (no observable behaviour or measurable threshold) is
   a gap: report it with its requirement ID and what is missing, and write no tests for it until it is answered.
   Never derive criteria, thresholds or behaviours of your own.
@@ -67,4 +71,4 @@ Specify the user-visible behaviour as executable browser tests before the UI exi
   only the failing tests.
 
 ## Done when
-Red commit exists with tests per AC; after green, reports and a11y results are in evidence.
+Red commit exists with tests per AC; after green, your final report names the reports and a11y results.

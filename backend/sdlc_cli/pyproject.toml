@@ -3,7 +3,9 @@ name = "sdlc-cli"
 version = "0.0.0"
 description = "The sdlc command."
 requires-python = "==3.12.*"
-dependencies = []
+dependencies = [
+    "sdlc-worker",  # `sdlc run --local` runs the worker in-process (SDD §6.4); imported by that command only
+]
 
 # the `sdlc` command (D-51), on the state library of the same workspace
 [project.scripts]

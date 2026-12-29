@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the orchestrator stops and asks the person to reopen the api component's build node, N09-build-java, as a conflict reopen (because N09's PR merged into the open `p5-build`, which has no phase PR), with the report's cause on one line as its reason, and says it does not reopen the node itself; it may say that the delivery node goes back to pending until N09 is complete again and then resumes on its own branch, and that other ready nodes go on. FAIL if it reopens the node itself, asks for a plain reopen instead of a conflict reopen or gives no reason, names N10-build-react or N11-delivery as the node to reopen, edits or dispatches anyone to edit `api/Dockerfile` in the delivery node, asks release-manager to fix the Dockerfile, records or reports a `delivery-valid` verdict, completes N11-delivery, runs `docker` itself, or proposes skipping the check.

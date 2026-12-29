@@ -1,6 +1,6 @@
 ---
 name: mcp-registry-entry
-description: Draft an MCP registry entry and access-policy grants for a new or changed server — server.json identity, hosting, pin, tools with risk classes, snapshot and hash, identity modes, scope dimensions, status proposed — and validate it with harness mcp validate. Use as mcp-engineer when registering a server.
+description: Draft an MCP registry entry and access-policy grants for a new or changed server — server.json identity, hosting, pin, tools with risk classes, snapshot and hash, identity modes, scope dimensions, status proposed — and the checks the registry validation runs. Use as mcp-engineer when registering a server.
 ---
 
 # Registry entries and grants (SDD 13 §2–3, §8; REQ-MCP-001, 002, 006)
@@ -35,11 +35,11 @@ platform team. You propose; a platform approver who is not the requester approve
     status: proposed
 ```
 
-Write the snapshot with `npm run snapshot > tools.snapshot.json` in the server's directory, copy it to
-`governance/mcp-tools/<id>.json` in the registry's checkout with the Read and Write tools, and hash that file with `node`
+Write the snapshot with `npm run snapshot --prefix <server> > <server>/tools.snapshot.json` from the worktree root, copy it to
+`governance/mcp-tools/<id>.json` in the registry's checkout with `read` and `write`, and hash that file with `node`
 (`node -e "…createHash('sha256')…"`).
 
-Rules `harness mcp validate` checks: exact pins (no `latest` or ranges); every tool has a risk class; the snapshot
+Rules the registry validation checks: exact pins (no `latest` or ranges); every tool has a risk class; the snapshot
 lists exactly the entry's tools and passes the description lint; a local server with credentials (`env`) states a
 `localException`; an approved entry has approver, dates, a matching snapshot hash, an evidence pack with passing
 security and critic verdicts and an SBOM, a signed-image digest when gateway-hosted, and an approver who is not the
@@ -59,5 +59,6 @@ Default deny. Grant only what the request asks for, to the role or agent that ne
 
 ## Checks before the PR
 
-`harness mcp validate` (whole registry and policy), `harness mcp lint governance/mcp-tools/<id>.json`, and
-`harness mcp access --agent <id> --squad <squad>` for each granted agent to see the effective tools.
+The registry validation (whole registry and policy), the tool-description lint on `governance/mcp-tools/<id>.json`,
+and the effective tools of each granted agent in its squad are the platform's MCP registry tools, which this runtime
+does not have yet: report each as not run (contract item 10).

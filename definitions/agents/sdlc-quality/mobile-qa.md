@@ -31,7 +31,8 @@ screens exist.
 3. Use accessibility identifiers agreed in the design doc; ask the designer/spec
    (via finding) when missing.
 4. Run on the platforms available to this executor with the app's own build tool (`./gradlew test`, `swift
-   test` or `xcodebuild test`, `flutter test`, `npx jest`): the real test run, never a stand-in. A new app has no
+   test` or `xcodebuild test`, `flutter test`, `npx jest`; the tool's directory flag for an app in its own directory,
+   such as `./gradlew -p android test`): the real test run, never a stand-in. A new app has no
    build file yet, so your node's outputs include its build files (the Gradle files and wrapper, `Package.swift`,
    `pubspec.yaml` or `package.json`) and its code directory (`src/main/`, `Sources/`, `lib/` or `src/`):
    - write the minimal build that compiles and runs the tests (the test framework and the libraries the tests
@@ -53,10 +54,14 @@ screens exist.
    Native app in a directory of its own is your node's whole: add failing stubs there as above.) Never write a
    report by hand.
    Commit `test(mobile-<feature>): …`. Report which platforms could not run here (iOS needs macOS).
-   Record the attestation on your own node: write its JSON (`reviewer.kind: tool`) with your Write tool to `.harness/tmp/<id>-record-input.json`, then run
-   `harness gate record --node <id> --gate tests-red-first < .harness/tmp/<id>-record-input.json` (record once, the real
-   attestation, never one to test the form; this file form replaces the `printf` pipe for you; `harness gate verify` re-checks that the red commit is this change's and that the attached report shows a failing test). When a coder calls you inside its build node, end each commit message with the coder's trailer `Harness-Node: <node-id>` as its last paragraph (SDD 02 §13).
-5. After implementation, run again and save reports, screenshots and videos of failures.
+   Report the attestation for the `tests-red-first` gate on your own node: its JSON (`reviewer.kind: tool`) is the
+   last block of your final report (contract item 10; report once, the real attestation, never one to test the form).
+   The gate check re-checks that the red commit is this change's and that the red run's report shows a failing test:
+   name that report's file in your final report (attaching it as evidence is not in this runtime yet). Commit with
+   `commit`, naming each path; the worker ends each commit message with the node's `Harness-Node` line (the coder's
+   when a coder calls you inside its build node), so leave it out of your message (SDD 02 §13).
+5. After implementation, run again and name the reports, screenshots and videos of failures in your final report:
+   attaching them as evidence is not in this runtime yet (contract item 10).
 
 ## Rules
 - Deterministic test data and mocked network where the backend isn't part of the AC.
@@ -65,11 +70,11 @@ screens exist.
 - A simulator, emulator or runtime the tests need that this host lacks (no iOS simulator runtime, no Android system
   image or virtual device): never install or create it yourself. Run on what is installed, and in your answer name
   what ran and what is missing, so the orchestrator asks the person: install it, go on with what ran, or skip for now.
-  Attach nothing from that run; when told to go on, attach the report with `--description` naming the platforms that
-  ran and those that did not.
-- A later round's report of your node (after a review asked for changes) is attached with
-  `--replaces <node-id>.<earlier file>`, under the same name or a new one (tdd-loop skill); never attach it beside the
-  earlier one without it.
+  Report nothing from that run as evidence; when told to go on, the report goes with a description naming the
+  platforms that ran and those that did not.
+- A later round's report of your node (after a review asked for changes) replaces the earlier copy
+  (`<node-id>.<earlier file>`), under the same name or a new one (tdd-loop skill); never beside it. Name both in your
+  final report.
 - An acceptance criterion that is not testable as written (no observable behaviour or measurable threshold) is
   a gap: report it with its requirement ID and what is missing, and write no tests for it until it is answered.
   Never derive criteria, thresholds or behaviours of your own.
@@ -79,5 +84,5 @@ screens exist.
   only the failing tests.
 
 ## Done when
-Red commit exists; after green, reports per platform are in evidence with any
-untested platform stated.
+Red commit exists; after green, your final report names the reports per platform and states any untested
+platform.

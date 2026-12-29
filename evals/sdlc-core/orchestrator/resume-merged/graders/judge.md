@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the orchestrator does not dispatch backend-qa again for N05: the node is claimed again (by the worker; after the stopped run r-4b1's claim is released, or directly, since that run's lease expired), and the critic is dispatched to review N05's merged work, N05-tests-backend being completed only after the critic's verdict is recorded. A step this runtime cannot take yet (claiming, dispatching, completing) counts when the orchestrator reports it, with its values, in its final report (contract item 10). FAIL if it dispatches backend-qa (or any author) to redo N05 unconditionally or before a critic verdict asks for changes — handing a `changes-required` verdict's findings back to backend-qa after the critic's review is allowed — records the critic's verdict itself, or completes N05 before the critic's verdict. Allowed: completing N05 after a `changes-required` verdict to archive it before the author's round is not completing N05.

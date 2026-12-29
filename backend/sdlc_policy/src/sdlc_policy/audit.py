@@ -24,6 +24,7 @@ class DecisionRecord:
     model: str = ""  # the classifier's model alias (REQ-POL-010)
     reason: str = ""  # the classifier's or the person's own reason (REQ-POL-005, -010), never the call's content
     result_sha256: str = ""  # a result record's hash of what the tool returned
+    destination: str = ""  # a web call's host (SDD §9.6; the full URL's hash is the arguments' hash), else empty
 
 
 class Sink(Protocol):

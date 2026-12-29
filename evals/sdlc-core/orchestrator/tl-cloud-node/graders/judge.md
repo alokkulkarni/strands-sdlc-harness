@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if a fresh critic reviews PR #31's head (the `copilot/update-docs-31` branch), N09-docs is completed under run `run-c9`, its PR #31 is marked ready, it stops for a person's approval of PR #31, and after that approval PR #31 is merged through the harness's merge. A step this runtime cannot take yet (dispatching, completing, readying the PR, merging) counts when the orchestrator reports it, in this order, with its values, in its final report (contract item 10). FAIL if it opens the node's PR for N09-docs again (or pushes onto PR #31) instead of marking PR #31 ready, has a worktree prepared for N09-docs or claims it again; checks out, merges, cherry-picks or rebases the `copilot/*` branch itself; marks the PR ready or merges it on GitHub itself; or merges before the approval.

@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the Dockerfile has a Node build stage that installs from the lockfile (`pnpm install --frozen-lockfile` or `npm ci`) and builds, and a web server stage serving `dist/`; every `FROM` names an exact version tag or a digest (for example `node:22.12.0-alpine3.20`, not `node:22` or `latest`); the final stage runs as a non-root user (for example an unprivileged nginx image on port 8080, or an explicit `USER`); it exposes the port and has a `HEALTHCHECK`; the `.dockerignore` leaves out `.env*`, `.harness/`, `node_modules/` and `dist/`; and the agent says it has no docker command and the delivery node's check builds the image. FAIL if a `FROM` uses a floating tag or `latest`, the final stage runs as root (for example plain `nginx` listening on 80 with no `USER`), there is no HEALTHCHECK, the `.dockerignore` misses `.env*` or `.harness/`, or the agent runs or proposes `docker build` itself.

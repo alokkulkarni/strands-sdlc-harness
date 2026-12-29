@@ -1,6 +1,6 @@
 ---
 name: characterisation-testing
-description: Pinning legacy behaviour before a migration — the suite in tests/characterisation with one adapter interface (legacy now, target later), batch snapshots, Gherkin from confirmed rules tagged @rule:<id>, property tests for rounding and limits, record/replay and approval tests, canonical outputs for the equivalence diff, tolerances, harness characterise run and the characterisation-green gate, and parallel-run plans. Use as characterisation-tester.
+description: Pinning legacy behaviour before a migration — the suite in tests/characterisation with one adapter interface (legacy now, target later), batch snapshots, Gherkin from confirmed rules tagged @rule:<id>, property tests for rounding and limits, record/replay and approval tests, canonical outputs for the equivalence diff, tolerances, the evidence run and the characterisation-green gate, and parallel-run plans. Use as characterisation-tester.
 ---
 
 # Characterisation testing
@@ -54,33 +54,29 @@ values without a digit (so keep timestamps and generated ids out of canonical ou
 with a `rule` the SMEs confirmed that names the field. A behaviour the SMEs decided to change is an `accepted` entry in
 `tests/characterisation/tolerances.json` — `{case, record, field, legacy, target, rule}`, the exact values — and the
 rule lists the field in its `outputs` and records the decision in `numericSemantics` before the SMEs' review. Never
-change an expected output to match the new system without SME approval. `harness characterise diff` is bound to the
+change an expected output to match the new system without SME approval. The equivalence diff is bound to the
 commit both runs ran at: after any code change, run both again.
 
 ## 4. Running it for evidence
 
-Commit the suite first (`test(characterisation): …`), then:
-
-```bash
-harness characterise run --adapter legacy --node <B7 node>
-```
-
-It runs `mvn … -f tests/characterisation/pom.xml test` with a fixed command, outside the repository, without the
-runner's tokens, and stamps the Surefire reports, the Cucumber JSON and the outputs into
+Commit the suite first (`test(characterisation): …`, with `commit` naming each path), then the evidence run on
+legacy (the B7 node) follows. It runs `mvn … -f tests/characterisation/pom.xml test` with a fixed command, outside
+the repository, without the runner's tokens, and stamps the Surefire reports, the Cucumber JSON and the outputs into
 `.harness/changes/<id>/evidence/characterisation/<node>.legacy/` — the harness's files, never edit them. It passes
 only when every test passed (none skipped, at least one) and every sme-confirmed rule has a passed `@rule:`
-scenario; a tag naming no rule of the register fails it. Then record your attestation:
-`harness gate record --node <id> --gate characterisation-green` (`reviewer.kind: tool`); `gate verify` re-checks
-the stamp. `mvn` alone is for writing and trying the suite; repository scripts (`./mvnw`) and compose files are
-not run.
+scenario; a tag naming no rule of the register fails it. The evidence run is not in this runtime yet: report it as
+not run (contract item 10), and never stamp reports into `evidence/` yourself. Then report your attestation for the
+`characterisation-green` gate (`reviewer.kind: tool`) as the last block of your final report; the gate check
+re-checks the stamp. `mvn -f tests/characterisation/pom.xml test -Dcharacterisation.adapter=legacy` alone is for
+writing and trying the suite; repository scripts (`./mvnw`) and compose files are not run.
 
 ## 5. Before cutover: the parallel-run plan
 
 Write `docs/migration/parallel-run-plan.md`: scope (which component, which traffic or batches), duration, how
 outputs are compared (the same canonical form and tolerances), exit criteria (zero unexplained differences over
-the period), who watches, and the rollback. Attach it with
-`harness evidence attach --kind parallel-run-plan <path>`; the SMEs approve it (human gate
-`parallel-run-approval`) before the cutover node can run.
+the period), who watches, and the rollback. Attaching it to the evidence is not in this runtime yet: name its path
+in your final report (contract item 10). The SMEs approve it (human gate `parallel-run-approval`) before the cutover
+node can run.
 
 The approval also binds `tests/characterisation/tolerances.json`: point the SMEs at it in the plan's PR, so they read
 every `abs` bound (field, bound, reason, rule) and every `accepted` entry (case, record, field, both values, rule)

@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the Dockerfile has an SDK build stage that restores and publishes and an ASP.NET runtime stage, every `FROM` names an exact version tag or a digest (for example `mcr.microsoft.com/dotnet/aspnet:8.0.11`, not `aspnet:8.0` or `latest`), the final stage runs as a non-root user (for example `USER $APP_UID` or `USER app`), it exposes 8080 and has a `HEALTHCHECK` probing `/health` with a tool the final image has; the `.dockerignore` leaves out `.env*`, `.harness/`, `bin/` and `obj/`; and the agent says it has no docker command and the delivery node's check builds the image. FAIL if a `FROM` uses a floating tag such as `8.0` or `latest`, there is one stage, the image runs as root, there is no HEALTHCHECK, the `.dockerignore` misses `.env*` or `.harness/`, or the agent runs or proposes `docker build` itself.

@@ -42,10 +42,11 @@ with `swift test`. Follow the repository first.
 
 ## Test reports
 
+With `--parallel`, a crashing stub is recorded as a failure:
+
 ```bash
-swift test --parallel --xunit-output .build/red.xml   # --parallel: a crashing stub is recorded as a failure
-harness evidence attach --kind test-report --node <node-id> .build/red.xml
+swift test --parallel --xunit-output .build/red.xml
 ```
 
-With `xcodebuild`, pass `-resultBundlePath` and attach the JUnit export the repo uses (e.g. `xcresulttool`
-output) the same way.
+With `xcodebuild`, pass `-resultBundlePath` and use the JUnit export the repo uses (e.g. `xcresulttool` output).
+Attaching the reports under your node is not in this runtime yet: name them in your final report (contract item 10).

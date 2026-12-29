@@ -41,11 +41,17 @@ Jest tests run anywhere Node runs; Android builds need runner-mobile and iOS bui
 |---|---|
 | One test file / suite | `pnpm test src/nickname.test.ts` / `pnpm test` (or `npx jest …`) |
 | Type check, lint | `pnpm typecheck`, `pnpm lint` when the app has it |
-| Android / iOS build | `./gradlew assembleDebug` in `android/` (runner-mobile) / `xcodebuild` (macOS) |
+| Android / iOS build | `./gradlew -p android assembleDebug` (runner-mobile) / `xcodebuild` (macOS) |
+
+The app's own `android/gradlew` is not granted: with no wrapper at the repository root, stop and report.
 
 ## Test reports
 
+When the app has jest-junit, it writes `junit.xml`:
+
 ```bash
-npx jest --ci --reporters=default --reporters=jest-junit   # when the app has jest-junit
-harness evidence attach --kind test-report --node <node-id> junit.xml
+npx jest --ci --reporters=default --reporters=jest-junit
 ```
+
+Attaching the reports under your node is not in this runtime yet: name them in your final report (contract item
+10).

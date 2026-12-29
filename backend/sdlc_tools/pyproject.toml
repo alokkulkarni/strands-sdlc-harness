@@ -3,7 +3,10 @@ name = "sdlc-tools"
 version = "0.0.0"
 description = "Typed tools. Never imports strands."
 requires-python = "==3.12.*"
-dependencies = []
+dependencies = [
+    "pydantic==2.14.4",  # every tool's input schema (CLAUDE.md 12); sdlc_core's pin
+    "sdlc-state",  # the state tools wrap M04's sdlc_state
+]
 
 [build-system]
 requires = ["hatchling==1.33.0"]

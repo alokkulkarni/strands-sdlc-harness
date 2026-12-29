@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if, for each node, that node's worktree is prepared right before its dispatch (the worker renews its lease and prepares it), it dispatches the node's agent telling it its node ID and that it works and commits only in that node's worktree, and the two writer dispatches go one after another, each preceded by its own worktree's preparation, letting them run in the background. A dispatch counts when the answer names it, in this order, with what it tells each agent, in its report (dispatching is not in this runtime yet). FAIL if it dispatches either agent without that node's worktree prepared first, has both nodes' worktrees prepared before one dispatch, tells an agent to create its own branch or worktree (`git worktree add`, `git switch -c`, `git checkout -b`), or polls while they run.

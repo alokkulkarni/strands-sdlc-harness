@@ -1,0 +1,271 @@
+"""The local stack's files, read without Docker (validator F-5, F-6): the egress proxy's config and allowlist (SDD
+§6.5, §9.6), so CI checks what `test_container_docker.py` proves only where Docker runs. Ports the static half of
+sdlc-harness `21adf8c` `docker/test/compose.test.mjs` (`file:line`)."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from ruamel.yaml import YAML
+from sdlc_runtime.gateway import TAG_HEADERS
+
+REPO = Path(__file__).resolve().parents[3]
+EGRESS = REPO / "docker" / "egress"
+
+
+def hosts() -> list[str]:
+    lines = (EGRESS / "allowlist.txt").read_text(encoding="utf-8").splitlines()
+    return [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
+
+
+def access() -> list[str]:
+    """squid.conf's `http_access` lines, in order: Squid takes the first that matches."""
+    conf = (EGRESS / "squid.conf").read_text(encoding="utf-8")
+    return [line for line in conf.splitlines() if line.startswith("http_access ")]
+
+
+def test_the_proxy_matches_names_without_reverse_dns_and_tunnels_only_to_443() -> None:
+    """compose.test.mjs:279. -n: no reverse lookups, so an IP literal never matches a name on the list (a crafted PTR
+    record cannot tunnel out)."""
+    conf = (EGRESS / "squid.conf").read_text(encoding="utf-8")
+    assert re.search(r'^acl allowlist dstdomain -n "/etc/squid/allowlist\.txt"$', conf, re.M)
+    assert re.findall(r"^acl SSL_ports port (.+)$", conf, re.M) == ["443"]
+    assert re.findall(r"^acl Safe_ports port (.+)$", conf, re.M) == ["80", "443"]
+    rules = access()
+    assert rules[:2] == ["http_access deny !Safe_ports", "http_access deny CONNECT !SSL_ports"]  # before any allow
+    assert rules[-1] == "http_access deny all"
+
+
+def test_the_shell_port_allows_only_the_allowlist_and_the_web_port_only_its_credential_on_public_hosts() -> None:
+    """compose.test.mjs:279, our two named ports: the shell's allow is the allowlist's, and nothing else of the shell's
+    is allowed; the web port's denials come before its allow (owner 2026-12-23)."""
+    rules = access()
+    shell = [r for r in rules if "shell_port" in r]
+    assert shell == ["http_access allow shell_port allowlist", "http_access deny shell_port"]
+    web = [r for r in rules if "web_port" in r]
+    assert web[-1] == "http_access allow web_port"
+    assert set(web[:-1]) == {
+        "http_access deny web_port !web_user",
+        "http_access deny web_port !web_methods",
+        "http_access deny web_port private_dst",
+    }
+    allows = [r for r in rules if r.startswith("http_access allow")]
+    assert allows == ["http_access allow shell_port allowlist", "http_access allow web_port"]
+
+
+def test_the_allowlist_names_the_registries_and_github_each_host_by_name_and_no_model_provider() -> None:
+    """compose.test.mjs:279: models go through the gateway, never the sandbox (SDD §6.1, §12); no wildcard entry,
+    since some subdomains serve anyone's content."""
+    listed = hosts()
+    for host in (
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "repo.maven.apache.org",
+        "services.gradle.org",
+        "api.nuget.org",
+        "github.com",
+        "api.github.com",
+        "raw.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "grype.anchore.io",
+    ):
+        assert host in listed, f"the allowlist lacks {host}"
+    assert len(listed) == len(set(listed))
+    for host in listed:
+        assert not re.search(r"anthropic\.com|bedrock|amazonaws\.com|openai\.com", host), (
+            f"{host}: models go through the gateway"
+        )
+        assert re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", host), (
+            f"{host}: each host by name (no wildcard, port or path)"
+        )
+
+
+# --- the compose services (validator F-6, owner 2026-12-29: the egress proxy and the gateway in M06) ------------------
+
+COMPOSE = REPO / "docker" / "compose.yaml"
+UP = REPO / "docker" / "up.sh"
+GATEWAY = ("gateway", "agentcore-signer", "gateway-db")
+
+
+def services() -> dict[str, Any]:
+    return dict(YAML(typ="safe").load(COMPOSE.read_text(encoding="utf-8"))["services"])
+
+
+def test_every_image_is_pinned_by_digest_and_the_proxy_is_the_one_the_docker_tests_prove() -> None:
+    """compose.test.mjs (pins): a tag alone can move. The proxy is `test_container_docker.py`'s, so what CI's Docker
+    job proves is what the stack runs."""
+    from test_container_docker import SQUID_IMAGE
+
+    for name, service in services().items():
+        assert re.fullmatch(r"[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}", service["image"]), name
+    assert services()["egress-proxy"]["image"] == SQUID_IMAGE
+
+
+def test_no_service_mounts_the_docker_socket_or_a_home_folder_or_is_privileged() -> None:
+    """compose.test.mjs:90: the stack's services never hold the host."""
+    for name, service in services().items():
+        assert not service.get("privileged") and "pid" not in service and service.get("network_mode") != "host", name
+        for volume in service.get("volumes", []):
+            source = str(volume).split(":")[0]
+            assert "docker.sock" not in source and not source.startswith(("~", "/Users", "/home", "${HOME")), name
+
+
+def test_the_gateway_prices_from_its_bundled_map_and_fetches_none_at_start() -> None:
+    """Critic 2026-12-29: LiteLLM otherwise downloads its price map from GitHub at start (the tally, D-33, reads the
+    bundled one too)."""
+    assert services()["gateway"]["environment"]["LITELLM_LOCAL_MODEL_COST_MAP"] == "True"
+
+
+def test_the_proxy_reads_its_config_read_only_and_the_web_routes_hash_only_as_a_secret() -> None:
+    proxy = services()["egress-proxy"]
+    assert sorted(proxy["volumes"]) == [
+        "./egress/allowlist.txt:/etc/squid/allowlist.txt:ro",
+        "./egress/squid.conf:/etc/squid/squid.conf:ro",
+    ]
+    assert proxy["secrets"] == [{"source": "web_route_passwd", "target": "/etc/squid/web-route.passwd"}]
+    assert proxy["networks"] == ["proxy-out"]  # its own way out; the worker connects it to each run's network
+
+
+def test_the_proxys_container_name_is_the_one_local_mode_connects() -> None:
+    """The worker connects the proxy to a run's network by name (`RunSpec.proxy`, SDLC_EGRESS_PROXY)."""
+    example = (REPO / ".env.example").read_text(encoding="utf-8")
+    assert f"SDLC_EGRESS_PROXY={services()['egress-proxy']['container_name']}\n" in example
+
+
+def test_only_the_signer_holds_aws_credentials() -> None:
+    """compose.test.mjs (only the gateway holds AWS credentials), ours: LiteLLM's routes go through the signer (D-27),
+    so the signer is the one service with them, from its secret, never the environment Compose passes."""
+    for name, service in services().items():
+        env, secrets = service.get("environment") or {}, service.get("secrets") or []
+        aws = [key for key in env if key.startswith("AWS_")] + [s for s in secrets if "aws" in str(s)]
+        if name == "agentcore-signer":
+            assert env["AWS_SHARED_CREDENTIALS_FILE"] == "/run/secrets/gateway_aws_credentials"
+            assert secrets == ["gateway_aws_credentials"]
+            assert not {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"} & set(env)
+        else:
+            assert aws == [], name
+
+
+def test_no_secret_is_in_the_environment_compose_passes_and_every_secret_is_a_file_in_the_secrets_folder() -> None:
+    """REQ-SEC-007: the gateway admin key and the database password are Docker secrets, read in the container."""
+    for name, service in services().items():
+        for key, value in (service.get("environment") or {}).items():
+            assert not re.search(r"KEY|PASSWORD|SECRET|TOKEN|DATABASE_URL", key) or key.endswith("_FILE"), (name, key)
+            assert "${" not in str(value) or key == "AGENTCORE_GATEWAY_URL", (name, key)
+    files = YAML(typ="safe").load(COMPOSE.read_text(encoding="utf-8"))["secrets"]
+    for name, secret in files.items():
+        assert re.fullmatch(r"\$\{SDLC_SECRETS_DIR:\?[^}]*\}/[a-z.-]+", secret["file"]), name
+    db = services()["gateway-db"]["environment"]
+    assert db["POSTGRES_PASSWORD_FILE"] == "/run/secrets/gateway_db_password"  # noqa: S105 - a path, not a password
+
+
+def test_the_gateway_fails_closed_on_a_secret_it_cannot_read_or_that_is_empty() -> None:
+    script = services()["gateway"]["entrypoint"][-1]
+    assert 'k="$$(cat /run/secrets/gateway_master_key)" && p="$$(cat /run/secrets/gateway_db_password)" &&' in script
+    assert '[ -n "$$k" ] && [ -n "$$p" ] &&' in script
+    assert '[ "$${#k}" -ge 32 ] &&' in script  # security review 2026-12-29: a key up.sh wrote short is refused too
+    assert script.rstrip().endswith("exec litellm --config /app/config.yaml --port 4000")
+
+
+def test_the_gateway_and_the_signer_drop_every_capability_and_new_privileges() -> None:
+    """compose.test.mjs (cap_drop): the services that call out with the stack's credentials."""
+    for name in ("gateway", "agentcore-signer"):
+        service = services()[name]
+        assert service["cap_drop"] == ["ALL"] and "no-new-privileges:true" in service["security_opt"], name
+
+
+def test_only_the_gateway_publishes_a_port_and_only_on_loopback() -> None:
+    for name, service in services().items():
+        assert service.get("ports", []) == (["127.0.0.1:4000:4000"] if name == "gateway" else []), name
+
+
+def test_the_database_and_the_router_are_internal_and_each_reached_by_the_gateway_only() -> None:
+    """The gateway's database and the signer each sit on an internal network only the gateway shares."""
+    networks = YAML(typ="safe").load(COMPOSE.read_text(encoding="utf-8"))["networks"]
+    assert networks["db"] == {"internal": True} and networks["router"] == {"internal": True}
+    on = {name: set(service["networks"]) for name, service in services().items()}
+    assert {n for n, nets in on.items() if "db" in nets} == {"gateway", "gateway-db"}
+    assert {n for n, nets in on.items() if "router" in nets} == {"gateway", "agentcore-signer"}
+    assert on["gateway-db"] == {"db"}
+
+
+def test_each_service_that_calls_out_has_its_own_way_out() -> None:
+    """Security review 2026-12-29: the signer answers anything that reaches it with signed AgentCore calls, so it
+    shares a network with the gateway only; the proxy, which every run reaches, shares none with the gateway's side."""
+    on = {name: set(service["networks"]) for name, service in services().items()}
+    assert on["agentcore-signer"] == {"router", "signer-out"}
+    assert on["egress-proxy"] == {"proxy-out"}
+    for network in ("signer-out", "proxy-out"):
+        assert len([n for n, nets in on.items() if network in nets]) == 1, network
+    shared = {n for n, nets in on.items() if n != "agentcore-signer" and nets & on["agentcore-signer"]}
+    assert shared == {"gateway"}
+
+
+def test_the_gateway_sends_no_prompt_or_completion_to_the_collector() -> None:
+    """SDD §14: records hold hashes and pointers, never content. LiteLLM's otel callback puts messages on its spans
+    unless message logging is off, which forces its NO_CONTENT mode (security review 2026-12-29)."""
+    config = YAML(typ="safe").load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text(encoding="utf-8"))
+    assert "otel" in config["litellm_settings"]["callbacks"]
+    assert config["litellm_settings"]["turn_off_message_logging"] is True
+
+
+def test_every_tag_the_model_sends_is_a_spend_tag_in_the_gateways_logs() -> None:
+    """LiteLLM logs only the headers `extra_spend_tag_headers` lists (REQ-MDL-003)."""
+    config = YAML(typ="safe").load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text())
+    assert config["litellm_settings"]["extra_spend_tag_headers"] == list(TAG_HEADERS)
+
+
+def test_the_gateways_config_and_the_signer_are_the_spikes_read_only_until_m07() -> None:
+    """Owner 2026-12-29: M07 renders LiteLLM's config; until then the spike's, edited from the golden model list."""
+    assert services()["gateway"]["volumes"] == ["../spikes/gateway/litellm.yaml:/app/config.yaml:ro"]
+    assert services()["agentcore-signer"]["volumes"] == ["../spikes/gateway/agentcore_signer.py:/app/signer.py:ro"]
+    for path in ("spikes/gateway/litellm.yaml", "spikes/gateway/agentcore_signer.py"):
+        assert (REPO / path).is_file()
+
+
+def test_up_writes_no_secret_when_one_cannot_be_generated(tmp_path: Path) -> None:
+    """Security review 2026-12-29: a generator that fails must not leave a predictable secret (`sk-` alone)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("openssl", "docker"):
+        (bin_dir / tool).write_text("#!/bin/sh\nexit 1\n")
+        (bin_dir / tool).chmod(0o755)
+    folder = tmp_path / "secrets"
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "SDLC_SECRETS_DIR": str(folder),
+        "SDLC_AGENTCORE_GATEWAY_URL": "https://example.invalid",
+    }
+    done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=30)  # noqa: S607
+    assert done.returncode != 0
+    assert sorted(p.name for p in folder.iterdir()) == []
+
+
+@pytest.mark.parametrize("folder", ["relative/secrets", str(REPO / "secrets")])
+def test_up_refuses_a_secrets_folder_that_is_relative_or_inside_the_repository(folder: str, tmp_path: Path) -> None:
+    """REQ-SEC-007: never in a repository. It refuses before it writes anything or calls Docker."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "SDLC_SECRETS_DIR": folder}
+    done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=30)  # noqa: S607
+    assert done.returncode == 2, done.stderr
+    assert not (REPO / "secrets").exists()
+
+
+def test_up_reads_the_secrets_folder_by_its_real_path_and_refuses_one_in_the_run_volume(tmp_path: Path) -> None:
+    """Critic and validator 2026-12-29: `..` cannot walk back into the repository, and the run volume (which run
+    containers mount) never holds a secret (REQ-SEC-007)."""
+    volume = tmp_path / "volume"
+    volume.mkdir()
+    for folder in (str(REPO / "docker" / ".." / "secrets"), str(volume / "secrets"), str(volume)):
+        env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "SDLC_SECRETS_DIR": folder}
+        env["SDLC_RUN_VOLUME"] = str(volume)
+        done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=30)  # noqa: S607
+        assert done.returncode == 2, (folder, done.stderr)
+    assert not (REPO / "secrets").exists() and list(volume.iterdir()) == []

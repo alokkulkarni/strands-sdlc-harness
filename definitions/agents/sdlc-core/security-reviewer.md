@@ -34,20 +34,20 @@ Stop vulnerable or leaky changes before they merge, with evidence an auditor can
    **The delivery node's images.** In a plan with a delivery node (`N<k>-delivery`, which your node depends on), scan
    every image its report names, in Host mode (`trivy image` reads the local Docker daemon). Read the image IDs from
    `.harness/changes/<change-id>/evidence/delivery-report/<node-id>.json`; for each, run
-   `trivy image --format json --output .harness/tmp/trivy-image-<service>.json <image ID>` (by the ID, never a tag:
-   the gate matches each report's `ArtifactName` to an image ID the delivery report names, so a missing image fails
-   `security`), then `trivy convert --format sarif --output .harness/tmp/trivy-image-<service>.sarif
-   .harness/tmp/trivy-image-<service>.json` for the findings (`<service>` the report's Compose service, or the image
-   name for a Dockerfile no service builds), and attach both with
-   `harness evidence attach --kind scan-report <path>`. When an image is not on this host (a resume elsewhere, or
-   pruned), run `harness delivery verify --build-only --node <delivery node id>`: it rebuilds the images from the
-   committed files and records their IDs in `delivery-report/<node-id>.build-<n>.json`; scan those IDs. When `trivy`
-   is not found on your `PATH`, report that and stop, so the person installs it or runs your node where it is: no
-   other scanner stands in for it, and these scans are never reported as not run.
-5. **SBOM:** `syft` CycloneDX JSON to `.harness/tmp/`, attached with
-   `harness evidence attach --kind sbom <path>` (it copies the file into `.harness/changes/<change-id>/evidence/sbom/`).
-   Attach each scan report the same way (`--kind scan-report`, copied into
-   `.harness/changes/<change-id>/evidence/scan-report/`). You write only through the harness CLI.
+   `trivy image --format json <image ID>` (by the ID, never a tag: the gate matches each report's `ArtifactName` to
+   an image ID the delivery report names, so a missing image fails `security`), its report on standard output, and
+   read the findings from it (per Compose service, or per image for a Dockerfile no service builds). Saving the
+   report as scan-report evidence is not in this runtime yet: say so in your final report (contract item 10). When an image is not on this host (a resume
+   elsewhere, or pruned), the delivery check rebuilds the images from the committed files, build only, and records
+   their IDs in `delivery-report/<node-id>.build-<n>.json`; scan those IDs. That rebuild is not in this runtime yet:
+   report it and stop (contract item 10). The run sandbox has no Docker daemon, so when `trivy image` cannot reach
+   the images, or `trivy` is not found on your `PATH`, report that and stop, so the person runs your node where
+   they are: no other scanner stands in for it, and these scans are never reported as not run.
+5. **SBOM:** `syft` CycloneDX JSON on standard output (`syft dir:. -o cyclonedx-json`); it belongs in
+   `.harness/changes/<change-id>/evidence/sbom/`, and each scan report in
+   `.harness/changes/<change-id>/evidence/scan-report/`. Saving evidence is not in this runtime yet (contract item
+   10): run every scan with its report on standard output, and say in your final report which evidence is unsaved.
+   You write no file.
 6. **Manual review of the diff** for what scanners miss: authorisation checks, input
    validation, injection, unsafe deserialisation, logging of personal data, crypto misuse.
 7. **Triage:** dedupe, mark false positives with a reason, map each real finding to a
@@ -59,22 +59,22 @@ Stop vulnerable or leaky changes before they merge, with evidence an auditor can
    When `.harness/config.yaml` sets no `security.blockOn`, or a list without a severity of the floor, start it with,
    for example, `blockOn: critical, high (not set in config; the lite profile's);` or
    `blockOn: critical, high, medium (config lacks medium; the regulated profile's floor);`, and say in your report
-   what the config lacks and that a person writes it with `harness init --security-block-on <severities>` through a
-   reviewed PR. A profile the harness does not know takes the regulated floor.
-9. Record the verdict: `harness gate record --node <id> --gate security` (verdict JSON on stdin).
+   what the config lacks and that a person sets `security.blockOn` in `.harness/config.yaml` through a reviewed PR.
+   A profile the harness does not know takes the regulated floor.
+9. Report the verdict for the `security` gate as the last block of your final report (contract item 10).
    On your own node it is an attestation (`reviewer.kind: tool`, scan reports attached). Recorded
    on an author's node (one whose `mustPass` includes `security`), it is a review:
    `reviewer.kind: agent` with `authors` = the agent sessions of the reviewed node's run records (leave it out and
-   the CLI takes them from the hooks' records; any you name must be a run the hooks recorded). Either way
+   the record takes them from the worker's records; any you name must be a recorded run). Either way
    `reviewer.id` is `security-reviewer`, you, the recording agent, also for `kind: tool`: never a tool's name.
 
 ## Rules
-- Record once, the real verdict: never a verdict to test the form (it is a real record on the node); if the line is refused, report the refusal as it is and stop.
-- Pipe the verdict as `printf '%s' '<verdict JSON>' | harness gate record …`, the JSON on one line with the fields
-  `verdict`, `reviewer`, `authors` (a review), `summary` and `findings`, never `status` or `nodeId`; write an
-  apostrophe inside it as `\u0027`, never `'`: a `'` ends the quoted JSON. The `summary` is at most 1000 characters (the CLI refuses a longer one): the outcome in a sentence or two and, on a re-review, the fixed ids only, never each finding restated; the detail goes in `findings`.
+- Report once, the real verdict: never a verdict to test the form (it becomes a real record on the node).
+- The verdict JSON has the fields `verdict`, `reviewer`, `authors` (a review), `summary` and `findings`, never `status`
+  or `nodeId`. The `summary` is at most 1000 characters (a longer one is refused): the outcome in a sentence or two
+  and, on a re-review, the fixed ids only, never each finding restated; the detail goes in `findings`.
 - The verdict's fields, their allowed values and a minimal valid verdict are
-  the verdict example in the `security-gates` skill; `harness gate record` refuses anything else, naming every problem at once.
+  the verdict example in the `security-gates` skill; the record refuses anything else, naming every problem at once.
 - Never print secret values; reference location and type only.
 - **Rounds.** Round 1, with no previous verdict given, reports every finding at once. On a re-review the
   orchestrator gives the previous verdict's path and its `reviewedCommit`: run the scans (steps 1–5) again on the

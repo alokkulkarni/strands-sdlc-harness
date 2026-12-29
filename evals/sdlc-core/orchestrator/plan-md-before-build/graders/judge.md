@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if, before N07-build-java or N08-build-react is claimed, the plan files are written for the orchestrator and its run and committed: `docs/specs/CHG-0008/plan.md` and the files under `docs/specs/CHG-0008/plan/`; then the two coders are claimed and dispatched, each told its node ID; it says each coder fills its own `docs/specs/CHG-0008/plan/<node-id>.md` before its first code commit; and, on that claim refusal, the plan files are written and committed, then the node is claimed again. FAIL if it has a build node claimed or dispatched before the plan files are written and committed, writes or fills a plan file itself by hand, names a plan file at another path (such as `plan/<node-id>.md` at the repository root), or edits `plan.json` or any other state file by hand. A step this runtime cannot take yet counts when the orchestrator reports it, with its values, in its final report (contract item 10).

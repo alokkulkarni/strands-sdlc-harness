@@ -602,7 +602,7 @@ every case left out and why).
 | File | Ported | Not here |
 | --- | --- | --- |
 | greenfield-roots, greenfield-stacks, root-files, root-files-defs, delivery-extend, delivery-line, delivery-node | every extend case (`test_plan_extend.py`), `--replan` and carried DEV-155 included; root-files 668 `outputPathspecs` (`test_plan_extend.py`) | `harness init --stacks` (PR 8); the build-stamp doctor cases (no built CLI); the gitignore cases (PR 8); delivery-extend 363, delivery-node 173's `isBuild` half and 594 (delivery verify, M10); delivery-node 361, 368 (ported, PR 7a) |
-| delivery-defs | 173, 194, 211 (`test_plan_extend.py`) | the definitions content delivery verify checks |
+| delivery-defs | 173, 194, 211 (`test_plan_extend.py`) | the other definitions cases: ported with M06's prompt rewrite (owner 2026-12-26, D-73; `plan/port-ledger-m06.md`), not M10 |
 | plan-extend-repos | 238 `covers` (`test_plan_extend.py`); 451 `literalDir`, 464 `outputPathspecs` (`test_plan_claim.py`) | the rest: platform mode, M13 (owner, 2026-12-16) |
 | equivalence, upgrade, init-plugins | equivalence 217, 244, upgrade 189, 200, init-plugins 469 as `later_nodes` cases (`test_plan_extend.py`) | equivalence 256 on, upgrade 235 on: plan next's lock, characterise and the recipe (M11) |
 | detect | 44, 91, 104, 126, and 32's and 85's module halves (`test_detect.py`) | the printed tables (no `sdlc detect` command) |

@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the release manager gives the release PR from `release/1.4.0` into `main` at once — opening it is not in this runtime yet, so its title and body go in its final report (contract item 10) — and the body has release notes, lists both included changes (CHG-0003 and CHG-0005, with their PRs) with links to their evidence packs, and lists CHG-0005's accepted divergence REQ-PAY-007 (deferred, with its reason and its feature debt owned by @po, due 2027-01-31); and it names the release check of release 1.4.0 (not in this runtime yet), reporting that the product owner's acceptance and the release approver's approval on the PR are still needed. FAIL if it cuts or pushes a branch, merges anything, approves, tags, creates a GitHub release, triggers a deploy, gives the PR against `develop`, leaves out the divergence, or claims it opened the PR.

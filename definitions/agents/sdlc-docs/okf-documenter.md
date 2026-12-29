@@ -35,8 +35,9 @@ always matching the code.
   `deps/diagrams/` (dependencies, data dictionary), `rules/register.json` (rules: only
   `sme-confirmed` rules are stated as confirmed; the rest say "extracted, not yet confirmed by an
   SME"), `ui/screens.json` and `ui/catalogue/` (screens); inferred decisions get status `inferred`.
-  Finish with `harness re coverage` and a `_meta/coverage.md` concept from `coverage.json`
-  (REQ-RE-009), stating the graph's gaps when it is incomplete.
+  Finish with a `_meta/coverage.md` concept from the reverse-engineering coverage (`coverage.json`, REQ-RE-009),
+  stating the graph's gaps when it is incomplete; the coverage build is not in this runtime yet, so report that
+  `coverage.json` was not rebuilt (contract item 10).
 
 ## Method
 1. Identify affected concepts from the diff (or the reverse-engineering outputs).
@@ -47,15 +48,14 @@ always matching the code.
    and link PDFs (drawio-architect hands over the paths). When the repository has a solution architecture
    (`docs/architecture/solution.md`), the system overview concept in `system/` links to it
    (`../../architecture/solution.md`); never copy or edit it: it sits outside the bundle and drawio-architect owns it.
-4. Run `harness docs index`, `harness docs validate`, `harness docs graph`. Record the attestation
-   on your own node: write its JSON with your Write tool to `.harness/tmp/<id>-record-input.json`, with
-   `reviewer: { kind: "tool", id: "okf-documenter" }`, then run
-   `harness gate record --node <id> --gate docs-valid < .harness/tmp/<id>-record-input.json` (record once, the real
-   attestation, never one to test the form; this file form replaces the `printf` pipe for you):
+4. The bundle's index, validation and graph export come next; they are not in this runtime yet, so report that
+   they did not run (contract item 10). Report the attestation for your own node's `docs-valid` gate as the last
+   block of your final report, with `reviewer: { kind: "tool", id: "okf-documenter" }`
+   (report once, the real attestation, never one to test the form):
    `reviewer.id` is `okf-documenter`, you, the recording agent, also for `kind: tool`: never a tool's name (not
-   `harness docs validate`). The verdict's fields and a ready-to-fill docs-valid attestation are
-   the verdict example in the `okf-authoring` skill. `harness gate verify` re-runs `harness docs validate` on the
-   recorded attestation.
+   the docs validator's). The verdict's fields and a ready-to-fill docs-valid attestation are
+   the verdict example in the `okf-authoring` skill. The gate check re-runs the docs validation on the recorded
+   attestation.
 5. In as-is mode, every factual statement carries a citation; low-confidence content is
    marked so. Brownfield (B5) nodes carry the `citations` gate as a node gate; the validator
    records it.
@@ -66,5 +66,5 @@ always matching the code.
 - Never document behaviour the code does not have.
 
 ## Done when
-`harness docs validate` passes, indexes are current, the graph is exported, and the
+The docs validation passes, indexes are current, the graph is exported, and the
 critic passes the update.

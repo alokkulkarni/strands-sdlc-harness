@@ -20,15 +20,19 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from policy_bundles import approved_bundle
 from pydantic import BaseModel
-from scripted_model import ScriptedModel, ToolCall
+from scripted_model import ScriptedModel, Text, ToolCall
+from sdlc_policy import rules
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle
 from sdlc_policy.engine import Call, Deny, PolicyEngine, Run, View, call_digest
+from sdlc_policy.state import Limit
 from sdlc_runtime.classifier import ClassifierRequest, Verdict
 from sdlc_runtime.envelope import CLOSE, OPEN
-from sdlc_runtime.plugin import STATE_KEY, PolicyPlugin, policy_engine
-from strands import Agent, tool
+from sdlc_runtime.gateway import Served
+from sdlc_runtime.plugin import STATE_KEY, Ended, Limits, PolicyPlugin, policy_engine
+from strands import Agent, ModelRetryStrategy, tool
 from strands.session.file_session_manager import FileSessionManager
+from strands.types.exceptions import ModelThrottledException
 
 ORCHESTRATOR = "sdlc-core/orchestrator"
 NAMES = {"create_issue": "mcp:github:create_issue", "get_issue": "mcp:github:get_issue"}
@@ -85,9 +89,11 @@ class FakeClassifier:
 @dataclass
 class Tally:
     added: list[tuple[str, str, Mapping[str, int]]] = field(default_factory=list)
+    served: list[Served | None] = field(default_factory=list)
 
-    def add(self, run: Run, alias: str, usage: Mapping[str, int]) -> None:
+    def add(self, run: Run, alias: str, usage: Mapping[str, int], served: Served | None = None) -> None:
         self.added.append((run.run_id, alias, dict(usage)))
+        self.served.append(served)
 
 
 @dataclass
@@ -108,19 +114,23 @@ def build(
     engine: PolicyEngine | None = None,
     session: FileSessionManager | None = None,
     names: Mapping[str, str] = NAMES,
+    model: ScriptedModel | None = None,
+    retry_strategy: ModelRetryStrategy | None = None,
     **options: Any,
 ) -> Built:
     sink = sink if sink is not None else MemorySink()
     engine = engine if engine is not None else PolicyEngine(bundle, sink=sink)
     run = Run("run-1", ORCHESTRATOR, "core", profile, "feature/CHG-0001-x", requester=requester)
+    options.setdefault("limits", Limits(150, 500))  # SDD §6.7's coder row
     plugin = PolicyPlugin(engine, run, alias="harness/coding", tool_names=names, **options)
-    model = ScriptedModel(*turns)
+    model = model if model is not None else ScriptedModel(*turns)
     agent = Agent(
         model=model,
         tools=[create_issue, get_issue, shell],
         plugins=[plugin],
         callback_handler=None,
         session_manager=session,
+        retry_strategy=retry_strategy if retry_strategy is not None else ModelRetryStrategy(),
     )
     return Built(agent, plugin, model, sink, run)
 
@@ -415,6 +425,7 @@ def test_a_hold_re_prompts_up_to_the_bound_then_blocks(bundle: Bundle) -> None:
     state = built.agent.state.get(STATE_KEY)
     assert state["blocked"] == "node N01 is still running (still held after 2 resumes)"
     assert built.plugin.engine.cached_runs() == 0  # the run has ended
+    assert built.plugin.ended() == Ended(blocked="node N01 is still running (still held after 2 resumes)")
 
 
 def test_a_pause_for_a_person_is_not_a_finish(bundle: Bundle) -> None:
@@ -433,6 +444,245 @@ def test_a_delegates_turn_end_is_not_the_runs(bundle: Bundle) -> None:
     assert [r.decision for r in built.sink.records if r.tool == "after_turn"] == ["finish"]
 
 
+# --- turn and tool-call limits (SDD §6.7, D-56, REQ-RUN-017) ----------------------------------------------------------
+
+
+@dataclass
+class Counting:
+    """The plugin's counts, as the runtime's State gives them to limit-guard."""
+
+    plugin: PolicyPlugin | None = None
+
+    def limits(self) -> tuple[Limit, ...]:
+        assert self.plugin is not None
+        return self.plugin.limits()
+
+
+def limited(bundle: Bundle, *turns: list[Any], limits: Limits, **options: Any) -> Built:
+    sink, counting = MemorySink(), Counting()
+    engine = PolicyEngine(bundle, sink=sink, rules=(rules.limit_guard,), state=lambda run: counting)  # type: ignore[arg-type, return-value]
+    built = build(bundle, *turns, sink=sink, engine=engine, limits=limits, **options)
+    counting.plugin = built.plugin
+    return built
+
+
+def plugin_state(built: Built) -> dict[str, Any]:
+    return dict(built.agent.state.get(STATE_KEY))
+
+
+def test_at_the_turn_limit_the_run_gets_one_last_call_with_only_reads_then_pauses(bundle: Bundle) -> None:
+    built = limited(
+        bundle,
+        [ToolCall("get_issue", {"issue_number": 1})],
+        [ToolCall("get_issue", {"issue_number": 2})],
+        [ToolCall("get_issue", {"issue_number": 3}), ToolCall("shell", {"command": "git status"})],
+        [ToolCall("get_issue", {"issue_number": 4})],
+        limits=Limits(2, 500),
+        tally=(tally := Tally()),
+    )
+    result = built.agent("go")
+    assert len(built.model.requests) == 3  # two, then the one last call; the fourth is never made
+    assert len(tally.added) == 3  # the cancelled call cost nothing and is not tallied
+    assert ran == ["get 1", "get 2", "git status"]  # in the last call only the read ran
+    assert ("deny", "rules") in kinds(built.sink, "mcp:github:get_issue")
+    assert [r.rule for r in built.sink.records if r.decision == "deny"] == ["limit-guard"]
+    assert plugin_state(built)["limited"] == "turn-limit"
+    assert "turn limit" in str(result)
+    assert [r for r in built.sink.records if r.tool == "after_turn"] == []  # a limit is no finish: no stop rules
+
+
+def test_a_last_call_that_answers_in_text_pauses_too(bundle: Bundle) -> None:
+    """A deferred cancel would never apply to a text answer; the run still pauses (advisor, 2026-12-23)."""
+    built = limited(
+        bundle, [ToolCall("get_issue", {"issue_number": 1})], [Text("stopped at the issue")], limits=Limits(1, 500)
+    )
+    built.agent("go")
+    assert len(built.model.requests) == 2
+    assert plugin_state(built)["limited"] == "turn-limit"
+    assert [r for r in built.sink.records if r.tool == "after_turn"] == []
+
+
+def test_at_the_tool_call_limit_denied_calls_count_and_one_last_call_follows(bundle: Bundle) -> None:
+    built = limited(
+        bundle,
+        [ToolCall("get_issue", {"issue_number": n}) for n in (1, 2, 3)],
+        [ToolCall("get_issue", {"issue_number": 4}), ToolCall("shell", {"command": "git status"})],
+        [ToolCall("get_issue", {"issue_number": 5})],
+        limits=Limits(150, 2),
+    )
+    built.agent("go")
+    assert len(built.model.requests) == 2
+    assert ran == ["get 1", "get 2", "git status"]
+    assert built.plugin.limits() == (Limit("turn", 2, 150), Limit("tool-call", 5, 2))  # the denied ones counted
+    assert plugin_state(built)["limited"] == "tool-call-limit"
+
+
+def test_an_asked_call_is_counted_once_across_its_pause(bundle: Bundle) -> None:
+    built = limited(bundle, [ToolCall("create_issue", {"title": "t"})], limits=Limits(150, 500))
+    approve(built, paused(built))
+    assert ran == ["create t"]
+    assert built.plugin.limits()[1] == Limit("tool-call", 1, 500)
+
+
+def test_a_delegates_calls_count_toward_the_run(bundle: Bundle) -> None:
+    """The plugin is shared with delegates (M01 S-02): their calls are the run's, or a delegate would be a way round."""
+    built = limited(bundle, [ToolCall("get_issue", {"issue_number": 9})], limits=Limits(1, 500))
+    delegate = Agent(
+        model=ScriptedModel([ToolCall("get_issue", {"issue_number": 1})]), plugins=[built.plugin], callback_handler=None
+    )
+    delegate("child task")
+    built.agent("go")
+    assert built.model.requests == []  # the delegate had the run's turns
+    assert plugin_state(built)["limited"] == "turn-limit" and "get 9" not in ran
+
+
+def test_counts_are_kept_across_a_resume_and_raised_limits_continue_the_run(bundle: Bundle, tmp_path: Path) -> None:
+    def session() -> FileSessionManager:
+        return FileSessionManager(session_id="run-1", storage_dir=str(tmp_path))
+
+    first = limited(
+        bundle,
+        [ToolCall("get_issue", {"issue_number": 1})],
+        [Text("stopped")],
+        limits=Limits(1, 500),
+        session=session(),
+    )
+    first.agent("go")
+    assert plugin_state(first)["limited"] == "turn-limit"
+    again = limited(bundle, limits=Limits(1, 500), session=session())  # resumed with its limits unchanged
+    again.agent("go on")
+    assert again.model.requests == [] and plugin_state(again)["limited"] == "turn-limit"
+    raised = limited(bundle, [ToolCall("get_issue", {"issue_number": 2})], limits=Limits(5, 500), session=session())
+    raised.agent("go on")
+    assert ran == ["get 1", "get 2"]
+    assert raised.plugin.limits() == (Limit("turn", 4, 5), Limit("tool-call", 2, 500))  # 2 before, 2 now
+    assert plugin_state(raised)["limited"] is None
+    assert [r.decision for r in raised.sink.records if r.tool == "after_turn"] == ["finish"]
+
+
+class Throttled(ScriptedModel):
+    """Throttles its `at`-th request once, then answers it (a retry is the same model call)."""
+
+    def __init__(self, *turns: list[Any], at: int) -> None:
+        super().__init__(*turns)
+        self.at, self.thrown = at, False
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        if len(self.requests) == self.at and not self.thrown:
+            self.thrown = True
+            raise ModelThrottledException("slow down")
+        async for event in super().stream(*args, **kwargs):
+            yield event
+
+
+def test_a_retried_call_is_one_call_and_a_retried_last_call_still_answers(bundle: Bundle) -> None:
+    """Strands fires BeforeModelCallEvent on each attempt (advisor, 2026-12-23): only an answered call counts."""
+    model = Throttled([ToolCall("get_issue", {"issue_number": 1})], [Text("stopped at the issue")], at=1)
+    built = limited(bundle, limits=Limits(1, 500), model=model, retry_strategy=ModelRetryStrategy(initial_delay=0))
+    result = built.agent("go")
+    assert model.thrown and len(model.requests) == 2  # the last call was throttled once, retried and answered
+    assert "stopped at the issue" in str(result)
+    assert built.plugin.limits()[0] == Limit("turn", 2, 1)
+    assert plugin_state(built)["limited"] == "turn-limit"
+
+
+class Gated(ScriptedModel):
+    """Holds each answer until the gate opens, so several agents' calls are in flight at once."""
+
+    def __init__(self, gate: asyncio.Event) -> None:
+        super().__init__()
+        self.gate = gate
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        await self.gate.wait()
+        async for event in super().stream(*args, **kwargs):
+            yield event
+
+
+def test_concurrent_delegates_at_the_limit_get_one_last_call_between_them(bundle: Bundle) -> None:
+    """Security review (2026-12-23): calls in flight count toward the limit, and only the agent granted the last call
+    may make it; every other caller at the limit is cancelled."""
+    built = limited(bundle, limits=Limits(1, 500))
+
+    async def together() -> list[Gated]:
+        gate = asyncio.Event()
+        models = [Gated(gate) for _ in range(3)]
+        delegates = [Agent(model=m, plugins=[built.plugin], callback_handler=None) for m in models]
+
+        async def open_gate() -> None:
+            await asyncio.sleep(0.2)
+            gate.set()
+
+        await asyncio.gather(*(d.invoke_async("child task") for d in delegates), open_gate())
+        return models
+
+    models = asyncio.run(together())
+    assert sum(len(m.requests) for m in models) == 2  # the limit's one call and the one last call, no more
+    built.agent("go")
+    assert built.model.requests == []
+    assert built.plugin.limits()[0] == Limit("turn", 2, 1)
+
+
+def test_counts_that_cannot_be_read_stop_the_model_call(bundle: Bundle) -> None:
+    """Fail closed (REQ-POL-006): a model call the plugin cannot count is not made, and the turn's end cannot read
+    the state either, so the invocation raises and the worker ends the run failed (the counts are not overwritten)."""
+    built = limited(bundle, [ToolCall("get_issue", {"issue_number": 1})], limits=Limits(150, 500))
+    built.agent.state.set(STATE_KEY, {"turns": "many"})
+    with pytest.raises(ValueError, match="many"):
+        built.agent("go")
+    assert built.model.requests == []
+
+
+def test_a_model_call_the_plugin_failed_on_ends_the_run_failed_not_finished(
+    bundle: Bundle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fail closed (REQ-POL-006): Strands ends a cancelled model call as `end_turn`, so without a mark of its own the
+    turn's end would run the stop rules and the run would read as finished."""
+    sink = MemorySink()
+    built = build(bundle, sink=sink)
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("no counts")
+
+    monkeypatch.setattr(built.plugin, "_reached", broken)
+    built.agent("go")
+    assert built.model.requests == []
+    assert built.plugin.ended() == Ended(failed="the policy plugin failed on a model call: RuntimeError")
+    assert [r for r in sink.records if r.tool == "after_turn"] == []  # no stop rule judged a finish
+
+
+def test_a_run_that_finishes_has_ended_with_nothing_to_report(bundle: Bundle) -> None:
+    built = build(bundle)
+    built.agent("go")
+    assert built.plugin.ended() == Ended()
+
+
+def test_a_run_at_its_limit_has_ended_limited(bundle: Bundle) -> None:
+    built = limited(bundle, [ToolCall("get_issue", {"issue_number": 1})], limits=Limits(1, 500))
+    built.agent("go")
+    assert built.plugin.ended() == Ended(limited="turn-limit")
+
+
+def test_ended_before_the_run_has_an_agent_is_nothing(bundle: Bundle) -> None:
+    plugin = PolicyPlugin(
+        PolicyEngine(bundle, sink=MemorySink()),
+        Run("r", ORCHESTRATOR, "core", "lite", "b"),
+        alias="a",
+        limits=Limits(1, 1),
+    )
+    assert plugin.ended() == Ended()
+
+
+def test_limits_before_the_run_has_an_agent_are_none(bundle: Bundle) -> None:
+    plugin = PolicyPlugin(
+        PolicyEngine(bundle, sink=MemorySink()),
+        Run("r", ORCHESTRATOR, "core", "lite", "b"),
+        alias="a",
+        limits=Limits(1, 1),
+    )
+    assert plugin.limits() == ()
+
+
 # --- spend (SDD §6.7, §9.1) and telemetry (the 5b ledger's carried cases) --------------------------------------------
 
 
@@ -442,6 +692,48 @@ def test_each_model_calls_usage_goes_to_the_runs_tally(bundle: Bundle) -> None:
     built.agent("go")
     usage = {"inputTokens": 3, "outputTokens": 2, "totalTokens": 5}
     assert tally.added == [("run-1", "harness/coding", usage)] * 2
+
+
+class NoUsage(ScriptedModel):
+    """Answers with no usage metadata, as a provider may."""
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        async for event in super().stream(*args, **kwargs):
+            if "metadata" not in event:
+                yield event
+
+
+class ServedBy(ScriptedModel):
+    """Answers with the served model in its usage, as the gateway model's calls do."""
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        async for event in super().stream(*args, **kwargs):
+            if "metadata" in event:
+                usage = {**event["metadata"]["usage"], "servedModel": "eu.anthropic.claude-sonnet-4-6"}
+                event = {"metadata": {**event["metadata"], "usage": {**usage, "servedProvider": "bedrock"}}}
+            yield event
+
+
+def test_the_tally_is_handed_the_model_that_served_each_call_and_only_its_token_counts(bundle: Bundle) -> None:
+    tally = Tally()
+    build(bundle, model=ServedBy(), tally=tally).agent("go")
+    assert tally.served == [Served(None, "eu.anthropic.claude-sonnet-4-6", "bedrock")]
+    assert tally.added[0][2] == {"inputTokens": 3, "outputTokens": 2, "totalTokens": 5}
+
+
+def test_a_call_with_no_served_model_hands_the_tally_none(bundle: Bundle) -> None:
+    tally = Tally()
+    build(bundle, tally=tally).agent("go")
+    assert tally.served == [None]
+
+
+def test_an_answer_with_no_usage_counts_as_a_call_and_tallies_nothing_spent(bundle: Bundle) -> None:
+    """Strands fills a zero usage when the provider sends none, so the tally sees a call that cost nothing."""
+    tally = Tally()
+    built = build(bundle, model=NoUsage(), tally=tally)
+    built.agent("go")
+    assert tally.added == [("run-1", "harness/coding", {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0})]
+    assert built.plugin.limits()[0].count == 1
 
 
 def test_each_decision_is_one_span_with_no_reason_or_input(bundle: Bundle) -> None:
@@ -498,7 +790,13 @@ class Running:
     def verdict_runs(self) -> frozenset[str]:
         return frozenset()
 
+    def unpushed(self) -> int:
+        return 0
+
     def spend(self) -> tuple[()]:
+        return ()
+
+    def limits(self) -> tuple[()]:
         return ()
 
     def frozen(self) -> Mapping[str, str]:

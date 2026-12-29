@@ -1,0 +1,29 @@
+# Hosts a run's shell may reach through the egress proxy (SDD §9.6): package registries, GitHub and Snyk, each by name
+# (no wildcards: some subdomains serve anyone's content). Carried from sdlc-harness 21adf8c; grown from observed denials.
+# Not here on purpose:
+# - models and shared MCP servers: the worker reaches them through the gateway, never the sandbox (SDD §6.1, §12);
+# - the open web: only the web tools reach it, through their own route, never the shell (SDD §9.6).
+# Residual: GitHub itself is an exfiltration path for a token with write access; no token enters a sandbox (SDD §10).
+# npm, pnpm
+registry.npmjs.org
+# Python
+pypi.org
+files.pythonhosted.org
+# Maven, Gradle
+repo.maven.apache.org
+repo1.maven.org
+services.gradle.org
+plugins.gradle.org
+# .NET
+api.nuget.org
+# GitHub
+github.com
+api.github.com
+codeload.github.com
+raw.githubusercontent.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
+# Grype's vulnerability database
+grype.anchore.io
+# Snyk
+api.snyk.io

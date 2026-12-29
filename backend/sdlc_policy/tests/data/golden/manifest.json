@@ -20,6 +20,12 @@
    "readOnly": true,
    "role": "reviewer"
   },
+  "sdlc-core/eval-host": {
+   "arguments": {},
+   "gates": [],
+   "readOnly": true,
+   "role": "reviewer"
+  },
   "sdlc-core/orchestrator": {
    "arguments": {
     "evidence_attach": {

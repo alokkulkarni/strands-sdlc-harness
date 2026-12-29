@@ -42,6 +42,7 @@ from sdlc_policy.engine import (
 from sdlc_policy.state import State
 
 REPO = Path(__file__).resolve().parents[3]
+ORCH = "sdlc-core/orchestrator"
 DEFAULTS = (
     "subagent",
     "programmatic_tool_caller",
@@ -49,6 +50,7 @@ DEFAULTS = (
     "web_fetch",
     "retrieve_context",
     "search_memory",
+    "skills",  # the harness's skills tool, there when an agent has skills (SDD §6.2, M01 S-08)
 )
 
 
@@ -145,6 +147,24 @@ def test_state_changing_sdlc_commands_are_typed_tools_never_shell(engine: Policy
     orchestrator = run("sdlc-core/orchestrator")
     assert engine.decide(Call(tool="plan_create", arguments={}), orchestrator) == Allow()
     assert denied(engine.decide(shell("sdlc plan create"), orchestrator)).rule == "forbid/shell/sdlc plan create"
+
+
+def test_every_agent_reads_plan_status_and_one_not_read_only_commits_and_pushes(engine: PolicyEngine) -> None:
+    """SDD §7 (owner 2026-12-24): `plan_status` all, `commit` and `push` writer nodes. Cedar sees no plan node, so every
+    agent that is not readOnly holds them (the worker gives them only to a writer node's run), and a readOnly agent's
+    are forbidden whatever it is granted. The four agents with no bashAllow were denied all three before."""
+    for agent in (
+        "sdlc-core/spec-author",
+        "sdlc-core/requirements-analyst",
+        "sdlc-design/ux-designer",
+        "sdlc-modernise/migration-planner",
+    ):
+        for tool in ("commit", "push", "plan_status"):
+            assert engine.decide(Call(tool=tool, arguments={}), run(agent)) == Allow(), (agent, tool)
+    critic = run("sdlc-core/critic")
+    assert engine.decide(Call(tool="plan_status", arguments={}), critic) == Allow()
+    for tool in ("commit", "push"):
+        assert denied(engine.decide(Call(tool=tool, arguments={}), critic)).rule == "forbid/read-only/file-writes"
 
 
 def test_an_agent_without_a_grant_is_denied(engine: PolicyEngine) -> None:
@@ -279,6 +299,41 @@ def test_every_request_carries_every_context_key(call: Call) -> None:
     assert contexts
     for context in contexts:
         assert set(context) == set(CONTEXT_KEYS)
+
+
+def test_a_web_call_records_its_destination_and_nothing_else_does(engine: PolicyEngine, sink: MemorySink) -> None:
+    """SDD §9.6: every destination is audited, as its host and a hash of the full URL (the arguments' hash)."""
+    engine.decide(Call(tool="web_fetch", arguments={"url": "https://Docs.Example.com:8443/a?token=x"}), run(ORCH))
+    engine.decide(Call(tool="read", arguments={"path": "/workspace/a"}), run(ORCH))
+    web, read = sink.records
+    assert (web.tool, web.destination) == ("web_fetch", "docs.example.com")
+    assert read.destination == ""
+
+
+def test_a_destination_holding_a_secret_is_withheld(engine: PolicyEngine, sink: MemorySink) -> None:
+    """Security review, 2026-12-23: the host is lowercased, which a key shape would no longer match."""
+    key = "AKIA" + "ABCDEFGHIJKLMNOP"
+    engine.decide(Call(tool="web_fetch", arguments={"url": f"https://{key}.example.com/"}), run(ORCH))
+    engine.decide(Call(tool="web_fetch", arguments={"url": "https://" + "a" * 300 + ".example.com/"}), run(ORCH))
+    secret, long = sink.records
+    assert secret.destination == "(withheld: the URL holds a secret)"  # whichever way it is decided
+    assert key.lower() not in repr(secret) and key not in repr(secret)
+    assert len(long.destination) == 253
+
+
+def test_a_url_that_is_not_plain_ascii_has_no_destination(engine: PolicyEngine, sink: MemorySink) -> None:
+    """Security review, 2026-12-23: a tab splits a key shape for the scanner and urlsplit then drops it."""
+    key = "AKIA" + "ABCDEFGHIJKLMNOP"
+    engine.decide(Call(tool="web_fetch", arguments={"url": f"https://{key[:8]}\t{key[8:]}.example.com/"}), run(ORCH))
+    [record] = sink.records
+    assert record.destination == ""
+
+
+def test_a_destination_is_withheld_when_the_decoded_url_holds_a_secret(engine: PolicyEngine, sink: MemorySink) -> None:
+    encoded = "".join(f"%{ord(char):02X}" for char in "AKIA" + "ABCDEFGHIJKLMNOP")
+    engine.decide(Call(tool="web_fetch", arguments={"url": f"https://docs.example.com/{encoded}"}), run(ORCH))
+    [record] = sink.records
+    assert record.destination == "(withheld: the URL holds a secret)"
 
 
 def test_the_context_holds_the_facts_the_policies_read() -> None:

@@ -9,10 +9,12 @@ ids with ``:`` are refused too (LiteLLM's chat calls use neither; model-list pag
 
 The router may serve a different model than the alias names (a rule, or a fallback). LiteLLM overwrites the
 answer's ``model`` with the alias, so the hop copies the served model into ``x-harness-served-model``
-(LiteLLM passes provider headers on as ``llm_provider-…``): from the JSON body, or from a stream's first
-``message_start`` event, read before the headers are sent. It also reports the provider that served the call in
-``x-harness-served-provider``, from the message id: Bedrock's ids start ``msg_bdrk_``, the Anthropic API's ``msg_``.
-(The model name cannot tell them apart. The id prefix is a provider convention, not a contract: recorded as such.)
+(LiteLLM passes provider headers on as ``llm_provider-…``): from the JSON body, or from a stream's first event that
+names it (Anthropic's ``message_start``, an OpenAI chunk), read before the headers are sent. It also reports the
+provider that served the call in ``x-harness-served-provider``: on the Messages path from the message id (Bedrock's
+ids start ``msg_bdrk_``, the Anthropic API's ``msg_``; the model name cannot tell them apart, and the id prefix is a
+provider convention, not a contract: recorded as such); on the Chat Completions path always Bedrock, the only target
+that serves it (D-29: the Anthropic target is reached by Messages pins only; D-75: harness/bounded).
 
 Environment: AGENTCORE_GATEWAY_URL (https://<id>.gateway.bedrock-agentcore.<region>.amazonaws.com), AWS_REGION.
 """
@@ -65,13 +67,13 @@ class Handler(BaseHTTPRequestHandler):
         response = conn.getresponse()
         streaming = "event-stream" in (response.getheader("content-type") or "")
         head = response.read1(65536) if streaming else response.read()
-        while streaming and head and b"message_start" not in head and len(head) < 262144:
+        while streaming and head and not MODEL.search(head) and len(head) < 262144:
             more = response.read1(65536)
             if not more:
                 break
             head += more
         served = served_model(head)
-        provider = served_provider(head)
+        provider = served_provider(head, self.path)
         self.send_response(response.status)
         for key, value in response.getheaders():
             if key.lower() not in ("connection", "transfer-encoding", "content-length", "keep-alive"):
@@ -107,8 +109,10 @@ def served_model(head: bytes) -> str | None:
     return value if isinstance(value, str) and SAFE.fullmatch(value) else None
 
 
-def served_provider(head: bytes) -> str | None:
-    """bedrock or anthropic, from the first message id in the answer; None when there is none."""
+def served_provider(head: bytes, path: str) -> str | None:
+    """bedrock or anthropic: bedrock on the Chat Completions path; else from the first message id, None if none."""
+    if path == "/inference/v1/chat/completions":
+        return "bedrock"
     found = MESSAGE_ID.search(head)
     if not found:
         return None

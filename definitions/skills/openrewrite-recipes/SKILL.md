@@ -1,18 +1,21 @@
 ---
 name: openrewrite-recipes
-description: Upgrading a Maven Java project with OpenRewrite through harness upgrade recipe — choosing the recipes (UpgradeToJava21, UpgradeSpringBoot_3_5, javax to jakarta), the clean-tree and one-run-per-node rules, what the harness-made recipe commit and its stamp hold, then the compile-and-test loop of manual fixes in separate fix(upgrade) commits, and the Spring Boot 3 breaks recipes leave behind. Use as upgrade-engineer.
+description: Upgrading a Maven Java project with OpenRewrite through the harness's recipe run (not in this runtime yet) — choosing the recipes (UpgradeToJava21, UpgradeSpringBoot_3_5, javax to jakarta), the clean-tree and one-run-per-node rules, what the harness-made recipe commit and its stamp hold, then the compile-and-test loop of manual fixes in separate fix(upgrade) commits, and the Spring Boot 3 breaks recipes leave behind. Use as upgrade-engineer.
 ---
 
 # OpenRewrite recipes
 
 The recipe is the deterministic half of an upgrade, and the harness runs it, so the recipe commit holds only the
-recipe's output (SDD 06 §4). You do the half the recipe cannot: the compile-and-test loop.
+recipe's output (SDD 06 §4). You do the half the recipe cannot: the compile-and-test loop. The recipe run is not in
+this runtime yet: do the steps before it, report your node and the recipes it would run in your final report, and
+stop (contract item 10); never run OpenRewrite yourself (with `mvn` or otherwise) in its place.
 
 ## 1. Before the run
 
 1. Baseline: `mvn -B -ntp test` is green on the current versions (with the characterisation suite if there is one).
    Record the counts in your plan file.
-2. Fill your plan file (`harness plan md`) first: the recipe commit is a code commit, and the plan comes first.
+2. Fill your plan file (the one the orchestrator's planning wrote) first: the recipe commit is a code commit, and
+   the plan comes first.
 3. The working tree must be clean: commit or remove everything first. Ignored files are never part of the run.
 4. No `rewrite-maven-plugin` in any committed pom, nothing under `.mvn/` but `wrapper/` and a `maven.config`
    without rewrite options: the harness runs its own pinned plugin, and a repository's configuration would choose the
@@ -21,11 +24,8 @@ recipe's output (SDD 06 §4). You do the half the recipe cannot: the compile-and
 
 ## 2. The run: one per node
 
-```
-harness upgrade recipe --node <id> --recipe <name>[,<name>…]
-```
-
-Name every recipe you need in this one run (one run per node). Common targets:
+The run takes your node and the recipes (`<name>[,<name>…]`): name every recipe you need in this one run (one run
+per node). Common targets:
 
 | Target | Recipe |
 |---|---|
@@ -40,8 +40,8 @@ is not one the recipe log names, or when a recipe touches `.github/`, `.harness/
 attribute files.
 Otherwise it commits exactly the logged files as `build(upgrade): apply <recipes>` with your node's `Harness-Node:`
 line, writes `.harness/changes/<change-id>/evidence/recipe/<node>/stamp.json` and `rewrite.log`, and attaches the log
-as `recipe-log`. Commit the stamp directory (`git add .harness/changes/<change-id>/evidence/recipe/`), never edit it:
-`plan complete` and `gate verify` re-check the recipe commit against it from git.
+as `recipe-log`. The stamp directory is the run's, never yours to commit or edit: completing the node and the gate
+check re-check the recipe commit against it from git.
 
 ## 3. After the run: fix the rest by hand
 

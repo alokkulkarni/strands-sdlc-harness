@@ -1914,6 +1914,24 @@
      }
     ]
    },
+   "skills": {
+    "appliesTo": {
+     "context": {
+      "type": "Context"
+     },
+     "principalTypes": [
+      "Agent"
+     ],
+     "resourceTypes": [
+      "Resource"
+     ]
+    },
+    "memberOf": [
+     {
+      "id": "harness-defaults"
+     }
+    ]
+   },
    "squad_status": {
     "appliesTo": {
      "context": {

@@ -1,12 +1,12 @@
 ---
 name: acceptance-criteria
-description: Write requirements.md for a harness change — requirement IDs, testable acceptance criteria in Given/When/Then, error and edge coverage — in the exact layout harness trace build and conformance build read. Use when writing or reviewing requirements.
+description: Write requirements.md for a harness change — requirement IDs, testable acceptance criteria in Given/When/Then, error and edge coverage — in the exact layout the trace and register builds read. Use when writing or reviewing requirements.
 ---
 
 # Acceptance criteria
 
 `docs/specs/<change-id>/requirements.md` is the contract every later stage checks against: tests name
-its IDs, `harness trace build` maps them to tests and code, and `harness conformance build` needs one row
+its IDs, the trace build maps them to tests and code, and the register build needs one row
 for each requirement and criterion. Write it so a machine can read it.
 
 ## Layout the harness reads

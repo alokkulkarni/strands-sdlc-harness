@@ -7,11 +7,13 @@ description: Turning rule candidates from legacy code into a cited rule register
 
 ## 1. Candidates
 
-`harness re rules candidates` writes `.harness/re/rules/candidates.json`: every site the parsers recognise —
+The rule-candidates build writes `.harness/re/rules/candidates.json`: every site the parsers recognise —
 `comparison` (a field against a literal), `validation` (a comparison whose branch throws), `calculation` (a field
 with a numeric literal), `constant` (a named literal) — each with its citation, enclosing symbol and module, and
 `inconsistencies`: the same ordered threshold or same-named constant with different values (`amount > 10000` in
 one module, `amount > 5000` in another). Equality checks against different values are states, not duplicates.
+The build is not in this runtime yet: report it as not run (contract item 10), and never write `candidates.json`
+yourself.
 
 Find by reading what the parsers do not: state transitions, SQL predicates and stored procedures, rules-engine
 artefacts (Drools, DMN, Pega exports), configuration that changes behaviour.
@@ -49,8 +51,8 @@ For the SMEs' B4 review, say what to check besides each condition and action: ea
 that names a field there can later license an `accepted` difference or an `abs` bound on that field in a migration's
 equivalence diff (M12b) — a field listed by mistake is a licence nobody meant to give.
 
-`harness re rules validate` must pass. Status moves only through harness, from verdicts: `harness re rules review`
-(extracted → reviewed, once the critic's verdict on the rules node passes) and `harness re rules confirm`
-(reviewed → sme-confirmed, from the SMEs' passing review on B4, with their login and the review's time, and only if
+The register validation must pass (not in this runtime yet: report it as not run, contract item 10). Status moves
+only through the harness, from verdicts: the rules review (extracted → reviewed, once the critic's verdict on the
+rules node passes) and the rules confirmation (reviewed → sme-confirmed, from the SMEs' passing review on B4, with their login and the review's time, and only if
 the register is as it was at the reviewed commit). The orchestrator runs both; never set a status yourself, and do
 not change the register after the SMEs' review (a new review is needed).

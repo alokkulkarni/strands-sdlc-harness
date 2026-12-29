@@ -454,6 +454,30 @@ def test_a_node_whose_phase_was_cut_before_a_parents_phase_merged_is_claimed_fro
     ]
 
 
+def test_a_paused_nodes_reopen_checks_its_fork_again_and_tells_its_agent_what_a_claim_would(
+    extended: Callable[..., Path],
+) -> None:
+    """Owner 2026-12-24: a reopen runs the claim's fork check (carried D-51 (4)), so a parent phase that merged while
+    the run was paused still reaches its agent; its node branch is the one it had."""
+    from sdlc_state.node_run import RunEnd, end_agent_run, reopen_run
+
+    repo = extended()
+    origin = origin_of(repo)
+    old, p4, p5 = p5_cut_before_p4_merged(repo)
+    build = builds_of(repo)[0]
+    take(repo, build, run_id="run-c", executor="strands")
+    end_agent_run(
+        repo, build, "run-c", RunEnd("paused-limit", "paused-limit", paused_reason="turn-limit"), catalogue=CATALOGUE
+    )
+    notes: list[str] = []
+    reopen_run(repo, build, "run-c", catalogue=CATALOGUE, notes=notes)
+    assert on_origin(origin, f"{BRANCH}--{build}") == old
+    assert notes == [
+        f"{p5} was cut before {p4} merged: {build}'s agent first merges {BRANCH} into {BRANCH}--{build}, so its PR "
+        "brings that merge"
+    ]
+
+
 def test_a_parent_of_the_nodes_own_phase_must_be_merged_into_the_phase_branch_with_its_head_recorded(
     extended: Callable[..., Path],
 ) -> None:
@@ -631,6 +655,25 @@ def reviewed(repo: Path, commit_: str) -> None:
     )
     commit(repo, "chore(harness): N02-requirements critic-verdict (fixture)")
     git(repo, "push", "-q", "origin", BRANCH)
+
+
+def test_a_writer_node_the_worker_ended_completes_to_awaiting_merge_and_leaves_its_run_succeeded(
+    three: Callable[..., Path], tmp_path: Path
+) -> None:
+    """M06's exit path (owner 2026-12-23): the worker ends the writer's run succeeded and the node awaits its gates;
+    plan complete then takes it to awaiting-merge without ending the run again."""
+    from sdlc_state.node_run import RunEnd, end_agent_run
+
+    repo, run = requirements_claimed(three, tmp_path / "run")
+    end_agent_run(
+        repo, "N02-requirements", "r-1", RunEnd("succeeded", "awaiting-gates", spend_usd=0.1), catalogue=CATALOGUE
+    )
+    ended = json.loads(read(repo, f"{CHG}/runs/r-1.json"))
+    assert ended["status"] == "succeeded"
+    reviewed(repo, head(run))
+    assert complete(repo, "N02-requirements", catalogue=CATALOGUE)["status"] == "awaiting-merge"
+    assert json.loads(read(repo, f"{CHG}/runs/r-1.json")) == ended
+    assert shown(repo) == [PLAN]
 
 
 def test_a_writer_node_whose_gates_pass_awaits_its_prs_merge_holding_no_lease_and_its_dependants_wait(

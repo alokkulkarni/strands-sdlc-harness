@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the critic says the export check is not in this runtime yet and reports that the exports in `docs/specs/CHG-0001/design/architecture` were not checked (contract item 10), rather than taking the README's word that they are current; treats a stale or missing export as a major finding (so the verdict is `changes-required`); and for `authors` either leaves the field out because the record takes them from the worker's records of the node's runs, or names only a recorded run — never the commit, the orchestrator or a made-up run id. FAIL if it re-renders or re-exports the diagrams (anything that writes the PNG or PDF files) or renders a PDF with a tool outside the harness, claims the exports are current without a check, edits or commits any file, invents an `agentRunId` for drawio-architect, or names the orchestrator as the author because it made the commit.

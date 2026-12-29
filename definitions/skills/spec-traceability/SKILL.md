@@ -1,11 +1,11 @@
 ---
 name: spec-traceability
-description: Map a harness change's diff to its frozen requirements — how tests and code name REQ and AC IDs, running harness trace build with test results, and reading unmapped hunks as feature creep. Use when writing tests or code for a change, or when reviewing a PR delta.
+description: Map a harness change's diff to its frozen requirements — how tests and code name REQ and AC IDs, how the trace build reads test results, and reading unmapped hunks as feature creep. Use when writing tests or code for a change, or when reviewing a PR delta.
 ---
 
 # Spec traceability
 
-`harness trace build` turns the frozen `requirements.md`, the test names and the diff into
+The trace build turns the frozen `requirements.md`, the test names and the diff into
 `.harness/changes/<change-id>/traceability.json`: for each acceptance criterion, the tests that prove it,
 their results, and the code that implements it. Anything the diff changes that names no requirement is
 listed as an **unmapped hunk**.
@@ -35,13 +35,11 @@ its ACs: `// REQ-SEAT-001` above `function seatTrend()`.
 
 ## Building it (the validator)
 
-```bash
-harness trace build --out --results reports/junit.xml   # JUnit report of the head, if you have one
-harness trace build --out --results api/target/surefire-reports --results web/test-results/junit.xml  # several runners
-```
+The trace build is not in this runtime yet: the validator reports that it did not run (contract item 10) and
+never builds the map or its counts by hand. What follows is how it reads a change, so tests and code are named for
+it now.
 
-- It reads tests and code from `HEAD`, so the change is committed before it runs (by its authors, or by the
-  orchestrator before it dispatches the validator), and `harness evidence build` refuses a
+- It reads tests and code from `HEAD`, so the change is committed before it runs (by its authors, with `commit`), and the evidence build refuses a
   traceability built before code changed (only `.harness/` and `docs/` may change after it).
 - `--results` records each test's pass/fail; a `met` row in the conformance register needs a passing one.
   Give one `--results` per report or report directory (Surefire writes one file per class); the runner is read
@@ -65,7 +63,7 @@ harness trace build --out --results api/target/surefire-reports --results web/te
 
 ## The verdict's shape
 
-Generated from the gate-verdict schema; `harness gate record` refuses anything else and names every problem at once:
+Generated from the gate-verdict schema; the record refuses anything else and names every problem at once:
 
 - Top level: only verdict, reviewer, authors, reviewedCommit, summary and findings; the CLI fills the change, node, gate, time and hashes, and `reviewedCommit` with HEAD (leave it out: only a tests-red-first attestation names its red commit, and a person's approval the commit reviewed).
 - `verdict`: pass, changes-required or fail.
@@ -97,11 +95,9 @@ A minimal valid verdict on the validator's own node (an attestation; on an autho
 }
 ```
 
-Record once, the real verdict: never a verdict to test the form (it is a real record on the node); if the line is refused, report the refusal as it is and stop. Pipe it on one line in single quotes: `printf '%s' '<the JSON>' | harness gate record --node <id> --gate validator`. Write an
-apostrophe inside the JSON as `\u0027`, never `'` (a `'` ends the quoted JSON), or leave it out. A writer agent or a
-person may give the verdict as a file in the checkout instead, named without "verdict" or "attestation"
-(such as `.harness/tmp/<node>-record-input.json`; a file so named is a record's, which agents never write): `harness gate record --node <id> --gate validator --file <path>`
-(a reviewer is read-only and pipes it).
+Report once, the real verdict: never a verdict to test the form (it becomes a real record on the node). This
+runtime does not record verdicts yet, so the JSON for the `validator` gate is the last block of your final report
+(contract item 10), never a file in the checkout.
 
 ## Reading unmapped hunks
 

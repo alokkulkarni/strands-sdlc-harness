@@ -46,6 +46,5 @@ plain Kotlin/JVM modules build in `runner-core`. Follow the repository first.
 
 ## Test reports
 
-```bash
-harness evidence attach --kind test-report --node <node-id> build/test-results/test/TEST-*.xml
-```
+Gradle writes one JUnit XML per class in `build/test-results/test/TEST-*.xml`. Attaching the reports under your
+node is not in this runtime yet: name them in your final report (contract item 10).

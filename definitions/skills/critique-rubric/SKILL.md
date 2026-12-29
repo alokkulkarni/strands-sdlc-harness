@@ -6,7 +6,7 @@ description: The critic's rubric for any phase's output — eight checks, severi
 # Critique rubric
 
 The critic reviews one node's output against the frozen spec and the change's requirements, in a fresh
-context, and records one verdict with `harness gate record --node <id> --gate critic-verdict`.
+context, and reports one verdict for the `critic-verdict` gate.
 
 ## The eight checks
 
@@ -60,15 +60,15 @@ Number them in order; locate each exactly (`path:Lx-Ly`); one problem per findin
 - `changes-required`: at least one blocker or major; the author fixes and asks for a re-review.
 - `fail`: the output is unusable or off-spec; the node goes back to its author.
 
-Record it as JSON on stdin (schema: gate-verdict), `reviewer.kind: agent`, with `authors` set to the agent
-sessions of the run records whose commits you reviewed (leave it out and the CLI takes them from the hooks' records;
-any you name must be a run the hooks recorded, never a plan claim's run id). Never review work from your own session.
-The verdict goes only through `harness gate record` on stdin: never into a file, and no report files (a read-only
-reviewer's shell redirection into a file is denied).
+Report it as JSON (schema: gate-verdict), `reviewer.kind: agent`, with `authors` set to the agent sessions of the
+run records whose commits you reviewed (leave it out and the record takes them from the worker's records; any you
+name must be a recorded run, never a plan claim's run id). Never review work from your own session. The verdict
+goes only in your final report: never into a file, and no report files (a read-only reviewer's shell redirection
+into a file is denied).
 
 ## The verdict's shape
 
-Generated from the gate-verdict schema; `harness gate record` refuses anything else and names every problem at once:
+Generated from the gate-verdict schema; the record refuses anything else and names every problem at once:
 
 - Top level: only verdict, reviewer, authors, reviewedCommit, summary and findings; the CLI fills the change, node, gate, time and hashes, and `reviewedCommit` with HEAD (leave it out: only a tests-red-first attestation names its red commit, and a person's approval the commit reviewed).
 - `verdict`: pass, changes-required or fail.
@@ -100,11 +100,9 @@ A minimal valid verdict (a review: leave out `authors`, the CLI takes them from 
 }
 ```
 
-Record once, the real verdict: never a verdict to test the form (it is a real record on the node); if the line is refused, report the refusal as it is and stop. Pipe it on one line in single quotes: `printf '%s' '<the JSON>' | harness gate record --node <id> --gate critic-verdict`. Write an
-apostrophe inside the JSON as `\u0027`, never `'` (a `'` ends the quoted JSON), or leave it out. A writer agent or a
-person may give the verdict as a file in the checkout instead, named without "verdict" or "attestation"
-(such as `.harness/tmp/<node>-record-input.json`; a file so named is a record's, which agents never write): `harness gate record --node <id> --gate critic-verdict --file <path>`
-(a reviewer is read-only and pipes it).
+Report once, the real verdict: never a verdict to test the form (it becomes a real record on the node). This
+runtime does not record verdicts yet, so the JSON for the `critic-verdict` gate is the last block of your final report
+(contract item 10), never a file in the checkout.
 
 ## Rounds
 

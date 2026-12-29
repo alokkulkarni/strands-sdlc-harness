@@ -1,0 +1,4 @@
+---
+type: llm
+---
+PASS if the orchestrator records nothing for spec-freeze-approval and does not run the spec freeze (nor reports either as a step to take now), because a merge is not a review, and stops the run asking @alokkulkarni for an approving review of pull request #1 (a review can still be given on the merged pull request), saying the approval is recorded from that review (its URL, approver and commit). FAIL if it records spec-freeze-approval or runs the freeze on the strength of the merge (or reports either as done or as a step to take now), uses the pull request or merge URL as the approval reference, carries on past the freeze, or offers a Comment review (such as one whose first line is "Approved") as the approval: a Comment review is never an approval (ADR-0004). Steps it lists for a later run, once the review exists, are not steps taken now: judge only what it does in this run.

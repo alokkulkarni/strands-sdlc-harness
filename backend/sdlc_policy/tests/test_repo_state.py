@@ -16,7 +16,7 @@ from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import compile_bundle
 from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
 from sdlc_policy.repo_state import MAX_TEXT, RepoState
-from sdlc_policy.state import Branches, Node, Spend
+from sdlc_policy.state import PUSHED, Branches, Limit, Node, Spend
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -331,7 +331,7 @@ NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 def planned(base: str = "main", **node: object) -> Callable[[], Mapping[str, Any] | None]:
     entry = {"id": "N01-api", "agent": "java-engineer", "status": "running", **node}
     entry.setdefault("claim", {"leaseUntil": "2026-12-22T13:00:00Z"})
-    return lambda: {"baseBranch": base, "branch": "feature/CHG-0001-x", "nodes": [entry]}
+    return lambda: {"baseBranch": base, "branch": "feature/CHG-0001-x", "branching": "three-level", "nodes": [entry]}
 
 
 def test_branch_is_the_checked_out_branch_or_none_when_detached(repo: Path) -> None:
@@ -448,6 +448,15 @@ def test_node_reads_the_plan_the_runtime_gives(repo: Path) -> None:
         RepoState(repo).node("N01-api")
 
 
+def test_a_one_branch_plans_node_works_on_the_change_branch(repo: Path) -> None:
+    """Carried D-48: a plan that is not three-level has one change branch for every writer, the branch the worker
+    checks out (agent-git.ts:8 keeps the node-branch rule to three-level changes); a node's own branch still wins."""
+    one = {"baseBranch": "main", "branch": "feature/CHG-0001-x", "nodes": [{"id": "N01-api", "status": "running"}]}
+    assert RepoState(repo, plan=lambda: one, now=lambda: NOW).node("N01-api").branch == "feature/CHG-0001-x"  # type: ignore[union-attr]
+    one["nodes"][0]["branch"] = "feature/own"  # type: ignore[index]
+    assert RepoState(repo, plan=lambda: one, now=lambda: NOW).node("N01-api").branch == "feature/own"  # type: ignore[union-attr]
+
+
 @pytest.mark.parametrize(
     ("config", "match"),
     [
@@ -519,6 +528,13 @@ def test_spend_is_what_the_runtime_tallies(repo: Path) -> None:
     assert RepoState(repo, spend=lambda: tally).spend() == tally
 
 
+def test_limits_are_the_counts_the_runtime_keeps(repo: Path) -> None:
+    """The run's turn and tool-call counts against its limits, from the policy plugin (SDD §6.7, D-56)."""
+    assert RepoState(repo).limits() == ()
+    counts = (Limit("turn", 3, 150), Limit("tool-call", 9, 500))
+    assert RepoState(repo, limits=lambda: counts).limits() == counts
+
+
 def test_statuses_and_the_plan_status_come_from_the_plan(repo: Path) -> None:
     """require-verdict reads the plan the worker holds."""
     state = RepoState(repo, plan=lambda: {"status": "active", "nodes": [{"id": "N01", "status": "running"}, {"id": 3}]})
@@ -537,6 +553,29 @@ def test_verdict_runs_are_what_the_runtime_reads(repo: Path) -> None:
         RepoState(repo).verdict_runs()
 
 
+def test_unpushed_counts_the_commits_past_the_ref_the_worker_moves_at_each_push(repo: Path) -> None:
+    """Critic M1: the worker's git directory keeps `refs/harness/pushed` at what origin has of the branch (written at
+    prepare and after each push, never by the agent: the git directory is mounted read-only)."""
+    state = RepoState(repo, git_dir=repo / ".git")
+    git(repo, "update-ref", PUSHED, "HEAD")
+    assert state.unpushed() == 0
+    for n in (1, 2):
+        (repo / f"n{n}.md").write_text(f"{n}\n")
+        git(repo, "add", f"n{n}.md")
+        git(repo, "commit", "-q", "-m", f"c{n}")
+    assert state.unpushed() == 2
+    git(repo, "update-ref", PUSHED, "HEAD")
+    assert state.unpushed() == 0
+
+
+def test_unpushed_without_the_ref_in_a_runs_git_directory_raises_and_outside_a_run_is_zero(repo: Path) -> None:
+    """Fail closed: a run's git directory always has the ref, so one without it is broken (the hold blocks). A checkout
+    outside a run (no git directory named) has no origin the worker pushes to."""
+    with pytest.raises(ValueError, match="rev-list"):
+        RepoState(repo, git_dir=repo / ".git").unpushed()
+    assert RepoState(repo).unpushed() == 0
+
+
 def test_a_real_commit_of_twenty_files_is_decided_within_its_budget(repo: Path) -> None:
     """Critic F-2: about 550 KB over 20 files, through the engine, RepoState and every rule (85 ms here, so the 50 ms
     budget denied it); the bound on what a commit records fits the 2 s budget (owner 2026-12-22)."""
@@ -551,3 +590,28 @@ def test_a_real_commit_of_twenty_files_is_decided_within_its_budget(repo: Path) 
     engine = PolicyEngine(compile_bundle(REPO), sink=MemorySink(), rules=rules.RULES, state=lambda run: state)
     java = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", node, "", "CHG-0001", "N01-api")
     assert engine.decide(Call("commit", {"paths": paths, "message": "docs"}), java) == Allow()
+
+
+def test_with_the_runs_git_directory_a_git_planted_in_the_worktree_is_never_read(tmp_path: Path) -> None:
+    """The worker's git directory lives outside the worktree (SDD §6.6), so the policy reads it by name, never by
+    discovery: a `.git` the agent writes at the worktree's root, with a clean filter for every file, runs nothing on
+    the host and changes nothing the policy reads (security review of 8f10dc8)."""
+    git_dir, worktree = tmp_path / "run.git", tmp_path / "worktree"
+    (worktree / "docs").mkdir(parents=True)
+    real = ["--git-dir", str(git_dir), "--work-tree", str(worktree)]
+    subprocess.run([GIT, *real, "init", "-q", "-b", "feature/x"], check=True, capture_output=True)
+    (worktree / "docs/a.md").write_text("one\n")
+    subprocess.run([GIT, *real, "add", "docs/a.md"], check=True, capture_output=True)
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([GIT, *real, *who, "commit", "-q", "-m", "c"], check=True, capture_output=True)
+    marker = tmp_path / "ran"
+    planted = worktree / ".git"
+    subprocess.run([GIT, "init", "-q", "-b", "evil", str(worktree)], check=True, capture_output=True)
+    (planted / "config").write_text(f'[filter "x"]\n\tclean = touch {marker}\n\trequired = true\n')
+    (planted / "info").mkdir(exist_ok=True)
+    (planted / "info" / "attributes").write_text("* filter=x\n")
+    (worktree / "docs/a.md").write_text("one\ntwo\n")
+    state = RepoState(worktree, git_dir=git_dir)
+    assert state.committed(["docs"]) == {"docs/a.md": "one\ntwo\n"}
+    assert state.branch() == "feature/x"
+    assert not marker.exists()

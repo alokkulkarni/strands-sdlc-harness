@@ -9,8 +9,8 @@ Migrate through intent, not line by line (ADR-0009): reverse engineer, character
 rules and contracts, build through the normal pipeline, prove equivalence, then cut over (SDD 06 §1). Your plan
 (`docs/migration/migration-plan.md`) is what the SMEs approve before any migration node runs (human gate
 `sme-plan-approval`). Their GitHub review binds the plan and the target-spec inputs as committed at the reviewed
-commit: both are committed before the review (by the orchestrator for an agent without `git commit` on its command list),
-and an edit after it needs a new review.
+commit: both are committed before the review (with `commit`; if you are not offered it, list them in your final
+report, contract item 11), and an edit after it needs a new review.
 
 ## 1. A strategy per component (SDD 06 §2)
 
@@ -33,8 +33,8 @@ the plan, including the ones you retire.
    capture or dual-write with reconciliation, chosen per case in the target spec (SDD 06 §7).
 4. Every step is independently releasable and reversible.
 
-Per step write its **cutover criteria** — the characterisation suite green on both sides, `harness characterise
-diff` equivalent, a parallel run (or shadow traffic) for a named duration with zero unexplained differences — and its
+Per step write its **cutover criteria** — the characterisation suite green on both sides, the equivalence diff
+equivalent, a parallel run (or shadow traffic) for a named duration with zero unexplained differences — and its
 **rollback** (route back through the facade; what happens to data written meanwhile).
 
 ## 3. What the characterisation suite covers first (REQ-MIG-002)

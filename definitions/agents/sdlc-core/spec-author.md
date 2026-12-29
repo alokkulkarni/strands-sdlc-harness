@@ -53,7 +53,7 @@ inventing behaviour, and that the validator can check line by line.
   entry on the `delivery:` line names the component; never list them by name), and the root Compose file such as
   `compose.yaml` goes on the `delivery:` line.
   Write `root:` nowhere else in the spec (not in a
-  list item, a quote, backticks or a code block): `harness plan extend` refuses a spec that does. Every root file a
+  list item, a quote, backticks or a code block): extending the plan refuses a spec that does. Every root file a
   requirement names, other than a delivery file, is on the line; leave the line out when the change writes no file at the repository root.
 - When the change builds a deployable stack (a Java, .NET, Go, Python or Ruby module, or a React web app; never a
   mobile app), write one more line of the module layout, in the same plain form: `delivery: ` then either
@@ -67,7 +67,7 @@ inventing behaviour, and that the validator can check line by line.
   `.harness/`, a harness file (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.github/workflows/harness-*.yml`,
   `.github/workflows/copilot-setup-steps.yml`, `.github/agents/`, `.github/hooks/`), a path that starts with `/` or
   holds a `.` or `..` segment or a `\`, or files with no directory (a change that ships no image says `none`). One line only, and
-  `delivery:` nowhere else in the spec: `harness plan extend` refuses a change that builds a deployable stack whose
+  `delivery:` nowhere else in the spec: extending the plan refuses a change that builds a deployable stack whose
   spec has no such line.
 - Do not write production code: name modules, signatures and contracts, and describe behaviour in words.
   Code blocks in your documents hold only signatures (no body), contracts (OpenAPI, AsyncAPI) and schemas;

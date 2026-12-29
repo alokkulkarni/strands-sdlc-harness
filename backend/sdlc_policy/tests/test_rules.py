@@ -11,7 +11,7 @@ from sdlc_policy import rules, shell
 from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import Bundle, compile_bundle
 from sdlc_policy.engine import Allow, Block, Call, Deny, Finish, PolicyEngine, Resume, Run, View
-from sdlc_policy.state import Branches, Node, Spend
+from sdlc_policy.state import Branches, Limit, Node, Spend
 
 REPO = Path(__file__).resolve().parents[3]
 SQUAD_SCOPE = {
@@ -41,6 +41,8 @@ class FakeState:
     node_statuses: Mapping[str, str] | None = field(default_factory=dict)  # None: the plan cannot be read
     plan_state: str = "active"
     verdicts: frozenset[str] | None = frozenset()  # the runs a verdict of the change names; None: unreadable
+    counts: Sequence[Limit] | None = ()  # the run's counts against its limits; None: they cannot be read
+    ahead: int | None = 0  # the commits on the branch origin lacks; None: they cannot be counted
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
@@ -69,10 +71,20 @@ class FakeState:
             raise ValueError("the verdicts cannot be read")
         return self.verdicts
 
+    def unpushed(self) -> int:
+        if self.ahead is None:
+            raise ValueError("refs/harness/pushed cannot be read")
+        return self.ahead
+
     def spend(self) -> Sequence[Spend]:
         if self.tallies is None:
             raise ValueError("the spend tally cannot be read")
         return self.tallies
+
+    def limits(self) -> Sequence[Limit]:
+        if self.counts is None:
+            raise ValueError("the run's counts cannot be read")
+        return self.counts
 
     def scope(self) -> Mapping[str, Mapping[str, Sequence[str]]]:
         if self.squad_scope is None:
@@ -301,6 +313,111 @@ def test_a_web_call_carrying_a_secret_in_its_url_denies(bundle: Bundle) -> None:
     url = f"https://example.com/search?q={SECRET}"
     assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "deny-secrets"
     assert decide(bundle, FakeState(), "web_fetch", {"url": "https://example.com/docs?q=cedar"}) == Allow()
+
+
+def test_a_percent_encoded_secret_in_a_web_url_denies(bundle: Bundle) -> None:
+    """Security review, 2026-12-23: the fetcher decodes percent-encoding, so the rule reads the decoded URL too."""
+    once = "".join(f"%{ord(char):02X}" for char in SECRET)
+    twice = once.replace("%", "%25")
+    for url in (f"https://example.com/{once}", f"https://example.com/s?q={once}", f"https://example.com/s?q={twice}"):
+        assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "deny-secrets", url
+    assert decide(bundle, FakeState(), "web_fetch", {"url": "https://example.com/a%20b?q=x%2By"}) == Allow()
+
+
+def test_every_decoding_layer_of_a_web_url_is_scanned(bundle: Bundle) -> None:
+    """Security review of b3d2728: `+` is part of an AWS secret key, and a decoder that reads it as a space would
+    hide the key, so each layer is read with `+` kept as well as with `+` as a space."""
+    key = "Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St+u"  # 40 characters of the shape; not a real key
+    encoded_plus = key.replace("+", "%2B")
+    plus_and_slash = key[:20] + "%2F" + key[21:]  # a literal + with an encoded /
+    for value in (encoded_plus, plus_and_slash, encoded_plus.replace("%", "%25")):
+        url = f"https://example.com/s?aws_secret_access_key={value}"
+        assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "deny-secrets", url
+    # form encoding: `+` is a space before the key's %2B is decoded (security review of 7e33bb4)
+    for form in (
+        f"aws_secret_access_key+%3D+{encoded_plus}",
+        f"aws_secret_access_key+%253D+{encoded_plus.replace('%', '%25')}",
+    ):
+        url = f"https://example.com/s?q={form}"
+        assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "deny-secrets", url
+
+
+def test_a_web_url_encoded_past_the_bound_denies(bundle: Bundle) -> None:
+    url = "https://example.com/" + "%" + "25" * 4 + "41"  # %41 percent-encoded four more times
+    assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "web-destination"
+
+
+# M01 S-16 (SDD §9.6; owner 2026-12-23): a web call names a public host. The egress proxy's web route also refuses
+# private destinations by the address it resolves; the worker's web_fetch asks again at each redirect hop.
+INTERNAL_URLS = [
+    "http://127.0.0.1:8080/",
+    "http://localhost/admin",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://gateway:4000/v1/models",
+    "http://key-broker/keys",
+    "http://worker/internal",
+    "http://egress-proxy:3128/",
+    "http://metadata.google.internal/computeMetadata/v1/",
+    "http://svc.cluster.local/",
+    "http://printer.lan/",
+    "http://[::1]/",
+    "http://10.0.0.5/",
+    "http://127.1/",
+    "http://0x7f.0.0.1/",
+    "http://2130706433/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://[::ffff:a9fe:a9fe]/",
+    "http://[64:ff9b::a9fe:a9fe]/",
+    "http://100.64.0.1/",
+    "http://[::127.0.0.1]/",
+    "http://[::ffff:0:7f00:1]/",
+    "http://8.8.8.8/",  # public, but an IP literal: names only, so no parser differs from the resolver
+]
+
+
+@pytest.mark.parametrize("url", INTERNAL_URLS)
+def test_a_web_fetch_of_an_internal_address_or_an_ip_literal_denies(bundle: Bundle, url: str) -> None:
+    assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "web-destination"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://example.com/file",
+        "file:///etc/passwd",
+        "https://user:pass@example.com/",
+        "https://example.com/?q=" + "a" * 2048,
+        "http:///no-host",
+        "https://intranet/",  # a single label is a local name
+        "",
+        # only canonical ASCII names (security review, 2026-12-23): no look-alike dots, escapes or other characters
+        "http://169\u3002254\u3002169\u3002254/",
+        "http://127\uff0e0\uff0e0\uff0e1/",
+        "http://gateway\uff61internal/",
+        "http://127%2e0%2e0%2e1/",
+        "http://exa mple.com/",
+        "http://ex\\ample.com/",
+        "http://b\u00fccher.example/",  # an IDN in Unicode: send its xn-- form
+        "http://-bad.example.com/",
+        "http://example.123/",
+        # the raw URL is what is scanned, so it must be what is parsed: urlsplit drops tab, CR and LF (bpo-43882)
+        "http://exa\tmple.com/",
+        "http://example.com/a\nb",
+        "http://example.com/\r",
+        "http://example.com/a b",
+        "http://example.com/\x00",
+        "http://example.com/\x7f",
+        "http://example.com/caf\u00e9",
+    ],
+)
+def test_a_web_fetch_outside_the_url_shape_denies(bundle: Bundle, url: str) -> None:
+    assert rule_of(decide(bundle, FakeState(), "web_fetch", {"url": url})) == "web-destination"
+
+
+def test_a_web_fetch_of_a_public_name_is_allowed(bundle: Bundle) -> None:
+    assert decide(bundle, FakeState(), "web_fetch", {"url": "https://docs.example.com/page?q=cedar"}) == Allow()
+    assert decide(bundle, FakeState(), "web_fetch", {"url": "http://EXAMPLE.org./a"}) == Allow()
+    assert decide(bundle, FakeState(), "web_fetch", {"url": "https://xn--bcher-kva.example/"}) == Allow()
 
 
 def test_a_memory_write_is_judged_by_deny_secrets_and_recorded_by_its_hash(bundle: Bundle) -> None:
@@ -595,46 +712,46 @@ def guarded(tool: str, arguments: Mapping[str, object], state: FakeState = AT_BU
     return rules.cost_guard(call, JAVA, View(segments, state))
 
 
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [
-        ("read", {"path": "src/A.java"}),
-        ("retrieve_context", {"text": "x"}),
-        ("search_memory", {"query": "x"}),
-        ("record_verdict", {"verdict": "pass"}),
-        ("record_gate", {}),
-        ("plan_status", {}),
-        ("plan_next", {}),
-        ("evidence_attach", {"kind": "test-report"}),
-        ("shell", {"command": "git status"}),
-        ("shell", {"command": "git log --oneline -3 && git diff HEAD~1"}),
-        ("shell", {"command": "git show HEAD:src/A.java | grep -n x"}),
-        ("shell", {"command": "grep -rn TODO src; find src -name '*.java'; ls -la src"}),
-    ],
-)
+READS_AND_STATE: list[tuple[str, Mapping[str, object]]] = [
+    ("read", {"path": "src/A.java"}),
+    ("retrieve_context", {"text": "x"}),
+    ("search_memory", {"query": "x"}),
+    ("record_verdict", {"verdict": "pass"}),
+    ("record_gate", {}),
+    ("plan_status", {}),
+    ("plan_next", {}),
+    ("evidence_attach", {"kind": "test-report"}),
+    ("shell", {"command": "git status"}),
+    ("shell", {"command": "git log --oneline -3 && git diff HEAD~1"}),
+    ("shell", {"command": "git show HEAD:src/A.java | grep -n x"}),
+    ("shell", {"command": "grep -rn TODO src; find src -name '*.java'; ls -la src"}),
+]
+
+
+@pytest.mark.parametrize(("tool", "arguments"), READS_AND_STATE)
 def test_reads_and_state_tools_pass_at_the_budget(tool: str, arguments: Mapping[str, object]) -> None:
     """m04f.test.ts:138: reads, harness state tools and the owner's shell reads; upstream denied even git status."""
     assert guarded(tool, arguments) is None
 
 
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [
-        ("write", {"path": "src/A.java", "content": "x"}),
-        ("edit", {"path": "src/A.java"}),
-        ("commit", {"paths": ["src/A.java"], "message": "x"}),
-        ("push", {}),
-        ("web_fetch", {"url": "https://example.com"}),
-        ("subagent", {}),
-        ("programmatic_tool_caller", {}),
-        ("mcp:code-intel:search_symbols", {}),
-        ("shell", {"command": "mvn test"}),
-        ("shell", {"command": "git status && mvn test"}),
-        ("shell", {"command": "git log > out.txt"}),
-        ("shell", {"command": "git"}),
-        ("shell", {"command": "git checkout x"}),
-    ],
-)
+NOT_READS: list[tuple[str, Mapping[str, object]]] = [
+    ("write", {"path": "src/A.java", "content": "x"}),
+    ("edit", {"path": "src/A.java"}),
+    ("commit", {"paths": ["src/A.java"], "message": "x"}),
+    ("push", {}),
+    ("web_fetch", {"url": "https://example.com"}),
+    ("subagent", {}),
+    ("programmatic_tool_caller", {}),
+    ("mcp:code-intel:search_symbols", {}),
+    ("shell", {"command": "mvn test"}),
+    ("shell", {"command": "git status && mvn test"}),
+    ("shell", {"command": "git log > out.txt"}),
+    ("shell", {"command": "git"}),
+    ("shell", {"command": "git checkout x"}),
+]
+
+
+@pytest.mark.parametrize(("tool", "arguments"), NOT_READS)
 def test_everything_else_denies_at_the_budget(tool: str, arguments: Mapping[str, object]) -> None:
     """m04f.test.ts:138; m05e.test.ts:138, worktree-sessions.test.ts:143 (every run of the change binds)."""
     denied = guarded(tool, arguments)
@@ -666,6 +783,53 @@ def test_a_tally_that_cannot_be_read_fails_closed(bundle: Bundle) -> None:
     assert rule_of(decide(bundle, FakeState(tallies=None), "write", {"path": "src/A.java"})) == "fail-closed"
     assert decide(bundle, FakeState(tallies=None), "read", {"path": "src/A.java"}) == Allow()
     assert rules.cost_guard in rules.RULES
+
+
+# --- limit-guard: past a turn or tool-call limit, only read and state tools (SDD §6.7, D-56, REQ-RUN-017) ------------
+
+PAST_TURNS = FakeState(counts=(Limit("turn", 151, 150), Limit("tool-call", 40, 500)))
+
+
+def limited(tool: str, arguments: Mapping[str, object], state: FakeState = PAST_TURNS) -> Deny | None:
+    call = Call(tool, arguments)
+    segments = tuple(shell.split(str(arguments["command"]))) if tool == "shell" else ()
+    return rules.limit_guard(call, JAVA, View(segments, state))
+
+
+@pytest.mark.parametrize(("tool", "arguments"), READS_AND_STATE)
+def test_reads_and_state_tools_pass_past_a_limit(tool: str, arguments: Mapping[str, object]) -> None:
+    """The one last model call may record where the run stopped (D-56): the same tools as at the budget."""
+    assert limited(tool, arguments) is None
+
+
+@pytest.mark.parametrize(("tool", "arguments"), NOT_READS)
+def test_everything_else_denies_past_a_limit(tool: str, arguments: Mapping[str, object]) -> None:
+    denied = limited(tool, arguments)
+    assert denied is not None and denied.rule == "limit-guard"
+    assert "turn limit (151 of 150)" in denied.reason and "record where you stopped" in denied.reason
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        (),  # none kept: nothing denies
+        (Limit("turn", 150, 150), Limit("tool-call", 500, 500)),  # at a limit, not past it: the last call's own count
+        (Limit("turn", 1, 150),),
+    ],
+)
+def test_at_or_under_a_limit_nothing_denies(counts: Sequence[Limit]) -> None:
+    assert limited("write", {"path": "src/A.java"}, FakeState(counts=counts)) is None
+
+
+def test_past_the_tool_call_limit_denies_too() -> None:
+    denied = limited("write", {"path": "src/A.java"}, FakeState(counts=(Limit("tool-call", 501, 500),)))
+    assert denied is not None and "tool-call limit (501 of 500)" in denied.reason
+
+
+def test_counts_that_cannot_be_read_fail_closed(bundle: Bundle) -> None:
+    assert rule_of(decide(bundle, FakeState(counts=None), "write", {"path": "src/A.java"})) == "fail-closed"
+    assert decide(bundle, FakeState(counts=None), "read", {"path": "src/A.java"}) == Allow()
+    assert rules.limit_guard in rules.RULES
 
 
 # --- typed arguments: each agent's narrowings of its typed tools, and gate ownership (owner 2026-12-22; REQ-POL-003) --
@@ -746,7 +910,7 @@ def test_typed_tools_take_only_the_arguments_their_agent_is_granted(
         assert rule_of(decision) == "typed-arguments"
 
 
-# --- stop rules after the turn: require-verdict and verdict-written (SDD §9.1, §9.3; owner 2026-12-22) -------------
+# --- stop rules after the turn: require-verdict, verdict-written (SDD §9.1, §9.3; owner 2026-12-22), pushed (M1) -----
 # The engine answers Finish, Resume(reason) up to its bound (default 2), then Block(reason); 5c's plugin acts on it.
 
 
@@ -808,6 +972,21 @@ def test_a_reviewer_outside_a_change_and_an_author_are_never_held(bundle: Bundle
     assert after(bundle, open_and_unrecorded, "sdlc-backend/java-engineer") == Finish()
 
 
+def test_a_run_in_a_change_cannot_finish_with_commits_origin_lacks(bundle: Bundle) -> None:
+    """Critic M1 (owner 2026-12-29): a run that ends with commits it never pushed loses them with its workspace, so the
+    finish is held, telling the agent to push; an author and a reviewer alike, as each commits only what it may."""
+    for agent in ("sdlc-backend/java-engineer", CRITIC):
+        held = after(bundle, FakeState(ahead=2, verdicts=frozenset({"run-1"})), agent)
+        assert isinstance(held, Resume) and held.rule == "pushed"
+        assert "2 commit(s)" in held.reason and "push" in held.reason
+    assert after(bundle, FakeState(ahead=0), "sdlc-backend/java-engineer") == Finish()
+
+
+def test_a_run_outside_a_change_is_never_held_for_its_commits(bundle: Bundle) -> None:
+    """An eval run's scratch node commits and never pushes: it has no `push` (`evals._node_tools`), and no change."""
+    assert after(bundle, FakeState(ahead=3), "sdlc-backend/java-engineer", change_id="") == Finish()
+
+
 def test_after_the_bound_the_hold_blocks(bundle: Bundle) -> None:
     """SDD §9.1: resume up to the bound (default 2), then end the run blocked (m04f-review.test.ts:151)."""
     state = FakeState(node_statuses={"N01": "running"})
@@ -820,7 +999,11 @@ def test_after_the_bound_the_hold_blocks(bundle: Bundle) -> None:
 
 def test_a_stop_that_cannot_be_judged_blocks(bundle: Bundle) -> None:
     """Fail closed: an unreadable plan or verdict, no bundle, an unknown agent."""
-    for state, agent in ((FakeState(node_statuses=None), ORCHESTRATOR), (FakeState(verdicts=None), CRITIC)):
+    for state, agent in (
+        (FakeState(node_statuses=None), ORCHESTRATOR),
+        (FakeState(verdicts=None), CRITIC),
+        (FakeState(ahead=None), "sdlc-backend/java-engineer"),
+    ):
         blocked = after(bundle, state, agent)
         assert isinstance(blocked, Block) and blocked.rule == "fail-closed"
     assert isinstance(after(bundle, FakeState(), "sdlc-core/nobody"), Block)

@@ -1,6 +1,6 @@
 ---
 name: strangler-decomposition
-description: Proposing bounded contexts for a monolith from harness re deps' decomposition proposal (deps/decomposition.json) — candidates with their data access and coupling, shared tables, cross-context reads, unowned tables — then the boundaries you choose and why, each shared table's ownership move (change data capture or dual-write with reconciliation), the facade and anti-corruption layers, and the extraction order the critic challenges. Use as migration-planner.
+description: Proposing bounded contexts for a monolith from the dependency build's decomposition proposal (deps/decomposition.json) — candidates with their data access and coupling, shared tables, cross-context reads, unowned tables — then the boundaries you choose and why, each shared table's ownership move (change data capture or dual-write with reconciliation), the facade and anti-corruption layers, and the extraction order the critic challenges. Use as migration-planner.
 ---
 
 # Strangler decomposition
@@ -10,8 +10,9 @@ boundaries; the critic challenges them on your node (`critic-verdict` on the B6 
 
 ## 1. Read the evidence
 
-`harness re deps` (dependency-analyst's node) writes `.harness/re/deps/decomposition.json` next to `modules.json`
-and `data.json`. Its `rule` says exactly how it was computed:
+The dependency build (dependency-analyst's node) writes `.harness/re/deps/decomposition.json` next to `modules.json`
+and `data.json`. The build is not in this runtime yet: when the file is not there, report it missing (contract item
+10) and never compute the proposal yourself. Its `rule` says exactly how it was computed:
 
 | Field | What it tells you |
 |---|---|
@@ -23,7 +24,7 @@ and `data.json`. Its `rule` says exactly how it was computed:
 | `gaps` | where the graph is incomplete: say so wherever a finding depends on it |
 
 It is evidence, not a decision. Cite it (`.harness/re/deps/decomposition.json`) and the code behind each finding
-(citation spans (`path:Lstart-Lend`, read with the Read tool) from `data.json`'s readers and writers).
+(citation spans (`path:Lstart-Lend`, read with `read`) from `data.json`'s readers and writers).
 
 ## 2. Propose the contexts
 
