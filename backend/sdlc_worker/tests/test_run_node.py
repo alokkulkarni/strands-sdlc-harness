@@ -23,7 +23,7 @@ from sdlc_runtime.routes import BUNDLED
 from sdlc_runtime.wiring import Readers
 from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import heartbeat, release
-from sdlc_worker.run import Ports, Prepared, Setup, Started, run_node
+from sdlc_worker.run import Ports, Prepared, Setup, Started, WallTime, run_node
 from strands.sandbox.not_a_sandbox_local_environment import NotASandboxLocalEnvironment
 from test_plan_claim import CATALOGUE, edit, node, plan, take
 from test_run_records import record
@@ -331,7 +331,19 @@ def test_a_wall_time_that_cannot_be_read_or_enforced_fails_closed(
     result, _, workspace = ran(repo, tmp_path, bundle, model, workspace=Unreadable(tmp_path), watch=0.05)
     assert time.monotonic() - started < 10
     assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
-    assert workspace.ends == ["stop_processes failed", "stop failed", "stop", "discard"]
+    assert workspace.ends[:2] == ["stop_processes failed", "stop failed"] and workspace.ends[-1] == "discard"
+
+
+def test_the_watcher_tries_a_failed_removal_again_while_a_blocked_turn_runs(tmp_path: Path) -> None:
+    """A turn blocked on a call in the container does not end at the cancel: the watcher removes it, trying again at
+    each check until it goes."""
+    workspace, cancelled = Unreadable(tmp_path), threading.Event()
+    with WallTime(workspace, 0.01, cancelled.set):
+        deadline = time.monotonic() + 5
+        while "stop" not in workspace.ends and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert cancelled.is_set()
+    assert workspace.ends == ["stop_processes failed", "stop failed", "stop"]
 
 
 def test_a_long_turn_renews_its_lease_until_the_turn_ends(
