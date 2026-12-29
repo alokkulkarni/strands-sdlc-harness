@@ -409,7 +409,8 @@ def test_the_real_policy_allows_a_writers_commit_and_push_in_the_runs_workspace(
 
     node = "feature/CHG-0001-x--N01-api"
     git(origin, "branch", node, "develop")
-    prepared = workspace(tmp_path, origin).prepare({"id": "N01-api"}, "run-1", node, "develop")
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N01-api"}, "run-1", node, "develop")
     (prepared.worktree / "docs").mkdir()
     (prepared.worktree / "docs" / "a.md").write_text("a line of prose\n")
     changes = tmp_path / "changes"
@@ -421,6 +422,21 @@ def test_the_real_policy_allows_a_writers_commit_and_push_in_the_runs_workspace(
     java = Run("run-1", "sdlc-backend/java-engineer", "core", "lite", node, "", "CHG-0001", "N01-api")
     assert engine.decide(Call("commit", {"paths": ["docs/a.md"], "message": "docs: a"}), java) == Allow()
     assert engine.decide(Call("push", {}), java) == Allow()
+    # critic M1, end to end: the ref the worker writes is the one the policy reads
+    assert state.unpushed() == 0 and not space.unpushed()
+    space.commit(["docs/a.md"], "docs: a", check=allow)
+    assert state.unpushed() == 1 and space.unpushed()
+    space.push()
+    assert state.unpushed() == 0 and not space.unpushed()
+
+
+def test_a_count_that_cannot_be_read_is_taken_as_unpushed(tmp_path: Path, origin: Path) -> None:
+    """The worker keeps a workspace it cannot prove has nothing unpushed (critic M1, owner 2026-12-29)."""
+    space = workspace(tmp_path, origin)
+    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    git(tmp_path / "volume" / "git" / "run-1.git", "update-ref", "-d", "refs/harness/pushed")
+    assert space.unpushed()
+    assert workspace(tmp_path / "unprepared", origin).unpushed() is False  # nothing prepared: nothing to keep
 
 
 def test_a_message_that_names_a_node_itself_is_refused(tmp_path: Path, origin: Path) -> None:

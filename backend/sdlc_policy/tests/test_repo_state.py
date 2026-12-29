@@ -16,7 +16,7 @@ from sdlc_policy.audit import MemorySink
 from sdlc_policy.compile import compile_bundle
 from sdlc_policy.engine import Allow, Call, PolicyEngine, Run
 from sdlc_policy.repo_state import MAX_TEXT, RepoState
-from sdlc_policy.state import Branches, Limit, Node, Spend
+from sdlc_policy.state import PUSHED, Branches, Limit, Node, Spend
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -551,6 +551,29 @@ def test_verdict_runs_are_what_the_runtime_reads(repo: Path) -> None:
     assert RepoState(repo, verdicts=lambda: ["run-1", "run-1", "run-2"]).verdict_runs() == {"run-1", "run-2"}
     with pytest.raises(ValueError, match="verdicts cannot be read"):
         RepoState(repo).verdict_runs()
+
+
+def test_unpushed_counts_the_commits_past_the_ref_the_worker_moves_at_each_push(repo: Path) -> None:
+    """Critic M1: the worker's git directory keeps `refs/harness/pushed` at what origin has of the branch (written at
+    prepare and after each push, never by the agent: the git directory is mounted read-only)."""
+    state = RepoState(repo, git_dir=repo / ".git")
+    git(repo, "update-ref", PUSHED, "HEAD")
+    assert state.unpushed() == 0
+    for n in (1, 2):
+        (repo / f"n{n}.md").write_text(f"{n}\n")
+        git(repo, "add", f"n{n}.md")
+        git(repo, "commit", "-q", "-m", f"c{n}")
+    assert state.unpushed() == 2
+    git(repo, "update-ref", PUSHED, "HEAD")
+    assert state.unpushed() == 0
+
+
+def test_unpushed_without_the_ref_in_a_runs_git_directory_raises_and_outside_a_run_is_zero(repo: Path) -> None:
+    """Fail closed: a run's git directory always has the ref, so one without it is broken (the hold blocks). A checkout
+    outside a run (no git directory named) has no origin the worker pushes to."""
+    with pytest.raises(ValueError, match="rev-list"):
+        RepoState(repo, git_dir=repo / ".git").unpushed()
+    assert RepoState(repo).unpushed() == 0
 
 
 def test_a_real_commit_of_twenty_files_is_decided_within_its_budget(repo: Path) -> None:

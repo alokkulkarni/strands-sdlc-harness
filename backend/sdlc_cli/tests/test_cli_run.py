@@ -64,6 +64,26 @@ def test_a_run_that_did_not_succeed_exits_1(one_branch: Path, tmp_path: Path) ->
     assert f"{NODE}: run failed; node pending" in "\n".join(lines)
 
 
+def test_a_kept_workspace_is_named_in_the_text_and_the_json(
+    one_branch: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    """Critic M1: a run that ended with commits origin lacks keeps its workspace; the person is told where."""
+    import sdlc_worker.local as local
+    from sdlc_runtime.outcome import Outcome
+    from sdlc_runtime.tally import Taken
+    from sdlc_worker.run import Ran
+
+    kept = tmp_path / "volume" / "worktrees" / "run-1"
+    ended = Ran("run-1", Outcome("failed", "pending", reason="the run raised OSError"), Taken([], 0.0), kept=kept)
+    monkeypatch.setattr(local, "run_local", lambda *a, **k: ended)
+    code, text = sdlc(one_branch, tmp_path, "run", "--node", NODE, "--local")
+    assert code == 1 and f"kept its workspace at {kept}: it has commits origin lacks" in text
+    code, text = sdlc(one_branch, tmp_path, "run", "--node", NODE, "--local", "--json")
+    assert json.loads(text)["kept"] == str(kept)
+
+
 def broken(name: str, max_tokens: int) -> Any:
     raise RuntimeError("the gateway is down")
 

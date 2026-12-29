@@ -42,6 +42,7 @@ class FakeState:
     plan_state: str = "active"
     verdicts: frozenset[str] | None = frozenset()  # the runs a verdict of the change names; None: unreadable
     counts: Sequence[Limit] | None = ()  # the run's counts against its limits; None: they cannot be read
+    ahead: int | None = 0  # the commits on the branch origin lacks; None: they cannot be counted
 
     def resolve(self, path: str) -> str | None:
         if self.broken_links:
@@ -69,6 +70,11 @@ class FakeState:
         if self.verdicts is None:
             raise ValueError("the verdicts cannot be read")
         return self.verdicts
+
+    def unpushed(self) -> int:
+        if self.ahead is None:
+            raise ValueError("refs/harness/pushed cannot be read")
+        return self.ahead
 
     def spend(self) -> Sequence[Spend]:
         if self.tallies is None:
@@ -904,7 +910,7 @@ def test_typed_tools_take_only_the_arguments_their_agent_is_granted(
         assert rule_of(decision) == "typed-arguments"
 
 
-# --- stop rules after the turn: require-verdict and verdict-written (SDD §9.1, §9.3; owner 2026-12-22) -------------
+# --- stop rules after the turn: require-verdict, verdict-written (SDD §9.1, §9.3; owner 2026-12-22), pushed (M1) -----
 # The engine answers Finish, Resume(reason) up to its bound (default 2), then Block(reason); 5c's plugin acts on it.
 
 
@@ -966,6 +972,21 @@ def test_a_reviewer_outside_a_change_and_an_author_are_never_held(bundle: Bundle
     assert after(bundle, open_and_unrecorded, "sdlc-backend/java-engineer") == Finish()
 
 
+def test_a_run_in_a_change_cannot_finish_with_commits_origin_lacks(bundle: Bundle) -> None:
+    """Critic M1 (owner 2026-12-29): a run that ends with commits it never pushed loses them with its workspace, so the
+    finish is held, telling the agent to push; an author and a reviewer alike, as each commits only what it may."""
+    for agent in ("sdlc-backend/java-engineer", CRITIC):
+        held = after(bundle, FakeState(ahead=2, verdicts=frozenset({"run-1"})), agent)
+        assert isinstance(held, Resume) and held.rule == "pushed"
+        assert "2 commit(s)" in held.reason and "push" in held.reason
+    assert after(bundle, FakeState(ahead=0), "sdlc-backend/java-engineer") == Finish()
+
+
+def test_a_run_outside_a_change_is_never_held_for_its_commits(bundle: Bundle) -> None:
+    """An eval run's scratch node commits and never pushes: it has no `push` (`evals._node_tools`), and no change."""
+    assert after(bundle, FakeState(ahead=3), "sdlc-backend/java-engineer", change_id="") == Finish()
+
+
 def test_after_the_bound_the_hold_blocks(bundle: Bundle) -> None:
     """SDD §9.1: resume up to the bound (default 2), then end the run blocked (m04f-review.test.ts:151)."""
     state = FakeState(node_statuses={"N01": "running"})
@@ -978,7 +999,11 @@ def test_after_the_bound_the_hold_blocks(bundle: Bundle) -> None:
 
 def test_a_stop_that_cannot_be_judged_blocks(bundle: Bundle) -> None:
     """Fail closed: an unreadable plan or verdict, no bundle, an unknown agent."""
-    for state, agent in ((FakeState(node_statuses=None), ORCHESTRATOR), (FakeState(verdicts=None), CRITIC)):
+    for state, agent in (
+        (FakeState(node_statuses=None), ORCHESTRATOR),
+        (FakeState(verdicts=None), CRITIC),
+        (FakeState(ahead=None), "sdlc-backend/java-engineer"),
+    ):
         blocked = after(bundle, state, agent)
         assert isinstance(blocked, Block) and blocked.rule == "fail-closed"
     assert isinstance(after(bundle, FakeState(), "sdlc-core/nobody"), Block)

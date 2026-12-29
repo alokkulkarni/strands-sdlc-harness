@@ -82,6 +82,9 @@ class Clean:
     def verdict_runs(self) -> frozenset[str]:
         return frozenset()
 
+    def unpushed(self) -> int:
+        return 0
+
 
 @pytest.fixture(scope="module")
 def bundle() -> Bundle:

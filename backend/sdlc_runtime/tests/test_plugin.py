@@ -790,6 +790,9 @@ class Running:
     def verdict_runs(self) -> frozenset[str]:
         return frozenset()
 
+    def unpushed(self) -> int:
+        return 0
+
     def spend(self) -> tuple[()]:
         return ()
 

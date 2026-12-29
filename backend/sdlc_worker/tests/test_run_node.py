@@ -60,8 +60,8 @@ class Keys:
 
 
 class Workspace:
-    def __init__(self, root: Path, fails: bool = False) -> None:
-        self.root, self.fails = root, fails
+    def __init__(self, root: Path, fails: bool = False, ahead: bool | None = False) -> None:
+        self.root, self.fails, self.ahead = root, fails, ahead  # ahead None: the count cannot be read
         self.prepared: list[str] = []
         self.branches: list[str] = []  # the branch each workspace was prepared on
         self.bases: list[str] = []  # and the base branch it fetched for the policy's config (owner 2026-12-24)
@@ -87,6 +87,11 @@ class Workspace:
 
     def stop_processes(self) -> None:
         self.ends.append("stop_processes")
+
+    def unpushed(self) -> bool:
+        if self.ahead is None:
+            raise OSError("git rev-list failed")
+        return self.ahead
 
 
 class Expiring(Workspace):
@@ -408,6 +413,46 @@ def test_ctrl_c_before_the_turn_starts_also_aborts_the_run_and_revokes_its_key(
     result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel(), keys=keys, workspace=workspace)
     assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
     assert keys.revoked == keys.minted and workspace.ends == []
+
+
+@pytest.mark.parametrize(
+    ("expires", "ahead", "outcome"),
+    [
+        (False, True, ("succeeded", "awaiting-gates")),
+        (True, True, ("aborted", "pending")),  # its wall time passed: cancelled
+        (False, None, ("succeeded", "awaiting-gates")),  # the count cannot be read: kept
+    ],
+)
+def test_a_run_that_ends_with_commits_origin_lacks_keeps_its_workspace_and_names_where(
+    change: Callable[..., Path],
+    tmp_path: Path,
+    bundle: Bundle,
+    expires: bool,
+    ahead: bool | None,
+    outcome: tuple[str, str],
+) -> None:
+    """Critic M1 (owner 2026-12-29): a run that ends anyway (its hold's bound passed, a failure, a cancel) with
+    commits origin lacks keeps its workspace, stopped, never discarded, and says where it is."""
+    repo = change()
+    if expires:
+        started = threading.Event()
+        started.set()
+        space: Workspace = Expiring(tmp_path, started)
+        model: ScriptedModel = Streaming(seconds=30.0)
+    else:
+        space, model = Workspace(tmp_path), ScriptedModel([Text("done")])
+    space.ahead = ahead
+    result, _, workspace = ran(repo, tmp_path, bundle, model, workspace=space, watch=0.05)
+    assert (result.outcome.run, result.outcome.node) == outcome
+    assert workspace.ends[-1] == "stop" and "discard" not in workspace.ends
+    assert result.kept == tmp_path / "worktree"
+
+
+def test_a_run_that_pushed_everything_is_discarded_and_keeps_nothing(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    result, _, workspace = ran(change(), tmp_path, bundle, ScriptedModel([Text("done")]))
+    assert workspace.ends == ["discard"] and result.kept is None
 
 
 class NoKeys(Keys):

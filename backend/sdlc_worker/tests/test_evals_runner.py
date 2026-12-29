@@ -140,6 +140,9 @@ class Local:
     def stop_processes(self) -> None:  # pragma: no cover - as above
         raise AssertionError("an eval run's processes are stopped with its container")
 
+    def unpushed(self) -> bool:  # pragma: no cover - the runner keeps every run's worktree
+        raise AssertionError("an eval run never pushes")
+
 
 @dataclass
 class Unwired:
