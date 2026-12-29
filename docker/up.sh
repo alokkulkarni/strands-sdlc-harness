@@ -9,8 +9,18 @@ cd "$(dirname "$0")"
 umask 077
 : "${SDLC_SECRETS_DIR:?set it to the folder of the stack secrets (see .env.example)}"
 case "$SDLC_SECRETS_DIR" in /*) ;; *) echo "SDLC_SECRETS_DIR must be absolute" >&2; exit 2 ;; esac
-repo="$(git rev-parse --show-toplevel)"
-case "$SDLC_SECRETS_DIR/" in "$repo"/*) echo "SDLC_SECRETS_DIR must be outside the repository" >&2; exit 2 ;; esac
+case "/$SDLC_SECRETS_DIR/" in */./* | */../*) echo "SDLC_SECRETS_DIR must name no . or .. part" >&2; exit 2 ;; esac
+real() { # the path with its symlinks resolved, read from the deepest folder of it that exists
+  local path="$1" rest=""
+  while [[ ! -d "$path" ]]; do rest="/${path##*/}$rest"; path="${path%/*}"; path="${path:-/}"; done
+  printf '%s%s\n' "$(cd "$path" && pwd -P)" "$rest"
+}
+secrets="$(real "$SDLC_SECRETS_DIR")"
+repo="$(real "$(git rev-parse --show-toplevel)")"
+case "$secrets/" in "$repo"/*) echo "SDLC_SECRETS_DIR must be outside the repository" >&2; exit 2 ;; esac
+if [[ -n "${SDLC_RUN_VOLUME:-}" ]]; then # run containers mount the run volume: never a secret in it
+  case "$secrets/" in "$(real "$SDLC_RUN_VOLUME")"/*) echo "SDLC_SECRETS_DIR must be outside the run volume" >&2; exit 2 ;; esac
+fi
 if [[ "${1:-}" == "down" ]]; then
   SDLC_AGENTCORE_GATEWAY_URL="${SDLC_AGENTCORE_GATEWAY_URL:-unused}" docker compose down
   rm -f "$SDLC_SECRETS_DIR/gateway-aws-credentials"
