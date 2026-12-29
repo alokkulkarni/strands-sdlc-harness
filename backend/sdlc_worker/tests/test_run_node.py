@@ -82,6 +82,23 @@ class Workspace:
     def discard(self) -> None:
         self.ends.append("discard")
 
+    def expired(self) -> bool:
+        return False
+
+    def stop_processes(self) -> None:
+        self.ends.append("stop_processes")
+
+
+class Expiring(Workspace):
+    """A workspace whose container has had its wall time once the model has started writing."""
+
+    def __init__(self, root: Path, started: threading.Event) -> None:
+        super().__init__(root)
+        self.started = started
+
+    def expired(self) -> bool:
+        return self.started.is_set()
+
 
 def setup(
     repo: Path, tmp_path: Path, model: ScriptedModel, limits: Limits = AUTHOR, seen: list[str] | None = None
@@ -267,6 +284,23 @@ def test_a_run_that_loses_its_claim_is_cancelled_its_end_refused_and_reported_an
     assert [(s["model"], s["calls"]) for s in doc["served"]] == [("harness/bounded", 1), ("harness/coding", 2)]
     assert plan(repo)["spentUsd"] == round(result.taken.usd, 6)
     assert keys.revoked == keys.minted and workspace.ends == ["discard"]
+
+
+def test_a_run_past_its_wall_time_is_cancelled_its_processes_stopped_and_it_ends_aborted(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """REQ-RUN-004, SDD §6.5 (critic 2026-12-29): the container's wall time is enforced. The worker cancels the turn
+    and stops the container's processes, so a call blocked on a runaway process returns; the run ends `aborted` and
+    its node goes back to `pending` (outcome.py)."""
+    repo = change()
+    model = Streaming(seconds=30.0)  # would write for 30 s
+    workspace = Expiring(tmp_path, model.started)
+    started = time.monotonic()
+    result, _, workspace = ran(repo, tmp_path, bundle, model, workspace=workspace, watch=0.05)
+    assert time.monotonic() - started < 10
+    assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
+    assert workspace.ends == ["stop_processes", "discard"]
+    assert node(repo, "N01-clarify")["status"] == "pending"
 
 
 def test_a_long_turn_renews_its_lease_until_the_turn_ends(
