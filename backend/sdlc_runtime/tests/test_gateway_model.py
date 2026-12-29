@@ -82,6 +82,33 @@ def test_every_call_carries_the_run_tags_its_call_id_and_its_trace(fake: FakeGat
     assert len({c.headers["x-harness-call-id"] for c in chats}) == len(chats)
 
 
+def test_a_run_in_a_change_tags_every_call_with_its_change_node_and_squad(fake: FakeGateway) -> None:
+    """REQ-MDL-003 (sdlc-harness run.test.ts:155): the gateway's logs name the agent, change, node and run; `jira.key`
+    is M13's. A run outside a change (an eval's host) sends none of the three."""
+    tagged = GatewayModel(
+        "harness/coding",
+        base_url=fake.url,
+        key=KEY,
+        run_id="run-g1",
+        agent_id="sdlc-core/critic",
+        change_id="CHG-0001",
+        node_id="n-spec",
+        squad="core",
+    )
+    ask(tagged)
+    ask(model(fake))
+    first, second = fake.chats()
+    assert {k: first.headers[k] for k in gateway.TAG_HEADERS} == {
+        "x-harness-run-id": "run-g1",
+        "x-harness-agent-id": "sdlc-core/critic",
+        "x-harness-change-id": "CHG-0001",
+        "x-harness-node-id": "n-spec",
+        "x-harness-squad": "core",
+    }
+    assert tagged.tags == {k: first.headers[k] for k in gateway.TAG_HEADERS}
+    assert not {"x-harness-change-id", "x-harness-node-id", "x-harness-squad"} & set(second.headers)
+
+
 def test_the_model_reports_what_served_each_call_after_the_call(fake: FakeGateway) -> None:
     m = model(fake)
     assert m.served is None

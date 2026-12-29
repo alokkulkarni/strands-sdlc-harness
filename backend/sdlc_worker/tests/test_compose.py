@@ -191,6 +191,17 @@ def test_the_agent_is_built_on_the_routes_gateway_model_with_the_definitions_ins
     assert [s.name for s in agent.skills] == ANALYST.definition["skills"]
     assert agent.limits == Limits(100, 300) and agent.read_only is False
     assert agent.session_id == "run-1" and agent.repository == "org/app"
+    assert (
+        agent.model.tags
+        == agent.extractor.tags
+        == {  # REQ-MDL-003: the gateway's logs name the run's change
+            "x-harness-run-id": "run-1",
+            "x-harness-agent-id": f"{ANALYST.plugin}/{ANALYST.id}",
+            "x-harness-change-id": "CHG-0001",
+            "x-harness-node-id": NODE,
+            "x-harness-squad": "core",
+        }
+    )
 
 
 def test_limits_a_person_raised_on_the_node_override_its_agents_each_on_its_own(

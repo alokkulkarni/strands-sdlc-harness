@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 import yaml
+from sdlc_runtime.gateway import TAG_HEADERS
 
 REPO = Path(__file__).resolve().parents[3]
 EGRESS = REPO / "docker" / "egress"
@@ -198,6 +199,12 @@ def test_the_gateway_sends_no_prompt_or_completion_to_the_collector() -> None:
     config = yaml.safe_load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text(encoding="utf-8"))
     assert "otel" in config["litellm_settings"]["callbacks"]
     assert config["litellm_settings"]["turn_off_message_logging"] is True
+
+
+def test_every_tag_the_model_sends_is_a_spend_tag_in_the_gateways_logs() -> None:
+    """LiteLLM logs only the headers `extra_spend_tag_headers` lists (REQ-MDL-003)."""
+    config = yaml.safe_load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text())
+    assert config["litellm_settings"]["extra_spend_tag_headers"] == list(TAG_HEADERS)
 
 
 def test_the_gateways_config_and_the_signer_are_the_spikes_read_only_until_m07() -> None:
