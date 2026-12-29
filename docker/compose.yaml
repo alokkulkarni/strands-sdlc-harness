@@ -1,5 +1,8 @@
-# The local stack (SDD §13), M02 skeleton. Each service joins when the milestone that builds it lands:
-# egress proxy and gateway in M06; API, worker and Dex in M07; console in M08. Secrets are Docker secrets (REQ-SEC-007).
+# The local stack (SDD §13). Each service joins when the milestone that builds it lands: the egress proxy and the
+# gateway in M06; API, worker and Dex in M07; console in M08. docker/up.sh starts it. Secrets are Docker secrets, files
+# in SDLC_SECRETS_DIR, a 0700 folder outside every repository and the run volume that up.sh fills (REQ-SEC-007).
+# Images are pinned by digest. The gateway and the signer drop every capability and new privileges; the proxy's and
+# Postgres's images start as root to drop to their own users.
 name: strands-sdlc-harness
 
 services:
@@ -10,10 +13,113 @@ services:
       - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
     networks: [internal]
 
+  # The egress proxy (SDD §6.5, §9.6; carried sdlc-harness 21adf8c docker/compose/egress): the shell port reaches only
+  # allowlist.txt, the web port only public hosts with the worker's credential. The worker connects it to each run's
+  # internal network by its container name (SDLC_EGRESS_PROXY); the proxy holds only the credential's hash.
+  egress-proxy:
+    image: ubuntu/squid:6.6-24.04_edge@sha256:8a3baed477e2c282ab8aa5edad442f69873246964f225c5c2ae8364b6610963c
+    container_name: sdlc-egress-proxy
+    volumes:
+      - ./egress/squid.conf:/etc/squid/squid.conf:ro
+      - ./egress/allowlist.txt:/etc/squid/allowlist.txt:ro
+    secrets:
+      - source: web_route_passwd
+        target: /etc/squid/web-route.passwd
+    networks: [outbound]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/3128'"]
+      interval: 5s
+      retries: 20
+
+  # The gateway (SDD §12; carried LiteLLM and Postgres pins, M01 S-05): keys, budgets, tags and MCP grants. Its routes
+  # go through the signer to the AgentCore model router (D-27), so it holds no AWS credentials. Its config is the
+  # spike's, edited by hand from the golden model list until M07 renders it (owner 2026-12-29). It reads its admin key
+  # and database password from its secrets, never from the environment Compose passes.
+  gateway:
+    image: ghcr.io/berriai/litellm:v1.104.3@sha256:c1909418aea76c798222f701ccd27a1b963d8cf713f797fa072fd222a6a774a4
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >- # fails closed: a secret that cannot be read, or is empty, stops the gateway before it serves
+        k="$$(cat /run/secrets/gateway_master_key)" && p="$$(cat /run/secrets/gateway_db_password)" &&
+        [ -n "$$k" ] && [ -n "$$p" ] &&
+        export LITELLM_MASTER_KEY="$$k" DATABASE_URL="postgresql://litellm:$$p@gateway-db:5432/litellm" &&
+        exec litellm --config /app/config.yaml --port 4000
+    volumes:
+      - ../spikes/gateway/litellm.yaml:/app/config.yaml:ro
+    secrets: [gateway_master_key, gateway_db_password]
+    environment:
+      OTEL_EXPORTER: otlp_http # SDD §14: its spans join the change's trace through the collector
+      OTEL_ENDPOINT: http://otel-collector:4318/v1/traces
+      OTEL_SERVICE_NAME: gateway
+    ports: ["127.0.0.1:4000:4000"]
+    networks: [outbound, db, router, internal]
+    depends_on:
+      gateway-db: { condition: service_healthy }
+      agentcore-signer: { condition: service_started }
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=5)"
+      interval: 5s
+      retries: 60
+
+  # D-27: the SigV4 hop to the AgentCore model router; the gateway's image (it has botocore). Only the gateway reaches
+  # it, on `router`; it is the one service with AWS credentials (one profile's, which up.sh copies at each start).
+  agentcore-signer:
+    image: ghcr.io/berriai/litellm:v1.104.3@sha256:c1909418aea76c798222f701ccd27a1b963d8cf713f797fa072fd222a6a774a4
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["python3", "-u", "/app/signer.py"]
+    volumes:
+      - ../spikes/gateway/agentcore_signer.py:/app/signer.py:ro
+    secrets: [gateway_aws_credentials]
+    environment:
+      AGENTCORE_GATEWAY_URL: ${SDLC_AGENTCORE_GATEWAY_URL:?set it to the URL of the model router (see .env.example)}
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/gateway_aws_credentials
+      AWS_PROFILE: sdlc-harness-dev
+      AWS_REGION: eu-west-2
+    networks: [outbound, router]
+
+  gateway-db:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD_FILE: /run/secrets/gateway_db_password
+      POSTGRES_DB: litellm
+    secrets: [gateway_db_password]
+    volumes:
+      - gateway-db:/var/lib/postgresql/data
+    networks: [db]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "litellm"]
+      interval: 5s
+      retries: 20
+
 networks:
   internal:
     internal: true # no route out; services that need the internet join their own network
+  outbound: {} # the proxy's and the router's way out; the gateway is here only so Docker publishes its port
+  db:
+    internal: true # the gateway's database, reached by the gateway only
+  router:
+    internal: true # the gateway and the signer only
+
+secrets:
+  gateway_master_key:
+    file: ${SDLC_SECRETS_DIR:?set it to the folder of the stack secrets (see .env.example)}/gateway-master-key
+  gateway_db_password:
+    file: ${SDLC_SECRETS_DIR:?}/gateway-db-password
+  gateway_aws_credentials:
+    file: ${SDLC_SECRETS_DIR:?}/gateway-aws-credentials
+  web_route_passwd:
+    file: ${SDLC_SECRETS_DIR:?}/web-route.passwd
 
 volumes:
   runs: {} # run state, deleted when the change merges or is abandoned (D-16)
   memory: {} # long-term memory, outside every repository (D-22)
+  gateway-db: {}
