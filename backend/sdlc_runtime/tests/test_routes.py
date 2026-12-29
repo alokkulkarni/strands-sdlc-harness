@@ -33,16 +33,30 @@ RULES = json.loads((ROOT / "governance/router-rules.json").read_text())
 REGISTER = Model.model_validate(read_data(ROOT / "governance/models.yaml"))
 CHAINS = chains(RULES)
 OUTSIDE = {k for k in RULES["outside_region"] if not k.startswith("_")}
+IN_REGION = {k for k in RULES.get("in_region", {}) if not k.startswith("_")}
+CHAT = set(RULES.get("chat_completions", {}).get("models", []))
 PRICES = prices(RULES)
+QWEN = ["qwen.qwen3-coder-480b-a35b-v1:0", "qwen.qwen3-coder-next"]
+GOLDEN = Path(__file__).resolve().parent / "golden" / "litellm-model-list.json"
 
 
 # --- M01's offline checks, now on the governance file (S-19; spikes/tests/test_router_rules.py) -----------------------
 
 
 def test_every_bedrock_model_is_an_eu_profile_or_has_an_owner_decision() -> None:
+    """NFR-008: an EU profile, an in-region model the owner chose (Qwen on demand in eu-west-2 has no EU profile,
+    owner 2026-12-29), or a recorded decision to process it outside the EU."""
     models = {m for chain in CHAINS.values() for m in chain} | set(RULES["pins"].values())
-    outside = sorted(m for m in models if not m.startswith("eu.") and m not in OUTSIDE)
+    outside = sorted(m for m in models if not m.startswith("eu.") and m not in OUTSIDE | IN_REGION)
     assert not outside, f"processed outside the EU with no recorded decision (NFR-008): {outside}"
+
+
+def test_every_in_region_model_names_its_decision_and_is_a_base_model_not_a_profile() -> None:
+    """A base model id is served in the gateway's own region, eu-west-2; a geo or global profile id is not."""
+    for model, why in RULES.get("in_region", {}).items():
+        if not model.startswith("_"):
+            assert why.startswith("D-"), f"{model}: no decision id"
+            assert model.split(".")[0] not in {"eu", "us", "apac", "global"}, f"{model} is a cross-region profile"
 
 
 def test_no_chain_routes_outside_the_eu() -> None:
@@ -83,11 +97,24 @@ def test_the_economy_rule_is_the_owners_chain() -> None:
     assert all(a.bindings.strands.route != ECONOMY for a in REGISTER.aliases.values())
 
 
-def test_every_route_the_register_binds_has_a_rule_but_bounded() -> None:
-    """`harness/bounded` (D-41: Nova Pro → Qwen3 Coder) was never routed through AgentCore (S-19 covered Anthropic
-    models only), so its rule waits for the owner (ledger, 2026-12-23). This case breaks when it lands."""
+def test_every_route_the_register_binds_has_a_rule() -> None:
     bound = {a.bindings.strands.route for a in REGISTER.aliases.values()}
-    assert bound - set(CHAINS) == {"harness/bounded"}
+    assert bound - set(CHAINS) == set()
+
+
+def test_the_bounded_rule_is_the_owners_qwen_chain_over_chat_completions() -> None:
+    """Owner 2026-12-29 (amends D-41): the gateway speaks no Converse and never converts a body between schemas, and
+    Nova Pro serves only its own Invoke body and Converse, so bounded is Qwen3 Coder 480B, then Qwen3 Coder Next, both
+    on demand in eu-west-2 and served over OpenAI Chat Completions."""
+    assert CHAINS["harness/bounded"] == QWEN
+    assert set(QWEN) <= CHAT and set(QWEN) <= IN_REGION
+
+
+def test_only_models_bedrock_serves_over_chat_completions_are_listed_so() -> None:
+    """Claude on Bedrock takes the Messages format (S-19); a model is listed only when a chain or a pin uses it."""
+    used = {m for chain in CHAINS.values() for m in chain} | set(RULES["pins"].values())
+    assert CHAT <= used
+    assert not any(".anthropic." in m or m.startswith("anthropic.") for m in CHAT)
 
 
 # --- the step-down near the plan budget (SDD §6.7, D-55, D-64) --------------------------------------------------------
@@ -212,7 +239,17 @@ def test_a_resumed_choice_whose_alias_is_disabled_or_gone_is_not_routed(choice: 
 
 def test_a_route_with_no_chain_is_not_routed() -> None:
     with pytest.raises(KeyError, match="no chain"):
-        routed(Choice("tasks/bulk-summarise", "harness/bounded", None), RULES, REGISTER)
+        routed(Choice("tasks/bulk-summarise", "harness/nothing", None), RULES, REGISTER)
+
+
+def test_a_bounded_choice_runs_on_the_qwen_chain_at_its_own_max_tokens() -> None:
+    choice = route_for("tasks/bulk-summarise", REGISTER, spent=0.0, budget=None)
+    assert routed(choice, RULES, REGISTER) == Routed(
+        model={"alias": "tasks/bulk-summarise", "route": "harness/bounded"},
+        name="harness/bounded",
+        chain=QWEN,
+        max_tokens=max_tokens_for("harness/bounded", RULES),
+    )
 
 
 def dearest(models: list[str]) -> tuple[float, float]:
@@ -220,10 +257,11 @@ def dearest(models: list[str]) -> tuple[float, float]:
     return max(p["input_cost_per_token"] for p in rates), max(p["output_cost_per_token"] for p in rates)
 
 
+SIGNER = "http://agentcore-signer:8080/inference"
+
+
 def rendered(**over: Any) -> dict[str, dict[str, Any]]:
-    # a stand-in for the bounded rule that waits for the owner, so the rest renders; never in the governance file
-    rules = {**RULES, "litellm_aliases": {**RULES["litellm_aliases"], "harness/bounded": "harness-coding"}}
-    entries = model_list(REGISTER, {**rules, **over}, api_base="http://agentcore-signer:8080/inference")
+    entries = model_list(REGISTER, {**RULES, **over}, api_base=SIGNER)
     return {e["model_name"]: e["litellm_params"] for e in entries}
 
 
@@ -233,14 +271,25 @@ def test_each_route_economy_included_reaches_its_rule_priced_at_its_dearest_mode
         params = entries[route]
         assert params["model"] == f"anthropic/{RULES['litellm_aliases'][route]}"
         assert (params["input_cost_per_token"], params["output_cost_per_token"]) == dearest(CHAINS[route])
-        assert params["api_base"] == "http://agentcore-signer:8080/inference"
+        assert params["api_base"] == SIGNER
     assert entries[ECONOMY]["input_cost_per_token"] == PRICES["eu.anthropic.claude-sonnet-4-6"]["input_cost_per_token"]
+
+
+def test_the_bounded_route_reaches_its_rule_over_chat_completions_priced_at_its_dearest_model() -> None:
+    """LiteLLM's OpenAI provider posts to {api_base}/chat/completions, the gateway's /inference/v1/chat/completions."""
+    params = rendered()["harness/bounded"]
+    assert params["model"] == "openai/harness-bounded"
+    assert params["api_base"] == f"{SIGNER}/v1"
+    assert (params["input_cost_per_token"], params["output_cost_per_token"]) == dearest(QWEN)
+    assert params["max_tokens"] == max_tokens_for("harness/bounded", RULES)
 
 
 def test_each_pin_reaches_its_model_priced_at_that_model() -> None:
     entries = rendered()
     for pin, model in RULES["pins"].items():
-        assert entries[pin]["model"] == f"anthropic/{RULES['target']}/{model}"
+        dialect, base = ("openai", f"{SIGNER}/v1") if model in CHAT else ("anthropic", SIGNER)
+        assert entries[pin]["model"] == f"{dialect}/{RULES['target']}/{model}"
+        assert entries[pin]["api_base"] == base
         assert entries[pin]["input_cost_per_token"] == PRICES[model]["input_cost_per_token"]
     for pin, model in RULES["anthropic"]["pins"].items():
         assert entries[pin]["model"] == f"anthropic/{RULES['anthropic']['target']}/{model}"
@@ -255,16 +304,14 @@ def test_a_route_only_disabled_aliases_bind_is_left_out() -> None:
     assert fast
     for name in fast:
         data["aliases"][name]["disabled"] = True
-    rules = {**RULES, "litellm_aliases": {**RULES["litellm_aliases"], "harness/bounded": "harness-coding"}}
-    names = {e["model_name"] for e in model_list(Model.model_validate(data), rules, api_base="http://x")}
+    names = {e["model_name"] for e in model_list(Model.model_validate(data), RULES, api_base="http://x")}
     assert "harness/fast" not in names and "harness/policy-classifier" in names
 
 
 def test_every_route_has_a_realistic_max_tokens_and_its_entry_carries_it() -> None:
     """SDD §6.7: the gateway reserves calls in flight times max_tokens against the run key, so each route sets one; kept
     beside the rules, not in them, which are AgentCore's shapes (owner 2026-12-23: per route, rendered too)."""
-    routes = {*RULES["litellm_aliases"], "harness/bounded"}
-    assert set(RULES["max_tokens"]) == routes
+    assert set(RULES["max_tokens"]) == set(RULES["litellm_aliases"])
     assert all(isinstance(n, int) and 256 <= n <= 64000 for n in RULES["max_tokens"].values())
     entries = rendered()
     for route in RULES["litellm_aliases"]:
@@ -282,11 +329,26 @@ def test_the_rendered_list_holds_no_credential() -> None:
 
 
 def test_a_route_with_no_rule_or_a_model_with_no_price_is_refused() -> None:
+    unruled = {k: v for k, v in RULES["litellm_aliases"].items() if k != "harness/bounded"}
     with pytest.raises(ValueError, match="harness/bounded"):
-        model_list(REGISTER, RULES, api_base="http://x")  # the real register: bounded has no rule yet
+        model_list(REGISTER, {**RULES, "litellm_aliases": unruled}, api_base="http://x")
     unpriced = {**RULES, "pins": {**RULES["pins"], "harness/pin/nothing": "eu.example.no-such-model"}}
     with pytest.raises(ValueError, match="no-such-model"):
         rendered(pins=unpriced["pins"])
+
+
+def test_a_chain_that_mixes_the_messages_and_chat_completions_formats_is_refused() -> None:
+    """The gateway falls back within a rule with the request's own body and never converts one schema into another,
+    so a rule's models share a format (AgentCore inference targets, 2026-12-29)."""
+    with pytest.raises(ValueError, match="harness/bounded mixes"):
+        rendered(chat_completions={"models": QWEN[:1]})  # Qwen3 Coder Next left in the Messages format
+
+
+def test_the_rendered_model_list_is_its_golden_file() -> None:
+    """render.test.ts:25 (the model list only; teams and keys are M07's): the whole list LiteLLM is given, so any
+    change to a route, pin, price or max_tokens shows in review."""
+    entries = model_list(REGISTER, RULES, api_base=SIGNER)
+    assert json.loads(GOLDEN.read_text()) == entries
 
 
 # --- One price source (owner 2026-12-24): the map bundled at LiteLLM's pin, and reviewed overrides for what it lacks --

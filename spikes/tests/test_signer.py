@@ -56,6 +56,7 @@ def hop(monkeypatch: pytest.MonkeyPatch):
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setitem(__import__("sys").modules, "agentcore_signer_under_test", module)  # the cases below read it
     # Only the hop's own view of http.client: the test client (urllib) keeps the real one.
     monkeypatch.setattr(module, "http", SimpleNamespace(client=SimpleNamespace(HTTPSConnection=_Upstream)))
     monkeypatch.setattr(module.SESSION, "get_credentials", lambda: Credentials("AKIDEXAMPLE", "not-a-secret"))
@@ -138,3 +139,70 @@ def test_a_served_model_that_is_not_a_plain_id_is_not_echoed(hop: str, model: st
     spec.loader.exec_module(module)
     assert module.served_model(_json.dumps({"model": model}).encode()) is None
     assert module.served_model(b'event: message_start\ndata: {"model":"' + model.encode() + b'"}') is None
+
+
+# --- OpenAI Chat Completions answers (harness/bounded, owner 2026-12-29) ----------------------------------------------
+
+class _Stream:
+    """A streamed OpenAI answer whose second chunk comes only after the client has the headers."""
+
+    status = 200
+    first = (b'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"qwen.qwen3-coder-next",'
+             b'"choices":[{"index":0,"delta":{"role":"assistant","content":"Hi"}}]}\n\n')
+    release = threading.Event()
+
+    def __init__(self) -> None:
+        self.chunks = [self.first, b"data: [DONE]\n\n"]
+
+    def getheader(self, name: str, default: str | None = None) -> str | None:
+        return "text/event-stream" if name.lower() == "content-type" else default
+
+    def getheaders(self) -> list[tuple[str, str]]:
+        return [("content-type", "text/event-stream")]
+
+    def read1(self, n: int) -> bytes:
+        if not self.chunks:
+            return b""
+        if len(self.chunks) == 1:
+            _Stream.release.wait(10)
+        return self.chunks.pop(0)
+
+
+class _StreamingUpstream(_Upstream):
+    def getresponse(self) -> _Stream:  # type: ignore[override]
+        return _Stream()
+
+
+def test_a_streamed_chat_completions_answer_names_its_model_before_the_stream_ends(
+    hop: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hop reads ahead only until the answer names its model: an OpenAI stream has no `message_start`, and waiting
+    for one would hold the whole answer before the client got a byte."""
+    import sys
+
+    module = sys.modules.get("agentcore_signer_under_test")
+    assert module is not None
+    monkeypatch.setattr(module, "http", SimpleNamespace(client=SimpleNamespace(HTTPSConnection=_StreamingUpstream)))
+    _Stream.release.clear()
+    request = urllib.request.Request(f"{hop}/inference/v1/chat/completions", data=b'{"model":"harness-bounded"}',
+                                     method="POST", headers={"content-type": "application/json"})
+    try:
+        response = urllib.request.urlopen(request, timeout=5)  # returns once the headers are in
+        assert response.headers["x-harness-served-model"] == "qwen.qwen3-coder-next"
+        assert response.headers["x-harness-served-provider"] == "bedrock"
+    finally:
+        _Stream.release.set()
+    assert response.read().endswith(b"data: [DONE]\n\n")
+
+
+def test_a_chat_completions_answer_is_served_by_bedrock_and_a_messages_answer_by_its_id(hop: str) -> None:
+    """Only the Bedrock target serves Chat Completions (D-29: the Anthropic target is reached by Messages pins only),
+    so an answer on that path is Bedrock's whatever its id; on the Messages path the id still tells them apart."""
+    import sys
+
+    module = sys.modules["agentcore_signer_under_test"]
+    answer = b'{"id":"chatcmpl-1","model":"qwen.qwen3-coder-480b-a35b-v1:0"}'
+    assert module.served_provider(answer, "/inference/v1/chat/completions") == "bedrock"
+    assert module.served_provider(b'{"id":"msg_bdrk_1"}', "/inference/v1/messages") == "bedrock"
+    assert module.served_provider(b'{"id":"msg_01"}', "/inference/v1/messages") == "anthropic"
+    assert module.served_provider(answer, "/inference/v1/messages") is None
