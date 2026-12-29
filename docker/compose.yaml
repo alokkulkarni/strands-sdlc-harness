@@ -25,7 +25,7 @@ services:
     secrets:
       - source: web_route_passwd
         target: /etc/squid/web-route.passwd
-    networks: [outbound]
+    networks: [proxy-out]
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/3128'"]
       interval: 5s
@@ -44,7 +44,7 @@ services:
       - -c
       - >- # fails closed: a secret that cannot be read, or is empty, stops the gateway before it serves
         k="$$(cat /run/secrets/gateway_master_key)" && p="$$(cat /run/secrets/gateway_db_password)" &&
-        [ -n "$$k" ] && [ -n "$$p" ] &&
+        [ -n "$$k" ] && [ -n "$$p" ] && [ "$${#k}" -ge 32 ] &&
         export LITELLM_MASTER_KEY="$$k" DATABASE_URL="postgresql://litellm:$$p@gateway-db:5432/litellm" &&
         exec litellm --config /app/config.yaml --port 4000
     volumes:
@@ -83,7 +83,7 @@ services:
       AWS_SHARED_CREDENTIALS_FILE: /run/secrets/gateway_aws_credentials
       AWS_PROFILE: sdlc-harness-dev
       AWS_REGION: eu-west-2
-    networks: [outbound, router]
+    networks: [signer-out, router]
 
   gateway-db:
     image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
@@ -103,7 +103,11 @@ services:
 networks:
   internal:
     internal: true # no route out; services that need the internet join their own network
-  outbound: {} # the proxy's and the router's way out; the gateway is here only so Docker publishes its port
+  # Each service that calls out has a way out of its own (security review 2026-12-29): the signer answers anything
+  # that reaches it with signed calls, and every run reaches the proxy.
+  outbound: {} # the gateway's, so Docker publishes its port
+  proxy-out: {}
+  signer-out: {}
   db:
     internal: true # the gateway's database, reached by the gateway only
   router:

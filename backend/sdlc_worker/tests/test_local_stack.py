@@ -114,7 +114,7 @@ def test_the_proxy_reads_its_config_read_only_and_the_web_routes_hash_only_as_a_
         "./egress/squid.conf:/etc/squid/squid.conf:ro",
     ]
     assert proxy["secrets"] == [{"source": "web_route_passwd", "target": "/etc/squid/web-route.passwd"}]
-    assert proxy["networks"] == ["outbound"]  # the worker connects it to each run's internal network
+    assert proxy["networks"] == ["proxy-out"]  # its own way out; the worker connects it to each run's network
 
 
 def test_the_proxys_container_name_is_the_one_local_mode_connects() -> None:

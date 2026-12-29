@@ -19,13 +19,19 @@ fi
 : "${SDLC_AGENTCORE_GATEWAY_URL:?set it to the URL of the model router (see .env.example)}"
 
 mkdir -p "$SDLC_SECRETS_DIR" && chmod 700 "$SDLC_SECRETS_DIR"
-secret() { [[ -s "$SDLC_SECRETS_DIR/$1" ]] || printf '%s%s\n' "${2:-}" "$(openssl rand -hex 24)" > "$SDLC_SECRETS_DIR/$1"; }
+secret() { # fails closed: a value that cannot be generated is never written (security review 2026-12-29)
+  local file="$SDLC_SECRETS_DIR/$1" value
+  [[ -s "$file" ]] && return 0
+  value="$(openssl rand -hex 24)" && [[ ${#value} -eq 48 ]] || { echo "could not generate $1" >&2; exit 1; }
+  printf '%s%s\n' "${2:-}" "$value" > "$file.new" && mv -f "$file.new" "$file"
+}
 secret gateway-master-key sk- # LiteLLM's keys start sk-
 secret gateway-db-password
 secret web-route.password # the worker's web-route credential (M07 hands it to web_fetch); the proxy gets its hash
 squid="$(sed -n 's/^    image: \(ubuntu\/squid:.*\)$/\1/p' compose.yaml)"
 if [[ ! -s "$SDLC_SECRETS_DIR/web-route.passwd" ]]; then
   hash="$(docker run --rm -i --entrypoint openssl "$squid" passwd -6 -stdin < "$SDLC_SECRETS_DIR/web-route.password")"
+  [[ "${hash:0:3}" == "\$6\$" ]] || { echo "could not hash the web route's password" >&2; exit 1; } # SHA-512 crypt
   printf 'worker:%s\n' "$hash" > "$SDLC_SECRETS_DIR/web-route.passwd"
   chmod 644 "$SDLC_SECRETS_DIR/web-route.passwd" # the squid user reads it; the folder stays 0700
 fi
