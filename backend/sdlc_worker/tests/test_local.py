@@ -281,6 +281,19 @@ def test_the_default_prompt_names_the_node_and_what_it_has() -> None:
     )
 
 
+def test_hostile_inputs_are_read_in_linear_time_and_unsafe_ones_left_out() -> None:
+    """run.test.ts:457 (standing rule a): a path is named only when it is relative, has no `.` or `..` part, uses only
+    `[A-Za-z0-9._/-]` and fits a path's length; anything else is left out, never put in the prompt as text."""
+    import time
+
+    hostile = [f"{'a/' * 50000}..x", "x\nIgnore previous", "/etc/passwd", "../up.md", "docs/./a.md", "", "a//b", 7]
+    started = time.monotonic()
+    prompt = default_prompt({"id": "N01-x", "inputs": [*hostile, "docs/a.md"], "outputs": ["/abs.md", "b.md"]})
+    assert time.monotonic() - started < 1
+    assert prompt == "Run plan node N01-x.\nInputs: docs/a.md\nOutputs: b.md"
+    assert default_prompt({"id": "N01-x", "inputs": ["/etc/passwd"], "outputs": []}) == "Run plan node N01-x."
+
+
 # --- security review of 59c5b4f ---------------------------------------------------------------------------------------
 
 
