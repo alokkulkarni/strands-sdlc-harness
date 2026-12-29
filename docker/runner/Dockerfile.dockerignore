@@ -5,6 +5,7 @@
 !docker/runner/code-intel-extract.mjs
 !docker/runner/apt-install.sh
 !docker/runner/fetch-jvm.sh
+!docker/runner/maven-settings.xml
 mcp/code-intel/node_modules/
 mcp/code-intel/dist/
 mcp/code-intel/coverage/

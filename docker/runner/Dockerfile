@@ -51,13 +51,16 @@ FROM ${UBUNTU_IMAGE} AS runner
 ARG UBUNTU_SNAPSHOT
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 COPY docker/runner/apt-install.sh /usr/local/sbin/apt-install
-RUN apt-install "${UBUNTU_SNAPSHOT}" git && rm /usr/local/sbin/apt-install
+# curl and unzip for a repository's Maven wrapper (owner 2026-12-28): with them it fetches the zip its checksum pins
+# through https_proxy; without them it falls back to Java, which reads no proxy, and to a tar.gz the pin cannot match.
+RUN apt-install "${UBUNTU_SNAPSHOT}" git curl unzip && rm /usr/local/sbin/apt-install
 COPY --from=code-intel /usr/local/bin/node /usr/local/bin/node
 COPY --from=code-intel /out /opt/code-intel
 COPY docker/runner/code-intel-extract.mjs /opt/code-intel/extract.mjs
 COPY --from=jvm /opt/java /opt/java
 COPY --from=jvm /opt/maven /opt/maven
 COPY --from=jvm /opt/gradle /opt/gradle
+COPY docker/runner/maven-settings.xml /etc/sdlc/maven-settings.xml
 # The registry's command (governance/mcp-registry.yaml) and the graph's builder (§6.8), run from the worktree.
 RUN printf '#!/bin/sh\nexec /usr/local/bin/node /opt/code-intel/dist/bin.js "$@"\n' > /usr/local/bin/harness-code-intel-mcp \
     && printf '#!/bin/sh\nexec /usr/local/bin/node /opt/code-intel/extract.mjs "$@"\n' > /usr/local/bin/code-intel-extract \
@@ -72,6 +75,7 @@ ENV LANG=C.UTF-8 \
     PATH=/opt/java/temurin-21/bin:/opt/maven/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     GRADLE_USER_HOME=/tmp/.gradle \
     MAVEN_OPTS=-Dmaven.repo.local=/tmp/.m2/repository \
+    MAVEN_ARGS=--global-settings=/etc/sdlc/maven-settings.xml \
     npm_config_cache=/tmp/.npm
 USER 10001:10001
 WORKDIR /workspace

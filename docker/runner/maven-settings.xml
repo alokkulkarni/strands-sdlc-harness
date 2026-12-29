@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Maven's global settings in a run (owner 2026-12-28; SDD §9.6): Maven's resolver reads no proxy from https_proxy
+     or the JVM's proxy properties, so the run's Maven reaches the package registries through the egress proxy this
+     way. The host and port are the worker's proxy alias and port (sdlc_worker.container PROXY_ALIAS, PROXY_PORT);
+     the shell's port takes no credential. MAVEN_ARGS passes it to mvn and to a wrapper's own Maven alike. -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+  <proxies>
+    <proxy>
+      <id>egress-https</id>
+      <active>true</active>
+      <protocol>https</protocol>
+      <host>egress-proxy</host>
+      <port>3128</port>
+    </proxy>
+    <proxy>
+      <id>egress-http</id>
+      <active>true</active>
+      <protocol>http</protocol>
+      <host>egress-proxy</host>
+      <port>3128</port>
+    </proxy>
+  </proxies>
+</settings>
