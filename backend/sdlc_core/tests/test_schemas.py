@@ -11,6 +11,7 @@ import pytest
 from core_oracle import (
     DATA,
     EXAMPLES,
+    EXECUTORS,
     FIXTURES,
     NOT_PORTED,
     REPO,
@@ -245,3 +246,268 @@ def test_the_version_1_example_is_refused() -> None:
 def test_a_run_record_outside_version_2_is_refused(run: dict[str, Any]) -> None:
     assert not validate_schema("run-record", run).ok
     assert not reference_validators()["run-record"].is_valid(run)
+
+
+# ADR-0013 (D-61): the Strands worker is an executor, added to every executor enum (an addition, no bump: D-45)
+def _plan_with(**node: Any) -> dict[str, Any]:
+    from sdlc_core.load import read_data
+
+    plan: dict[str, Any] = read_data(DATA / "examples" / "plan.json")
+    plan["nodes"][0] = {**plan["nodes"][0], **node}
+    return plan
+
+
+def _strands_docs() -> Iterator[tuple[str, Any]]:
+    from sdlc_core.load import read_data
+
+    yield "run-record", {**RUN, "executor": "strands"}
+    yield "harness-plan", _plan_with(executor="strands")
+    claim = {"runId": "run-m3k2x", "executor": "strands", "leaseUntil": "2026-12-23T12:00:00Z"}
+    yield "harness-plan", _plan_with(status="running", claim=claim)
+    evidence = read_data(DATA / "examples" / "evidence.json")
+    evidence["plan"]["nodes"][0]["executor"] = "strands"
+    yield "evidence-pack", evidence
+    config = read_data(DATA / "examples" / "config.yaml")
+    yield "harness-config", {**config, "executors": [*config["executors"], "strands"]}
+
+
+@pytest.mark.parametrize(("schema", "doc"), list(_strands_docs()))
+def test_strands_is_an_executor_wherever_executors_are_named(schema: str, doc: Any) -> None:
+    assert validate_schema(schema, doc).issues == []
+    assert reference_validators()[schema].is_valid(doc)
+
+
+def test_every_carried_executor_still_validates() -> None:
+    for executor in EXECUTORS:
+        assert validate_schema("run-record", {**RUN, "executor": executor}).ok, executor
+        assert reference_validators()["run-record"].is_valid({**RUN, "executor": executor}), executor
+        assert validate_schema("harness-plan", _plan_with(executor=executor)).ok, executor
+        assert reference_validators()["harness-plan"].is_valid(_plan_with(executor=executor)), executor
+
+
+# ADR-0013 (D-63): the agent run's fields M06's worker adds to the version 2 run record, all optional (D-45)
+AGENT_RUN: dict[str, Any] = {
+    **RUN,
+    "executor": "strands",
+    "model": {"alias": "harness/spec", "route": "harness/reasoning"},
+    "served": [
+        {
+            "provider": "bedrock",
+            "model": "eu.anthropic.claude-opus-5-5",
+            "calls": 3,
+            "inputTokens": 9000,
+            "outputTokens": 700,
+            "cacheReadTokens": 6000,
+            "costUsd": 0.06,
+        },
+    ],
+    "spend": {"costUsd": 0.06, "source": "tally"},
+    "definitionsCommit": "0123456789abcdef0123456789abcdef01234567",
+    "strandsVersion": "1.69.0",
+    "policyBundle": "ab" * 32,
+    "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "spanId": "00f067aa0ba902b7",
+}
+
+
+def test_a_run_record_holds_the_agent_runs_alias_route_served_models_and_tally() -> None:
+    assert validate_schema("run-record", AGENT_RUN).issues == []
+    assert reference_validators()["run-record"].is_valid(AGENT_RUN)
+
+
+def test_a_run_on_the_economy_route_with_no_call_served_is_recorded() -> None:
+    run = {**AGENT_RUN, "model": {"alias": "harness/coder", "route": "harness/economy"}, "served": []}
+    assert validate_schema("run-record", run).ok
+    assert reference_validators()["run-record"].is_valid(run)
+
+
+@pytest.mark.parametrize("reason", ["turn-limit", "tool-call-limit"])
+def test_a_run_paused_at_a_limit_names_the_limit(reason: str) -> None:
+    run = {**AGENT_RUN, "status": "paused-limit", "pausedReason": reason}
+    assert validate_schema("run-record", run).ok
+    assert reference_validators()["run-record"].is_valid(run)
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        {**AGENT_RUN, "status": "paused-limit"},
+        {**AGENT_RUN, "pausedReason": "turn-limit"},
+        {**AGENT_RUN, "status": "paused-budget", "pausedReason": "turn-limit"},
+        {**AGENT_RUN, "status": "paused-limit", "pausedReason": "budget"},
+        {**AGENT_RUN, "model": {"alias": "harness/spec"}},
+        {**AGENT_RUN, "model": {"alias": "harness/spec", "route": "harness/fable"}},
+        {**AGENT_RUN, "model": {"alias": "claude-opus-5-5", "route": "harness/reasoning"}},
+        {**AGENT_RUN, "model": {**AGENT_RUN["model"], "provider": "bedrock"}},
+        {**AGENT_RUN, "served": [{**AGENT_RUN["served"][0], "calls": 0}]},
+        {**AGENT_RUN, "served": [{k: v for k, v in AGENT_RUN["served"][0].items() if k != "costUsd"}]},
+        {**AGENT_RUN, "served": [{**AGENT_RUN["served"][0], "outputTokens": -1}]},
+        {**AGENT_RUN, "spend": {"costUsd": 0.06, "source": "gateway"}},
+        {**AGENT_RUN, "spend": {"costUsd": -0.01, "source": "tally"}},
+        {**AGENT_RUN, "definitionsCommit": "0123456"},
+        {**AGENT_RUN, "strandsVersion": "latest"},
+        {**AGENT_RUN, "policyBundle": "AB" * 32},
+        {**AGENT_RUN, "traceId": "0" * 31},
+        {**AGENT_RUN, "spanId": "0" * 17},
+        {**AGENT_RUN, "executor": "worker"},
+    ],
+)
+def test_a_run_records_agent_run_fields_are_refused_when_malformed(run: dict[str, Any]) -> None:
+    assert not validate_schema("run-record", run).ok
+    assert not reference_validators()["run-record"].is_valid(run)
+
+
+# ADR-0013 (D-63): a plan node paused at a limit, and the limits a person raises to resume it (REQ-RUN-017)
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"status": "paused-limit", "pausedReason": "turn-limit"},
+        {"status": "paused-limit", "pausedReason": "tool-call-limit", "limits": {"maxToolCalls": 400}},
+        {"status": "ready", "limits": {"maxTurns": 150, "maxToolCalls": 500}},
+    ],
+)
+def test_a_plan_node_pauses_at_a_limit_and_carries_raised_limits(node: dict[str, Any]) -> None:
+    plan = _plan_with(**node)
+    assert validate_schema("harness-plan", plan).issues == []
+    assert reference_validators()["harness-plan"].is_valid(plan)
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"status": "paused-limit"},
+        {"status": "ready", "pausedReason": "turn-limit"},
+        {"status": "paused-limit", "pausedReason": "attempts"},
+        {"limits": {}},
+        {"limits": {"maxTurns": 0}},
+        {"limits": {"maxTurns": 1.5}},
+        {"limits": {"maxTokens": 1000}},
+    ],
+)
+def test_a_plan_nodes_limits_and_paused_reason_are_refused_when_malformed(node: dict[str, Any]) -> None:
+    plan = _plan_with(**node)
+    assert not validate_schema("harness-plan", plan).ok
+    assert not reference_validators()["harness-plan"].is_valid(plan)
+
+
+def test_the_oracle_refuses_step_down_where_the_model_does() -> None:
+    from sdlc_core.load import read_data
+
+    doc = read_data(DATA / "governance" / "models.yaml")
+    critic = {**doc["aliases"]["harness/coder"]}
+    critic["bindings"] = {"strands": {"route": "harness/reasoning", "stepDown": True}}
+    refused = {**doc, "aliases": {**doc["aliases"], "harness/critic": critic}}
+    assert not reference_validators()["model-register"].is_valid(refused)
+    assert not validate_schema("model-register", refused).ok
+
+
+def test_an_evidence_packs_plan_node_may_be_paused_at_a_limit() -> None:
+    from sdlc_core.load import read_data
+
+    evidence = read_data(DATA / "examples" / "evidence.json")
+    evidence["plan"]["nodes"][0] = {**evidence["plan"]["nodes"][0], "executor": "strands", "status": "paused-limit"}
+    assert validate_schema("evidence-pack", evidence).issues == []
+    assert reference_validators()["evidence-pack"].is_valid(evidence)
+
+
+# Owner, 2026-12-23 (D-63): a pinned run (D-28) names its pin instead of a route; exactly one of the two
+PINNED = {"alias": "harness/critic", "pin": "harness/pin/anthropic/claude-fable-5-2"}
+
+
+@pytest.mark.parametrize(
+    "pin", ["harness/pin/anthropic/claude-fable-5-2", "harness/pin/eu.anthropic.claude-opus-5-5-v1:0"]
+)
+def test_a_pinned_run_names_its_pin_and_no_route(pin: str) -> None:
+    run = {**AGENT_RUN, "model": {**PINNED, "pin": pin}}
+    assert validate_schema("run-record", run).issues == []
+    assert reference_validators()["run-record"].is_valid(run)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        {**PINNED, "route": "harness/reasoning"},
+        {"alias": "harness/critic"},
+        {**PINNED, "pin": "harness/critic"},
+        {**PINNED, "pin": "harness/pin/"},
+        {**PINNED, "pin": "harness/pin/Claude"},
+    ],
+)
+def test_a_run_names_exactly_one_of_route_and_a_well_formed_pin(model: dict[str, str]) -> None:
+    run = {**AGENT_RUN, "model": model}
+    assert not validate_schema("run-record", run).ok
+    assert not reference_validators()["run-record"].is_valid(run)
+
+
+# D-70 (carried REQ-OBS-001): a plan holds its change's trace ID, 32 lowercase hex and not all zero; optional (D-45)
+def _plan(**top: Any) -> dict[str, Any]:
+    from sdlc_core.load import read_data
+
+    plan: dict[str, Any] = read_data(DATA / "examples" / "plan.json")
+    return {**plan, **top}
+
+
+def test_a_plan_holds_its_changes_trace_id_and_a_plan_without_one_stays_valid() -> None:
+    for plan in (_plan(trace={"traceId": "4bf92f3577b34da6a3ce929d0e0e4736"}), _plan()):
+        assert validate_schema("harness-plan", plan).issues == []
+        assert reference_validators()["harness-plan"].is_valid(plan)
+
+
+@pytest.mark.parametrize(
+    "trace",
+    [
+        {"traceId": "0" * 32},
+        {"traceId": "4BF92F3577B34DA6A3CE929D0E0E4736"},
+        {"traceId": "4bf92f3577b34da6a3ce929d0e0e473"},
+        {},
+        {"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7"},
+    ],
+)
+def test_a_plans_trace_id_is_32_lowercase_hex_not_all_zero_and_nothing_else(trace: dict[str, str]) -> None:
+    plan = _plan(trace=trace)
+    assert not validate_schema("harness-plan", plan).ok
+    assert not reference_validators()["harness-plan"].is_valid(plan)
+
+
+# D-71: a JVM repository names its JDK and its build tool; absent, its nodes run on Temurin 21 with Maven
+def _platform(**repo: Any) -> dict[str, Any]:
+    from sdlc_core.load import read_data
+
+    platform: dict[str, Any] = read_data(DATA / "extra" / "platform" / "maximal.json")
+    platform["repos"][0] = {**platform["repos"][0], **repo}
+    return platform
+
+
+@pytest.mark.parametrize(
+    ("stacks", "java"),
+    [
+        (["java"], {"version": 21}),
+        (["kotlin"], {"version": 17, "build": "gradle"}),
+        (["java", "react"], {"version": 25, "build": "maven"}),
+    ],
+)
+def test_a_jvm_repository_names_its_jdk_and_build_tool(stacks: list[str], java: dict[str, Any]) -> None:
+    platform = _platform(stacks=stacks, toolchains={"java": java})
+    assert validate_schema("platform", platform).issues == []
+    assert reference_validators()["platform"].is_valid(platform)
+
+
+@pytest.mark.parametrize(
+    ("stacks", "toolchains"),
+    [
+        (["java"], {"java": {"version": 11}}),
+        (["java"], {"java": {"version": "21"}}),
+        (["java"], {"java": {"build": "maven"}}),
+        (["java"], {"java": {"version": 21, "build": "ant"}}),
+        (["java"], {"java": {"version": 21, "vendor": "zulu"}}),
+        (["java"], {}),
+        (["java"], {"dotnet": {"version": 8}}),
+        (["react"], {"java": {"version": 21}}),
+    ],
+)
+def test_a_toolchain_outside_the_pinned_choices_or_on_a_repository_without_a_jvm_stack_is_refused(
+    stacks: list[str], toolchains: dict[str, Any]
+) -> None:
+    platform = _platform(stacks=stacks, toolchains=toolchains)
+    assert not validate_schema("platform", platform).ok
+    assert not reference_validators()["platform"].is_valid(platform)

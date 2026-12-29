@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "runId": "run-p1n0",
+  "changeId": "CHG-0001",
+  "node": "N08-review",
+  "agent": "critic",
+  "attempt": 1,
+  "status": "succeeded",
+  "startedAt": "2026-12-17T10:00:00.000Z",
+  "endedAt": "2026-12-17T10:12:30.000Z",
+  "durationMs": 750000,
+  "profile": "lite",
+  "executor": "strands",
+  "model": {
+    "alias": "harness/critic",
+    "pin": "harness/pin/anthropic/claude-fable-5-2"
+  },
+  "spend": {
+    "costUsd": 0,
+    "source": "tally"
+  },
+  "definitionsCommit": "0123456789abcdef0123456789abcdef01234567",
+  "strandsVersion": "1.69.0",
+  "policyBundle": "abababababababababababababababababababababababababababababababab",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "spanId": "00f067aa0ba902b7",
+  "served": []
+}

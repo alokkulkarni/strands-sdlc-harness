@@ -1,10 +1,11 @@
 """platform: `platform.yaml`, the repos, squads and shared teams of a platform (SDD 12)."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
+from pydantic_core import PydanticCustomError
 
-from sdlc_core.schemas._base import SLUG, Int, One, Opt, Profile, Strict
+from sdlc_core.schemas._base import SLUG, Int, NotBool, One, Opt, Profile, Strict
 
 NAME = "platform"
 
@@ -26,6 +27,29 @@ Stack = Literal[
 ]
 
 
+JVM_STACKS = frozenset({"java", "kotlin"})
+
+
+class Java(Strict):
+    """D-71: the JDK a JVM repository's nodes run with, and its build tool (absent: Maven)."""
+
+    version: Annotated[Literal[17, 21, 25], NotBool]
+    build: Opt[Literal["maven", "gradle"]] = None
+
+
+class Toolchains(Strict):
+    """D-71: the toolchains a repository's nodes run with; absent, the runner image's default, Temurin 21 with
+    Maven."""
+
+    java: Opt[Java] = None
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> Self:
+        if not self.model_fields_set:
+            raise PydanticCustomError("min_properties", "must have at least 1 property")
+        return self
+
+
 class Repo(Strict):
     name: Slug
     url: str
@@ -34,6 +58,13 @@ class Repo(Strict):
     provides: Opt[list[str]] = None
     consumes: Opt[list[str]] = None
     shared: Opt[list[str]] = None
+    toolchains: Opt[Toolchains] = None
+
+    @model_validator(mode="after")
+    def _java_on_a_jvm_stack(self) -> Self:
+        if self.toolchains is not None and self.toolchains.java is not None and not JVM_STACKS & set(self.stacks):
+            raise PydanticCustomError("contains", "a java toolchain needs a java or kotlin stack")
+        return self
 
 
 class Train(Strict):

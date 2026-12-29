@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: characterisation-tester
 plugin: sdlc-modernise
 displayName: Characterisation tester
@@ -9,12 +10,11 @@ tools: [Read, Grep, Glob, Edit, Write, Bash]
 bashAllow: ["harness characterise run", "harness characterise diff", "harness evidence attach", "harness gate record", "harness plan status", "mvn ", "dotnet ", "git "]
 mcp: [code-intel]
 skills: [characterisation-testing, numeric-semantics, contract-testing]
-isolation: worktree
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [migration, upgrade]
 inputs: ["legacy system runnable in the app compose profile", "confirmed rules and Gherkin", "contracts (docs/specs/<change-id>/contracts/)", "migration plan"]
 outputs: ["tests/characterisation/**", ".harness/changes/<change-id>/evidence/equivalence-diff/", ".harness/changes/<change-id>/evidence/parallel-run-plan/", "docs/migration/parallel-run-plan.md"]
 gates: { produces: [characterisation-green, equivalence], mustPass: [critic-verdict] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 

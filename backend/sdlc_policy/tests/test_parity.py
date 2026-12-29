@@ -85,10 +85,22 @@ def bundle() -> Bundle:
     return compile_bundle(REPO)
 
 
+# Parity checks answers, not time: a slow CI runner once took a decision past the 50 ms budget, which failed it closed
+# (owner, 2026-12-23). The budget keeps its own tests in test_engine.py.
+UNTIMED = 60.0
+
+
 def replay(bundle: Bundle, row: Mapping[str, Any]) -> tuple[str, str]:
     sink = MemorySink()
     head = row.get("state", {}).get("head", NODE)
-    engine = PolicyEngine(bundle, sink=sink, rules=rules.RULES, state=lambda run: Clean(run.agent, head))
+    engine = PolicyEngine(
+        bundle,
+        sink=sink,
+        rules=rules.RULES,
+        state=lambda run: Clean(run.agent, head),
+        budget=UNTIMED,
+        git_budget=UNTIMED,
+    )
     engine.decide(
         Call(row["tool"], row["arguments"]), Run("r", row["agent"], "core", "lite", NODE, "", "CHG-0001", "N01")
     )

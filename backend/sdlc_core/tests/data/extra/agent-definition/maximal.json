@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 2,
   "id": "example-maximal-agent-aaaaaaaaaaaaaaaaaaa",
   "plugin": "sdlc-reverse",
   "displayName": "Example maximal agent dddddddddddddddddddddddddddddddddddddd",
@@ -31,11 +32,6 @@
     "example-qa",
     "critic"
   ],
-  "isolation": "worktree",
-  "executors": [
-    "claude-code",
-    "copilot-cli"
-  ],
   "modes": [
     "greenfield",
     "as-is"
@@ -59,5 +55,9 @@
     ]
   },
   "readOnly": false,
-  "version": "1.2.3"
+  "version": "1.2.3",
+  "limits": {
+    "maxTurns": 80,
+    "maxToolCalls": 300
+  }
 }

@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: validator
 plugin: sdlc-core
 displayName: Validator
@@ -11,12 +12,11 @@ mcp: [code-intel]
 mcpOptional: [atlassian]
 skills: [spec-traceability, citation-check, conformance-register]
 readOnly: true
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, brownfield, as-is, migration, upgrade]
 inputs: [".harness/changes/<change-id>/spec-freeze.json", "frozen spec files (docs/specs/<change-id>/)", "PR diff (git diff base...head)", "test reports", "on a re-review: the previous verdict's path and its reviewedCommit"]
 outputs: [".harness/changes/<change-id>/traceability.json", ".harness/changes/<change-id>/verdicts/<node>.validator.json", ".harness/changes/<change-id>/verdicts/<node>.citations.json"]
 gates: { produces: [validator, citations] }
+limits: { maxTurns: 60, maxToolCalls: 200 }
 version: 0.1.0
 ---
 

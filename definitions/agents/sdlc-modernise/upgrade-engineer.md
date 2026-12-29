@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: upgrade-engineer
 plugin: sdlc-modernise
 displayName: Upgrade engineer
@@ -9,12 +10,11 @@ tools: [Read, Grep, Glob, Edit, Write, Bash]
 bashAllow: ["harness upgrade recipe", "mvn ", "gradle ", "dotnet ", "upgrade-assistant ", "git ", "harness plan status", "harness evidence attach"]
 mcp: [code-intel]
 skills: [openrewrite-recipes, dotnet-upgrade, frontend-codemods, coding-standards, implementation-plan]
-isolation: worktree
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [upgrade, migration]
 inputs: ["upgrade target from spec (e.g. Java 21, Spring Boot 3, .NET 8)", "dependency analysis", "characterisation and existing test suites"]
 outputs: ["upgraded sources and build files", "the component's Dockerfile and .dockerignore (as an upgrade's Java or .NET build node)", ".harness/changes/<change-id>/evidence/recipe-log/", "commits"]
 gates: { mustPass: [critic-verdict, security] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 

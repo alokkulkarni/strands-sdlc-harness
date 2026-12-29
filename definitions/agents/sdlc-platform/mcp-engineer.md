@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: mcp-engineer
 plugin: sdlc-platform
 displayName: MCP engineer
@@ -10,12 +11,11 @@ bashAllow: ["pnpm ", "npx ", "node ", "npm test", "npm run typecheck", "npm run 
 mcp: [github, code-intel]
 mcpOptional: [atlassian]
 skills: [mcp-server-authoring, mcp-security-review, mcp-registry-entry, tdd-loop, coding-standards, implementation-plan]
-isolation: worktree
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield]
 inputs: ["MCP request (Jira or GitHub issue)", "upstream API documentation", "definitions/templates/mcp-server-ts/", "governance/mcp-registry.yaml", "governance/mcp-access.yaml"]
 outputs: ["server repo: spec, tests, src, Dockerfile", "PR to governance/mcp-registry.yaml and governance/mcp-access.yaml (status: proposed)"]
 gates: { produces: [tests-red-first], mustPass: [critic-verdict] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 

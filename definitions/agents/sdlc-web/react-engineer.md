@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: react-engineer
 plugin: sdlc-web
 displayName: React engineer
@@ -11,12 +12,11 @@ mcp: [code-intel]
 mcpOptional: [figma]
 skills: [stack-react, coding-standards, tdd-loop, code-graph-queries, design-tokens, wcag-review, implementation-plan]
 invokes: [web-qa]
-isolation: worktree
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, migration, upgrade]
 inputs: ["design doc", "Figma frames/Code Connect", "contracts (docs/specs/<change-id>/contracts/)", "failing tests from web-qa"]
 outputs: ["src/** for the node's feature", "the web app's Dockerfile and .dockerignore (when the frozen spec's delivery: line names its directory)", "commits on the node worktree"]
 gates: { mustPass: [critic-verdict] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 

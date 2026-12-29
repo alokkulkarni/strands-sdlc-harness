@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: okf-documenter
 plugin: sdlc-docs
 displayName: OKF documenter
@@ -10,12 +11,11 @@ bashAllow: ["harness docs ", "harness re cite", "harness re coverage", "harness 
 mcp: [code-intel]
 mcpOptional: [model-tasks]
 skills: [okf-authoring, okf-graph, as-is-docs]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, brownfield, as-is, migration, upgrade]
 inputs: ["merged change or PR diff", "docs/specs/<change-id>/ (requirements, SDD, contracts, ADRs)", "diagrams", ".harness/re/ (as-is mode)"]
 outputs: ["docs/knowledge/**", ".harness/re/coverage.json", "graph viewer artifact"]
 gates: { produces: [docs-valid], mustPass: [critic-verdict] }
+limits: { maxTurns: 80, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

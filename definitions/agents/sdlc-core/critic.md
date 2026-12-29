@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: critic
 plugin: sdlc-core
 displayName: Critic / advisor
@@ -10,12 +11,11 @@ bashAllow: ["harness gate record", "git diff", "git log", "git show", "harness d
 mcp: [code-intel]
 skills: [critique-rubric, spec-traceability, implementation-plan]
 readOnly: true
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, brownfield, as-is, migration, upgrade]
 inputs: ["node outputs (paths)", "frozen spec (docs/specs/<change-id>/)", "docs/adr/", "docs/architecture/solution.md (the solution architecture)", "commit range <base>...<head> passed by the orchestrator (phase 6: the PR delta)", "on a re-review: the previous verdict's path and its reviewedCommit"]
 outputs: [".harness/changes/<change-id>/verdicts/<node>.critic-verdict.json"]
 gates: { produces: [critic-verdict] }
+limits: { maxTurns: 60, maxToolCalls: 200 }
 version: 0.1.0
 ---
 

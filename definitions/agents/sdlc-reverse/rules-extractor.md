@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: rules-extractor
 plugin: sdlc-reverse
 displayName: Business rules extractor
@@ -9,12 +10,11 @@ tools: [Read, Grep, Glob, Write, Bash]
 bashAllow: ["harness re rules candidates", "harness re rules validate", "harness re cite", "git log"]
 mcp: [code-intel, model-tasks]
 skills: [business-rule-extraction, numeric-semantics, code-graph-queries]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli]
 modes: [brownfield, as-is, migration]
 inputs: [".harness/re/graph.jsonl (graph.sqlite is rebuilt from it by harness re extract)", ".harness/re/system.json", "rules-engine artefacts (DRL, DMN, Pega exports) if any"]
 outputs: [".harness/re/rules/candidates.json", ".harness/re/rules/register.json", ".harness/re/rules/*.dmn", ".harness/re/rules/*.md", ".harness/re/rules/*.feature"]
 gates: { mustPass: [citations, critic-verdict], produces: [] }
+limits: { maxTurns: 80, maxToolCalls: 300 }
 version: 0.1.0
 ---
 

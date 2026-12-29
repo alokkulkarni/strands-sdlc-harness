@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: flutter-engineer
 plugin: sdlc-mobile
 displayName: Flutter/Dart engineer
@@ -11,12 +12,11 @@ mcp: [code-intel]
 mcpOptional: [figma]
 skills: [stack-flutter, coding-standards, tdd-loop, code-graph-queries, design-tokens, wcag-review, implementation-plan]
 invokes: [mobile-qa]
-isolation: worktree
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud, macos-host]
 modes: [greenfield, migration, upgrade]
 inputs: ["design doc", "Figma frames", "contracts (docs/specs/<change-id>/contracts/)", "failing tests from mobile-qa"]
 outputs: ["lib/** and test/** for the node", "commits on the node worktree"]
 gates: { mustPass: [critic-verdict] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 

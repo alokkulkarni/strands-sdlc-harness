@@ -1,4 +1,5 @@
 ---
+schemaVersion: 2
 id: release-manager
 plugin: sdlc-release
 displayName: Release manager
@@ -10,12 +11,11 @@ bashAllow: ["gh workflow run ", "gh run list", "gh run view", "gh run watch", "g
 mcp: [github]
 mcpOptional: [atlassian, aws, azure]
 skills: [gh-actions-release, aws-oidc-deploy, fastlane-mobile, evidence-pack, release-train, implementation-plan]
-isolation: none
-executors: [claude-code, claude-code-headless, copilot-ide, copilot-cli, copilot-cloud]
 modes: [greenfield, brownfield, migration, upgrade]
 inputs: ["merged or ready PR", "evidence pack", ".github/workflows/", "environment definitions", "the delivery node: the frozen sdd.md's delivery: line and the delivery files at the base"]
 outputs: [".github/workflows/harness-release.yml (when changed)", ".harness/changes/<change-id>/evidence/deploy-record/…", "the delivery node: the root Compose file (compose.yaml) and the product's CI workflow (.github/workflows/ci.yml), as its plan node's outputs say", "the delivery node: .harness/changes/<change-id>/evidence/delivery-report/<node-id>.json (written by harness delivery verify)"]
 gates: { produces: [delivery-valid], mustPass: [] }
+limits: { maxTurns: 150, maxToolCalls: 500 }
 version: 0.1.0
 ---
 
