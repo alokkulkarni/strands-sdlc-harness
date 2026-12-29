@@ -108,6 +108,21 @@ def test_every_image_is_pinned_by_digest_and_the_proxy_is_the_one_the_docker_tes
     assert services()["egress-proxy"]["image"] == SQUID_IMAGE
 
 
+def test_no_service_mounts_the_docker_socket_or_a_home_folder_or_is_privileged() -> None:
+    """compose.test.mjs:90: the stack's services never hold the host."""
+    for name, service in services().items():
+        assert not service.get("privileged") and "pid" not in service and service.get("network_mode") != "host", name
+        for volume in service.get("volumes", []):
+            source = str(volume).split(":")[0]
+            assert "docker.sock" not in source and not source.startswith(("~", "/Users", "/home", "${HOME")), name
+
+
+def test_the_gateway_prices_from_its_bundled_map_and_fetches_none_at_start() -> None:
+    """Critic 2026-12-29: LiteLLM otherwise downloads its price map from GitHub at start (the tally, D-33, reads the
+    bundled one too)."""
+    assert services()["gateway"]["environment"]["LITELLM_LOCAL_MODEL_COST_MAP"] == "True"
+
+
 def test_the_proxy_reads_its_config_read_only_and_the_web_routes_hash_only_as_a_secret() -> None:
     proxy = services()["egress-proxy"]
     assert sorted(proxy["volumes"]) == [
