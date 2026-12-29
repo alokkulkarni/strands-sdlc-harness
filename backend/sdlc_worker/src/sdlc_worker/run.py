@@ -212,7 +212,7 @@ class WallTime:
                 break
         else:
             return  # the turn ended first
-        self._expire()
+        _done(self._expire)  # a cancel that fails still stops the processes: the limit holds
         if _done(self._workspace.stop_processes):
             return
         while not _done(self._workspace.stop) and not self._stop.wait(self._every):
