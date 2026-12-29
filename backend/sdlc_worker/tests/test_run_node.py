@@ -351,6 +351,20 @@ def test_the_watcher_tries_a_failed_removal_again_while_a_blocked_turn_runs(tmp_
     assert workspace.ends == ["stop_processes failed", "stop failed", "stop"]
 
 
+def test_a_cancel_that_raises_still_stops_the_containers_processes(tmp_path: Path) -> None:
+    """Critic 2026-12-29: the limit holds when the turn's cancel fails; the watcher goes on to the stop."""
+    workspace = Unreadable(tmp_path)
+
+    def failing() -> None:
+        raise RuntimeError("cancel failed")
+
+    with WallTime(workspace, 0.01, failing):
+        deadline = time.monotonic() + 5
+        while "stop" not in workspace.ends and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert workspace.ends == ["stop_processes failed", "stop failed", "stop"]
+
+
 def test_a_long_turn_renews_its_lease_until_the_turn_ends(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle
 ) -> None:
