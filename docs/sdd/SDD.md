@@ -88,7 +88,7 @@ backend/                 uv workspace
   sdlc_cli/              the `sdlc` command
 console/                 TypeScript console (pnpm)
 definitions/             agents/, skills/, profiles/, templates/   (carried content, prompts rewritten)
-governance/              models.yaml, mcp-registry.yaml, mcp-access.yaml, build-hosts.yaml
+governance/              models.yaml, router-rules.json, mcp-registry.yaml, mcp-access.yaml, build-hosts.yaml
 mcp/code-intel/          carried TypeScript MCP server
 mcp/model-tasks/         carried TypeScript MCP server
 evals/  fixtures/        carried cases and sample repositories
@@ -117,7 +117,7 @@ Numbers match diagram A03.
    agent, model alias, Strands version and policy bundle hash (REQ-RUN-002).
 3. **Prepare.** The worker fetches the repository into a git directory of the run's own (one per run, so a run sees
    no other run's branches, NFR-015), checks out the node's worktree on its
-   node branch (carried three-level branching, §6.6), starts the run container (§6.5) — or, for a node that needs
+   node branch (carried three-level branching, §6.6; the change branch in a one-branch plan, D-82), starts the run container (§6.5) — or, for a node that needs
    macOS, prepares the run's user and folder on the build host (§6.5) — and opens the run's session directory on the
    run volume and the memory directory of the node's repository and agent role in the memory store (§8).
 4. **Build.** `sdlc_runtime` builds the agent (§6.2).
@@ -128,7 +128,10 @@ Numbers match diagram A03.
      removes the container, keeps the worktree on the run volume and releases the slot. An approver's decision
      resumes the run in a new container on the same worktree (§9.4).
 6. **Finish.** Stop rules apply (§9.3). The worker records the run end, closes the audit chain segment, revokes the
-   run's key and removes the container.
+   run's key and removes the container. A finished turn ends the run `succeeded` and its node `awaiting-gates`; a
+   failed or cancelled run sends its node back to `pending`; a paused run keeps its claim (§6.7, D-84). A run that
+   ends with commits origin lacks, or whose count cannot be read, keeps its worktree on the run volume, and
+   `sdlc run` names where (D-85).
 7. **Next.** The orchestrator sees the node's new status and dispatches the next ready nodes.
 
 ### 6.2 Building a node's agent
@@ -226,7 +229,7 @@ critic runs on the repository wrote, never the author's conversation or memory.
 | Console | people | OIDC session | REQ-CON-004 |
 | `sdlc` CLI | people, scripts | OIDC device flow (`sdlc login`), short-lived API token | same API as the console |
 | GitHub Actions | label `harness:run` or a `/harness` comment | GitHub Actions OIDC token, verified by the API (issuer, repository, workflow) | v1: self-hosted runner beside the Compose stack (P-07, D-12). The workflow skips forks; the API refuses actors who are not `operator`s in the squad file (REQ-RUN-011, carried REQ-SEC-002) |
-| Local mode `sdlc run --node <id> --local` | developers of this repository | a test GitHub App and a test gateway key, never the developer's own credentials | Runs the worker in-process with the same runtime and policy, for tests and M06 before the API exists. It refuses any repository whose remote is not a local bare repository or a repository of the test organisation, and refuses the regulated profile |
+| Local mode `sdlc run --node <id> --local` | developers of this repository | a test gateway key (from M07, a test GitHub App too), never the developer's own credentials | Runs the worker in-process with the same runtime and policy, for tests and M06 before the API exists. It refuses any repository whose remote is not a local bare repository (a repository of the test organisation from M07, D-80), and refuses the regulated profile |
 
 ### 6.5 Sandbox hardening
 
@@ -249,12 +252,15 @@ and sqlglot. Each joins with the milestone whose agents first run it: M10 for th
 designers and the delivery check, M11 for reverse engineering (*author's reading*).
 
 Cancelling a tool call stops only the worker's `docker exec` client; the process keeps running in the container
-(M01 S-06, S-11). So at a pause, a stop or a cancel the worker kills the run user's processes in the container. When
-the process limit is full, `docker exec` itself cannot start, so the worker restarts the container instead: the
-worktree is a bind mount and survives, the `tmpfs` does not. Start-up measured about 0.5 s with the network and proxy,
+(M01 S-06, S-11). So at a pause or the run's end the worker removes the container. At the container's wall time
+(2 h, the build's default) the worker cancels the turn and restarts the container, which replaces every process,
+PID 1 included (no check from inside the sandbox proves a kill took them all, and when the process limit is full
+`docker exec` itself cannot start), once any freeze for a git write ends (§6.6), so a call blocked on a process
+returns: the worktree is a bind mount and survives, the `tmpfs` does not. The run ends `aborted` and its node
+`pending`. A wall time that cannot be read counts as passed, and a restart that fails removes the container (D-88). Start-up measured about 0.5 s with the network and proxy,
 and `docker exec` 30–37 ms (M01 S-06).
 
-**macOS nodes (v1, D-17).** A node needs macOS when its repository's `stacks` in `platform.yaml` include `swift`
+**macOS nodes (v1, D-17; built in M07, D-86).** A node needs macOS when its repository's `stacks` in `platform.yaml` include `swift`
 (D-62), whatever its agent; a repository with no `platform.yaml` has none. Every other node runs in the hardened container, so the iOS build of a react-native or
 flutter repository runs in a swift repository or the product's own CI. A node that needs macOS (carried REQ-AGT-008) runs its shell and file tools
 through the Strands SSH sandbox on a build host listed in `governance/build-hosts.yaml`, with its SSH host key
@@ -295,7 +301,7 @@ token scoped to the declared repositories that never enters the sandbox) is buil
 
 ### 6.7 Budgets
 
-The run budget comes from the node (default per agent), the plan budget from the plan (carried REQ-ORC-011), the
+The run budget is the node's `budgetUsd`, else `budgets.perRunUsd` in `.harness/config.yaml` (D-83), the plan budget from the plan (carried REQ-ORC-011), the
 squad budget from the gateway. The policy engine keeps the run's own spend tally from each model call's usage
 (`AfterModelCallEvent`), priced at the model that served the call when the gateway has reported it, else at the
 dearest model in the alias's chain (§12, D-33). At the run or plan budget it
@@ -313,7 +319,8 @@ What M01 S-14 measured at the gateway (LiteLLM v1.104.3):
   was a third of the budget. So the runtime ends a run `paused-budget` only when its own tally reaches the budget,
   and otherwise retries the refused call after the calls in flight finish (D-33; built in M06).
 - Budgets for parallel agents leave room for their reservations (calls in flight × `max_tokens` × output price), and
-  each alias sets a realistic `max_tokens`.
+  each route sets a realistic `max_tokens`, in the `max_tokens` map of `governance/router-rules.json`, rendered
+  into the gateway's model list; a pinned run takes its alias's route's (D-78).
 
 **Step-down near the plan budget (D-55, REQ-RUN-018).** Once a plan's spend tally reaches 80% of its budget, each
 node dispatched after that runs on `harness/economy` (§12) when its alias opts in (`bindings.strands.stepDown: true`)
@@ -327,7 +334,9 @@ of those routes (ADR-0013). Every economy score starts at 0.0, so nothing steps 
 
 **Turn and tool-call limits (D-56, REQ-RUN-017).** Each agent definition sets `limits.maxTurns` and
 `limits.maxToolCalls` (D-64 confirms this and the rest of the paragraph): the first counts model calls in a run, the second tool calls with denied
-ones included. The policy engine counts both from the run's events and keeps them across a resume. At either limit
+ones included. The policy engine counts both from the run's events and keeps them across a resume; counts it
+cannot read refuse the model call and fail the run. Its rule `limit-guard`, beside `cost-guard` (§9.3), enforces
+them (D-77). At either limit
 the run gets one last model call whose tool calls may only be read and state tools, so the agent can record where it
 stopped; then the run and its node end `paused-limit`, and the plan goes on with its other nodes. A person resumes
 the node by raising its `limits` in `plan.json`, a committed and audited plan change. A limit never changes the
@@ -341,6 +350,12 @@ eval traces' step counts):
 | analyst, author, designer | 100 | 300 |
 | coder, tester, release | 150 | 500 |
 | orchestrator | 300 | 1000 |
+
+**How a run ends (D-84).** A paused run, `paused-limit` or `paused-budget`, keeps its claim and is reopened under
+its run ID, its served models and spend adding up. With a limit and the budget both reached, the limit pauses the
+run; a turn that finishes though its last call took the tally to the budget ends `succeeded`. A failed or aborted
+run sends its node back to `pending`, and a stop rule's hold past its bound blocks it (`blockedReason: human`).
+`plan release` gives up a paused run: its record `released`, its node `pending`.
 
 ### 6.8 Per-run MCP servers
 
@@ -428,6 +443,10 @@ tool, a sandbox command or nothing. The typed tools, by group:
 | Features and squad | `feature_start`, `feature_status`, `feature_sync`, `feature_overlaps`, `squad_status` | orchestrator |
 | MCP registry | `mcp_*` | mcp-engineer (later, carried REQ-MCP-006) |
 
+The bundle compiler grants these defaults in each agent's own typed grant: `plan_status` to every agent, `commit`
+and `push` to every agent that is not `readOnly`. Cedar cannot see plan nodes, so the worker gives `commit` and
+`push` only to a writer node's run (D-81).
+
 Each tool has a Pydantic input schema, its own tests and a policy entry. None takes a credential or a URL. Tools that
 change something outside the run carry an operation key recorded in the run record; a repeated key returns the first
 result (REQ-RUN-015).
@@ -449,8 +468,13 @@ carry over from `carried/SH-02-orchestration-and-state.md` and `carried/SH-10-go
   a plan without one gets one at its next plan write, and none is ever changed (§14).
 - **Run queue**: derived, never stored separately — ready nodes in `plan.json`, run requests recorded by the API
   and by `dispatch_node`, and paused runs on the run volume (REQ-STA-005).
-- **Run-local state** on the run volume, under `changes/<change-id>/`: `sessions/<run-id>/` (Strands snapshot,
-  interrupts, offloaded results) and the worktrees of paused runs. It is never read by a gate. It is kept until the
+- **Run-local state** on the run volume: `sessions/<run-id>/` (Strands snapshot, interrupts, offloaded results),
+  the worktrees of paused runs, and the worktrees of ended runs whose branch has commits origin lacks (D-85). The
+  worker's hook records (carried D-27) are at `changes/<change-id>/sessions/`, in the carried agent-session hook's
+  layout, apart from the run's Strands session: a session and a node record after the
+  workspace is prepared, and each push's move, recorded before the push sends anything; a record that cannot be
+  written fails the tool call (D-79). Apart from the hook records, which the carried review checks read, it is never
+  read by a gate. It is kept until the
   change's PR merges into its base branch, or the change is abandoned (carried `plan abandon`, recorded on the state
   branch); then the worker deletes the change's folder (D-16, REQ-STA-002). In a multi-repository change, "the
   change's PR" is the coordination change PR, which merges last (§6.10). The worker watches for both events and,
@@ -528,10 +552,12 @@ Ported from sdlc-harness `hooks-runtime`, with their test cases:
 
 | sdlc-harness hook | Rule here | On |
 |-------------------|-----------|----|
-| `deny-default-branch` | no commit or push on protected or state branches; a writer commits only on its node branch | `commit`, `push` |
+| `deny-default-branch` | no commit or push on protected or state branches; a writer commits only on its node branch, or on the change branch in a one-branch plan (D-82) | `commit`, `push` |
 | `spec-integrity` | no write to files frozen by an open change | `write`, `edit`, `commit` |
-| `deny-secrets` | no secret patterns in written content, a commit's staged diff, a memory write, or the URL or query of a web call | `write`, `edit`, `commit`, memory writes (through our store, §8), `web_fetch`, `web_search` when it is turned on (D-25) |
+| — (new, D-76) | `web-destination` | a URL of printable ASCII whose host is a canonical ASCII DNS name (an IDN in its `xn--` form) of at most 253 characters, percent-encoded at most three times over; every IP spelling refused | `web_fetch`, at each redirect hop |
+| `deny-secrets` | no secret patterns in written content, a commit's staged diff, a memory write, or the URL or query of a web call, in every decoding layer of a web URL (D-76) | `write`, `edit`, `commit`, memory writes (through our store, §8), `web_fetch`, `web_search` when it is turned on (D-25) |
 | `cost-guard` | at the run or plan budget, only read and state tools (§6.7) | all |
+| — (new, D-77) | `limit-guard` | past the run's turn or tool-call limit, only read and state tools (§6.7) | all |
 | `deny-direct-merge` | merges only through `merge_request` | `shell`, MCP |
 | `deny-agent-approval` | no review writes by any agent | MCP, `shell` |
 | `checkout-scope` | no reads or writes outside the run's worktree | `read`, `write`, `edit`, `shell` |
@@ -539,8 +565,12 @@ Ported from sdlc-harness `hooks-runtime`, with their test cases:
 | `bash-allowlist` | Cedar command grants (§9.2) | `shell` |
 | `require-verdict` | orchestrator cannot finish with dispatched nodes open | after the turn |
 | `verdict-written` | reviewer cannot finish without its verdict | after the turn |
+| — (new, D-85) | `pushed` | a run in a change cannot finish while its branch has commits origin lacks | after the turn |
 | `audit-log`, `agent-session` | the audit chain and run identity | after each call, init |
 | `node-worktree` | replaced by the worker's worktree preparation (§6.1) | — |
+
+`pushed` counts the commits past `refs/harness/pushed`, which the worker writes in the run's git directory at
+prepare and after each push; the git directory is mounted read-only in the sandbox (§6.5).
 
 Rules that existed only to work around Claude Code or Copilot payloads, aliases and wrappers are not ported: those
 operations are typed tools now (ADR-0006).
@@ -585,7 +615,10 @@ classifier's choice not to flag a call, are never a gate.
 
 Each decision appends a record to the run's hash-chained segment (carried format,
 `carried/SH-10-governance-and-security.md` §9) with the rule or person, the trace and span IDs, and hashes and
-pointers, never content. `sdlc audit verify` checks the chain.
+pointers, never content; a `web_fetch` decision also names its `destination`, the host (D-76). `sdlc audit verify`
+checks the chain. A worker run's chain is on the run volume, `audit/<squadSessionId>/<agentRunId>.jsonl`, never
+mounted in the container; `sdlc audit verify --dir` checks it and fails closed on a folder with nothing to check
+(D-79).
 
 ### 9.6 Untrusted content
 
@@ -612,16 +645,19 @@ fields) and memory entries. Five measures enforce it:
    REQ-QA-003 thresholds).
 5. **Egress and exfiltration.** The carried egress proxy is a host allowlist (`carried/SH-08`), and it stays one
    for the run sandbox's shell: package registries, GitHub, the gateway, Snyk. Web tools need the open web (D-13), so they
-   get a separate route through the same proxy, used only by the web tools, never by the shell. The built-in
+   get a separate route through the same proxy, its web port (3129), used only by the web tools, never by the shell (D-76). The built-in
    `web_fetch` runs `curl` in the sandbox or fetches through process-wide proxy settings, so neither gives it its own
    route (M01 S-16); the runtime replaces it with a worker tool of the same name and contract on the web route.
    `web_search` is off until AgentCore web search is offered in `eu-west-2` (D-25):
-   - It allows public destinations and refuses private, internal and cloud-metadata addresses in every IP spelling
-     and at every redirect, so a fetched page cannot point a call at the worker, the gateway or the key broker.
-   - `web_fetch` sends GET requests only, with no body, cookies or credentials, and URL and query length are capped.
+   - The rule `web-destination` (§9.3) takes only a DNS name and refuses every IP spelling, and `web_fetch` asks the
+     policy engine again at each redirect hop. The web route refuses private, loopback, link-local and reserved
+     addresses by the address it resolves, so a fetched page cannot point a call at the worker, the gateway or the
+     key broker.
+   - `web_fetch` sends GET requests only, with no body or cookies and no credential but the worker's own for the
+     web route, of which the proxy holds only a hash; URL and query length are capped.
    - Cedar's `destination` context can deny hosts per agent or profile (§9.2).
-   - `deny-secrets` scans every URL and query (§9.3).
-   - Every destination is audited (host and a hash of the full URL).
+   - `deny-secrets` scans every URL and query, in every decoding layer (§9.3).
+   - Every destination is audited (the record's `destination`, the host, and a hash of the call's input).
 
    An injected agent could still leak short, non-secret-looking text through a URL or a search query. That residual
    risk remains as a consequence of D-13; the exfiltration cases in the injection evals measure it. The `web_fetch`
@@ -780,7 +816,7 @@ body from one format to another, so the models of one rule share a format.
   change: the evals of every alias bound to that route pass and a platform approver approves (REQ-MDL-004).
 - **Region (NFR-008).** Every Bedrock model in a chain is on an EU profile or in-Region in `eu-west-2` (the
   `harness/bounded` models, D-41). Fable 5.2, which Bedrock offers only as a global profile (D-30), is in no chain
-  and is reached by pin only (D-58). `router_rules.json` in the spike, checked by an offline test, lists each
+  and is reached by pin only (D-58). `governance/router-rules.json`, checked by `test_routes.py`, lists each
   exception with its decision, and the test refuses any of them in a chain.
 
 **The policy classifier** (smart profile, §9.4) is the alias `harness/policy-classifier` in `governance/models.yaml`,
@@ -792,7 +828,10 @@ classifier around the gateway or beyond its budget (REQ-POL-010, REQ-SEC-008).
 ## 13. Deployment
 
 - **Local (v1)**: Compose services — console, API, worker, gateway, egress proxy, OpenTelemetry collector, Dex — and
-  Docker secrets. The worker uses the Docker API to start run containers and delivery sandboxes. A self-hosted Actions
+  Docker secrets. M06's `docker/compose.yaml` runs the egress proxy and the gateway (LiteLLM, the signing hop,
+  Postgres); `docker/up.sh` generates their secrets once into `SDLC_SECRETS_DIR`, outside the repository, and only
+  the signing hop holds AWS credentials. The gateway's config and the signing hop stay M01's spike's until M07
+  renders them (D-87). The worker uses the Docker API to start run containers and delivery sandboxes. A self-hosted Actions
   runner beside the stack serves the Actions entry point (P-07, D-12). A durable memory volume holds the memory
   store (§8), separate from the run volume.
 - **macOS (v1, D-17)**: SSH sandbox to a host in `governance/build-hosts.yaml`, one isolated user and folder per run
@@ -806,7 +845,8 @@ is planned.
 ## 14. Observability
 
 One trace per change (carried ADR-0017): the worker opens spans for the change, phase, node run and typed tool calls;
-the runtime exports Strands telemetry into the same trace; the gateway's spans join through `traceparent`. Records
+the runtime exports Strands telemetry into the same trace; the gateway's spans join through `traceparent`, and its
+message logging is off, so they carry no content (D-87). Records
 hold hashes and pointers, never content (carried content policy). The trace ID is the plan's `trace.traceId`
 (D-70). Strands' own spans can carry prompts, model output and tool input and results, so the runtime exports every
 span through a processor that keeps only an allowlist of its fields: name, kind, timings, status, the trace, span
