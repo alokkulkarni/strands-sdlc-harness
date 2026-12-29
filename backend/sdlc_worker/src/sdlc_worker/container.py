@@ -19,6 +19,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -242,6 +243,7 @@ class RunContainer:
         self._connected = False
         self._ran = False
         self._container: str | None = None
+        self._freeze = threading.Lock()  # a restart unpauses: never inside a worker's freeze
 
     @property
     def name(self) -> str:
@@ -296,20 +298,23 @@ class RunContainer:
         """Stop every process of the run: at a pause, a stop or a cancel (``docker exec``'s cancel stops only the
         client, M01 S-06). A restart replaces them all, PID 1 included, which runs as the run user and so could be
         taken over by a tool process; no check from inside the sandbox proves they are gone (security review,
-        2026-12-23). The worktree is a bind mount and survives; the ``tmpfs`` does not (SDD §6.5)."""
-        self.docker("restart", "--time", "0", self.name)
+        2026-12-23). The worktree is a bind mount and survives; the ``tmpfs`` does not (SDD §6.5). A restart
+        unpauses the container, so it waits for a worker's freeze to end (security review, 2026-12-29)."""
+        with self._freeze:
+            self.docker("restart", "--time", "0", self.name)
 
     @contextmanager
     def frozen(self) -> Iterator[Held]:
         """Pause the container for a worker write through the git boundary; a pause that fails refuses the write."""
         handle = Held()
-        self.docker("pause", self.name)
-        handle.held = True
-        try:
-            yield handle
-        finally:
-            handle.held = False
-            self.docker("unpause", self.name, check=False)
+        with self._freeze:
+            self.docker("pause", self.name)
+            handle.held = True
+            try:
+                yield handle
+            finally:
+                handle.held = False
+                self.docker("unpause", self.name, check=False)
 
     def remove(self) -> None:
         """Remove what this instance made, by the IDs Docker gave it: the container, the proxy's connection and the

@@ -193,7 +193,8 @@ class Heartbeat:
 class WallTime:
     """Checks the container's wall time every `every` seconds while the turn runs (REQ-RUN-004, SDD §6.5): once it has
     passed, cancels the turn, then stops the container's processes, so a call blocked on one returns and the turn
-    reaches its safe point; it ends `cancelled`, so the run `aborted` and its node `pending`."""
+    reaches its safe point; it ends `cancelled`, so the run `aborted` and its node `pending`. It fails closed (security
+    review, 2026-12-29): a clock that cannot be read counts as passed, and a stop that fails removes the container."""
 
     def __init__(self, workspace: Workspace, every: float, expire: Callable[[], None]) -> None:
         self._workspace, self._every, self._expire = workspace, every, expire
@@ -202,10 +203,19 @@ class WallTime:
 
     def _run(self) -> None:
         while not self._stop.wait(self._every):
-            if self._workspace.expired():
+            if self._passed():
                 self._expire()
-                self._workspace.stop_processes()
+                try:
+                    self._workspace.stop_processes()
+                except Exception:  # a restart that failed: no sandbox process may outlive its limit
+                    self._workspace.stop()
                 return
+
+    def _passed(self) -> bool:
+        try:
+            return self._workspace.expired()
+        except Exception:  # fail closed: a wall time that cannot be read has passed
+            return True
 
     def __enter__(self) -> WallTime:
         self._thread.start()
