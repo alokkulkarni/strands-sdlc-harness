@@ -311,6 +311,7 @@ def test_remove_after_a_start_takes_away_what_the_start_made_even_when_a_step_fa
         ("rm", "--force", "ctr-id"),
         ("network", "disconnect", "--force", "net-id", "egress-proxy"),
         ("network", "rm", "net-id"),
+        ("ps", "--all", "--quiet", "--filter", f"label=sdlc.instance={container.instance}"),
     ]
 
 
@@ -363,6 +364,17 @@ def test_a_container_that_recover_cannot_remove_fails_it(tmp_path: Path) -> None
     worktree while the worker works on it (fail closed)."""
     with pytest.raises(DockerError, match="still there"):
         RunContainer.recover(Removing(out={"ps": "old-ctr\n"}, stays=True), spec(tmp_path))
+
+
+@pytest.mark.parametrize("docker", [Removing(stays=True), Removing(fail={"ps": 1})])
+def test_a_container_that_remove_cannot_take_away_or_cannot_list_fails_it(tmp_path: Path, docker: Removing) -> None:
+    """Security review 2026-12-29: remove's steps do not check, so it lists again by the instance's label, as recover
+    does; one still there, or a list that fails, is never taken as gone (fail closed)."""
+    container = RunContainer(docker, spec(tmp_path))
+    container.start()
+    docker.out["ps"] = "ctr-id\n"
+    with pytest.raises(DockerError, match="still there"):
+        container.remove()
 
 
 def test_the_wall_time_runs_from_the_start(tmp_path: Path) -> None:

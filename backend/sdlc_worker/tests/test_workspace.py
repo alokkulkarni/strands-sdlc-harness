@@ -232,6 +232,25 @@ def test_a_resume_whose_container_does_not_start_keeps_its_worktree_and_git_dire
     assert (tmp_path / "volume" / "git" / "run-1.git").is_dir()
 
 
+def test_a_stop_whose_container_is_still_there_raises_and_the_next_stop_tries_again(
+    tmp_path: Path, origin: Path
+) -> None:
+    """Security review 2026-12-29: the workspace forgets its container only once it is gone, so the discard at the
+    run's end removes what an earlier stop could not."""
+    from test_container import Removing
+
+    docker = Removing(stays=True)
+    space = workspace(tmp_path, origin, docker)
+    space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    docker.out["ps"] = "ctr-id\n"
+    with pytest.raises(DockerError, match="still there"):
+        space.stop()
+    docker.stays = False
+    space.discard()
+    assert [c[:2] for c in docker.calls].count(("rm", "--force")) == 2
+    assert not (tmp_path / "volume" / "worktrees" / "run-1").exists()
+
+
 def test_discard_or_stop_before_a_prepare_removes_nothing(
     tmp_path: Path, origin: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

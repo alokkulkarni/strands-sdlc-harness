@@ -313,19 +313,25 @@ class Unreadable(Workspace):
         self.ends.append("stop_processes failed")
         raise OSError("docker restart failed")
 
+    def stop(self) -> None:  # the first removal fails: the watcher tries again at its next check
+        if "stop failed" not in self.ends:
+            self.ends.append("stop failed")
+            raise OSError("docker rm failed")
+        super().stop()
+
 
 def test_a_wall_time_that_cannot_be_read_or_enforced_fails_closed(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle
 ) -> None:
     """Security review 2026-12-29: the watcher never dies quietly. A clock that cannot be read counts as expired, and a
-    restart that fails falls back to removing the container, so the limit holds either way."""
+    restart that fails falls back to removing the container, tried again until it goes, so the limit holds."""
     repo = change()
     model = Streaming(seconds=30.0)
     started = time.monotonic()
     result, _, workspace = ran(repo, tmp_path, bundle, model, workspace=Unreadable(tmp_path), watch=0.05)
     assert time.monotonic() - started < 10
     assert (result.outcome.run, result.outcome.node) == ("aborted", "pending")
-    assert workspace.ends == ["stop_processes failed", "stop", "discard"]
+    assert workspace.ends == ["stop_processes failed", "stop failed", "stop", "discard"]
 
 
 def test_a_long_turn_renews_its_lease_until_the_turn_ends(
