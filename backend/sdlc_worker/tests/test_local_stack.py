@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
+from ruamel.yaml import YAML
 from sdlc_runtime.gateway import TAG_HEADERS
 
 REPO = Path(__file__).resolve().parents[3]
@@ -95,7 +95,7 @@ GATEWAY = ("gateway", "agentcore-signer", "gateway-db")
 
 
 def services() -> dict[str, Any]:
-    return dict(yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"])
+    return dict(YAML(typ="safe").load(COMPOSE.read_text(encoding="utf-8"))["services"])
 
 
 def test_every_image_is_pinned_by_digest_and_the_proxy_is_the_one_the_docker_tests_prove() -> None:
@@ -144,7 +144,7 @@ def test_no_secret_is_in_the_environment_compose_passes_and_every_secret_is_a_fi
         for key, value in (service.get("environment") or {}).items():
             assert not re.search(r"KEY|PASSWORD|SECRET|TOKEN|DATABASE_URL", key) or key.endswith("_FILE"), (name, key)
             assert "${" not in str(value) or key == "AGENTCORE_GATEWAY_URL", (name, key)
-    files = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["secrets"]
+    files = YAML(typ="safe").load(COMPOSE.read_text(encoding="utf-8"))["secrets"]
     for name, secret in files.items():
         assert re.fullmatch(r"\$\{SDLC_SECRETS_DIR:\?[^}]*\}/[a-z.-]+", secret["file"]), name
     db = services()["gateway-db"]["environment"]
@@ -173,7 +173,7 @@ def test_only_the_gateway_publishes_a_port_and_only_on_loopback() -> None:
 
 def test_the_database_and_the_router_are_internal_and_each_reached_by_the_gateway_only() -> None:
     """The gateway's database and the signer each sit on an internal network only the gateway shares."""
-    networks = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["networks"]
+    networks = YAML(typ="safe").load(COMPOSE.read_text(encoding="utf-8"))["networks"]
     assert networks["db"] == {"internal": True} and networks["router"] == {"internal": True}
     on = {name: set(service["networks"]) for name, service in services().items()}
     assert {n for n, nets in on.items() if "db" in nets} == {"gateway", "gateway-db"}
@@ -196,14 +196,14 @@ def test_each_service_that_calls_out_has_its_own_way_out() -> None:
 def test_the_gateway_sends_no_prompt_or_completion_to_the_collector() -> None:
     """SDD §14: records hold hashes and pointers, never content. LiteLLM's otel callback puts messages on its spans
     unless message logging is off, which forces its NO_CONTENT mode (security review 2026-12-29)."""
-    config = yaml.safe_load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text(encoding="utf-8"))
+    config = YAML(typ="safe").load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text(encoding="utf-8"))
     assert "otel" in config["litellm_settings"]["callbacks"]
     assert config["litellm_settings"]["turn_off_message_logging"] is True
 
 
 def test_every_tag_the_model_sends_is_a_spend_tag_in_the_gateways_logs() -> None:
     """LiteLLM logs only the headers `extra_spend_tag_headers` lists (REQ-MDL-003)."""
-    config = yaml.safe_load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text())
+    config = YAML(typ="safe").load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text())
     assert config["litellm_settings"]["extra_spend_tag_headers"] == list(TAG_HEADERS)
 
 
