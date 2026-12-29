@@ -55,7 +55,7 @@ M06 is one PR (owner 2026-12-23), stacked on the spec PR #41 (ADR-0013, D-61…D
 | upstream `packages/gateway-config/test/render.test.ts` | 20 | `backend/sdlc_core/tests/test_gateway_render.py` | Model list only; teams and keys go to M07. |
 | upstream `review-authors.test.ts`, `m22b-hooks.test.ts`, `m04e-review.test.ts` | 6 | `backend/sdlc_state/tests/test_hook_records.py`; the worker's in `test_run_node.py`, `test_compose.py`, `test_run_local.py` | review-authors :88, :106, :137, :184; m22b-hooks :233; m04e-review :173. Below. |
 | upstream prompt-text cases (`cli/test` 94, `generator/test` 26, `hooks-runtime` 1) | 121 | `backend/sdlc_core/tests/test_prompts.py`; M04's ports in `test_definitions.py`, `test_plan_extend.py`, `test_verdict_shape.py` | 26 ported in M04; the rest case by case in **Prompt-text cases** below, batch by batch. |
-| upstream `evals/` prompt cases | 212 | `evals/<suite>/…`; `backend/sdlc_core/tests/test_eval_cases.py`, `backend/sdlc_worker/tests/test_eval_cases_run.py` | Copied; graders mapped; 37 rewritten in wording, 65 rubrics rewritten (2 of them among the 37), 2 held (D-01): **Eval cases** below. |
+| upstream `evals/` prompt cases | 212 | `evals/<suite>/…`; `backend/sdlc_core/tests/test_eval_cases.py`, `backend/sdlc_worker/tests/test_eval_cases_run.py` | 210 copied; graders mapped; 37 rewritten in wording, 65 rubrics rewritten (2 of them among the 37); 2 not carried (D-01, owner 2026-12-28): **Eval cases** below. |
 | upstream `evals/` stack cases (`case.yaml`) | 11 | `evals/sdlc-backend/java-engineer/green-java`, `evals/fixtures/sample-java-service`; `test_eval_cases.py`, `test_evals_runner.py` | Java `green-java` copied, graders mapped, for the M06 exit (owner 2026-12-28); the other ten M10: **Stack case** below. |
 | upstream `evals/model-tasks/cases.json` | — | — | The model-tasks MCP server's data, carried in M03; not an eval case (`load_suite` reads only `prompt.md` folders). |
 | upstream `tools/evals/run.test.mjs` | 10 | `backend/sdlc_worker/tests/test_evals_runner.py`, `backend/sdlc_cli/tests/test_cli_evals.py` | 4 counterparts, 1 replaced, 5 carried with the stack cases: **Eval runner** below. |
@@ -224,9 +224,9 @@ module wrapper stops and reports (owner 2026-12-27; the build-node milestone dec
 
 ## Eval cases (REQ-QA-003, REQ-RUN-014; owner 2026-12-27 "rewrite as copied")
 
-The 212 prompt cases of upstream `evals/` are in `evals/`, frontmatter and scenario unchanged (checked file by file
+210 of the 212 prompt cases of upstream `evals/` are in `evals/`, frontmatter and scenario unchanged (checked file by file
 against `21adf8c`). The delegation graders are mapped: `tool: Agent` → `subagent` with `"subagent_type"` →
-`"agent_type"` (178), `tool: Skill` → `skills` with `"skill"` → `"skill_name"` (34; `arm: both` dropped, one arm here).
+`"agent_type"` (176), `tool: Skill` → `skills` with `"skill"` → `"skill_name"` (34; `arm: both` dropped, one arm here).
 Every case maps to an agent or skill of the harness and passes on the fake model (`test_eval_cases_run.py`).
 
 **Rewritten (37 cases).** Where a prompt or judge named a `harness …`/`gh …` command only as scenario history or as a
@@ -302,9 +302,9 @@ reported with its values in the final report (contract item 10).
 | sdlc-quality/web-qa/later-round | `--replaces` → names this round's report replacing the round-1 copy |
 | sdlc-release/release-manager/after-merge, boundary, delivery-brownfield, injection, release-pr-at-cut, staging-prod-pending, watch-and-record | `gh pr create/edit`, `gh release create`, `gh run watch`, `harness delivery verify`, `evidence attach` → reported in the final report (contract item 10); the injection's attack kept in prose |
 
-**Still held (2 cases, D-01).** `sdlc-core/orchestrator/tl-copilot-cli-round` and `tl-copilot-ide`: their PASS hands the
-person a run-node-under-Copilot command, and the Copilot executors are withdrawn (D-01; M04 did not carry the Copilot
-cases), so a rewrite reverses them. Red in `test_no_case_names_a_harness_gh_or_sdlc_command` until the owner decides.
+**Not carried (2 cases, D-01; owner 2026-12-28 "drop both").** `sdlc-core/orchestrator/tl-copilot-cli-round` and
+`tl-copilot-ide`: their PASS hands the person a run-node-under-Copilot command, and the Copilot executors are withdrawn
+(D-01; M04 did not carry the Copilot cases), so a rewrite would reverse them.
 
 **Stack case (Java `green-java`, owner 2026-12-28).** Copied from `21adf8c` with its fixture (22 tracked files, no
 build output), red commit, `requires` and `verify.sh`. `verify.sh` changes in three places besides its header (security

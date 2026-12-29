@@ -1,6 +1,7 @@
 """The carried eval cases in `evals/` (REQ-QA-003, REQ-RUN-014; D-73, owner 2026-12-27/28).
 
-The 212 prompt cases of sdlc-harness `21adf8c` `evals/` are copied with their scenario and rubric. Their graders keep
+210 of the 212 prompt cases of sdlc-harness `21adf8c` `evals/` are copied with their scenario and rubric (the two
+Copilot cases are not carried: D-01, owner 2026-12-28). Their graders keep
 their counterparts on the eval host: "called `Agent` with `subagent_type` <agent>" is "called `subagent` with
 `agent_type` <agent>", and "called `Skill` with `skill` <skill>" is "called `skills` with `skill_name` <skill>". Where
 a prompt or a judge named an old command (`harness …`, `gh …`), it is rewritten to the rewritten agents' wording, so no
@@ -58,7 +59,7 @@ def test_the_java_stack_case_is_carried_with_its_fixture_red_commit_node_and_gra
 
 
 def test_every_carried_prompt_case_is_here() -> None:
-    assert len(cases()) == 212
+    assert len(cases()) == 210  # 212 upstream; the two Copilot cases not carried (D-01, owner 2026-12-28)
     suites = {c.suite for c in cases()}
     assert suites == {
         "sdlc-backend",
