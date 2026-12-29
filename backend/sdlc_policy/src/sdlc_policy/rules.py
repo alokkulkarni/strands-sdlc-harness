@@ -221,7 +221,8 @@ def deny_secrets(call: Call, run: Run, view: View) -> Deny | None:
 
 def deny_default_branch(call: Call, run: Run, view: View) -> Deny | None:
     """No commit or push on a protected or state branch; only the running node's own agent commits or pushes, and only
-    on its node branch, at any level (SDD §9.3; owner 2026-12-22). A push names at most its own branch."""
+    on its node's branch: its node branch, or in a one-branch plan the change branch (SDD §9.3, D-82; owner
+    2026-12-22). A push names at most its own branch."""
     if call.tool not in ("commit", "push"):
         return None
     verb, head = call.tool, view.state.branch()

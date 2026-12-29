@@ -295,7 +295,8 @@ class RunContainer:
         return self._started is not None and self._clock() - self._started >= self.spec.limits.wall_seconds
 
     def stop_processes(self) -> None:
-        """Stop every process of the run: at a pause, a stop or a cancel (``docker exec``'s cancel stops only the
+        """Stop every process of the run once its wall time has passed (D-88; a pause or the run's end removes the
+        container instead; ``docker exec``'s cancel stops only the
         client, M01 S-06). A restart replaces them all, PID 1 included, which runs as the run user and so could be
         taken over by a tool process; no check from inside the sandbox proves they are gone (security review,
         2026-12-23). The worktree is a bind mount and survives; the ``tmpfs`` does not (SDD §6.5). A restart
@@ -319,8 +320,8 @@ class RunContainer:
     def remove(self) -> None:
         """Remove what this instance made, by the IDs Docker gave it: the container, the proxy's connection and the
         network; each step runs even when one fails. An instance that never started removes nothing. The steps do not
-        check, so it lists again by the instance's label, as `recover` does: one still there, or a list that fails,
-        raises (security review, 2026-12-29)."""
+        check, so it lists the containers again by the instance's label, as `recover` does: one still there, or a list
+        that fails, raises (security review, 2026-12-29). A network or proxy connection left behind is not listed."""
         self._undo()
         if self._ran:
             label = f"label=sdlc.instance={self.instance}"
