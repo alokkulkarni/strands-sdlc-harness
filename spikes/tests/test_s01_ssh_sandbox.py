@@ -25,11 +25,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from strands.sandbox.ssh import SshSandbox
-
 from m01.environment import DataEnvironment
 from m01.fake_model import Call, script
 from m01.policy import Decision, SpikePolicy
+from strands.sandbox.ssh import SshSandbox
 
 if "SPIKE_SSH_HOST" not in os.environ:
     pytest.skip("run by spikes/m07/ssh_spike.sh, in its client container", allow_module_level=True)
@@ -56,7 +55,7 @@ def admin(host: str, port: int, *args: str, stdin: bytes | None = None) -> subpr
         "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={PINNED}", "-o", "GlobalKnownHostsFile=/dev/null",
         "-p", str(port), f"{ADMIN}@{host}", "sudo", "-n", "/usr/local/sbin/sdlc-runuser", *args,
     ]  # fmt: skip
-    return subprocess.run(command, input=stdin, capture_output=True, check=True, timeout=60)  # noqa: S603
+    return subprocess.run(command, input=stdin, capture_output=True, check=True, timeout=60)
 
 
 @dataclass(frozen=True)
@@ -246,7 +245,7 @@ def test_finding_how_large_a_file_write_file_writes(run: RunUser, size: int) -> 
         asyncio.run(sandbox.write_file(f"{run.work}/big.bin", data))
         back = asyncio.run(sandbox.read_file(f"{run.work}/big.bin"))
         record(f"write_file {size} bytes", 0, str(back == data))
-    except Exception as error:  # noqa: BLE001 - a finding either way
+    except Exception as error:
         record(f"write_file {size} bytes", 1, f"{type(error).__name__}: {str(error)[:200]}")
 
 
