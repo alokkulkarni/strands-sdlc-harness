@@ -2,17 +2,26 @@
 
 What the API records, through `sdlc_state`, when someone asks for a node's run, so the worker's queue is derived from
 state and survives a restart (REQ-STA-005). It names who asked, when and through which entry point, and the run once a
-slot takes it. A run record keeps meaning a run that started.
+slot takes it, or why it was closed. A run record keeps meaning a run that started.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from sdlc_core.schemas._base import CHANGE_ID, DateTime, NotBool, Opt, Strict
 from sdlc_core.schemas.run_record import RUN_ID
 
 NAME = "run-request"
+
+
+class Closed(Strict):
+    """Why a request no slot took was closed (D-96): its requester cancelled it, or its node can no longer run."""
+
+    reason: Literal["cancelled", "not-runnable"]
+    at: DateTime
+    by: Opt[Annotated[str, Field(min_length=1, max_length=100)]] = None
 
 
 class Model(Strict):
@@ -24,3 +33,10 @@ class Model(Strict):
     requested_at: DateTime
     via: Literal["console", "cli", "actions"]
     run_id: Opt[Annotated[str, Field(pattern=RUN_ID)]] = None
+    closed: Opt[Closed] = None
+
+    @model_validator(mode="after")
+    def _taken_or_closed(self) -> Self:
+        if self.run_id is not None and self.closed is not None:
+            raise PydanticCustomError("not", "a request is taken by a run or closed, not both")
+        return self

@@ -113,6 +113,20 @@ class Operation(Strict):
     at: DateTime
     result: Opt[OperationResult] = None
 
+    @model_validator(mode="after")
+    def _keyed_by_tool(self) -> Self:
+        if not self.key.startswith(f"{self.tool}:"):
+            raise PydanticCustomError("pattern", "a {tool} key starts with '{tool}:'", {"tool": self.tool})
+        returned = _RETURNED[self.tool]
+        if self.result is not None and returned not in self.result.model_fields_set:
+            context = {"tool": self.tool, "field": returned}
+            raise PydanticCustomError("required", "a {tool} result names its {field}", context)
+        return self
+
+
+# What each tool's call returns and its result must name (D-95).
+_RETURNED = {"push": "sha", "pr_open": "number", "merge_request": "sha"}
+
 
 class Model(Strict):
     schema_version: Annotated[Literal[2], NotBool]
@@ -125,6 +139,7 @@ class Model(Strict):
     started_at: DateTime
     ended_at: Opt[DateTime] = None
     duration_ms: Opt[Annotated[Int, Field(ge=0)]] = None
+    running_ms: Opt[Annotated[Int, Field(ge=0)]] = None
     profile: Opt[Profile] = None
     executor: Opt[Executor] = None
     paused_reason: Opt[PausedReason] = None
