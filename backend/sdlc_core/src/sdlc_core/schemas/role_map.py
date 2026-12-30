@@ -1,4 +1,4 @@
-"""role-map: `governance/roles.yaml`, version 1 (ADR-0015, D-98; REQ-CON-001).
+"""role-map: `governance/roles.yaml`, version 1 (ADR-0014 decision 4, read as ADR-0015 says; D-98; REQ-CON-001).
 
 The identity provider's groups, from the ID token's `groups` claim, mapped to the roles of requirements §2. The groups
 are placeholders until an identity provider is chosen (D-18). A person in several groups has the highest of their roles.

@@ -23,6 +23,12 @@ class Closed(Strict):
     at: DateTime
     by: Opt[Annotated[str, Field(min_length=1, max_length=100)]] = None
 
+    @model_validator(mode="after")
+    def _cancelled_by_someone(self) -> Self:
+        if self.reason == "cancelled" and self.by is None:
+            raise PydanticCustomError("required", "a cancelled request names who cancelled it")
+        return self
+
 
 class Model(Strict):
     schema_version: Annotated[Literal[1], NotBool]
