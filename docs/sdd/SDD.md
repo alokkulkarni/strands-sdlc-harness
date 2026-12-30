@@ -83,7 +83,8 @@ backend/                 uv workspace
   sdlc_policy/           policy engine, Cedar bundle compiler, ported rules (no Strands import)
   sdlc_runtime/          the only `strands` importer: agent builder, adapters, model, sandboxes, sessions
   sdlc_tools/            typed tools (no Strands import)
-  sdlc_worker/           run slots, containers, keys, worktrees and git, event stream, resume
+  sdlc_worker/           run slots, containers, keys, worktrees and git, event stream, resume; the key broker and
+                         the gateway config render, each its own entry point (D-100)
   sdlc_api/              FastAPI app: auth, roles, REST, events, configuration PRs
   sdlc_cli/              the `sdlc` command
 console/                 TypeScript console (pnpm)
@@ -269,8 +270,10 @@ and `docker exec` 30–37 ms (M01 S-06).
 flutter repository runs in a swift repository or the product's own CI. A node that needs macOS (carried REQ-AGT-008) runs its shell and file tools
 through the Strands SSH sandbox on a build host listed in `governance/build-hosts.yaml`, with its SSH host key
 pinned there (REQ-RUN-005). For each run the worker creates a user of its own with a folder that only that user can
-read, copies in the node's worktree and a read-only copy of the run's git directory, and connects as that user with an
-SSH key that only the worker holds (§10.1); no other credential is ever put on the host. A `commit` first copies back
+read, logged in as the host's `adminUser` from that file, a narrow admin whose sudo runs only one helper the host
+installs (create or remove a run user, copy in, copy back), never root (D-100). It copies in the node's worktree and a
+read-only copy of the run's git directory, and connects as that user with an SSH key that only the worker holds
+(§10.1); no other credential is ever put on the host. A `commit` first copies back
 only the paths it names, which policy then checks as for any run (§6.6). When the run pauses, the worker first copies the whole
 worktree back to the run volume, committed or not, so a resumed run loses nothing. When the run finishes or pauses,
 the worker removes the user and its folder. Each run user reaches the network only through the egress proxy, with
@@ -733,7 +736,8 @@ fields) and memory entries. Five measures enforce it:
 | User-token encryption key | secret store | read by the API only (AES-GCM) | per runbook; rotation re-encrypts stored tokens | reloaded |
 | Session-signing key | secret store | read by the API only; signs the console's session cookie | per runbook; rotation ends every session | reloaded |
 | Per-run gateway keys | worker memory | scoped to one run (§12); expire at the container's wall time plus 15 minutes | revoked at a pause and at run end | re-minted on resume |
-| macOS build host SSH key | secret store | read by the worker only; the host holds only its public half, per run user (§6.5) | per runbook | reloaded |
+| macOS build host SSH key (run users) | secret store | read by the worker only; the host holds only its public half, per run user (§6.5) | per runbook | reloaded |
+| Build host admin SSH key | secret store | read by the worker only; the host holds only its public half, for its `adminUser`, whose sudo runs only the host's helper (§6.5, D-100) | per runbook | reloaded |
 | `web_search` provider credentials, when D-25 turns it on (AgentCore web search, run in the worker) | the worker's AWS identity; no key in the secret store | never in the sandbox; used by the worker only | per runbook | reloaded |
 | Per-person GitHub tokens | API volume | the squad App's user tokens (D-93); encrypted at rest with a key from the secret store; used only for that person, never by the worker | refreshed; revoked at GitHub, then deleted, when the person disconnects GitHub | kept |
 | Run queue | derived from state (§8) | — | — | rebuilt |
