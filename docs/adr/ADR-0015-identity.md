@@ -75,9 +75,12 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
      (`/key/generate`, `/key/delete`, `/key/info`), with an expiry. `docker/up.sh` mints it from the master key. The
      master key is held only by the gateway and `up.sh`, for that bootstrap.
    - The broker mints each run's key within the limits it is given, and checks each limit against what it trusts:
+     the register and MCP registry the gateway's config was rendered from (D-94), and a per-run budget ceiling in
+     its own configuration, which a platform admin sets:
      - the run's models, each in the register (SDD §12);
      - its MCP grants, each in the registry;
-     - its budget as `max_budget`, at most the run budget (the node's `budgetUsd`, else `budgets.perRunUsd`, SDD §6.7);
+     - its budget as `max_budget`: the run budget the worker asks for (the node's `budgetUsd`, else
+       `budgets.perRunUsd`, SDD §6.7), refused above the broker's ceiling;
      - an expiry no later than the run's lease cap allows;
      - run metadata (`metadata` needs no licence, unlike tags), with a marker naming the broker.
    - The broker sets the key's role and `allowed_routes` itself; the caller cannot choose them. It deletes only keys

@@ -3,8 +3,8 @@
 A run request (`.harness/changes/<id>/requests/<request-id>.json`, REQ-STA-005) is what the worker records when a
 person asks the API for a node's run, so the queue survives a restart; it names the run once a slot takes it, or is
 closed with a reason. The role map (`governance/roles.yaml`, REQ-CON-001) maps the identity provider's groups to the
-roles of requirements §2. The owner chose the run request's shape on 2026-12-30 (D-96); the role map is the author's
-reading (D-98).
+roles of requirements §2. The owner chose a run request of its own on 2026-12-30 (D-96); its closing and the role map
+are the author's reading (D-96, D-98).
 """
 
 import copy

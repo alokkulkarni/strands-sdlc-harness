@@ -1,8 +1,8 @@
 """run-request: `.harness/changes/<id>/requests/<request-id>.json`, version 1 (ADR-0014, D-96; owner, 2026-12-30).
 
-What the API records, through `sdlc_state`, when someone asks for a node's run, so the worker's queue is derived from
-state and survives a restart (REQ-STA-005). It names who asked, when and through which entry point, and the run once a
-slot takes it, or why it was closed. A run record keeps meaning a run that started.
+What the worker records, through `sdlc_state` on the change branch, when a person asks the API for a node's run, so the
+worker's queue is derived from state and survives a restart (REQ-STA-005). It names who asked, when and through which
+entry point, and the run once a slot takes it, or why it was closed. A run record keeps meaning a run that started.
 """
 
 from typing import Annotated, Literal, Self

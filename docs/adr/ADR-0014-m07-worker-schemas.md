@@ -22,9 +22,12 @@ worker writes:
 - **Roles.** Roles come from identity-provider groups through a placeholder mapping (REQ-CON-001, D-18), and that
   mapping has no file.
 
-REQ-STA-004 and D-45: an addition that keeps existing files valid is an ADR, with no version bump. The owner chose the
-shapes of decisions 1 to 3 on 2026-12-30 (D-95…D-97), and that the worker writes both requests and answers. The role
-map is the author's reading (D-98).
+REQ-STA-004 and D-45: an addition that keeps existing files valid is an ADR, with no version bump. On 2026-12-30 the
+owner chose an operation key written before the call and given its result after, a run request of its own, the
+`paused-ask` status, that the worker writes both requests and answers, and that the lease cap counts running time only
+(D-94…D-97). The rest is the author's reading, marked *(reading)* below: the per-tool key prefixes and result fields,
+the push key after the rebase, the request's closing and one open request per node, the queue's order, `runningMs`
+and the role map (D-98).
 
 ## Decision
 1. **Operation keys** (D-95, addition). The version 2 run record gains `operations`, a list of
@@ -33,13 +36,13 @@ map is the author's reading (D-98).
      outside the run joins the enum when it is built, again an addition.
    - `key` is derived from the call itself, 1 to 512 characters, and starts with its tool and `:`:
      - `push:<branch>:<head SHA>`, where the SHA is the head after the push's fetch and rebase (D-83), so the key
-       names what is sent;
+       names what is sent *(reading)*;
      - `pr_open:<head>:<base>`;
      - `merge_request:<PR number>:<head SHA>`. It wraps M04's merge record: the merge writes that record as before,
        and the key only stops the merge from being sent twice.
    - `at` is when the key was written, before the call goes out.
    - `result` is what the call returned, written after it. It names what its tool returns (`sha` for a push and a
-     merge, `number` for a PR), and may add:
+     merge, `number` for a PR) *(reading)*, and may add:
      - `ref`;
      - `sha`, 40 hex;
      - `number`, at least 1;
@@ -66,12 +69,12 @@ map is the author's reading (D-98).
    - `requestedAt`;
    - `via` (`console`, `cli` or `actions`; `actions` is M13's);
    - `runId`, set when a slot takes the request, in the claim's commit;
-   - `closed`, `{reason, at, by?}`, set instead of `runId` when no slot will take it: `cancelled` by its requester
-     or an operator, or `not-runnable` when its node can no longer run (claimed by another run, merged or
+   - `closed`, `{reason, at, by?}`, set instead of `runId` when no slot will take it *(reading)*: `cancelled` by its
+     requester or an operator, or `not-runnable` when its node can no longer run (claimed by another run, merged or
      abandoned).
 
-   A node has at most one open request: a request for a node with an open request, or with a run in flight or
-   paused, is refused. The orchestrator's requests (`dispatch_node`) are not people's; they join this schema as an
+   A node has at most one open request *(reading)*: a request for a node with an open request, or with a run in flight
+   or paused, is refused. The orchestrator's requests (`dispatch_node`) are not people's; they join this schema as an
    addition in M10.
 
    **Answers and resumes.** A person's answer to a `paused-ask` run, and a person's resume of a `paused-budget` or
@@ -80,14 +83,15 @@ map is the author's reading (D-98).
    checked when it is recorded.
 
    **The queue.** The worker's queue is made of four things:
-   - the `running` nodes whose claim is the worker's own (`strands` executor) and whose lease expired with no
-     worker to renew it: each resumes under its run ID, its keys reconciled first;
+   - the `running` nodes whose claim is the worker's own (`strands` executor), whose lease expired with no worker
+     to renew it, and whose run is below the lease cap (decision 5): each resumes under its run ID, its keys
+     reconciled first;
    - the `paused-ask` runs whose answer is recorded;
    - the paused runs a person resumed;
    - the requests without a run or a closing whose nodes are ready.
 
-   Resumes come before new requests, and each kind is first in, first out. Slots are at most two per squad, fewer if
-   `budgets.concurrency` says so (D-15, D-90). A run record keeps meaning a run that started.
+   Resumes come before new requests, and each kind is first in, first out *(reading)*. Slots are at most two per squad,
+   fewer if `budgets.concurrency` says so (D-15, D-90). A run record keeps meaning a run that started.
 3. **`paused-ask`** (D-97, addition). The run record's status, the plan node's status and the evidence pack's plan
    node status gain `paused-ask`, with no `pausedReason`. A `paused-ask` node:
    - keeps its claim, and its lease is neither renewed nor read as expired;
@@ -103,11 +107,15 @@ map is the author's reading (D-98).
    `groups`, which maps at least one group name (1 to 256 characters) to one of the roles of requirements §2:
    `viewer`, `operator`, `approver`, `maintainer` or `platform-admin`. CODEOWNERS gives the file to platform
    admins. ADR-0015 says how it is read.
-5. **Running time** (D-94, addition). The run record gains `runningMs`, the sum of its run's segments in
-   milliseconds, written at each segment's end (a pause, a finish, a failure). The lease cap reads it per run: the
-   worker stops renewing once a run's `runningMs` plus its current segment reaches `plan.maxNodeMinutes`. Upstream
-   measures from `claim.claimedAt` (`run.test.ts` :658, :708); counting running time only is a deliberate
-   departure, so a wait for a person never counts.
+5. **Running time** (D-94, addition; the field is the author's reading). The run record gains `runningMs`, the sum
+   of its run's segments in milliseconds. The worker writes it at each lease renewal, in the renewal's state commit,
+   and at each segment's end (a pause, a finish, a failure), so a worker that dies loses at most one renewal
+   interval of it. The lease cap reads it per run. Once a run's running time reaches `plan.maxNodeMinutes`, the
+   worker stops renewing its node's lease and says so, as upstream does (`run.test.ts` :658, :708). The run goes
+   on; when its lease runs out, the node can be claimed by a new attempt, as any expired claim can, and the run's
+   later state writes find its claim lost (M06's lost-claim path). A capped run is never resumed by the queue.
+   Upstream measures from `claim.claimedAt`; counting running time only is the owner's deliberate departure, so a
+   wait for a person never counts.
 6. **The oracle.** The differential oracle applies decisions 1, 3 and 5 to the carried JSON Schemas in memory, as it
    does for ADR-0013, so the models and the reference accept exactly the same documents. The two new schemas have
    targeted tests (`test_m07_schemas.py`), as build hosts do.

@@ -359,14 +359,15 @@ eval traces' step counts):
 | coder, tester, release | 150 | 500 |
 | orchestrator | 300 | 1000 |
 
-**How a run ends (D-84).** A paused run, `paused-limit` or `paused-budget`, keeps its claim and is reopened under
-its run ID, its served models and spend adding up; so does a `paused-ask` run, which waits for a person's answer
-(D-97). The worker stops renewing a node's lease once its run's running time reaches `plan.maxNodeMinutes`, and says
-so. Running time is the sum of the run's segments, kept in the run record's `runningMs` at each segment's end, so a
-wait for a person never counts (D-94, ADR-0014). With a limit and the budget both reached, the limit pauses the
-run; a turn that finishes though its last call took the tally to the budget ends `succeeded`. A failed or aborted
-run sends its node back to `pending`, and a stop rule's hold past its bound blocks it (`blockedReason: human`).
-`plan release` gives up a paused run: its record `released`, its node `pending`.
+**How a run ends (D-84).** A paused run, `paused-limit` or `paused-budget`, keeps its claim and is reopened under its
+run ID, its served models and spend adding up; so does a `paused-ask` run, which waits for a person's answer (D-97). The
+worker stops renewing a node's lease once its run's running time reaches `plan.maxNodeMinutes`, and says so. Running
+time is the sum of the run's segments, kept in the run record's `runningMs` at each lease renewal and segment end, so a
+wait for a person never counts (D-94, ADR-0014). The run goes on; once its lease runs out its node can be claimed by a
+new attempt, and the queue never resumes it. With a limit and the budget both reached, the limit pauses the run; a turn
+that finishes though its last call took the tally to the budget ends `succeeded`. A failed or aborted run sends its node
+back to `pending`, and a stop rule's hold past its bound blocks it (`blockedReason: human`). `plan release` gives up a
+paused run: its record `released`, its node `pending`.
 
 ### 6.8 Per-run MCP servers
 
@@ -482,10 +483,10 @@ carry over from `carried/SH-02-orchestration-and-state.md` and `carried/SH-10-go
 - **The change's trace** (D-70, carried REQ-OBS-001): `plan.json` holds `trace.traceId`, minted by `plan create`;
   a plan without one gets one at its next plan write, and none is ever changed (§14).
 - **Run queue**: derived, never stored separately (REQ-STA-005, ADR-0014). Resumes come first: `running` nodes whose
-  `strands` claim lost its worker, `paused-ask` runs whose answer is recorded, and paused runs a person resumed. Then
-  people's run requests whose nodes are ready (`.harness/changes/<id>/requests/<request-id>.json`, schema
-  `run-request`, written by the worker, naming the run once a slot takes it or closed with a reason, D-96). Each kind
-  is first in, first out. `dispatch_node`'s requests join in M10. Answers and resumes are recorded in the run's
+  `strands` claim lost its worker below the lease cap, `paused-ask` runs whose answer is recorded, and paused runs a
+  person resumed. Then people's run requests whose nodes are ready (`.harness/changes/<id>/requests/<request-id>.json`,
+  schema `run-request`, written by the worker, naming the run once a slot takes it or closed with a reason, D-96). Each
+  kind is first in, first out. `dispatch_node`'s requests join in M10. Answers and resumes are recorded in the run's
   session folder on the run volume and audited (D-65).
 - **Run-local state** on the run volume: `sessions/<run-id>/` (Strands snapshot, interrupts, offloaded results),
   the worktrees of paused runs, and the worktrees of ended runs whose branch has commits origin lacks (D-85). The
@@ -761,9 +762,9 @@ store (M15). This table replaces the credential inventory in `carried/SH-10-gove
 
 REST under `/api/v1`, JSON bodies validated by the shared Pydantic models; events over server-sent events at
 `/api/v1/runs/{id}/events`. Every route declares the role it needs; a test enumerates routes against the role matrix
-(REQ-CON-001, ADR-0015). A `POST` to `runs` is a node's run request (D-90, D-96). Main resources: `changes`, `changes/{id}/plan`, `runs`, `interrupts`, `clarifications`, `squads`,
-`intents`, `repositories`, `registry/{kind}`, `proposals` (configuration PRs), `memory/{repository}/{agent}`
-(list and delete, maintainers only; §8).
+(REQ-CON-001, ADR-0015). A `POST` to `runs` is a node's run request (D-90, D-96). Main resources: `changes`,
+`changes/{id}/plan`, `runs`, `interrupts`, `clarifications`, `squads`, `intents`, `repositories`, `registry/{kind}`,
+`proposals` (configuration PRs), `memory/{repository}/{agent}` (list and delete, maintainers only; §8).
 
 ### 11.3 Configuration changes
 
@@ -857,12 +858,12 @@ classifier around the gateway or beyond its budget (REQ-POL-010, REQ-SEC-008).
 
 - **Local (v1)**: Compose services — console, API, worker, gateway, egress proxy, OpenTelemetry collector, Dex — and
   Docker secrets. M06's `docker/compose.yaml` runs the egress proxy and the gateway (LiteLLM, the signing hop,
-  Postgres); `docker/up.sh` generates their secrets once into `SDLC_SECRETS_DIR`, outside the repository, and only
-  the signing hop holds AWS credentials. The gateway's config and the signing hop stay M01's spike's until M07
-  renders them from the register (D-87, D-94). M07 adds the worker, the API, the key broker and Dex, and an
-  observability profile with Grafana, Tempo and Loki (D-94). The worker uses the Docker API to start run containers and delivery sandboxes. A self-hosted Actions
-  runner beside the stack serves the Actions entry point (P-07, D-12). A durable memory volume holds the memory
-  store (§8), separate from the run volume.
+  Postgres); `docker/up.sh` generates their secrets once into `SDLC_SECRETS_DIR`, outside the repository, and only the
+  signing hop holds AWS credentials. The gateway's config and the signing hop stay M01's spike's until M07 renders them
+  from the register (D-87, D-94). M07 adds the worker, the API, the key broker and Dex, and an observability profile
+  with Grafana, Tempo and Loki (D-94). The worker uses the Docker API to start run containers and delivery sandboxes. A
+  self-hosted Actions runner beside the stack serves the Actions entry point (P-07, D-12). A durable memory volume holds
+  the memory store (§8), separate from the run volume.
 - **macOS (v1, D-17)**: SSH sandbox to a host in `governance/build-hosts.yaml`, one isolated user and folder per run
   (§6.5).
 - **Kubernetes (M15, NFR-016)**: API and console as Deployments; each node run as a Job; a custom Strands sandbox
