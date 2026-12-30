@@ -50,6 +50,9 @@ def test_sshd_takes_keys_only_and_forwards_nothing() -> None:
         assert settings[forward] == "no", forward
     assert settings["permittunnel"] == "no"
     assert settings["allowgroups"].split() == ["sdlc-admin", "sdlc-run"]
+    # keys in a root-owned folder outside every home, so no user can add one (commit security review of 31c7e79)
+    assert settings["authorizedkeysfile"] == "/etc/ssh/authorized_keys/%u"
+    assert "pam_umask.so umask=0077" in DOCKERFILE.read_text(encoding="utf-8")  # a run user's files are its own
 
 
 def test_the_helper_names_a_run_user_from_the_run_id_and_refuses_any_other_name() -> None:
