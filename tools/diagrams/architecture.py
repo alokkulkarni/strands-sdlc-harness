@@ -96,7 +96,7 @@ def a02_containers() -> Diagram:
                  "no credentials · code-intel MCP over stdio", 600, 660, 320, 90, kind="coder", size=11)
     d.node("gw", "<b>Gateway</b> (LiteLLM)<br>models + MCP · keys · budgets · audit", 980, 300, 340, 80, kind="gateway")
     d.node("cls", "<b>Policy classifier</b><br>smart profile only", 1100, 396, 118, 50, kind="governance", size=10)
-    d.node("kb", "<b>Key broker</b><br>run keys (ADR-0015)", 1000, 396, 90, 50, kind="gateway", size=9)
+    d.node("kb", "<b>Key broker</b><br>run keys (ADR-0015)", 1008, 396, 86, 50, kind="gateway", size=9)
     d.node("mt", "<b>model-tasks</b> MCP<br>(carried)", 980, 470, 160, 70, kind="reverse")
     d.node("jmcp", "<b>Jira, GitHub, Figma</b><br>MCP servers", 1160, 470, 160, 70, kind="reverse")
     d.node("ds", "<b>Delivery sandbox</b> — one per check; gVisor, microVM or host", 980, 575, 340, 55, kind="coder", size=11)
@@ -112,19 +112,19 @@ def a02_containers() -> Diagram:
     d.edge("squad", "con", "HTTPS", exit=(1, 0.5), entry=(0, 0.5))
     d.edge("con", "api", "REST + SSE", exit=(1, 0.5), entry=(0, 0.5))
     d.edge("api", "dex", "OIDC", exit=(1, 0.5), entry=(0, 0.5))
-    d.edge("api", "w", "enqueue runs · events", exit=(0.4, 1), entry=(0.7, 0))
+    d.edge("api", "w", "run requests · answers · events", exit=(0.4, 1), entry=(0.7, 0))
     d.edge("api", "gh", "read state · reviews · open config PRs", exit=(0.8, 0), entry=(0, 0.3),
            points=[(860, 115), (1400, 115), (1400, 156)])
     d.edge("tt", "gh", "squad GitHub App: commit · push · PRs", exit=(1, 0.2), entry=(0, 0.75),
            points=[(945, 356), (945, 258), (1410, 258), (1410, 210)])
     d.edge("tt", "st", "writes", exit=(0, 0.5), entry=(1, 0.5))
     d.edge("rt", "pol", "every tool call", exit=(0, 0.5), entry=(1, 0.5))
-    d.edge("rt", "gw", "model calls: alias · tags · traceparent", exit=(1, 0.3), entry=(0, 0.8),
-           points=[(962, 494), (962, 364)])
+    d.edge("rt", "gw", "model calls:<br>alias · tags<br>traceparent", exit=(1, 0.3), entry=(0, 0.8),
+           points=[(945, 494), (945, 364)])
     d.edge("rt", "sb", "shell + file tools (docker exec)", exit=(0.5, 1), entry=(0.5, 0))
     d.edge("cls", "gw", "", exit=(0.5, 0), entry=(0.53, 1))
     d.edge("kb", "gw", "", exit=(0.5, 0), entry=(0.19, 1))
-    d.edge("w", "kb", "run keys", exit=(1, 0.42), entry=(0, 0.5))
+    d.edge("w", "kb", "", exit=(1, 0.355), entry=(0, 0.2))
     d.edge("w", "mem", "", exit=(0.44, 1), entry=(1, 0.5), points=[(584, 835)])
     d.edge("gw", "mt", "", exit=(0.02, 1), entry=(0.04, 0))
     d.edge("gw", "jmcp", "", exit=(0.75, 1), entry=(0.5, 0))
