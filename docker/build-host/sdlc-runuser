@@ -1,8 +1,10 @@
 #!/bin/bash
 # sdlc-runuser: the build host's run users (SDD §6.5, REQ-RUN-005; D-89, D-100). The only command the host's admin may
-# run as root, through sudo. Each run gets a user of its own, named from its run ID (never a name passed in), whose
-# folder /home/runs/<user> only that user can read: `work/` holds its copy of the node's worktree and `git/` a
-# read-only copy of the run's git directory. This is the Linux form; the macOS form keeps these verbs (D-89).
+# run as root, through sudo. Each run gets a user of its own, named from its run ID (never a name passed in), with a
+# UID no earlier run had. Its folder /home/runs/<user> is root's and only that user can read it, so the user can
+# rename or replace nothing in it: `home/` is the user's home, `work/` its copy of the node's worktree and `git/` a
+# read-only copy of the run's git directory. Its one authorized key is /etc/ssh/authorized_keys/<user>, root's.
+# `remove` deletes every file the UID still owns. This is the Linux form; the macOS form keeps these verbs (D-89).
 #
 #   user      <run-id>                the run's user name
 #   create    <run-id> <pids>         a new user; stdin: the one public key it logs in with
@@ -21,8 +23,13 @@ verb="$1" run="$2"
 shift 2
 [[ "$run" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || die "not a run id: $run"
 user="sdlc-r-$(printf '%s' "$run" | sha256sum | cut -c1-20)"
-home="/home/runs/$user"
+base="/home/runs/$user"
+home="$base/home"
+work="$base/work"
+keys="/etc/ssh/authorized_keys/$user"
 limits="/etc/security/limits.d/90-$user.conf"
+uids=/var/lib/sdlc-runuser  # the last UID given, under a lock: a removed run's UID is never given again
+FIRST_UID=20000
 
 exists() { id -u "$user" >/dev/null 2>&1; }
 as_user() { runuser -u "$user" -- "$@"; }
@@ -35,6 +42,16 @@ stop_all() {
     sleep 0.1
   done
   die "processes of $user are still running"
+}
+
+next_uid() {
+  exec 9>"$uids/lock"
+  flock 9
+  local uid
+  uid=$(( $(cat "$uids/last" 2>/dev/null || echo $((FIRST_UID - 1))) + 1 ))
+  while getent passwd "$uid" >/dev/null || getent group "$uid" >/dev/null; do uid=$((uid + 1)); done
+  echo "$uid" > "$uids/last"
+  echo "$uid"
 }
 
 safe_path() {
@@ -59,31 +76,34 @@ case "$verb" in
       || die "not a public key line"
     key="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"  # its comment dropped: nothing else reaches authorized_keys
     ! exists || die "the run's user is already there: remove it first"
-    useradd --user-group --groups sdlc-run --home-dir "$home" --create-home --shell /bin/bash \
-      --key UMASK=077 "$user"
+    rm -rf -- "$base"  # what a removal that did not finish left
+    uid="$(next_uid)"
+    groupadd --gid "$uid" "$user"
+    useradd --uid "$uid" --gid "$uid" --groups sdlc-run --home-dir "$home" --no-create-home --shell /bin/bash "$user"
     usermod --password '*' "$user"
     printf '%s hard nproc %s\n%s soft nproc %s\n' "$user" "$pids" "$user" "$pids" > "$limits"
     chmod 0644 "$limits"
-    chmod 0700 "$home"
-    install -d -m 0700 -o "$user" -g "$user" "$home/work"
-    install -d -m 0750 -o root -g "$user" "$home/git" "$home/.ssh"
-    printf '%s\n' "$key" > "$home/.ssh/authorized_keys"
-    chown root:"$user" "$home/.ssh/authorized_keys"
-    chmod 0640 "$home/.ssh/authorized_keys"
+    install -d -m 0750 -o root -g "$user" "$base" "$base/git"
+    install -d -m 0700 -o "$user" -g "$user" "$home" "$work"
+    printf '%s\n' "$key" > "$keys"
+    chmod 0644 "$keys"
     ;;
   copy-in)
     [ $# -eq 1 ] || die "copy-in <run-id> work|git"
     exists || die "no user for the run"
     case "$1" in
       work)  # as the run user: the archive cannot write where the user could not
-        as_user find "$home/work" -mindepth 1 -delete
-        as_user tar -x --no-same-owner --no-same-permissions --no-overwrite-dir -C "$home/work" -f -
+        as_user find "$work" -mindepth 1 -delete
+        as_user tar -x --no-same-owner --no-same-permissions --no-overwrite-dir -C "$work" -f -
         ;;
-      git)  # the worker's own git directory; root owns the copy, the run user's group may read it
-        find "$home/git" -mindepth 1 -delete
-        tar -x --no-same-owner --no-same-permissions -C "$home/git" -f -
-        chown -R root:"$user" "$home/git"
-        chmod -R u=rwX,g=rX,o= "$home/git"
+      git)  # the worker's own git directory, made afresh beside the old one in root's folder, then moved in
+        [ -d "$base/git" ] && [ ! -L "$base/git" ] && [ "$(stat -c %u "$base")" = 0 ] || die "the git folder is not root's"
+        fresh="$(mktemp -d "$base/.git.XXXXXX")"
+        tar -x --no-same-owner --no-same-permissions -C "$fresh" -f -
+        chown -R root:"$user" "$fresh"
+        chmod -R u=rwX,g=rX,o= "$fresh"
+        rm -rf -- "$base/git"
+        mv -T -- "$fresh" "$base/git"
         ;;
       *) die "copy-in into work or git, not $1" ;;
     esac
@@ -94,8 +114,8 @@ case "$verb" in
     [ $# -gt 0 ] || set -- .
     # existence is checked as the run user, and the archive made as it: no link leads root anywhere
     as_user bash -c 'cd "$1" && shift && for p; do if [ -e "$p" ] || [ -L "$p" ]; then printf "%s\0" "$p"; fi; done' \
-      _ "$home/work" "$@" \
-      | as_user tar -c -f - -C "$home/work" --null --verbatim-files-from --files-from=-
+      _ "$work" "$@" \
+      | as_user tar -c -f - -C "$work" --null --verbatim-files-from --files-from=-
     ;;
   kill)
     [ $# -eq 0 ] || die "kill takes no arguments"
@@ -104,8 +124,14 @@ case "$verb" in
   remove)
     [ $# -eq 0 ] || die "remove takes no arguments"
     stop_all
-    if exists; then userdel --remove "$user" 2>/dev/null || userdel "$user"; fi
-    rm -rf -- "$home" "$limits"
+    if exists; then
+      uid="$(id -u "$user")"
+      # every file the UID still owns, in any folder a user may write (each its own mount in a container)
+      find / /tmp /var/tmp /dev/shm -xdev -uid "$uid" -delete 2>/dev/null || true
+      userdel "$user"
+      getent group "$user" >/dev/null && groupdel "$user"
+    fi
+    rm -rf -- "$base" "$keys" "$limits"
     ;;
   *)
     die "unknown verb: $verb"

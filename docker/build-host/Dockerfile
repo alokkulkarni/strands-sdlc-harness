@@ -17,7 +17,8 @@ RUN test -n "${UBUNTU_SNAPSHOT}" \
     && rm -rf /usr/local/lib/sdlc
 
 # The admin, in the admin group sshd allows; run users go in `sdlc-run`, under /home/runs, which no user may list. The
-# base image's own `ubuntu` user goes. `*` is no password, not a locked account, so key logins still work.
+# base image's own `ubuntu` user goes. `*` is no password, not a locked account, so key logins still work. Every key
+# is in root's /etc/ssh/authorized_keys, outside the homes; an ssh session's umask is 077.
 RUN test -n "${ADMIN_USER}" \
     && userdel --remove ubuntu \
     && groupadd --system sdlc-admin \
@@ -25,6 +26,9 @@ RUN test -n "${ADMIN_USER}" \
     && useradd --create-home --shell /bin/bash --groups sdlc-admin "${ADMIN_USER}" \
     && usermod --password '*' "${ADMIN_USER}" \
     && install -d -m 0711 /home/runs \
+    && install -d -m 0755 /etc/ssh/authorized_keys \
+    && install -d -m 0700 /var/lib/sdlc-runuser \
+    && echo 'session optional pam_umask.so umask=0077 nousergroups' >> /etc/pam.d/sshd \
     && echo "${ADMIN_USER} ALL=(root) NOPASSWD: /usr/local/sbin/sdlc-runuser" > /etc/sudoers.d/sdlc-admin \
     && chmod 0440 /etc/sudoers.d/sdlc-admin \
     && visudo --check --quiet \
