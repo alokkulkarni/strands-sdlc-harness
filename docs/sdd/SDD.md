@@ -88,7 +88,7 @@ backend/                 uv workspace
   sdlc_cli/              the `sdlc` command
 console/                 TypeScript console (pnpm)
 definitions/             agents/, skills/, profiles/, templates/   (carried content, prompts rewritten)
-governance/              models.yaml, router-rules.json, mcp-registry.yaml, mcp-access.yaml, build-hosts.yaml
+governance/              models.yaml, router-rules.json, mcp-registry.yaml, mcp-access.yaml, build-hosts.yaml, roles.yaml
 mcp/code-intel/          carried TypeScript MCP server
 mcp/model-tasks/         carried TypeScript MCP server
 evals/  fixtures/        carried cases and sample repositories
@@ -110,8 +110,9 @@ from M04 and the third from M07, when their code exists (D-39).
 Numbers match diagram A03.
 
 1. **Start.** An entry point (§6.4) asks the API for a run: the orchestrator for a change, or a node the
-   orchestrator dispatched (P-01, D-12). The API checks the caller's role and records the request through
-   `sdlc_state`, so the queue survives a restart (REQ-STA-005).
+   orchestrator dispatched (P-01, D-12); until M10, a node someone asked for, which the worker's queue dispatches
+   (D-90). The API checks the caller's role and records the request through `sdlc_state` as a run request (D-96), so
+   the queue survives a restart (REQ-STA-005).
 2. **Claim.** A worker slot takes the run, claims the node (lease in `plan.json`, as in sdlc-harness), mints the
    run's gateway key (§12) and writes the run start record (`runs/<run-id>.json`) with the definitions commit,
    agent, model alias, Strands version and policy bundle hash (REQ-RUN-002).
@@ -125,14 +126,16 @@ Numbers match diagram A03.
    container; typed tools go to the worker; MCP calls go to the gateway, or to `code-intel` inside the container.
    Events stream to the API (REQ-RUN-010).
    - **5a. Pause.** A call that needs a person raises an interrupt; the session snapshot keeps it. The worker
-     removes the container, keeps the worktree on the run volume and releases the slot. An approver's decision
-     resumes the run in a new container on the same worktree (§9.4).
+     removes the container, keeps the worktree on the run volume and releases the slot, and the run and its node
+     become `paused-ask`: the node keeps its claim with no lease to renew (D-97). An approver's decision
+     resumes the run in a new container on the same worktree (§9.4); only the resume that carries it reopens the run.
 6. **Finish.** Stop rules apply (§9.3). The worker records the run end, closes the audit chain segment, revokes the
    run's key and removes the container. A finished turn ends the run `succeeded` and its node `awaiting-gates`; a
    failed or cancelled run sends its node back to `pending`; a paused run keeps its claim (§6.7, D-84). A run that
    ends with commits origin lacks, or whose count cannot be read, keeps its worktree on the run volume, and
    `sdlc run` names where (D-85).
-7. **Next.** The orchestrator sees the node's new status and dispatches the next ready nodes.
+7. **Next.** The orchestrator sees the node's new status and dispatches the next ready nodes; until M10 the worker's
+   queue runs the next requested nodes that are ready (D-90).
 
 ### 6.2 Building a node's agent
 
@@ -227,7 +230,7 @@ critic runs on the repository wrote, never the author's conversation or memory.
 | Entry point | Who | Authentication | Notes |
 |-------------|-----|----------------|-------|
 | Console | people | OIDC session | REQ-CON-004 |
-| `sdlc` CLI | people, scripts | OIDC device flow (`sdlc login`), short-lived API token | same API as the console |
+| `sdlc` CLI | people, scripts | OIDC device flow (`sdlc login`), short-lived ID token (ADR-0015) | same API as the console for the run commands (`run` without `--local`, resume, stop); the plan, gate, evidence and audit commands stay library calls on the person's checkout (D-91) |
 | GitHub Actions | label `harness:run` or a `/harness` comment | GitHub Actions OIDC token, verified by the API (issuer, repository, workflow) | v1: self-hosted runner beside the Compose stack (P-07, D-12). The workflow skips forks; the API refuses actors who are not `operator`s in the squad file (REQ-RUN-011, carried REQ-SEC-002) |
 | Local mode `sdlc run --node <id> --local` | developers of this repository | a test gateway key (from M07, a test GitHub App too), never the developer's own credentials | Runs the worker in-process with the same runtime and policy, for tests and M06 before the API exists. It refuses any repository whose remote is not a local bare repository (a repository of the test organisation from M07, D-80), and refuses the regulated profile |
 
@@ -271,7 +274,9 @@ only the paths it names, which policy then checks as for any run (§6.6). When t
 worktree back to the run volume, committed or not, so a resumed run loses nothing. When the run finishes or pauses,
 the worker removes the user and its folder. Each run user reaches the network only through the egress proxy, with
 the same allowlist as a run container (§9.6). M07 tests that, the limits and the isolation between users against
-REQ-RUN-005's acceptance. `code-intel` and the delivery check never run there. The SSH half of M01 S-01 (does
+REQ-RUN-005's acceptance on a Linux sshd container, the owner's choice: the run user's own commands are behind one
+interface, and their macOS form comes with the host at M10's Swift fixture node (D-89). `code-intel` and the delivery
+check never run there. The SSH half of M01 S-01 (does
 `create_harness` pass the SSH sandbox through unchanged) was not run, because the owner excluded an SSH host on the
 development machine; it is an entry spike of M07 (D-34).
 
@@ -297,7 +302,8 @@ Policy denies writes under `.git` from any tool. Tests plant hooks (also through
 `fsmonitor` setting, clean, smudge and process filters, `textconv`, `diff.external`, a `gitdir:` redirect,
 `include` and `includeIf`, an editor and a GPG program, each with a positive control, and check none runs on the
 worker (REQ-RUN-007, M01 S-13). Fetching submodule URLs in production (https only, URLs from the base branch, a
-token scoped to the declared repositories that never enters the sandbox) is built in M07.
+token scoped to the declared repositories that never enters the sandbox: an installation token of the squad App) is
+built in M07 (D-94).
 
 ### 6.7 Budgets
 
@@ -352,7 +358,9 @@ eval traces' step counts):
 | orchestrator | 300 | 1000 |
 
 **How a run ends (D-84).** A paused run, `paused-limit` or `paused-budget`, keeps its claim and is reopened under
-its run ID, its served models and spend adding up. With a limit and the budget both reached, the limit pauses the
+its run ID, its served models and spend adding up; so does a `paused-ask` run, which waits for a person's answer
+(D-97). The worker stops renewing a node's lease once its running time, the sum of its run's segments, reaches
+`plan.maxNodeMinutes`, so a wait for a person never counts (D-94). With a limit and the budget both reached, the limit pauses the
 run; a turn that finishes though its last call took the tally to the budget ends `succeeded`. A failed or aborted
 run sends its node back to `pending`, and a stop rule's hold past its bound blocks it (`blockedReason: human`).
 `plan release` gives up a paused run: its record `released`, its node `pending`.
@@ -449,7 +457,9 @@ and `push` to every agent that is not `readOnly`. Cedar cannot see plan nodes, s
 
 Each tool has a Pydantic input schema, its own tests and a policy entry. None takes a credential or a URL. Tools that
 change something outside the run carry an operation key recorded in the run record; a repeated key returns the first
-result (REQ-RUN-015).
+result (REQ-RUN-015). The key is derived from the call (a push's branch and head, a PR's head and base, a merge's PR and
+head), written before the call goes out and given its result after; on resume a key without a result is reconciled
+from GitHub before anything is called again (ADR-0014, D-95).
 
 ## 8. State
 
@@ -462,12 +472,13 @@ carry over from `carried/SH-02-orchestration-and-state.md` and `carried/SH-10-go
   2 holds the node run's fields the plan write fills (D-52, D-67); M06's worker adds the agent run's as optional
   fields (ADR-0013, D-63): `model: {alias, route}`, or `{alias, pin}` for a pinned run, `served` (each model served, with its calls, tokens and cost),
   `spend: {costUsd, source: tally}`, `definitionsCommit`, `strandsVersion`, `policyBundle`, `traceId`, `spanId`, and
-  `paused-limit` with `pausedReason`. The worker claims and records as executor `strands` (D-61). Operation keys
-  come with M07's idempotent typed tools (REQ-RUN-015).
+  `paused-limit` with `pausedReason`. The worker claims and records as executor `strands` (D-61). M07's worker adds
+  `operations`, the run's operation keys (REQ-RUN-015, D-95), and `paused-ask` (D-97), again optional (ADR-0014).
 - **The change's trace** (D-70, carried REQ-OBS-001): `plan.json` holds `trace.traceId`, minted by `plan create`;
   a plan without one gets one at its next plan write, and none is ever changed (§14).
 - **Run queue**: derived, never stored separately — ready nodes in `plan.json`, run requests recorded by the API
-  and by `dispatch_node`, and paused runs on the run volume (REQ-STA-005).
+  and by `dispatch_node` (`.harness/changes/<id>/requests/<request-id>.json`, schema `run-request`, naming the run
+  once a slot takes it, D-96), and paused runs on the run volume (REQ-STA-005).
 - **Run-local state** on the run volume: `sessions/<run-id>/` (Strands snapshot, interrupts, offloaded results),
   the worktrees of paused runs, and the worktrees of ended runs whose branch has commits origin lacks (D-85). The
   worker's hook records (carried D-27) are at `changes/<change-id>/sessions/`, in the carried agent-session hook's
@@ -583,7 +594,7 @@ Built-in and typed tools never reach it.
 Who decides depends on the profile (D-20, ADR-0011):
 
 - **Lite and regulated: a person** (REQ-POL-005). The plugin raises `event.interrupt` with a JSON reason: tool,
-  argument summary, rule. The session snapshot keeps the pending interrupt, so the worker can release the slot and
+  argument summary, rule; the run and its node become `paused-ask` (D-97). The session snapshot keeps the pending interrupt, so the worker can release the slot and
   resume later, even after a restart (session managers persist interrupt state; M01 S-03 confirms it with our
   settings). The console shows it to approvers; the decision returns as an interrupt response; the hook receives it
   and allows or cancels the call. In the regulated profile the run's requester cannot decide (REQ-APR-004).
@@ -689,9 +700,10 @@ fields) and memory entries. Five measures enforce it:
 - **Agents** act as the squad's GitHub App (commits, pushes, PRs, issue comments). Approving reviews by people are
   required, by CODEOWNERS or by `merge_request`, so the App can never approve its own work, and the policy forbids
   review writes anyway.
-- **People** sign in to the console with OIDC (Dex locally; the identity provider and the group-to-role mapping are
-  placeholders until one is chosen, D-18). To answer clarifications as themselves, they also connect GitHub; that
-  token is used only for that person's own actions.
+- **People** sign in to the console with OIDC (Dex locally; the identity provider and the group-to-role mapping,
+  `governance/roles.yaml`, are placeholders until one is chosen, D-18; ADR-0015). To answer clarifications as
+  themselves, they also connect GitHub by authorising the squad App, whose user token is used only for that person's
+  own actions (D-93).
 - **Configuration PRs** on this repository are opened by a separate config App (§11.3).
 
 ### 10.1 Server state and credentials
@@ -701,11 +713,11 @@ fields) and memory entries. Five measures enforce it:
 | Squad GitHub App private key | secret store | read by the worker only | per runbook; GitHub Apps allow two active keys | reloaded |
 | Config GitHub App private key | secret store | read by the API only | per runbook | reloaded |
 | OIDC client secret | secret store | read by the API only | per runbook | reloaded |
-| Gateway admin key | secret store | read only by the key broker, a small service beside the gateway that mints run keys within the limits it is given; the worker, which runs agent loops on untrusted model output, holds only a credential to call the broker | per runbook | reloaded |
+| Gateway admin key | secret store | read only by the key broker, a small service beside the gateway that mints run keys within the limits it is given; the worker, which runs agent loops on untrusted model output, holds only a credential to call the broker. The broker's key is a scoped admin key (a `proxy_admin` virtual key limited to the key routes, with an expiry) that `docker/up.sh` mints from the master key, which stays for that bootstrap only (ADR-0015) | per runbook | reloaded |
 | Per-run gateway keys | worker memory | scoped to one run (§12) | revoked at run end | re-minted on resume |
 | macOS build host SSH key | secret store | read by the worker only; the host holds only its public half, per run user (§6.5) | per runbook | reloaded |
 | `web_search` provider credentials, when D-25 turns it on (AgentCore web search, run in the worker) | the worker's AWS identity; no key in the secret store | never in the sandbox; used by the worker only | per runbook | reloaded |
-| Per-person GitHub tokens | API volume | encrypted at rest with a key from the secret store; used only for that person | refreshed; revoked on sign-out | kept |
+| Per-person GitHub tokens | API volume | the squad App's user tokens (D-93); encrypted at rest with a key from the secret store; used only for that person, never by the worker | refreshed; revoked on sign-out | kept |
 | Run queue | derived from state (§8) | — | — | rebuilt |
 
 Locally the secret store is Docker secrets (files mounted read-only); on Kubernetes, Kubernetes secrets or an external
@@ -734,7 +746,7 @@ store (M15). This table replaces the credential inventory in `carried/SH-10-gove
 
 REST under `/api/v1`, JSON bodies validated by the shared Pydantic models; events over server-sent events at
 `/api/v1/runs/{id}/events`. Every route declares the role it needs; a test enumerates routes against the role matrix
-(REQ-CON-001). Main resources: `changes`, `changes/{id}/plan`, `runs`, `interrupts`, `clarifications`, `squads`,
+(REQ-CON-001, ADR-0015). A `POST` to `runs` is a node's run request (D-90, D-96). Main resources: `changes`, `changes/{id}/plan`, `runs`, `interrupts`, `clarifications`, `squads`,
 `intents`, `repositories`, `registry/{kind}`, `proposals` (configuration PRs), `memory/{repository}/{agent}`
 (list and delete, maintainers only; §8).
 
@@ -831,7 +843,8 @@ classifier around the gateway or beyond its budget (REQ-POL-010, REQ-SEC-008).
   Docker secrets. M06's `docker/compose.yaml` runs the egress proxy and the gateway (LiteLLM, the signing hop,
   Postgres); `docker/up.sh` generates their secrets once into `SDLC_SECRETS_DIR`, outside the repository, and only
   the signing hop holds AWS credentials. The gateway's config and the signing hop stay M01's spike's until M07
-  renders them (D-87). The worker uses the Docker API to start run containers and delivery sandboxes. A self-hosted Actions
+  renders them from the register (D-87, D-94). M07 adds the worker, the API, the key broker and Dex, and an
+  observability profile with Grafana, Tempo and Loki (D-94). The worker uses the Docker API to start run containers and delivery sandboxes. A self-hosted Actions
   runner beside the stack serves the Actions entry point (P-07, D-12). A durable memory volume holds the memory
   store (§8), separate from the run volume.
 - **macOS (v1, D-17)**: SSH sandbox to a host in `governance/build-hosts.yaml`, one isolated user and folder per run

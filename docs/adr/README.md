@@ -21,6 +21,8 @@ sdlc-harness's record.
 | [ADR-0011](ADR-0011-lite-regulated-and-smart-profiles.md) | Lite, regulated and smart profiles, as configuration (extends SH-ADR-0011) | Accepted |
 | [ADR-0012](ADR-0012-abandonment-on-the-index-entry.md) | An abandoned change's index entry records who abandoned it, why and when | Proposed (M04) |
 | [ADR-0013](ADR-0013-m06-run-schemas.md) | The schemas of M06's Strands run: agent schema version 2, the `strands` executor, the agent run's record | Proposed (M06) |
+| [ADR-0014](ADR-0014-m07-worker-schemas.md) | The schemas of M07's worker: operation keys, the run request, `paused-ask`, the role map | Proposed (M07) |
+| [ADR-0015](ADR-0015-identity.md) | Identity: OIDC sign-in, roles from groups, the squad App for agents and people's tokens, a key broker for run keys | Proposed (M07) |
 
 ## Carried from sdlc-harness
 
@@ -38,4 +40,4 @@ sdlc-harness's record.
 | [SH-ADR-0017](carried/SH-ADR-0017-one-trace-per-change-and-content-policy.md) | One trace per change in the existing records; hashes and pointers, never content |
 | [SH-ADR-0018](carried/SH-ADR-0018-three-level-branching.md) | Three-level branching — node, phase and change branches, each merged by PR after a person's approval |
 
-Not carried: sdlc-harness ADR-0001 (generated platform adapters), ADR-0002 (TypeScript tooling, replaced by ADR-0002 here), ADR-0006 (plugin marketplace), ADR-0012 (Copilot cloud-agent fallback) and ADR-0016 (identity exchange: re-decided in M07, where console sign-in and the squad service identity replace per-person gateway keys for agents). ADR-0003 and ADR-0004 are carried in changed form as ADR-0003 and ADR-0009 here. SH-ADR-0010's devcontainer and `copilot-setup-steps.yml` parts are superseded (REQ-PLT-007 in `carry-over.md`). SH-ADR-0011 is extended by ADR-0011, which adds the smart profile (D-20) and replaces its overlay plugin with profile configuration (REQ-GOV-001 in `carry-over.md`).
+Not carried: sdlc-harness ADR-0001 (generated platform adapters), ADR-0002 (TypeScript tooling, replaced by ADR-0002 here), ADR-0006 (plugin marketplace), ADR-0012 (Copilot cloud-agent fallback) and ADR-0016 (identity exchange: re-decided in M07 by ADR-0015, where console sign-in and the squad service identity replace per-person gateway keys for agents). ADR-0003 and ADR-0004 are carried in changed form as ADR-0003 and ADR-0009 here. SH-ADR-0010's devcontainer and `copilot-setup-steps.yml` parts are superseded (REQ-PLT-007 in `carry-over.md`). SH-ADR-0011 is extended by ADR-0011, which adds the smart profile (D-20) and replaces its overlay plugin with profile configuration (REQ-GOV-001 in `carry-over.md`).
