@@ -125,11 +125,11 @@ Numbers match diagram A03.
 5. **Execute.** The agent works. Every tool call passes the policy plugin (§9). Shell and file tools execute in the
    container; typed tools go to the worker; MCP calls go to the gateway, or to `code-intel` inside the container.
    Events stream to the API (REQ-RUN-010).
-   - **5a. Pause.** A call that needs a person raises an interrupt; the session snapshot keeps it. The worker
-     removes the container, keeps the worktree on the run volume and releases the slot, and the run and its node
-     become `paused-ask`: the node keeps its claim with no lease to renew (D-97). An approver's decision, recorded
-     by the worker in the run's session folder (the first recorded wins), resumes the run in a new container on the
-     same worktree (§9.4); only the resume that carries it reopens the run (ADR-0014).
+   - **5a. Pause.** A call that needs a person raises an interrupt; the session snapshot keeps it. The worker removes
+     the container, keeps the worktree on the run volume and releases the slot, and the run and its node become
+     `paused-ask`: the node keeps its claim with no lease to renew (D-97). An approver's decision, recorded by the
+     worker in the run's session folder against the interrupt it answers (the first recorded wins), resumes the run in a
+     new container on the same worktree (§9.4); only the resume that carries it reopens the run (ADR-0014).
 6. **Finish.** Stop rules apply (§9.3). The worker records the run end, closes the audit chain segment, revokes the
    run's key and removes the container. A finished turn ends the run `succeeded` and its node `awaiting-gates`; a
    failed or cancelled run sends its node back to `pending`; a paused run keeps its claim (§6.7, D-84). A run that
@@ -461,10 +461,11 @@ and `push` to every agent that is not `readOnly`. Cedar cannot see plan nodes, s
 
 Each tool has a Pydantic input schema, its own tests and a policy entry. None takes a credential or a URL. Tools that
 change something outside the run carry an operation key recorded in the run record; a repeated key returns the first
-result (REQ-RUN-015). The key starts with its tool and is derived from the call (a push's branch and its head after the
-fetch and rebase, a PR's head and base, a merge's PR and head). It is written before the call goes out and given its
-result after; on resume a key without a result is reconciled from GitHub (the branch contains the SHA, a PR open or
-merged with that head and base, the PR merged at that head) before anything is called again. An error writing or
+result (REQ-RUN-015). The key starts with its tool and is derived from the call (a push's branch and its local head
+before the fetch and rebase, a PR's head and base, a merge's PR and head). It is written before the call goes out and
+given its result after. Before a resumed run's first turn, every key without a result is reconciled from GitHub: a push
+by fetching and rebasing again (nothing left to push means it landed), a PR open or merged with that head and base, the
+PR merged at that head. A key with nothing found is voided, and a call made again is a new call. An error writing or
 reconciling a key sends nothing (ADR-0014, D-95).
 
 ## 8. State
@@ -483,11 +484,11 @@ carry over from `carried/SH-02-orchestration-and-state.md` and `carried/SH-10-go
 - **The change's trace** (D-70, carried REQ-OBS-001): `plan.json` holds `trace.traceId`, minted by `plan create`;
   a plan without one gets one at its next plan write, and none is ever changed (§14).
 - **Run queue**: derived, never stored separately (REQ-STA-005, ADR-0014). Resumes come first: `running` nodes whose
-  `strands` claim lost its worker below the lease cap, `paused-ask` runs whose answer is recorded, and paused runs a
-  person resumed. Then people's run requests whose nodes are ready (`.harness/changes/<id>/requests/<request-id>.json`,
-  schema `run-request`, written by the worker, naming the run once a slot takes it or closed with a reason, D-96). Each
-  kind is first in, first out. `dispatch_node`'s requests join in M10. Answers and resumes are recorded in the run's
-  session folder on the run volume and audited (D-65).
+  `strands` claim lost its worker below the lease cap, `paused-ask` runs whose pending interrupt has a recorded answer,
+  and paused runs whose pending pause has a recorded resume. Then people's run requests whose nodes are ready
+  (`.harness/changes/<id>/requests/<request-id>.json`, schema `run-request`, written by the worker, naming the run once
+  a slot takes it or closed with a reason, D-96). Each kind is first in, first out. `dispatch_node`'s requests join in
+  M10. Answers and resumes are recorded in the run's session folder on the run volume and audited (D-65).
 - **Run-local state** on the run volume: `sessions/<run-id>/` (Strands snapshot, interrupts, offloaded results),
   the worktrees of paused runs, and the worktrees of ended runs whose branch has commits origin lacks (D-85). The
   worker's hook records (carried D-27) are at `changes/<change-id>/sessions/`, in the carried agent-session hook's
@@ -604,12 +605,12 @@ Who decides depends on the profile (D-20, ADR-0011):
 
 - **Lite and regulated: a person** (REQ-POL-005). The plugin raises `event.interrupt` with a JSON reason: tool,
   argument summary, rule; the run and its node become `paused-ask` (D-97). The session snapshot keeps the pending
-  interrupt, so the worker can release the slot and
-  resume later, even after a restart (session managers persist interrupt state; M01 S-03 confirms it with our
-  settings). The console shows it to approvers; the decision returns as an interrupt response; the hook receives it
-  and allows or cancels the call. The API checks the approver's role, and in the regulated profile that the run's
-  requester is not deciding (REQ-APR-004); the worker records the decision in the run's session folder, audited, and
-  the first decision recorded wins (ADR-0014).
+  interrupt, so the worker can release the slot and resume later, even after a restart (session managers persist
+  interrupt state; M01 S-03 confirms it with our settings). The console shows it to approvers; the decision returns as
+  an interrupt response; the hook receives it and allows or cancels the call. The API checks the approver's role, and in
+  the regulated profile both the API and the worker check that the run's requester (the `requestedBy` of the request
+  that names the run) is not deciding (REQ-APR-004). The worker records the decision in the run's session folder against
+  the interrupt's ID and the call's digest, audited; the first decision recorded for an interrupt wins (ADR-0014).
 - **Smart: the classifier, then a person for what it flags** (REQ-POL-010, D-24). Strands' risk classifier, in
   `strands-agents` 1.69, never denies: it only flags a call for a person (M01 S-18). So in smart a call that reaches
   step 4 goes to the classifier, using the model alias `harness/policy-classifier` through the gateway with the run's
@@ -725,15 +726,16 @@ fields) and memory entries. Five measures enforce it:
 | Squad GitHub App private key | secret store | read by the worker only | per runbook; GitHub Apps allow two active keys | reloaded |
 | Config GitHub App private key | secret store | read by the API only | per runbook | reloaded |
 | OIDC client secret | secret store | read by the API only | per runbook | reloaded |
-| Gateway admin key | secret store | read only by the key broker, a small service beside the gateway that mints run keys within the limits it is given; the worker, which runs agent loops on untrusted model output, holds only a credential to call the broker. The broker's key is a scoped admin key (a `proxy_admin` virtual key limited to the key routes, with an expiry) that `docker/up.sh` mints from the master key; the master key is held only by the gateway and `up.sh` (ADR-0015) | per runbook | reloaded |
+| Gateway admin key | secret store | read only by the key broker, a small service beside the gateway that mints run keys within the limits it is given; the worker, which runs agent loops on untrusted model output, holds only a credential to call the broker. The broker's key is a `proxy_admin` virtual key limited to the key routes, with an expiry, that `docker/up.sh` mints from the master key; the route list stops mistakes, not an attacker, so the key is as strong as the master key and is protected by the broker's isolated container and network. The master key is held only by the gateway and `up.sh` (ADR-0015) | per runbook | reloaded |
 | Key broker caller credential | secret store | read by the worker; the broker holds only its hash (ADR-0015) | per runbook | reloaded |
+| Worker caller credential | secret store | read by the API, to hand on run requests, answers and resumes; the worker holds only its hash and refuses a call without it (ADR-0015) | per runbook | reloaded |
 | Squad App OAuth client secret | secret store | read by the API only, to exchange and refresh people's user tokens (D-93) | per runbook | reloaded |
 | User-token encryption key | secret store | read by the API only (AES-GCM) | per runbook; rotation re-encrypts stored tokens | reloaded |
 | Session-signing key | secret store | read by the API only; signs the console's session cookie | per runbook; rotation ends every session | reloaded |
-| Per-run gateway keys | worker memory | scoped to one run (§12) | revoked at run end | re-minted on resume |
+| Per-run gateway keys | worker memory | scoped to one run (§12); expire at the container's wall time plus 15 minutes | revoked at a pause and at run end | re-minted on resume |
 | macOS build host SSH key | secret store | read by the worker only; the host holds only its public half, per run user (§6.5) | per runbook | reloaded |
 | `web_search` provider credentials, when D-25 turns it on (AgentCore web search, run in the worker) | the worker's AWS identity; no key in the secret store | never in the sandbox; used by the worker only | per runbook | reloaded |
-| Per-person GitHub tokens | API volume | the squad App's user tokens (D-93); encrypted at rest with a key from the secret store; used only for that person, never by the worker | refreshed; at sign-out revoked at GitHub, then deleted | kept |
+| Per-person GitHub tokens | API volume | the squad App's user tokens (D-93); encrypted at rest with a key from the secret store; used only for that person, never by the worker | refreshed; revoked at GitHub, then deleted, when the person disconnects GitHub | kept |
 | Run queue | derived from state (§8) | — | — | rebuilt |
 
 Locally the secret store is Docker secrets (files mounted read-only); on Kubernetes, Kubernetes secrets or an external

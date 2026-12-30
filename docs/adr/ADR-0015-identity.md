@@ -48,9 +48,10 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
    `preferred_username` beside them. An identity provider that cannot supply it reopens this decision when it is
    chosen (D-18).
 5. **Roles come from the `groups` claim**, mapped by `governance/roles.yaml` (ADR-0014, schema `role-map`). The API
-   reads the file from the default branch at a pinned commit when it starts and when the commit moves; CODEOWNERS
-   gives it to platform admins. A file that is missing or invalid makes every route refuse except sign-in and
-   sign-out (fails closed).
+   reads the file from this repository's default branch when it starts, and again whenever the branch's head moves,
+   which it checks each minute *(reading)*. CODEOWNERS gives the file to platform admins. A read that fails, or a
+   file that is missing or invalid, makes every route refuse except sign-in and sign-out until a read succeeds
+   (fails closed).
    - A person in several mapped groups has the highest of their roles, in requirements §2's order.
    - A person with no mapped group has no role: every route refuses them except sign-in and sign-out.
    - Until M13, v1 has one squad, so roles hold across the API; M13 scopes them per squad.
@@ -59,10 +60,13 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
 6. **People's GitHub tokens are user tokens of the squad App** (D-93). A person authorises the squad App through
    GitHub's web flow from the console. The squad App is installed on the onboarded repositories, so its user token
    reaches only what both the person and the installation can reach; it expires and is refreshed.
-   - At connect the API refuses the token unless its GitHub login equals the person's `preferred_username`.
+   These bullets are the author's reading of the owner's choice (D-93):
+   - At connect the API refuses the token unless its GitHub login equals the person's `preferred_username`,
+     compared casefolded, as GitHub compares logins.
    - The API keeps each token encrypted at rest (AES-GCM, with a key from the secret store) on its own volume,
      keyed by (`iss`, `sub`).
-   - At sign-out it revokes the token at GitHub, then deletes it.
+   - When the person disconnects GitHub in the console, the API revokes the token at GitHub, then deletes it.
+     Signing out of a session (console or CLI) does neither, because the token is shared by the person's sessions.
    - It uses the token only in routes that act for that person: reading reviews that wait on them, and answering a
      clarification as them. It never writes a review with it: people approve on GitHub themselves
      (REQ-APR-003).
@@ -70,10 +74,16 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
      (REQ-SEC-007, REQ-APR-003).
 7. **Run keys come from a key broker.** The broker is a small service beside the gateway, built in `sdlc_worker`
    (`sdlc_worker.broker`, so credential code stays in `sdlc_worker` and `sdlc_api`, D-39), and run as its own
-   container with only its own secret mounted.
+   container with only its own secret and, read-only, the rendered gateway config mounted. It sits on a network
+   only the worker and the gateway join: the worker reaches it, and it reaches only the gateway.
    - It holds a scoped admin key: a `proxy_admin` virtual key whose `allowed_routes` are the key routes it calls
-     (`/key/generate`, `/key/delete`, `/key/info`), with an expiry. `docker/up.sh` mints it from the master key. The
-     master key is held only by the gateway and `up.sh`, for that bootstrap.
+     (`/key/generate`, `/key/delete`, `/key/info`), with an expiry. `docker/up.sh` mints it from the master key, and
+     re-mints it before it expires (a runbook step). The master key is held only by the gateway and `up.sh`, for
+     that bootstrap.
+   - **The route list stops mistakes, not an attacker** (sdlc-harness ADR-0016): a `proxy_admin` caller of
+     `/key/generate` can mint an unrestricted key, so the broker's key, and a compromised broker, are as strong as
+     the master key. The controls are the broker's own minting code, its isolated container and network, and the
+     scoped key's expiry.
    - The broker mints each run's key within the limits it is given, and checks each limit against what it trusts:
      the register and MCP registry the gateway's config was rendered from (D-94), and a per-run budget ceiling in
      its own configuration, which a platform admin sets:
@@ -81,17 +91,26 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
      - its MCP grants, each in the registry;
      - its budget as `max_budget`: the run budget the worker asks for (the node's `budgetUsd`, else
        `budgets.perRunUsd`, SDD §6.7), refused above the broker's ceiling;
-     - an expiry no later than the run's lease cap allows;
+     - an expiry of the container's wall time (D-88) plus 15 minutes *(reading)*. A pause revokes the key and a
+       resume or a container restart mints a new one, so a capped run keeps its model access until it ends;
      - run metadata (`metadata` needs no licence, unlike tags), with a marker naming the broker.
-   - The broker sets the key's role and `allowed_routes` itself; the caller cannot choose them. It deletes only keys
-     that carry its marker.
+   - The broker sets the key's role, `allowed_routes` and team itself; the caller cannot choose them. The team is
+     the squad's, which carries the squad budget at the gateway (REQ-RUN-013). It deletes only keys that carry its
+     marker.
+   - The broker checks membership of the register and registry, not the agent's own grants: the worker compiles
+     those from `definitions/` and policy checks every call (SDD §9), so a compromised worker can reach no more than
+     the register, the registry and the ceiling allow.
    - The worker holds only a credential to call the broker. REQ-SEC-008's "minted by the worker" reads as: the
      worker has the broker mint it (D-98).
 8. **Service credentials** stay as in SDD §10.1, in the secret store:
    - The worker reads the squad App's key, which it also uses for submodule fetches scoped to the declared
-     repositories (D-94), and its credential to call the broker.
+     repositories (D-94, *reading*), its credential to call the broker, and the hash of the API's credential.
    - The API reads the config App's key, the OIDC client secret, the squad App's OAuth client secret (for people's
-     user tokens), the tokens' encryption key and the session-signing key.
+     user tokens), the tokens' encryption key, the session-signing key and its credential to call the worker.
+   - **The API calls the worker** to hand on run requests, answers and resumes. The worker's endpoint is on a
+     network only the API joins (run containers and the gateway do not), and it refuses a call without the API's
+     credential (fails closed). The API acknowledges a request, answer or resume to the person only after the
+     worker's write has committed, so a restart loses none (NFR-013).
    - The broker reads its scoped admin key and the hash of the worker's credential.
 9. **GitHub Actions** are M13's. That covers the Actions OIDC token, verified by the API (issuer, repository,
    workflow), and actors who must be the squad's operators (REQ-RUN-011). `via: actions` in a run request is
@@ -104,12 +123,12 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
   identity.
 - **The console gets its session in M08.** M07 builds the sign-in routes and the session, and the role matrix test
   covers them.
-- **Open check for the build: the scoped admin key.** Does LiteLLM enforce `allowed_routes` on a `proxy_admin` key,
-  so that it cannot call other admin routes (teams, users, config)? The build tests it against the pinned image. If
-  it does not, the build stops and asks the owner before the broker holds any admin key.
-- **Open check for the build: Dex's groups.** Do Dex's placeholder users carry groups? If its static users cannot,
-  the local stack uses a Dex connector that does (for example LDAP against a test directory container), with the
-  same placeholder groups.
+- **Open check for the build: what a minted key can carry.** Upstream found `allowed_routes` enforced on virtual
+  keys. The build tests, against the pinned image, that the broker never mints a key with `proxy_admin`, open
+  routes or another squad's team, whatever the worker asks for.
+- **Dex's groups.** Dex's static users carry groups from the release that added them (dexidp/dex PR #4456), so the
+  local stack pins a Dex release with that change and needs no directory service. The build confirms the field
+  against the pinned image.
 - **Rotation.** Rotating each secret is a tested runbook step (REQ-SEC-007): the squad and config App keys, the OIDC
   secret, the squad App's OAuth client secret, the encryption key, which re-encrypts stored tokens, the session key,
-  which ends every session, the broker's scoped key and the worker's broker credential.
+  which ends every session, the broker's scoped key, the worker's broker credential and the API's worker credential.
