@@ -54,7 +54,7 @@
       }
     },
     {
-      "key": "pr_open:feature/CHG-0001--N05-java>feature/CHG-0001--p5-build",
+      "key": "pr_open:feature/CHG-0001--N05-java:feature/CHG-0001--p5-build",
       "tool": "pr_open",
       "at": "2026-12-17T10:05:04.000Z",
       "result": {
@@ -67,5 +67,6 @@
       "tool": "merge_request",
       "at": "2026-12-17T10:11:00.000Z"
     }
-  ]
+  ],
+  "runningMs": 661000
 }

@@ -523,7 +523,7 @@ OPERATIONS: list[dict[str, Any]] = [
         "result": {"ref": "feature/CHG-0001--N05-java", "sha": "3f" * 20},
     },
     {
-        "key": "pr_open:feature/CHG-0001--N05-java>feature/CHG-0001--p5-build",
+        "key": "pr_open:feature/CHG-0001--N05-java:feature/CHG-0001--p5-build",
         "tool": "pr_open",
         "at": "2026-12-30T10:02:15.000Z",
         "result": {"number": 42, "url": "https://github.com/acme/accounts/pull/42"},
@@ -552,6 +552,12 @@ def test_a_run_record_holds_its_operation_keys_with_or_without_a_result() -> Non
         {**OPERATIONS[1], "result": {"url": "not a url"}},
         {**OPERATIONS[1], "result": {"body": "the PR text"}},
         {**OPERATIONS[0], "args": {"branch": "main"}},
+        {**OPERATIONS[0], "key": OPERATIONS[1]["key"]},
+        {**OPERATIONS[1], "key": "push:feature/CHG-0001--N05-java:" + "3f" * 20},
+        {**OPERATIONS[2], "key": "merge:42"},
+        {**OPERATIONS[0], "result": {"ref": "feature/CHG-0001--N05-java"}},
+        {**OPERATIONS[1], "result": {"url": "https://github.com/acme/accounts/pull/42"}},
+        {**OPERATIONS[2], "result": {"number": 42}},
     ],
 )
 def test_a_run_records_operations_are_refused_when_malformed(operation: dict[str, Any]) -> None:
@@ -587,3 +593,19 @@ def test_an_evidence_packs_plan_node_may_be_paused_ask() -> None:
     evidence["plan"]["nodes"][0] = {**evidence["plan"]["nodes"][0], "executor": "strands", "status": "paused-ask"}
     assert validate_schema("evidence-pack", evidence).issues == []
     assert reference_validators()["evidence-pack"].is_valid(evidence)
+
+
+def test_an_operation_key_may_be_512_characters() -> None:
+    key = "push:" + "b" * 507
+    run = {**AGENT_RUN, "operations": [{**OPERATIONS[0], "key": key}]}
+    assert len(key) == 512
+    assert validate_schema("run-record", run).ok
+    assert reference_validators()["run-record"].is_valid(run)
+
+
+# ADR-0014 (D-94): the run's running time, the sum of its segments, which the lease cap reads
+@pytest.mark.parametrize(("value", "ok"), [(0, True), (5_400_000, True), (-1, False), (1.5, False), ("60000", False)])
+def test_a_run_record_keeps_its_running_time(value: Any, ok: bool) -> None:
+    run = {**AGENT_RUN, "runningMs": value}
+    assert validate_schema("run-record", run).ok is ok
+    assert reference_validators()["run-record"].is_valid(run) is ok

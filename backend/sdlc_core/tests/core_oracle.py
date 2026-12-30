@@ -377,12 +377,13 @@ def _repo_toolchains(schema: Any) -> None:
 
 
 OPERATION_TOOLS = ["push", "pr_open", "merge_request"]
+OPERATION_RESULTS = {"push": "sha", "pr_open": "number", "merge_request": "sha"}
 
 
 def _run_record_m07(schema: Any) -> None:
     """ADR-0014 (D-95, D-97): M07's worker adds a run's operation keys (REQ-RUN-015), each written before its call goes
-    out and given its result after, and `paused-ask`, a run waiting for a person's answer (SDD §6.1 5a); additions
-    that keep every version 2 record valid (D-45)."""
+    out and given its result after, its running time (D-94), and `paused-ask`, a run waiting for a person's answer
+    (SDD §6.1 5a); additions that keep every version 2 record valid (D-45)."""
     if schema.get("$id", "").endswith("/run-record.schema.json"):
         props = schema["properties"]
         props["status"] = {"enum": [*props["status"]["enum"], "paused-ask"]}
@@ -408,8 +409,17 @@ def _run_record_m07(schema: Any) -> None:
                         },
                     },
                 },
+                # D-95 (review): each tool's key starts with its name, and a result names what the call returned.
+                "allOf": [
+                    {
+                        "if": {"required": ["tool"], "properties": {"tool": {"const": tool}}},
+                        "then": {"properties": {"key": {"pattern": f"^{tool}:"}, "result": {"required": [field]}}},
+                    }
+                    for tool, field in OPERATION_RESULTS.items()
+                ],
             },
         }
+        props["runningMs"] = {"type": "integer", "minimum": 0}
 
 
 def _plan_node_paused_ask(schema: Any) -> None:

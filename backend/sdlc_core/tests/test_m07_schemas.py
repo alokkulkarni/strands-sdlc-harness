@@ -1,9 +1,10 @@
 """The schemas M07 adds, not carried: the run request (D-96) and the role map (D-98), ADR-0014 and ADR-0015.
 
-A run request (`.harness/changes/<id>/requests/<request-id>.json`, REQ-STA-005) is what the API records when someone
-asks for a node's run, so the worker's queue survives a restart; it names the run once a slot takes it. The role map
-(`governance/roles.yaml`, REQ-CON-001) maps the identity provider's groups to the roles of requirements §2. Shapes as
-the owner chose them on 2026-12-30.
+A run request (`.harness/changes/<id>/requests/<request-id>.json`, REQ-STA-005) is what the worker records when a
+person asks the API for a node's run, so the queue survives a restart; it names the run once a slot takes it, or is
+closed with a reason. The role map (`governance/roles.yaml`, REQ-CON-001) maps the identity provider's groups to the
+roles of requirements §2. The owner chose the run request's shape on 2026-12-30 (D-96); the role map is the author's
+reading (D-98).
 """
 
 import copy
@@ -16,6 +17,7 @@ from sdlc_core.schemas import model_for, validate_schema
 
 REQUEST = read_data(DATA / "runs" / "request.json")
 ROLES = read_data(DATA / "governance" / "roles.yaml")
+AT = "2026-12-30T10:01:00.000Z"
 
 
 def _changed(doc: dict[str, Any], **fields: Any) -> dict[str, Any]:
@@ -36,6 +38,21 @@ def test_example_validates_and_round_trips(schema: str, doc: Any) -> None:
 
 def test_a_request_no_slot_has_taken_names_no_run() -> None:
     assert validate_schema("run-request", _changed(REQUEST, runId=...)).ok
+
+
+def test_a_requester_may_be_100_characters() -> None:
+    assert validate_schema("run-request", _changed(REQUEST, requestedBy="a" * 100)).ok
+
+
+@pytest.mark.parametrize(
+    "closed",
+    [
+        {"reason": "cancelled", "at": AT, "by": "dev-bob"},
+        {"reason": "not-runnable", "at": AT},
+    ],
+)
+def test_a_request_no_slot_took_is_closed_with_a_reason(closed: dict[str, str]) -> None:
+    assert validate_schema("run-request", _changed(REQUEST, runId=..., closed=closed)).issues == []
 
 
 @pytest.mark.parametrize("via", ["console", "cli", "actions"])
@@ -61,10 +78,19 @@ def test_a_request_names_its_entry_point(via: str) -> None:
         ("a null run", {"runId": None}),
         ("a run ID with a space", {"runId": "run 1"}),
         ("an unknown field", {"priority": 1}),
+        ("a requester of 101 characters", {"requestedBy": "a" * 101}),
+        ("taken and closed", {"closed": {"reason": "cancelled", "at": AT}}),
+        ("an unknown closing reason", {"runId": ..., "closed": {"reason": "lost", "at": AT}}),
+        ("a closing with no time", {"runId": ..., "closed": {"reason": "cancelled"}}),
+        ("an empty closer", {"runId": ..., "closed": {"reason": "cancelled", "at": AT, "by": ""}}),
     ],
 )
 def test_a_run_request_refuses(label: str, fields: dict[str, Any]) -> None:
     assert not validate_schema("run-request", _changed(REQUEST, **fields)).ok, label
+
+
+def test_a_group_name_may_be_256_characters() -> None:
+    assert validate_schema("role-map", {"version": 1, "groups": {"g" * 256: "viewer"}}).ok
 
 
 @pytest.mark.parametrize("role", ["viewer", "operator", "approver", "maintainer", "platform-admin"])
@@ -80,6 +106,7 @@ def test_every_role_of_requirements_section_2_can_be_mapped(role: str) -> None:
         ("no group mapped", {"version": 1, "groups": {}}),
         ("an unknown role", {"version": 1, "groups": {"team": "admin"}}),
         ("an empty group name", {"version": 1, "groups": {"": "viewer"}}),
+        ("a group name of 257 characters", {"version": 1, "groups": {"g" * 257: "viewer"}}),
         ("a group mapped to two roles", {"version": 1, "groups": {"team": ["viewer", "operator"]}}),
         ("an unknown field", {**ROLES, "people": {"alok": "operator"}}),
     ],
