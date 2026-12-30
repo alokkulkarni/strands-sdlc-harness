@@ -376,6 +376,57 @@ def _repo_toolchains(schema: Any) -> None:
         )
 
 
+OPERATION_TOOLS = ["push", "pr_open", "merge_request"]
+
+
+def _run_record_m07(schema: Any) -> None:
+    """ADR-0014 (D-95, D-97): M07's worker adds a run's operation keys (REQ-RUN-015), each written before its call goes
+    out and given its result after, and `paused-ask`, a run waiting for a person's answer (SDD §6.1 5a); additions
+    that keep every version 2 record valid (D-45)."""
+    if schema.get("$id", "").endswith("/run-record.schema.json"):
+        props = schema["properties"]
+        props["status"] = {"enum": [*props["status"]["enum"], "paused-ask"]}
+        props["operations"] = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["key", "tool", "at"],
+                "properties": {
+                    "key": {"type": "string", "minLength": 1, "maxLength": 512},
+                    "tool": {"enum": OPERATION_TOOLS},
+                    "at": {"type": "string", "format": "date-time"},
+                    "result": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "minProperties": 1,
+                        "properties": {
+                            "ref": {"type": "string", "minLength": 1},
+                            "sha": {"type": "string", "pattern": HEX[40]},
+                            "number": LIMITS,
+                            "url": {"type": "string", "format": "uri"},
+                        },
+                    },
+                },
+            },
+        }
+
+
+def _plan_node_paused_ask(schema: Any) -> None:
+    """ADR-0014 (D-97): a plan node whose run waits for a person's answer is `paused-ask`: it keeps its claim and takes
+    no run slot; an addition that keeps every plan valid (D-45)."""
+    if schema.get("$id", "").endswith("/harness-plan.schema.json"):
+        status = schema["$defs"]["node"]["properties"]["status"]
+        status["enum"] = [*status["enum"], "paused-ask"]
+
+
+def _evidence_node_paused_ask(schema: Any) -> None:
+    """ADR-0014 (D-97): the evidence pack copies a plan node's status, so a `paused-ask` node can appear in it."""
+    if schema.get("$id", "").endswith("/evidence-pack.schema.json"):
+        status = schema["properties"]["plan"]["properties"]["nodes"]["items"]["properties"]["status"]
+        status["enum"] = [*status["enum"], "paused-ask"]
+
+
 DEVIATIONS: list[Callable[[Any], None]] = [
     _add_smart_profile,
     _register_version_2,
@@ -390,6 +441,9 @@ DEVIATIONS: list[Callable[[Any], None]] = [
     _register_step_down,
     _plan_trace,
     _repo_toolchains,
+    _run_record_m07,
+    _plan_node_paused_ask,
+    _evidence_node_paused_ask,
 ]
 
 

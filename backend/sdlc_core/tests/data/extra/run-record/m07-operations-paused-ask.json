@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "runId": "run-q7d2",
+  "changeId": "CHG-0001",
+  "node": "N05-java",
+  "agent": "java-engineer",
+  "attempt": 1,
+  "status": "paused-ask",
+  "startedAt": "2026-12-17T10:00:00.000Z",
+  "endedAt": "2026-12-17T10:12:30.000Z",
+  "durationMs": 750000,
+  "profile": "lite",
+  "executor": "strands",
+  "model": {
+    "alias": "harness/coder",
+    "route": "harness/coding"
+  },
+  "served": [
+    {
+      "provider": "bedrock",
+      "model": "eu.anthropic.claude-opus-5-5",
+      "calls": 97,
+      "inputTokens": 812000,
+      "outputTokens": 64100,
+      "cacheReadTokens": 701000,
+      "costUsd": 4.91
+    },
+    {
+      "provider": "bedrock",
+      "model": "eu.anthropic.claude-opus-5",
+      "calls": 3,
+      "inputTokens": 21000,
+      "outputTokens": 1900,
+      "costUsd": 0.15
+    }
+  ],
+  "spend": {
+    "costUsd": 5.06,
+    "source": "tally"
+  },
+  "definitionsCommit": "0123456789abcdef0123456789abcdef01234567",
+  "strandsVersion": "1.69.0",
+  "policyBundle": "abababababababababababababababababababababababababababababababab",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "spanId": "00f067aa0ba902b7",
+  "operations": [
+    {
+      "key": "push:feature/CHG-0001--N05-java:3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+      "tool": "push",
+      "at": "2026-12-17T10:05:00.000Z",
+      "result": {
+        "ref": "feature/CHG-0001--N05-java",
+        "sha": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f"
+      }
+    },
+    {
+      "key": "pr_open:feature/CHG-0001--N05-java>feature/CHG-0001--p5-build",
+      "tool": "pr_open",
+      "at": "2026-12-17T10:05:04.000Z",
+      "result": {
+        "number": 42,
+        "url": "https://github.com/acme/accounts/pull/42"
+      }
+    },
+    {
+      "key": "merge_request:42:3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+      "tool": "merge_request",
+      "at": "2026-12-17T10:11:00.000Z"
+    }
+  ]
+}
