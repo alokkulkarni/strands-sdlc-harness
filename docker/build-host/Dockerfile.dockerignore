@@ -1,0 +1,6 @@
+# The build host image's context is the repository root; only the image's own files go in.
+*
+!docker/runner/apt-install.sh
+!docker/build-host/sshd_config
+!docker/build-host/sdlc-runuser
+!docker/build-host/entrypoint.sh

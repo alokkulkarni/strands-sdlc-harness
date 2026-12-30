@@ -17,7 +17,8 @@ HELPER_PATH = "/usr/local/sbin/sdlc-runuser"
 
 
 def lines(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8")
+    """The file's instructions or settings, comments dropped and continued lines joined."""
+    text = re.sub(r"\\\n\s*", " ", path.read_text(encoding="utf-8"))
     return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
 
 

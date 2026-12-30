@@ -192,7 +192,7 @@ def test_a_run_user_cannot_change_its_keys_or_git_copy(host: Host, make_run: Mak
 def test_copy_in_then_copy_back_round_trips_the_work_folder(host: Host, make_run: MakeRun) -> None:
     run_id = make_run()
     helper(host, "copy-in", run_id, "work", stdin=tar_of({"a.txt": b"a\n", "src/b.txt": b"b\n"}))
-    assert ssh(host, user_of(host, run_id), host.run_key, "echo c > src/c.txt").returncode == 0
+    assert ssh(host, user_of(host, run_id), host.run_key, "echo c > work/src/c.txt").returncode == 0
     whole = tarfile.open(fileobj=io.BytesIO(helper(host, "copy-back", run_id).stdout))
     assert {m.name.removeprefix("./") for m in whole.getmembers() if m.isfile()} == {"a.txt", "src/b.txt", "src/c.txt"}
     named = tarfile.open(fileobj=io.BytesIO(helper(host, "copy-back", run_id, "src/c.txt", "gone.txt").stdout))
