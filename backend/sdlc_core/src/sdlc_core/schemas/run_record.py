@@ -7,6 +7,10 @@ M06's worker adds the agent run's fields, all optional so every version 2 record
 alias and the route the run used (D-55), each served model with its calls, tokens and cost (SDD §12), the runtime's
 tally (D-33), the definitions commit, the Strands version, the policy bundle, the trace and span IDs (REQ-OBS-002),
 and `paused-limit` with the limit that paused it (D-56).
+
+M07's worker adds, again optional (ADR-0014): the run's operation keys (D-95, REQ-RUN-015), each written before its
+call goes out and given its result after, so a resume reconciles a key without a result instead of repeating the
+call; and `paused-ask`, a run waiting for a person's answer (D-97, SDD §6.1 5a).
 """
 
 from typing import Annotated, Literal, Self
@@ -23,6 +27,7 @@ from sdlc_core.schemas._base import (
     PausedReason,
     Profile,
     Strict,
+    Uri,
     check_paused_reason,
 )
 
@@ -33,7 +38,9 @@ RUN_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
 Executor = Literal[
     "claude-code", "claude-code-headless", "copilot-ide", "copilot-cli", "copilot-cloud", "macos-host", "strands"
 ]
-Status = Literal["running", "succeeded", "released", "expired", "failed", "aborted", "paused-budget", "paused-limit"]
+Status = Literal[
+    "running", "succeeded", "released", "expired", "failed", "aborted", "paused-budget", "paused-limit", "paused-ask"
+]
 Route = Literal[
     "harness/fast",
     "harness/policy-classifier",
@@ -82,6 +89,31 @@ class Spend(Strict):
     source: Literal["tally"]
 
 
+class OperationResult(Strict):
+    """What an operation's call returned (D-95): a push's ref and SHA, a PR's number and URL, a merge's SHA."""
+
+    ref: Opt[Annotated[str, Field(min_length=1)]] = None
+    sha: Opt[Annotated[str, Field(pattern=_hex(40))]] = None
+    number: Opt[Annotated[Int, Field(ge=1)]] = None
+    url: Opt[Uri] = None
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> Self:
+        if not self.model_fields_set:
+            raise PydanticCustomError("min_properties", "a result names at least one of ref, sha, number and url")
+        return self
+
+
+class Operation(Strict):
+    """A typed tool's call that changes something outside the run (REQ-RUN-015, D-95). The key is derived from the
+    call itself; it is written before the call goes out and its result once the call returned."""
+
+    key: Annotated[str, Field(min_length=1, max_length=512)]
+    tool: Literal["push", "pr_open", "merge_request"]
+    at: DateTime
+    result: Opt[OperationResult] = None
+
+
 class Model(Strict):
     schema_version: Annotated[Literal[2], NotBool]
     run_id: Annotated[str, Field(pattern=RUN_ID)]
@@ -104,6 +136,7 @@ class Model(Strict):
     policy_bundle: Opt[Annotated[str, Field(pattern=_hex(64))]] = None
     trace_id: Opt[Annotated[str, Field(pattern=_hex(32))]] = None
     span_id: Opt[Annotated[str, Field(pattern=_hex(16))]] = None
+    operations: Opt[list[Operation]] = None
 
     @model_validator(mode="after")
     def _paused_reason(self) -> Self:

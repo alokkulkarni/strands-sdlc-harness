@@ -58,6 +58,8 @@ class PlanNode(Open):
         "blocked",
         "paused-budget",
         "paused-limit",
+        # ADR-0014 (D-97): waiting for a person's answer.
+        "paused-ask",
     ]
 
 

@@ -515,7 +515,7 @@ def test_a_toolchain_outside_the_pinned_choices_or_on_a_repository_without_a_jvm
 
 
 # ADR-0014 (D-95): a run's operation keys (REQ-RUN-015), each written before its call goes out, its result after
-OPERATIONS = [
+OPERATIONS: list[dict[str, Any]] = [
     {
         "key": "push:feature/CHG-0001--N05-java:" + "3f" * 20,
         "tool": "push",

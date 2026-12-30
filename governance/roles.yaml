@@ -1,0 +1,9 @@
+# The identity provider's groups mapped to the harness's roles (D-18, D-98, REQ-CON-001): placeholders until an
+# identity provider is chosen. A person in several groups has the highest of their roles.
+version: 1
+groups:
+  sdlc-viewers: viewer
+  sdlc-operators: operator
+  sdlc-approvers: approver
+  sdlc-maintainers: maintainer
+  sdlc-platform: platform-admin

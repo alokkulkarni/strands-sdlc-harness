@@ -115,6 +115,8 @@ class Node(Strict):
         "paused-budget",
         # ADR-0013 (D-56): paused at its turn or tool-call limit, with `pausedReason`.
         "paused-limit",
+        # ADR-0014 (D-97): its run waits for a person's answer; it keeps its claim and takes no run slot.
+        "paused-ask",
     ]
     paused_reason: Opt[PausedReason] = None
     limits: Opt[NodeLimits] = None
