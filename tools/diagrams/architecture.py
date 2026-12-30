@@ -95,12 +95,13 @@ def a02_containers() -> Diagram:
     d.node("sb", "<b>Run sandboxes</b> — one hardened container per node run<br>runner image · non-root · worktree only<br>"
                  "no credentials · code-intel MCP over stdio", 600, 660, 320, 90, kind="coder", size=11)
     d.node("gw", "<b>Gateway</b> (LiteLLM)<br>models + MCP · keys · budgets · audit", 980, 300, 340, 80, kind="gateway")
-    d.node("cls", "<b>Policy classifier</b><br>smart profile only", 1082, 396, 136, 50, kind="governance", size=10)
+    d.node("cls", "<b>Policy classifier</b><br>smart profile only", 1100, 396, 118, 50, kind="governance", size=10)
+    d.node("kb", "<b>Key broker</b><br>run keys (ADR-0015)", 1000, 396, 90, 50, kind="gateway", size=9)
     d.node("mt", "<b>model-tasks</b> MCP<br>(carried)", 980, 470, 160, 70, kind="reverse")
     d.node("jmcp", "<b>Jira, GitHub, Figma</b><br>MCP servers", 1160, 470, 160, 70, kind="reverse")
     d.node("ds", "<b>Delivery sandbox</b> — one per check; gVisor, microVM or host", 980, 575, 340, 55, kind="coder", size=11)
     d.node("eg", "<b>Egress proxy</b><br>allowlist · web tools", 980, 670, 160, 70, kind="external")
-    d.node("ot", "<b>OTel collector</b><br>traces from worker, runtime, gateway", 1160, 670, 160, 70, kind="docs", size=11)
+    d.node("ot", "<b>OTel collector</b><br>traces from worker, runtime, gateway<br>profile: Grafana · Tempo · Loki", 1160, 670, 160, 70, kind="docs", size=10)
 
     d.node("gh", "<b>GitHub</b><br>product repos · .harness/ state<br>this repo: definitions · config PRs"
                  "<br>reviews · branch protection", 1440, 120, 340, 120, kind="external")
@@ -121,9 +122,11 @@ def a02_containers() -> Diagram:
     d.edge("rt", "gw", "model calls: alias · tags · traceparent", exit=(1, 0.3), entry=(0, 0.8),
            points=[(962, 494), (962, 364)])
     d.edge("rt", "sb", "shell + file tools (docker exec)", exit=(0.5, 1), entry=(0.5, 0))
-    d.edge("cls", "gw", "", exit=(0.5, 0), entry=(0.5, 1))
+    d.edge("cls", "gw", "", exit=(0.5, 0), entry=(0.53, 1))
+    d.edge("kb", "gw", "", exit=(0.5, 0), entry=(0.19, 1))
+    d.edge("w", "kb", "run keys", exit=(1, 0.42), entry=(0, 0.5))
     d.edge("w", "mem", "", exit=(0.44, 1), entry=(1, 0.5), points=[(584, 835)])
-    d.edge("gw", "mt", "", exit=(0.25, 1), entry=(0.5, 0))
+    d.edge("gw", "mt", "", exit=(0.02, 1), entry=(0.04, 0))
     d.edge("gw", "jmcp", "", exit=(0.75, 1), entry=(0.5, 0))
     d.edge("w", "ds", "delivery_verify", exit=(1, 0.95), entry=(0, 0.5), points=[(950, 575), (950, 602)])
     d.edge("jmcp", "jira", "", exit=(1, 0.3), entry=(0, 0.5), points=[(1360, 491), (1360, 375)])
@@ -142,7 +145,7 @@ def a02_containers() -> Diagram:
 def a03_node_run() -> Diagram:
     d = Diagram("a03-node-run", "A03 · One node run", SUB + " · lifecycle of a plan node (SDD §6)", 1760, 900)
     steps = [
-        ("s1", "<b>1 · Start</b><br>console, CLI or Actions asks the API<br>role check · enqueue", "console"),
+        ("s1", "<b>1 · Start</b><br>console, CLI or Actions asks the API<br>role check · run request recorded", "console"),
         ("s2", "<b>2 · Claim</b><br>worker leases the node · mints the run's gateway key<br>run record: definitions commit, agent,<br>model alias, Strands version, policy hash", "strands"),
         ("s3", "<b>3 · Prepare</b><br>fetch into the worker's own git dir · node worktree<br>start hardened container from runner image<br>open session dir · memory folder (repo, role)", "strands"),
         ("s4", "<b>4 · Build</b><br>create_harness from the definition<br>policy plugin attached<br>harness defaults on; every call through policy", "strands"),
@@ -157,11 +160,11 @@ def a03_node_run() -> Diagram:
     d.edge("s4", "s5", "", exit=(0.5, 1), entry=(1, 0.5), points=[(1515, 400)])
     d.node("s6", "<b>6 · Finish</b><br>stop rules (bounded resume) · run end record<br>audit segment closed · key revoked · container removed",
            1240, 560, 480, 110, kind="strands", size=12)
-    d.node("s7", "<b>7 · Next</b><br>orchestrator sees the node's status<br>dispatches the next ready nodes",
+    d.node("s7", "<b>7 · Next</b><br>orchestrator sees the node's status · dispatches the next ready nodes<br>(until M10: the worker's queue, D-90)",
            1240, 730, 480, 90, kind="harness", size=12)
     d.edge("s5", "s6", "agent finishes", exit=(1, 0.8), entry=(0.5, 0), points=[(1480, 436)])
     d.edge("s6", "s7", "", exit=(0.5, 1), entry=(0.5, 0))
-    d.node("p1", "<b>5a · Pause</b> (lite, regulated; smart if flagged)<br>policy raises an interrupt · snapshot keeps it<br>container removed · worktree kept · slot released", 40, 560, 300, 100, kind="warn", size=11)
+    d.node("p1", "<b>5a · Pause</b> (lite, regulated; smart if flagged)<br>interrupt in the snapshot · run and node <b>paused-ask</b><br>container removed · worktree kept · slot released", 40, 560, 300, 100, kind="warn", size=11)
     d.node("p2", "<b>Inbox</b><br>an approver decides in the console<br>(regulated: not the requester)", 400, 560, 300, 100,
            kind="console")
     d.node("p3", "<b>Resume</b><br>new container on the same worktree<br>session reloaded · the hook receives the decision", 760, 560, 300, 100, kind="warn", size=11)
