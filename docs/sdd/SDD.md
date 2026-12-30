@@ -111,8 +111,8 @@ Numbers match diagram A03.
 
 1. **Start.** An entry point (§6.4) asks the API for a run: the orchestrator for a change, or a node the
    orchestrator dispatched (P-01, D-12); until M10, a node someone asked for, which the worker's queue dispatches
-   (D-90). The API checks the caller's role and records the request through `sdlc_state` as a run request (D-96), so
-   the queue survives a restart (REQ-STA-005).
+   (D-90). The API checks the caller's role and hands the request to the worker, which records it through
+   `sdlc_state` as a run request on the change branch (D-96), so the queue survives a restart (REQ-STA-005).
 2. **Claim.** A worker slot takes the run, claims the node (lease in `plan.json`, as in sdlc-harness), mints the
    run's gateway key (§12) and writes the run start record (`runs/<run-id>.json`) with the definitions commit,
    agent, model alias, Strands version and policy bundle hash (REQ-RUN-002).
@@ -127,8 +127,9 @@ Numbers match diagram A03.
    Events stream to the API (REQ-RUN-010).
    - **5a. Pause.** A call that needs a person raises an interrupt; the session snapshot keeps it. The worker
      removes the container, keeps the worktree on the run volume and releases the slot, and the run and its node
-     become `paused-ask`: the node keeps its claim with no lease to renew (D-97). An approver's decision
-     resumes the run in a new container on the same worktree (§9.4); only the resume that carries it reopens the run.
+     become `paused-ask`: the node keeps its claim with no lease to renew (D-97). An approver's decision, recorded
+     by the worker in the run's session folder (the first recorded wins), resumes the run in a new container on the
+     same worktree (§9.4); only the resume that carries it reopens the run (ADR-0014).
 6. **Finish.** Stop rules apply (§9.3). The worker records the run end, closes the audit chain segment, revokes the
    run's key and removes the container. A finished turn ends the run `succeeded` and its node `awaiting-gates`; a
    failed or cancelled run sends its node back to `pending`; a paused run keeps its claim (§6.7, D-84). A run that
@@ -275,7 +276,8 @@ worktree back to the run volume, committed or not, so a resumed run loses nothin
 the worker removes the user and its folder. Each run user reaches the network only through the egress proxy, with
 the same allowlist as a run container (§9.6). M07 tests that, the limits and the isolation between users against
 REQ-RUN-005's acceptance on a Linux sshd container, the owner's choice: the run user's own commands are behind one
-interface, and their macOS form comes with the host at M10's Swift fixture node (D-89). `code-intel` and the delivery
+interface, and their macOS form comes with the host at M10's Swift fixture node, where REQ-RUN-005's acceptance is
+met on macOS (D-89). `code-intel` and the delivery
 check never run there. The SSH half of M01 S-01 (does
 `create_harness` pass the SSH sandbox through unchanged) was not run, because the owner excluded an SSH host on the
 development machine; it is an entry spike of M07 (D-34).
@@ -359,8 +361,9 @@ eval traces' step counts):
 
 **How a run ends (D-84).** A paused run, `paused-limit` or `paused-budget`, keeps its claim and is reopened under
 its run ID, its served models and spend adding up; so does a `paused-ask` run, which waits for a person's answer
-(D-97). The worker stops renewing a node's lease once its running time, the sum of its run's segments, reaches
-`plan.maxNodeMinutes`, so a wait for a person never counts (D-94). With a limit and the budget both reached, the limit pauses the
+(D-97). The worker stops renewing a node's lease once its run's running time reaches `plan.maxNodeMinutes`, and says
+so. Running time is the sum of the run's segments, kept in the run record's `runningMs` at each segment's end, so a
+wait for a person never counts (D-94, ADR-0014). With a limit and the budget both reached, the limit pauses the
 run; a turn that finishes though its last call took the tally to the budget ends `succeeded`. A failed or aborted
 run sends its node back to `pending`, and a stop rule's hold past its bound blocks it (`blockedReason: human`).
 `plan release` gives up a paused run: its record `released`, its node `pending`.
@@ -457,9 +460,11 @@ and `push` to every agent that is not `readOnly`. Cedar cannot see plan nodes, s
 
 Each tool has a Pydantic input schema, its own tests and a policy entry. None takes a credential or a URL. Tools that
 change something outside the run carry an operation key recorded in the run record; a repeated key returns the first
-result (REQ-RUN-015). The key is derived from the call (a push's branch and head, a PR's head and base, a merge's PR and
-head), written before the call goes out and given its result after; on resume a key without a result is reconciled
-from GitHub before anything is called again (ADR-0014, D-95).
+result (REQ-RUN-015). The key starts with its tool and is derived from the call (a push's branch and its head after the
+fetch and rebase, a PR's head and base, a merge's PR and head). It is written before the call goes out and given its
+result after; on resume a key without a result is reconciled from GitHub (the branch contains the SHA, a PR open or
+merged with that head and base, the PR merged at that head) before anything is called again. An error writing or
+reconciling a key sends nothing (ADR-0014, D-95).
 
 ## 8. State
 
@@ -476,9 +481,12 @@ carry over from `carried/SH-02-orchestration-and-state.md` and `carried/SH-10-go
   `operations`, the run's operation keys (REQ-RUN-015, D-95), and `paused-ask` (D-97), again optional (ADR-0014).
 - **The change's trace** (D-70, carried REQ-OBS-001): `plan.json` holds `trace.traceId`, minted by `plan create`;
   a plan without one gets one at its next plan write, and none is ever changed (§14).
-- **Run queue**: derived, never stored separately — ready nodes in `plan.json`, run requests recorded by the API
-  and by `dispatch_node` (`.harness/changes/<id>/requests/<request-id>.json`, schema `run-request`, naming the run
-  once a slot takes it, D-96), and paused runs on the run volume (REQ-STA-005).
+- **Run queue**: derived, never stored separately (REQ-STA-005, ADR-0014). Resumes come first: `running` nodes whose
+  `strands` claim lost its worker, `paused-ask` runs whose answer is recorded, and paused runs a person resumed. Then
+  people's run requests whose nodes are ready (`.harness/changes/<id>/requests/<request-id>.json`, schema
+  `run-request`, written by the worker, naming the run once a slot takes it or closed with a reason, D-96). Each kind
+  is first in, first out. `dispatch_node`'s requests join in M10. Answers and resumes are recorded in the run's
+  session folder on the run volume and audited (D-65).
 - **Run-local state** on the run volume: `sessions/<run-id>/` (Strands snapshot, interrupts, offloaded results),
   the worktrees of paused runs, and the worktrees of ended runs whose branch has commits origin lacks (D-85). The
   worker's hook records (carried D-27) are at `changes/<change-id>/sessions/`, in the carried agent-session hook's
@@ -594,10 +602,13 @@ Built-in and typed tools never reach it.
 Who decides depends on the profile (D-20, ADR-0011):
 
 - **Lite and regulated: a person** (REQ-POL-005). The plugin raises `event.interrupt` with a JSON reason: tool,
-  argument summary, rule; the run and its node become `paused-ask` (D-97). The session snapshot keeps the pending interrupt, so the worker can release the slot and
+  argument summary, rule; the run and its node become `paused-ask` (D-97). The session snapshot keeps the pending
+  interrupt, so the worker can release the slot and
   resume later, even after a restart (session managers persist interrupt state; M01 S-03 confirms it with our
   settings). The console shows it to approvers; the decision returns as an interrupt response; the hook receives it
-  and allows or cancels the call. In the regulated profile the run's requester cannot decide (REQ-APR-004).
+  and allows or cancels the call. The API checks the approver's role, and in the regulated profile that the run's
+  requester is not deciding (REQ-APR-004); the worker records the decision in the run's session folder, audited, and
+  the first decision recorded wins (ADR-0014).
 - **Smart: the classifier, then a person for what it flags** (REQ-POL-010, D-24). Strands' risk classifier, in
   `strands-agents` 1.69, never denies: it only flags a call for a person (M01 S-18). So in smart a call that reaches
   step 4 goes to the classifier, using the model alias `harness/policy-classifier` through the gateway with the run's
@@ -703,7 +714,7 @@ fields) and memory entries. Five measures enforce it:
 - **People** sign in to the console with OIDC (Dex locally; the identity provider and the group-to-role mapping,
   `governance/roles.yaml`, are placeholders until one is chosen, D-18; ADR-0015). To answer clarifications as
   themselves, they also connect GitHub by authorising the squad App, whose user token is used only for that person's
-  own actions (D-93).
+  own actions, and only once its GitHub login matches their identity (D-93, ADR-0015).
 - **Configuration PRs** on this repository are opened by a separate config App (§11.3).
 
 ### 10.1 Server state and credentials
@@ -713,11 +724,15 @@ fields) and memory entries. Five measures enforce it:
 | Squad GitHub App private key | secret store | read by the worker only | per runbook; GitHub Apps allow two active keys | reloaded |
 | Config GitHub App private key | secret store | read by the API only | per runbook | reloaded |
 | OIDC client secret | secret store | read by the API only | per runbook | reloaded |
-| Gateway admin key | secret store | read only by the key broker, a small service beside the gateway that mints run keys within the limits it is given; the worker, which runs agent loops on untrusted model output, holds only a credential to call the broker. The broker's key is a scoped admin key (a `proxy_admin` virtual key limited to the key routes, with an expiry) that `docker/up.sh` mints from the master key, which stays for that bootstrap only (ADR-0015) | per runbook | reloaded |
+| Gateway admin key | secret store | read only by the key broker, a small service beside the gateway that mints run keys within the limits it is given; the worker, which runs agent loops on untrusted model output, holds only a credential to call the broker. The broker's key is a scoped admin key (a `proxy_admin` virtual key limited to the key routes, with an expiry) that `docker/up.sh` mints from the master key; the master key is held only by the gateway and `up.sh` (ADR-0015) | per runbook | reloaded |
+| Key broker caller credential | secret store | read by the worker; the broker holds only its hash (ADR-0015) | per runbook | reloaded |
+| Squad App OAuth client secret | secret store | read by the API only, to exchange and refresh people's user tokens (D-93) | per runbook | reloaded |
+| User-token encryption key | secret store | read by the API only (AES-GCM) | per runbook; rotation re-encrypts stored tokens | reloaded |
+| Session-signing key | secret store | read by the API only; signs the console's session cookie | per runbook; rotation ends every session | reloaded |
 | Per-run gateway keys | worker memory | scoped to one run (§12) | revoked at run end | re-minted on resume |
 | macOS build host SSH key | secret store | read by the worker only; the host holds only its public half, per run user (§6.5) | per runbook | reloaded |
 | `web_search` provider credentials, when D-25 turns it on (AgentCore web search, run in the worker) | the worker's AWS identity; no key in the secret store | never in the sandbox; used by the worker only | per runbook | reloaded |
-| Per-person GitHub tokens | API volume | the squad App's user tokens (D-93); encrypted at rest with a key from the secret store; used only for that person, never by the worker | refreshed; revoked on sign-out | kept |
+| Per-person GitHub tokens | API volume | the squad App's user tokens (D-93); encrypted at rest with a key from the secret store; used only for that person, never by the worker | refreshed; at sign-out revoked at GitHub, then deleted | kept |
 | Run queue | derived from state (§8) | — | — | rebuilt |
 
 Locally the secret store is Docker secrets (files mounted read-only); on Kubernetes, Kubernetes secrets or an external
@@ -758,7 +773,8 @@ person as co-author and a `Proposed-by: <login>` trailer, and opens a PR. CI run
 bundle, runs the changed agents' evals, and runs the required `proposer-not-approver` check (on `pull_request` and
 `pull_request_review`, D-44), which fails until someone other than the proposer approves. The check treats every PR that changes `definitions/` or `governance/` the same way,
 its proposers being its author, its commit authors and any `Proposed-by` login (D-37). CODEOWNERS names maintainers for definitions and platform-admins for
-`governance/models.yaml` and `governance/mcp-registry.yaml` (REQ-POL-008, REQ-CON-007…009). Squad file edits go the
+`governance/models.yaml`, `governance/mcp-registry.yaml` and `governance/roles.yaml` (REQ-POL-008, REQ-CON-001,
+REQ-CON-007…009). Squad file edits go the
 same way to the onboarded repository.
 
 ### 11.4 Performance

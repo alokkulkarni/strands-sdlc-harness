@@ -14,8 +14,8 @@ worker writes:
 - **Operation keys.** Typed tools that change something outside the run (push, PR open, merge) must not repeat
   across a resume (REQ-RUN-015). Each call carries an operation key recorded in the run record, and a repeated key
   returns the first result (SDD §7). The run record has no field for them; ADR-0013 left them to M07.
-- **Run requests.** The API records each run request through `sdlc_state`, so the queue is derived from state and
-  survives a restart (REQ-STA-005, SDD §8). Nothing holds a request a slot has not yet taken.
+- **Run requests.** Each person's run request is recorded through `sdlc_state`, so the queue is derived from state
+  and survives a restart (REQ-STA-005, SDD §8). Nothing holds a request a slot has not yet taken.
 - **A run waiting for a person.** At a call that needs a person, the worker removes the container and releases the
   slot (SDD §6.1 5a). In M06 such a run stays `running` under a claim nobody renews, so its lease can expire under
   it, and two resumes of one asked run could both start (`plan/port-ledger-m06.md`, the resume notes).
@@ -23,57 +23,92 @@ worker writes:
   mapping has no file.
 
 REQ-STA-004 and D-45: an addition that keeps existing files valid is an ADR, with no version bump. The owner chose the
-shapes on 2026-12-30 (D-95…D-98).
+shapes of decisions 1 to 3 on 2026-12-30 (D-95…D-97), and that the worker writes both requests and answers. The role
+map is the author's reading (D-98).
 
 ## Decision
 1. **Operation keys** (D-95, addition). The version 2 run record gains `operations`, a list of
    `{key, tool, at, result?}`:
    - `tool` is `push`, `pr_open` or `merge_request`, the tools M07 builds. Each later tool that changes something
      outside the run joins the enum when it is built, again an addition.
-   - `key` is derived from the call itself, 1 to 512 characters:
-     - `push:<branch>:<head SHA>`;
-     - `pr_open:<head>><base>`;
-     - `merge_request:<PR number>:<head SHA>`.
+   - `key` is derived from the call itself, 1 to 512 characters, and starts with its tool and `:`:
+     - `push:<branch>:<head SHA>`, where the SHA is the head after the push's fetch and rebase (D-83), so the key
+       names what is sent;
+     - `pr_open:<head>:<base>`;
+     - `merge_request:<PR number>:<head SHA>`. It wraps M04's merge record: the merge writes that record as before,
+       and the key only stops the merge from being sent twice.
    - `at` is when the key was written, before the call goes out.
-   - `result` is what the call returned, written after it, with at least one of these:
+   - `result` is what the call returned, written after it. It names what its tool returns (`sha` for a push and a
+     merge, `number` for a PR), and may add:
      - `ref`;
      - `sha`, 40 hex;
      - `number`, at least 1;
      - `url`, a URI.
 
    **On resume.** A key with a result returns that result and makes no call. A key without one is reconciled from
-   GitHub first:
-   - a push whose ref is already at the SHA;
-   - an open PR with that head and base;
-   - a PR merged at that head.
+   GitHub first, and the effect found becomes its result:
+   - a push: the remote branch contains the SHA;
+   - a PR open: a PR with that head and base, open or merged, gives its number;
+   - a merge: the PR merged at that head gives its merge SHA.
 
-   So a kill between the call and its record never repeats it. Keys belong to one run record: a later attempt is a
-   new run, and its tools find earlier effects as any call does.
-2. **The run request** (D-96, new schema `run-request`, version 1) is written at
-   `.harness/changes/<id>/requests/<request-id>.json`:
+   Nothing found: the call goes out. So a kill between the call and its record never repeats it. An error while
+   writing a key or reconciling it fails the call closed: nothing is sent (REQ-RUN-015). Keys belong to one run
+   record: a later attempt is a new run, and its tools find earlier effects as any call does, through GitHub. In M07
+   the worker's tests call `pr_open` and `merge_request` directly as typed tools, against the fake GitHub and the
+   test organisation; the orchestrator that calls them comes in M10.
+2. **The run request** (D-96, new schema `run-request`, version 1) holds a person's request for a node's run. The
+   API checks the person's role (and, in regulated, REQ-APR-004), then hands the request to the worker. The worker
+   writes it at `.harness/changes/<id>/requests/<request-id>.json` on the change branch, with the squad App's
+   installation token. Its fields:
    - `schemaVersion: 1`, `requestId` and `changeId`;
    - `node`;
-   - `requestedBy`, the person's identity (ADR-0015);
+   - `requestedBy`, the person's identity (ADR-0015), 1 to 100 characters;
    - `requestedAt`;
    - `via` (`console`, `cli` or `actions`; `actions` is M13's);
-   - `runId`, set when a slot takes the request, in the claim's commit.
+   - `runId`, set when a slot takes the request, in the claim's commit;
+   - `closed`, `{reason, at, by?}`, set instead of `runId` when no slot will take it: `cancelled` by its requester
+     or an operator, or `not-runnable` when its node can no longer run (claimed by another run, merged or
+     abandoned).
 
-   The worker's queue is made of three things:
-   - the requests without a run whose nodes are ready;
-   - the `paused-ask` runs whose answer has come;
-   - the paused runs a person resumed.
+   A node has at most one open request: a request for a node with an open request, or with a run in flight or
+   paused, is refused. The orchestrator's requests (`dispatch_node`) are not people's; they join this schema as an
+   addition in M10.
 
-   A run record keeps meaning a run that started.
+   **Answers and resumes.** A person's answer to a `paused-ask` run, and a person's resume of a `paused-budget` or
+   `paused-limit` run, go through the API to the worker too. The worker writes each into the run's session folder
+   on the run volume and audits it (D-65). The first one recorded wins; a later one is refused. REQ-APR-004 is
+   checked when it is recorded.
+
+   **The queue.** The worker's queue is made of four things:
+   - the `running` nodes whose claim is the worker's own (`strands` executor) and whose lease expired with no
+     worker to renew it: each resumes under its run ID, its keys reconciled first;
+   - the `paused-ask` runs whose answer is recorded;
+   - the paused runs a person resumed;
+   - the requests without a run or a closing whose nodes are ready.
+
+   Resumes come before new requests, and each kind is first in, first out. Slots are at most two per squad, fewer if
+   `budgets.concurrency` says so (D-15, D-90). A run record keeps meaning a run that started.
 3. **`paused-ask`** (D-97, addition). The run record's status, the plan node's status and the evidence pack's plan
    node status gain `paused-ask`, with no `pausedReason`. A `paused-ask` node:
    - keeps its claim, and its lease is neither renewed nor read as expired;
    - takes no run slot, so it does not count toward the squad's two runs in flight (D-15);
    - is reopened only by the worker's resume that carries the answer, in one compare-and-set plan write
-     (`paused-ask` → `running` with a new lease); a second resume finds the node `running` and is refused.
+     (`paused-ask` → `running` with a new lease); a second resume finds the node `running` and is refused. A worker
+     that dies right after that write leaves a `running` node whose lease expires: the queue's first kind resumes
+     it;
+   - keeps its last `leaseUntil`, which nothing reads while it waits;
+   - ends, like any run, at a release, stop or abandon: the run record is written `released` or `aborted` and the
+     answer, if one comes, is refused.
 4. **The role map** (D-98, new schema `role-map`, version 1). `governance/roles.yaml` holds `version: 1` and
    `groups`, which maps at least one group name (1 to 256 characters) to one of the roles of requirements §2:
-   `viewer`, `operator`, `approver`, `maintainer` or `platform-admin`. ADR-0015 says how it is read.
-5. **The oracle.** The differential oracle applies decisions 1 and 3 to the carried JSON Schemas in memory, as it
+   `viewer`, `operator`, `approver`, `maintainer` or `platform-admin`. CODEOWNERS gives the file to platform
+   admins. ADR-0015 says how it is read.
+5. **Running time** (D-94, addition). The run record gains `runningMs`, the sum of its run's segments in
+   milliseconds, written at each segment's end (a pause, a finish, a failure). The lease cap reads it per run: the
+   worker stops renewing once a run's `runningMs` plus its current segment reaches `plan.maxNodeMinutes`. Upstream
+   measures from `claim.claimedAt` (`run.test.ts` :658, :708); counting running time only is a deliberate
+   departure, so a wait for a person never counts.
+6. **The oracle.** The differential oracle applies decisions 1, 3 and 5 to the carried JSON Schemas in memory, as it
    does for ADR-0013, so the models and the reference accept exactly the same documents. The two new schemas have
    targeted tests (`test_m07_schemas.py`), as build hosts do.
 
@@ -81,10 +116,11 @@ shapes on 2026-12-30 (D-95…D-98).
 - Carried and M06 run records, plans and evidence stay valid.
 - Each operation adds two state commits to its run: the key, then the result. That is the price of never repeating
   an outside call.
-- The schema does not check that a key's prefix matches its tool, or that keys are unique within a run.
-  `sdlc_state` checks both when it writes, because JSON Schema cannot express either.
+- The schema checks that a key's prefix matches its tool and that a result names what its tool returns. It does not
+  check that keys are unique within a run: JSON Schema cannot express that, so `sdlc_state` checks it when it writes.
 - Requests are kept as history after their run starts; they are deleted with the change's run state only if a
   later decision says so. They are change state on the change branch, not run-local state (ADR-0003).
-- The lease cap (`plan.maxNodeMinutes`) counts a node's running time only, so a wait for a person never expires a
+- The lease cap (`plan.maxNodeMinutes`) counts a run's running time only, so a wait for a person never expires a
   node (D-94).
+- The squad App key stays with the worker: the API writes nothing to GitHub.
 - Nothing here changes a gate: gate verify reads none of these fields.

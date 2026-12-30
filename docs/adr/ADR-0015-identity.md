@@ -30,20 +30,27 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
 
 ## Decision
 1. **Sign-in is OIDC.** The local stack runs Dex as a placeholder identity provider, with placeholder users and
-   groups (D-18). The API is the OIDC client; a later identity provider replaces Dex's configuration only.
+   groups (D-18). The API is the OIDC client; a later identity provider replaces Dex's configuration only. `up.sh`
+   generates Dex's client secrets into `SDLC_SECRETS_DIR`, as it does the stack's other secrets; none is committed.
 2. **The console signs in through the API**, using the authorisation-code flow with PKCE. The API keeps the tokens.
    The browser holds only a session cookie: `HttpOnly`, `Secure` and `SameSite=Strict`. Every state-changing request
    also carries an anti-CSRF header. No token reaches the console's JavaScript.
 3. **The CLI signs in with the device flow.** `sdlc login` runs the OAuth device authorisation grant against the
    identity provider. The CLI keeps the refresh token in a file only the user can read, under the user's config
-   folder, and sends the short-lived ID token as a bearer token. ID tokens last 15 minutes. The API checks each token
-   before every call: issuer, audience (the console's or the CLI's client), signature against the provider's keys,
-   and expiry. Only the run commands use the API in M07 (D-91).
+   folder, and sends the short-lived ID token as a bearer token. ID tokens last 15 minutes. The API checks each bearer
+   token before every call: issuer, audience (the CLI's client only; the console's tokens never leave the API),
+   signature against the provider's keys, and expiry. An error fetching or reading the provider's keys denies the
+   call (fails closed). Only the run commands use the API in M07 (D-91).
 4. **A person's identity** is the ID token's `preferred_username`. Dex's placeholder users set it to the person's
    GitHub login, so the console identity, the squad file's logins (operators, approvers) and GitHub reviews name
-   people alike. Records name people by it: `requestedBy`, the answer to a paused call, memory deletions. An identity
-   provider that cannot supply it reopens this decision when it is chosen (D-18).
-5. **Roles come from the `groups` claim**, mapped by `governance/roles.yaml` (ADR-0014, schema `role-map`).
+   people alike. Records name people by it: `requestedBy`, the answer to a paused call, memory deletions. Sessions and
+   stored tokens are keyed by the token's issuer and subject (`iss`, `sub`), which never change, and keep
+   `preferred_username` beside them. An identity provider that cannot supply it reopens this decision when it is
+   chosen (D-18).
+5. **Roles come from the `groups` claim**, mapped by `governance/roles.yaml` (ADR-0014, schema `role-map`). The API
+   reads the file from the default branch at a pinned commit when it starts and when the commit moves; CODEOWNERS
+   gives it to platform admins. A file that is missing or invalid makes every route refuse except sign-in and
+   sign-out (fails closed).
    - A person in several mapped groups has the highest of their roles, in requirements §2's order.
    - A person with no mapped group has no role: every route refuses them except sign-in and sign-out.
    - Until M13, v1 has one squad, so roles hold across the API; M13 scopes them per squad.
@@ -52,30 +59,37 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
 6. **People's GitHub tokens are user tokens of the squad App** (D-93). A person authorises the squad App through
    GitHub's web flow from the console. The squad App is installed on the onboarded repositories, so its user token
    reaches only what both the person and the installation can reach; it expires and is refreshed.
+   - At connect the API refuses the token unless its GitHub login equals the person's `preferred_username`.
    - The API keeps each token encrypted at rest (AES-GCM, with a key from the secret store) on its own volume,
-     keyed by the person's identity.
-   - It deletes the token at sign-out.
+     keyed by (`iss`, `sub`).
+   - At sign-out it revokes the token at GitHub, then deletes it.
    - It uses the token only in routes that act for that person: reading reviews that wait on them, and answering a
-     clarification as them.
+     clarification as them. It never writes a review with it: people approve on GitHub themselves
+     (REQ-APR-003).
    - The worker never reads a person's token: an agent's actions use the squad App's installation tokens
      (REQ-SEC-007, REQ-APR-003).
 7. **Run keys come from a key broker.** The broker is a small service beside the gateway, built in `sdlc_worker`
    (`sdlc_worker.broker`, so credential code stays in `sdlc_worker` and `sdlc_api`, D-39), and run as its own
    container with only its own secret mounted.
    - It holds a scoped admin key: a `proxy_admin` virtual key whose `allowed_routes` are the key routes it calls
-     (`/key/generate`, `/key/delete`, `/key/info`), with an expiry. `docker/up.sh` mints it from the master key, and
-     the master key stays only for that bootstrap.
-   - The broker mints each run's key within the limits it is given:
-     - the run's models (SDD §12);
-     - its MCP grants;
-     - its budget as `max_budget`;
-     - run metadata (`metadata` needs no licence, unlike tags).
-   - The worker holds only a credential to call the broker.
+     (`/key/generate`, `/key/delete`, `/key/info`), with an expiry. `docker/up.sh` mints it from the master key. The
+     master key is held only by the gateway and `up.sh`, for that bootstrap.
+   - The broker mints each run's key within the limits it is given, and checks each limit against what it trusts:
+     - the run's models, each in the register (SDD §12);
+     - its MCP grants, each in the registry;
+     - its budget as `max_budget`, at most the run budget (the node's `budgetUsd`, else `budgets.perRunUsd`, SDD §6.7);
+     - an expiry no later than the run's lease cap allows;
+     - run metadata (`metadata` needs no licence, unlike tags), with a marker naming the broker.
+   - The broker sets the key's role and `allowed_routes` itself; the caller cannot choose them. It deletes only keys
+     that carry its marker.
+   - The worker holds only a credential to call the broker. REQ-SEC-008's "minted by the worker" reads as: the
+     worker has the broker mint it (D-98).
 8. **Service credentials** stay as in SDD §10.1, in the secret store:
    - The worker reads the squad App's key, which it also uses for submodule fetches scoped to the declared
-     repositories (D-94).
-   - The API reads the config App's key, the OIDC client secret and the tokens' encryption key.
-   - The broker reads its scoped admin key.
+     repositories (D-94), and its credential to call the broker.
+   - The API reads the config App's key, the OIDC client secret, the squad App's OAuth client secret (for people's
+     user tokens), the tokens' encryption key and the session-signing key.
+   - The broker reads its scoped admin key and the hash of the worker's credential.
 9. **GitHub Actions** are M13's. That covers the Actions OIDC token, verified by the API (issuer, repository,
    workflow), and actors who must be the squad's operators (REQ-RUN-011). `via: actions` in a run request is
    reserved for it.
@@ -87,8 +101,12 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
   identity.
 - **The console gets its session in M08.** M07 builds the sign-in routes and the session, and the role matrix test
   covers them.
+- **Open check for the build: the scoped admin key.** Does LiteLLM enforce `allowed_routes` on a `proxy_admin` key,
+  so that it cannot call other admin routes (teams, users, config)? The build tests it against the pinned image. If
+  it does not, the build stops and asks the owner before the broker holds any admin key.
 - **Open check for the build: Dex's groups.** Do Dex's placeholder users carry groups? If its static users cannot,
   the local stack uses a Dex connector that does (for example LDAP against a test directory container), with the
   same placeholder groups.
 - **Rotation.** Rotating each secret is a tested runbook step (REQ-SEC-007): the squad and config App keys, the OIDC
-  secret, the encryption key, which re-encrypts stored tokens, and the broker's scoped key.
+  secret, the squad App's OAuth client secret, the encryption key, which re-encrypts stored tokens, the session key,
+  which ends every session, the broker's scoped key and the worker's broker credential.
