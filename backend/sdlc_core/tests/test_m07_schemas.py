@@ -83,6 +83,7 @@ def test_a_request_names_its_entry_point(via: str) -> None:
         ("an unknown closing reason", {"runId": ..., "closed": {"reason": "lost", "at": AT}}),
         ("a closing with no time", {"runId": ..., "closed": {"reason": "cancelled"}}),
         ("an empty closer", {"runId": ..., "closed": {"reason": "cancelled", "at": AT, "by": ""}}),
+        ("a cancelling with no canceller", {"runId": ..., "closed": {"reason": "cancelled", "at": AT}}),
     ],
 )
 def test_a_run_request_refuses(label: str, fields: dict[str, Any]) -> None:

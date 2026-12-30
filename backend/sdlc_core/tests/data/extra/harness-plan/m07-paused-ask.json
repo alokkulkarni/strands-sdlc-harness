@@ -73,15 +73,9 @@
       "gates": [
         "critic-verdict"
       ],
-      "status": "paused-ask",
+      "status": "complete",
       "attempts": 2,
-      "executor": "strands",
-      "claim": {
-        "runId": "run-q7d2",
-        "executor": "strands",
-        "leaseUntil": "2026-12-17T11:00:00.000Z",
-        "claimedAt": "2026-12-17T10:00:00.000Z"
-      }
+      "executor": "strands"
     },
     {
       "id": "N04-spec-freeze",
@@ -178,8 +172,14 @@
       ],
       "executor": "any",
       "isolation": "worktree",
-      "status": "ready",
-      "attempts": 0
+      "status": "paused-ask",
+      "attempts": 0,
+      "claim": {
+        "runId": "run-q7d2",
+        "executor": "strands",
+        "leaseUntil": "2026-12-17T11:00:00.000Z",
+        "claimedAt": "2026-12-17T10:00:00.000Z"
+      }
     },
     {
       "id": "N08-tests-web",
