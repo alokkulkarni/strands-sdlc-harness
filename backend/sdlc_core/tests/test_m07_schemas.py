@@ -86,3 +86,13 @@ def test_every_role_of_requirements_section_2_can_be_mapped(role: str) -> None:
 )
 def test_a_role_map_refuses(label: str, doc: Any) -> None:
     assert not validate_schema("role-map", doc).ok, label
+
+
+def test_the_repositorys_role_map_maps_a_placeholder_group_to_every_role() -> None:
+    """D-18, D-98: `governance/roles.yaml` holds placeholder groups until an identity provider is chosen."""
+    from core_oracle import REPO
+
+    roles = read_data(REPO / "governance" / "roles.yaml")
+    assert validate_schema("role-map", roles).issues == []
+    every_role = ["viewer", "operator", "approver", "maintainer", "platform-admin"]
+    assert sorted(roles["groups"].values()) == sorted(every_role)
