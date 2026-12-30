@@ -2,7 +2,8 @@
 
 Register version 2 (D-41, D-45, SDD §12): one `strands` binding per alias, naming one of the five
 task routes; version 1 files are refused. Build hosts (SDD §6.5, REQ-RUN-005): a pinned SSH host
-key per host. Shapes as the owner chose them for M03.
+key per host, and the admin account the worker creates and removes run users with (owner 2026-12-30: a
+narrow admin whose sudo runs only the host's helper; D-100). Shapes as the owner chose them for M03.
 """
 
 import copy
@@ -92,6 +93,11 @@ def test_build_hosts_may_be_empty() -> None:
 HOST = ("hosts", "mac-build-1")
 
 
+@pytest.mark.parametrize("name", ["a", "a" * 32, "_sdlc-admin", "harness_admin2"])
+def test_build_hosts_take_a_posix_admin_user(name: str) -> None:
+    assert validate_schema("build-hosts", _with(HOSTS, (*HOST, "adminUser"), name)).ok, name
+
+
 @pytest.mark.parametrize(
     ("label", "doc"),
     [
@@ -110,6 +116,13 @@ HOST = ("hosts", "mac-build-1")
         ("port 65536", _with(HOSTS, (*HOST, "port"), 65536)),
         ("port as text", _with(HOSTS, (*HOST, "port"), "22")),
         ("a credential", _with(HOSTS, (*HOST, "privateKey"), "placeholder")),
+        ("no admin user", _without(HOSTS, (*HOST, "adminUser"))),
+        ("root as the admin user", _with(HOSTS, (*HOST, "adminUser"), "root")),
+        ("an admin user in capitals", _with(HOSTS, (*HOST, "adminUser"), "Admin")),
+        ("an admin user with a space", _with(HOSTS, (*HOST, "adminUser"), "harness admin")),
+        ("an admin user starting with a digit", _with(HOSTS, (*HOST, "adminUser"), "1admin")),
+        ("an admin user of 33 characters", _with(HOSTS, (*HOST, "adminUser"), "a" * 33)),
+        ("an admin user as a number", _with(HOSTS, (*HOST, "adminUser"), 501)),
     ],
 )
 def test_build_hosts_refuses(label: str, doc: Any) -> None:
