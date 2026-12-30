@@ -90,7 +90,8 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
      - the run's models, each in the register (SDD §12);
      - its MCP grants, each in the registry;
      - its budget as `max_budget`: the run budget the worker asks for (the node's `budgetUsd`, else
-       `budgets.perRunUsd`, SDD §6.7), refused above the broker's ceiling;
+       `budgets.perRunUsd`, SDD §6.7) less the run's spend so far, so a key minted at a resume does not reset the
+       limit; refused above the broker's ceiling;
      - an expiry of the container's wall time (D-88) plus 15 minutes *(reading)*. A pause revokes the key and a
        resume or a container restart mints a new one, so a capped run keeps its model access until it ends;
      - run metadata (`metadata` needs no licence, unlike tags), with a marker naming the broker.
@@ -107,10 +108,11 @@ Facts about the pinned gateway (LiteLLM v1.104.3, from ADR-0016's reading of the
      repositories (D-94, *reading*), its credential to call the broker, and the hash of the API's credential.
    - The API reads the config App's key, the OIDC client secret, the squad App's OAuth client secret (for people's
      user tokens), the tokens' encryption key, the session-signing key and its credential to call the worker.
-   - **The API calls the worker** to hand on run requests, answers and resumes. The worker's endpoint is on a
-     network only the API joins (run containers and the gateway do not), and it refuses a call without the API's
-     credential (fails closed). The API acknowledges a request, answer or resume to the person only after the
-     worker's write has committed, so a restart loses none (NFR-013).
+   - **The API calls the worker** to hand on run requests, answers and resumes. The worker's endpoint is on a network
+     only the API and the worker join (run containers and the gateway do not), and it refuses a call without the API's
+     credential (fails closed). The API acknowledges a request, answer or resume to the person only after the worker has
+     recorded it (a request committed to the change branch, an answer or resume written to the run volume), so a restart
+     loses none (NFR-013).
    - The broker reads its scoped admin key and the hash of the worker's credential.
 9. **GitHub Actions** are M13's. That covers the Actions OIDC token, verified by the API (issuer, repository,
    workflow), and actors who must be the squad's operators (REQ-RUN-011). `via: actions` in a run request is

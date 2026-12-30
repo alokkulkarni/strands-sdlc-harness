@@ -26,7 +26,7 @@ REQ-STA-004 and D-45: an addition that keeps existing files valid is an ADR, wit
 owner chose an operation key written before the call and given its result after, a run request of its own, the
 `paused-ask` status, that the worker writes both requests and answers, and that the lease cap counts running time only
 (D-94…D-97). The rest is the author's reading, marked *(reading)* below: the per-tool key prefixes and result fields,
-the push key after the rebase, the request's closing and one open request per node, the queue's order, `runningMs`
+the push key before the rebase, the request's closing and one open request per node, the queue's order, `runningMs`
 and the role map (D-98).
 
 ## Decision
@@ -56,13 +56,13 @@ and the role map (D-98).
    - a PR open: a PR with that head and base, open or merged, gives its number;
    - a merge: the PR merged at that head gives its merge SHA.
 
-   Nothing found: the key is voided, and the call, if the agent makes it again, is a new call with a new key. A key
-   with a result returns that result and makes no call. So a kill between the call and its record never repeats it,
-   even when the base moved in between. An error while
-   writing a key or reconciling it fails the call closed: nothing is sent (REQ-RUN-015). Keys belong to one run
-   record: a later attempt is a new run, and its tools find earlier effects as any call does, through GitHub. In M07
-   the worker's tests call `pr_open` and `merge_request` directly as typed tools, against the fake GitHub and the
-   test organisation; the orchestrator that calls them comes in M10.
+   Nothing found: the key's entry is removed from the run record, in an audited state commit, so the call, if the agent
+   makes it again, writes its key afresh (keys stay unique within a run). A key with a result returns that result and
+   makes no call. So a kill between the call and its record never repeats it, even when the base moved in between. An
+   error while writing a key or reconciling it fails the call closed: nothing is sent (REQ-RUN-015). Keys belong to one
+   run record: a later attempt is a new run, and its tools find earlier effects as any call does, through GitHub. In M07
+   the worker's tests call `pr_open` and `merge_request` directly as typed tools, against the fake GitHub and the test
+   organisation; the orchestrator that calls them comes in M10.
 2. **The run request** (D-96, new schema `run-request`, version 1) holds a person's request for a node's run. The
    API checks the person's role, then hands the request to the worker (ADR-0015 decision 8 says how). The worker
    writes it at `.harness/changes/<id>/requests/<request-id>.json` on the change branch, with the squad App's
@@ -88,8 +88,8 @@ and the role map (D-98).
    - a resume names the pause by the `endedAt` its run record was given when it paused.
 
    The first one recorded for an interrupt or a pause wins; a later one, or one for an interrupt or pause that is
-   not the run's pending one, is refused. A resume of a run already at the lease cap is refused: a person releases
-   the node instead (`plan release`).
+   not the run's pending one, is refused. An answer or a resume for a run already at the lease cap is refused, since the
+   queue never resumes such a run: a person releases the node instead (`plan release`).
 
    **Who may answer** (REQ-APR-004). In regulated, the run's requester may not answer. The requester is the
    `requestedBy` of the request whose `runId` names the run; a regulated run with no such request refuses every
@@ -107,8 +107,9 @@ and the role map (D-98).
    - the requests without a run or a closing whose nodes are ready.
 
    Resumes come before new requests, and each kind is first in, first out *(reading)*. Slots are at most two per squad,
-   fewer if `budgets.concurrency` says so (D-15, D-90). A run keeps its slot until it ends, past the lease cap too. A
-   run record keeps meaning a run that started.
+   fewer if `budgets.concurrency` says so (D-15, D-90). Slots count the runs the worker is executing, a capped run among
+   them until it ends; a new attempt on a capped run's node waits for a free slot like any request. A run record keeps
+   meaning a run that started.
 3. **`paused-ask`** (D-97, addition). The run record's status, the plan node's status and the evidence pack's plan
    node status gain `paused-ask`, with no `pausedReason`. A `paused-ask` node:
    - keeps its claim, and its lease is neither renewed nor read as expired;

@@ -465,8 +465,8 @@ result (REQ-RUN-015). The key starts with its tool and is derived from the call 
 before the fetch and rebase, a PR's head and base, a merge's PR and head). It is written before the call goes out and
 given its result after. Before a resumed run's first turn, every key without a result is reconciled from GitHub: a push
 by fetching and rebasing again (nothing left to push means it landed), a PR open or merged with that head and base, the
-PR merged at that head. A key with nothing found is voided, and a call made again is a new call. An error writing or
-reconciling a key sends nothing (ADR-0014, D-95).
+PR merged at that head. A key with nothing found is removed from the run record, and a call made again writes it afresh.
+An error writing or reconciling a key sends nothing (ADR-0014, D-95).
 
 ## 8. State
 
@@ -796,8 +796,9 @@ records a manual keyboard and screen-reader pass (REQ-CON-011).
 Each alias in `governance/models.yaml` (version 2, D-45) has one `strands` binding, which names its task route (D-32, D-41). For each
 run the worker mints a gateway key limited to the agent's alias models (its route, `harness/economy` instead when the run
 steps down, D-55, a pin when one is set, and in the smart profile `harness/policy-classifier`), its MCP grants (so the gateway enforces MCP
-access per role, carried REQ-MCP-002/003 and REQ-SEC-005), and the run budget, and revokes it at run end
-(REQ-SEC-008; M01 S-14). The worker asks the key broker for each key (§10.1); it never holds the gateway admin key. The runtime builds the Strands model against the gateway with Strands' `LiteLLMModel` in proxy mode (M01
+access per role, carried REQ-MCP-002/003 and REQ-SEC-005), and the run budget less the run's spend so far, and
+revokes it at a pause and at run end (REQ-SEC-008; M01 S-14).
+The worker asks the key broker for each key (§10.1); it never holds the gateway admin key. The runtime builds the Strands model against the gateway with Strands' `LiteLLMModel` in proxy mode (M01
 S-05), building the run key, spend tags and `traceparent` into each call's headers. Provider endpoints are not on
 the worker's egress list.
 
