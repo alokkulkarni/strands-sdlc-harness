@@ -27,6 +27,7 @@ from sdlc_worker.build_host import (
     BuildHostError,
     BuildHostWorkspace,
     RunUsers,
+    _check_members,
     _run,
     host_args,
     needs_macos,
@@ -133,7 +134,7 @@ def test_the_host_key_is_read_through_docker_and_must_be_one_plain_key() -> None
 
 def test_the_worker_waits_for_the_hosts_keys_and_gives_up_after_its_tries() -> None:
     """The entrypoint makes the host keys just after the start; `/run/sshd`, made after them, says they are there."""
-    docker, naps = FakeDocker(), []
+    docker, naps = FakeDocker(), list[float]()
     wait_ready(docker, "sdlc-run-RUN-1", sleep=naps.append)
     assert docker.calls == [("exec", "sdlc-run-RUN-1", "test", "-d", "/run/sshd")] and naps == []
     never = FakeDocker(fail={"exec": 1})
@@ -172,7 +173,8 @@ def test_the_helper_runs_as_root_in_the_runs_host_container(tmp_path: Path) -> N
         None,
     )
     users.create("RUN-1", 512, KEY)
-    assert runner.calls[-1] == (
+    created = runner.calls[-1]  # a name of its own: mypy keeps the narrowing of calls[-1] from the assert above
+    assert created == (
         ["/usr/local/bin/docker", "exec", "-i", "-u", "root", "sdlc-run-RUN-1", HELPER, "create", "RUN-1", "512"],
         f"{KEY}\n".encode(),
     )
@@ -351,6 +353,24 @@ def test_the_helpers_output_is_capped_and_its_process_stopped(tmp_path: Path) ->
     assert done.returncode != 0 and b"cap" in done.stderr and out.stat().st_size <= 1000
     fine = _run(["sh", "-c", "printf ok"], stdin=None, stdout=out, timeout=20, max_bytes=1000)
     assert (fine.returncode, out.read_bytes()) == (0, b"ok")
+
+
+def test_a_copy_back_with_more_members_than_its_cap_is_refused(tmp_path: Path, tree: Path) -> None:
+    back = archive(tmp_path, [(f"src/f{i}", b"") for i in range(5)])
+    with pytest.raises(BuildHostError, match="members"):
+        unpack_back(back, tree, None, scratch=tmp_path / "scratch", max_members=4)
+
+
+@pytest.mark.parametrize("kind", ["negative", "sparse"])
+def test_a_member_with_a_negative_or_sparse_size_is_refused(kind: str) -> None:
+    """Neither comes from the helper's tar; either could hide bytes from the cap (security review of b20dc79)."""
+    member = tarfile.TarInfo("src/a.swift")
+    if kind == "negative":
+        member.size = -1
+    else:
+        member.sparse = [(0, 1)]
+    with pytest.raises(BuildHostError, match=kind):
+        _check_members([member], None, max_bytes=1000, max_members=10)
 
 
 def test_a_device_or_fifo_is_refused(tmp_path: Path, tree: Path) -> None:
