@@ -16,6 +16,7 @@ from sdlc_state.node_run import RunEnd, end_agent_run
 from sdlc_state.operations import Begun, begin_operation, drop_operation, finish_operation, open_operations
 from test_plan_claim import CATALOGUE, take
 from test_plan_complete import commit, shown
+from test_node_run import FIELDS, SERVED
 from test_run_records import RUNS, at, record
 
 pytestmark = pytest.mark.usefixtures("no_actor")
@@ -156,14 +157,36 @@ def test_a_record_that_repeats_a_key_is_refused_never_written_on(change: Callabl
     assert head(repo) == before
 
 
-def test_a_key_that_would_take_the_record_past_its_size_is_refused(change: Callable[..., Path]) -> None:
+def test_a_key_is_refused_while_its_record_keeps_room_for_every_open_result_and_the_run_end(
+    change: Callable[..., Path],
+) -> None:
     repo = running(change)
-    for i in range(200):  # each about 540 bytes: the record's 64 KiB is reached before the last
+    keys = []
+    for i in range(200):  # each about 540 bytes: the reserve is reached well before 64 KiB
+        key = f"push:feature/CHG-0001:{i:040x}" + "x" * 400
         try:
-            begin(repo, f"push:feature/CHG-0001:{i:040x}" + "x" * 400)
+            begin(repo, key)
         except RefusedError as error:
-            assert "64 KiB" in str(error)
+            assert "room" in str(error)
             break
+        keys.append(key)
     else:
-        pytest.fail("a record past 64 KiB was written")
-    assert len(json.dumps(record(repo, "run-1"))) <= 64 * 1024
+        pytest.fail("keys were written past the record's reserve")
+    widest = {  # the most a result names: a ref of a long branch, a SHA, a number and a URL
+        "ref": "refs/heads/" + "b" * 240,
+        "sha": "c" * 40,
+        "number": 99999,
+        "url": "https://github.com/" + "o" * 39 + "/" + "r" * 100 + "/pull/99999",
+    }
+    for key in keys:  # every open key still gets its result
+        finish(repo, key, widest)
+    served = [{**SERVED, "model": f"model-{i}"} for i in range(8)]
+    end_agent_run(  # and the run still ends, with its agent fields and spend
+        repo,
+        "N01-clarify",
+        "run-1",
+        RunEnd("succeeded", "awaiting-gates", fields=FIELDS, served=served, spend_usd=2.0),
+        catalogue=CATALOGUE,
+        now=at(3),
+    )
+    assert record(repo, "run-1")["status"] == "succeeded"
