@@ -150,6 +150,19 @@ def test_the_environment_and_folder_are_as_the_stock_class_sends_them(tmp_path: 
     assert recorded.calls[0][1][-1] == f"cd {WORK}/app && {build_shell_env_prefix({'CI': '1'})}make"
 
 
+def test_the_runs_own_environment_goes_with_every_command_and_a_calls_own_wins(
+    tmp_path: Path, recorded: Recorded
+) -> None:
+    """sshd starts a session with a clean environment, so the run's (its proxy, its git directory) goes with each
+    command, as the run container's goes with its own (SDD §6.5)."""
+    sandbox = ssh_sandbox(target(tmp_path), working_dir=WORK, env={"GIT_DIR": "/g", "CI": "0"})
+    asyncio.run(sandbox.execute("make", env={"CI": "1"}))
+    asyncio.run(sandbox.execute_code("print(1)", "python3"))
+    expected = build_shell_env_prefix({"GIT_DIR": "/g", "CI": "1"})
+    assert recorded.calls[0][1][-1] == f"cd {WORK} && {expected}make"
+    assert recorded.calls[1][1][-1] == f"cd {WORK} && {build_shell_env_prefix({'GIT_DIR': '/g', 'CI': '0'})}python3"
+
+
 @pytest.mark.parametrize(
     ("host", "port", "line"),
     [

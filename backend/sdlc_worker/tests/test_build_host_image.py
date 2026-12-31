@@ -69,7 +69,7 @@ def test_the_per_run_mode_makes_host_keys_and_starts_no_listening_sshd() -> None
     """D-101: a per-run host is reached only through `docker exec … sshd -i`; it needs host keys and sshd's privilege
     separation folder, and neither the admin's key nor a daemon on a port."""
     body = (HOST / "entrypoint.sh").read_text(encoding="utf-8")
-    per_run = body[body.index('"per-run"') : body.index("fi", body.index('"per-run"'))]
+    per_run = body[body.index('"per-run"') : body.index("\nfi\n", body.index('"per-run"'))]
     assert "ssh-keygen -A" in per_run and "install -d -m 0755 /run/sshd" in per_run
     assert "exec sleep infinity" in per_run
     assert "sshd -D" not in per_run and "build-host-admin.pub" not in per_run

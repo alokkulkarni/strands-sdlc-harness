@@ -101,6 +101,8 @@ def test_a_run_works_commits_and_pushes_on_its_own_host(space: BuildHostWorkspac
     code, out = execute(prepared.sandbox, "id -un; pwd; cat Package.swift")
     assert code == 0 and out.splitlines()[1:] == [prepared.sandbox.working_dir, "// swift-tools-version:5.9"]
     asyncio.run(prepared.sandbox.write_file("Sources/App/main.swift", "print(1)\n"))
+    code, out = execute(prepared.sandbox, "git status --porcelain; echo $https_proxy")
+    assert (code, out) == (0, "?? Sources/\nhttp://egress-proxy:3128\n")  # its git copy, read-only, and the proxy
     space.commit(["Sources/App/main.swift"], "feat(ios): main", check=allow)
     pushed = space.push()
     shown = run("git", f"--git-dir={origin}", "show", "--name-only", "--format=", pushed.to)

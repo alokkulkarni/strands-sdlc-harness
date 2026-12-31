@@ -430,6 +430,18 @@ def test_prepare_starts_the_runs_host_makes_its_user_copies_in_and_pins_its_key(
     assert target.proxy == ("/usr/local/bin/docker", "exec", "-i", "sdlc-run-run-1", "/usr/sbin/sshd", "-i")
     assert target.known_hosts.read_text() == f"build-host {KEY}\n"  # the proxy ignores the name: one fixed alias
     assert sandbox.working_dir == f"/home/runs/{USER}/work"
+    proxy = "http://egress-proxy:3128"  # the run container's environment, which sshd does not pass on
+    assert sandbox.env == {
+        "http_proxy": proxy,
+        "https_proxy": proxy,
+        "HTTP_PROXY": proxy,
+        "HTTPS_PROXY": proxy,
+        "GIT_DIR": f"/home/runs/{USER}/git",
+        "GIT_WORK_TREE": f"/home/runs/{USER}/work",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "safe.directory",
+        "GIT_CONFIG_VALUE_0": "*",
+    }
     assert prepared.code_intel is None  # never on a build host (SDD §6.5)
     assert prepared.git is space
 
