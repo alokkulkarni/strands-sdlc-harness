@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, suppress
@@ -65,6 +66,11 @@ need; every other capability is dropped."""
 MACOS_STACKS = frozenset({"swift"})
 """D-62, D-86: the stacks whose nodes run on a build host."""
 RUNS = "/home/runs"
+PID_HEADROOM = 64
+"""Processes the host keeps beyond the run user's limit, so root's `docker exec` (the helper's kill) can always start
+(security review of 1ced74b)."""
+MAX_COPY_BYTES = 4 * 2**30
+"""The most a copy-back may bring: what the helper sends, and the archive's files in total."""
 
 
 class BuildHostError(RuntimeError):
@@ -155,9 +161,17 @@ Runner = Callable[..., "subprocess.CompletedProcess[bytes]"]
 
 
 def _run(
-    argv: list[str], *, stdin: bytes | Path | None, stdout: Path | None, timeout: float
+    argv: list[str],
+    *,
+    stdin: bytes | Path | None,
+    stdout: Path | None,
+    timeout: float,
+    max_bytes: int = MAX_COPY_BYTES,
 ) -> subprocess.CompletedProcess[bytes]:
-    """One `docker exec`: standard input from bytes or a file, standard output to a file or captured."""
+    """One `docker exec`: standard input from bytes or a file, standard output to a file or captured. Output to a
+    file stops at `max_bytes`: the process is killed and the call fails."""
+    if stdout is not None:
+        return _run_to_file(argv, stdin, stdout, timeout, max_bytes)
     with ExitStack() as files:
         given: dict[str, Any] = {}
         if isinstance(stdin, Path):
@@ -170,6 +184,48 @@ def _run(
         return subprocess.run(  # noqa: S603 - an argument list, never a shell
             argv, stdout=out, stderr=subprocess.PIPE, timeout=timeout, check=False, **given
         )
+
+
+def _run_to_file(
+    argv: list[str], stdin: bytes | Path | None, stdout: Path, timeout: float, max_bytes: int
+) -> subprocess.CompletedProcess[bytes]:
+    if isinstance(stdin, bytes):
+        raise BuildHostError("a call whose output goes to a file reads its input from a file")
+    expired = threading.Event()
+    with ExitStack() as files:
+        feed = files.enter_context(stdin.open("rb")) if stdin is not None else subprocess.DEVNULL
+        errors = files.enter_context(tempfile.TemporaryFile())
+        out = files.enter_context(stdout.open("wb"))
+        process = subprocess.Popen(argv, stdin=feed, stdout=subprocess.PIPE, stderr=errors)  # noqa: S603 - a list
+
+        def expire() -> None:
+            expired.set()
+            process.kill()
+
+        timer = threading.Timer(timeout, expire)
+        timer.start()
+        total, over = 0, False
+        try:
+            assert process.stdout is not None  # noqa: S101 - PIPE gives one
+            while chunk := os.read(process.stdout.fileno(), 65536):  # what is there, never a full buffer
+                total += len(chunk)
+                if total > max_bytes:
+                    over = True
+                    process.kill()
+                    break
+                out.write(chunk)
+            code = process.wait()
+        finally:
+            timer.cancel()
+            if process.stdout is not None:
+                process.stdout.close()
+        if expired.is_set():
+            raise subprocess.TimeoutExpired(argv, timeout)
+        errors.seek(0)
+        said = errors.read()
+    if over:
+        return subprocess.CompletedProcess(argv, code or 1, b"", said + f"over the {max_bytes}-byte cap".encode())
+    return subprocess.CompletedProcess(argv, code, b"", said)
 
 
 class RunUsers:
@@ -246,7 +302,10 @@ def _remove(path: Path) -> None:
         shutil.rmtree(path)
 
 
-def _check_members(tar: tarfile.TarFile, named: list[tuple[str, ...]] | None) -> None:
+def _check_members(tar: tarfile.TarFile, named: list[tuple[str, ...]] | None, max_bytes: int) -> None:
+    links: list[tuple[str, ...]] = []
+    seen: list[tuple[str, ...]] = []
+    total = 0
     for member in tar.getmembers():
         parts = tuple(p for p in PurePosixPath(member.name).parts if p != ".")
         if not parts:
@@ -258,23 +317,36 @@ def _check_members(tar: tarfile.TarFile, named: list[tuple[str, ...]] | None) ->
             parts[: len(p)] == p or (member.isdir() and p[: len(parts)] == parts) for p in named
         ):
             raise BuildHostError(f"the copy-back holds {member.name!r}, which the commit did not name")
+        total += member.size if member.isreg() else 0
+        if total > max_bytes:
+            raise BuildHostError(f"the copy-back is over its {max_bytes}-byte cap")
+        (links if member.issym() else seen).append(parts)
+    for parts in seen + links:
+        if any(len(parts) > len(link) and parts[: len(link)] == link for link in links):
+            raise BuildHostError(f"the copy-back holds {'/'.join(parts)} beneath a link, which is never followed")
 
 
-def unpack_back(archive: Path, worktree: Path, paths: Sequence[str] | None, *, scratch: Path) -> None:
+def _no_link_above(worktree: Path, parts: tuple[str, ...]) -> None:
+    for depth in range(1, len(parts)):
+        if worktree.joinpath(*parts[:depth]).is_symlink():
+            raise BuildHostError(f"{'/'.join(parts)} is under a link in the worktree, which is never followed")
+
+
+def unpack_back(
+    archive: Path, worktree: Path, paths: Sequence[str] | None, *, scratch: Path, max_bytes: int = MAX_COPY_BYTES
+) -> None:
     """Place what the host copied back: `paths` replaced (one gone on the host is removed), or with None the whole
     worktree. All of it is checked, and extracted into `scratch` with the data filter, before the worktree changes;
     anything refused leaves the worktree as it was."""
     named = None if paths is None else [_parts(p, "named path") for p in paths]
     for parts in named or ():
-        for depth in range(1, len(parts)):
-            if worktree.joinpath(*parts[:depth]).is_symlink():
-                raise BuildHostError(f"{'/'.join(parts)} is under a link in the worktree, which is never followed")
+        _no_link_above(worktree, parts)
     shutil.rmtree(scratch, ignore_errors=True)
     scratch.mkdir(parents=True)
     try:
         try:
             with tarfile.open(archive) as tar:
-                _check_members(tar, named)
+                _check_members(tar, named, max_bytes)
                 tar.extractall(scratch, filter="data")
         except (tarfile.TarError, OSError) as error:
             raise BuildHostError(f"the copy-back is refused: {error}") from None
@@ -287,6 +359,7 @@ def unpack_back(archive: Path, worktree: Path, paths: Sequence[str] | None, *, s
                 return
             for parts in named:
                 target, source = worktree.joinpath(*parts), scratch.joinpath(*parts)
+                _no_link_above(worktree, parts)  # again: a path placed before could have made one
                 _remove(target)
                 if source.is_symlink() or source.exists():
                     target.parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +430,9 @@ class BuildHostWorkspace(DockerWorkspace):
         known.write_text(known_hosts_line(HOST_ALIAS, 22, key), encoding="utf-8")
         known.chmod(0o600)
         public = Path(f"{self.run_key}.pub").read_text(encoding="ascii").strip()
-        users.create(run_id, spec.limits.pids, public)
+        if spec.limits.pids <= PID_HEADROOM:
+            raise BuildHostError(f"a build host needs more than {PID_HEADROOM} processes")
+        users.create(run_id, spec.limits.pids - PID_HEADROOM, public)
         with self._transfer_dir() as scratch:
             for folder, source in (("work", spec.worktree), ("git", spec.git_dir)):
                 archive = scratch / f"{folder}.tar"
@@ -410,12 +485,21 @@ class BuildHostWorkspace(DockerWorkspace):
                 raise ToolError(str(error)) from None
         return super().commit(paths, message, check=check)
 
+    def _halt(self) -> None:
+        """Stop the run user's processes; when root cannot exec (the user used up the host's processes, say), restart
+        the host from outside, which stops every process and keeps its files (security review of 1ced74b)."""
+        assert self._container is not None and self._users is not None  # noqa: S101 - callers checked
+        try:
+            self._users.kill(self._run)
+        except BuildHostError:
+            self._container.stop_processes()
+
     def push(self, record: Callable[[str, str], None] | None = None) -> Pushed:
         """The whole worktree copied back (the host's processes stopped first), pushed as for any run, then the
         rebased worktree copied in again, so a later commit never undoes what the rebase brought."""
-        users = self._host()
+        self._host()
         try:
-            users.kill(self._run)
+            self._halt()
             if not self.read_only:
                 self._copy_back(None)
         except BuildHostError as error:
@@ -432,14 +516,14 @@ class BuildHostWorkspace(DockerWorkspace):
         """Stop the user's processes and copy its work back, then remove the host; a copy-back that fails raises and
         keeps the host, whose work is only there."""
         if self._container is not None and self._users is not None:
-            self._users.kill(self._run)
+            self._halt()
             if not self.read_only:
                 self._copy_back(None)
         super().stop()
 
     def stop_processes(self) -> None:
         if self._container is not None and self._users is not None:
-            self._users.kill(self._run)
+            self._halt()
 
     def discard(self) -> None:
         """Remove the host without copying anything back, then the run's folders and key pin."""
