@@ -48,6 +48,7 @@ from sdlc_state.platform import (
 from sdlc_state.run_records import PAUSED, resumable_record
 from sdlc_state.sessions import squad_session
 
+from sdlc_worker.build_host import BuildHostWorkspace, needs_macos
 from sdlc_worker.compose import Definitions, Gateway, Identity, checkout_readers, compose
 from sdlc_worker.container import Docker, DockerCli, toolchain_of
 from sdlc_worker.run import Ports, Ran, resume_node, run_node
@@ -61,6 +62,9 @@ ENV = (
     ("volume", "SDLC_RUN_VOLUME"),
     ("memory_root", "SDLC_MEMORY_ROOT"),
 )
+OPTIONAL_ENV = (("build_host_image", "SDLC_BUILD_HOST_IMAGE"), ("build_host_run_key", "SDLC_BUILD_HOST_RUN_KEY"))
+"""A build host for a node whose repository builds only on macOS (D-62, D-101): its image and the worker's key for
+run users, whose `.pub` lies beside it."""
 PLATFORM = ".harness/platform.yaml"
 _LOCAL = "local mode runs only on a repository whose remote origin is one local bare repository (SDD §6.4)"
 
@@ -75,6 +79,8 @@ class LocalConfig:
     proxy: str
     volume: Path
     memory_root: Path
+    build_host_image: str | None = None
+    build_host_run_key: Path | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> LocalConfig:
@@ -82,7 +88,41 @@ class LocalConfig:
         if missing:
             raise UsageError(f"local mode needs {', '.join(missing)} set (see .env.example)")
         values: dict[str, Any] = {key: env[name] for key, name in ENV}
-        return cls(**{**values, "volume": Path(values["volume"]), "memory_root": Path(values["memory_root"])})
+        image, key = (env.get(name) or None for _, name in OPTIONAL_ENV)
+        return cls(
+            **{**values, "volume": Path(values["volume"]), "memory_root": Path(values["memory_root"])},
+            build_host_image=image,
+            build_host_run_key=Path(key) if key else None,
+        )
+
+
+def workspace_for(
+    repo: Mapping[str, Any], config: LocalConfig, *, docker: Docker, remote: Remote, read_only: bool
+) -> DockerWorkspace:
+    """D-62, D-86: a node whose repository's stacks build only on macOS runs on a build host; any other in the run
+    container, with its repository's toolchain (D-71). No build host configured refuses such a node."""
+    if not needs_macos(repo):
+        return DockerWorkspace(
+            docker,
+            volume=config.volume,
+            remote=remote,
+            image=config.image,
+            proxy=config.proxy,
+            read_only=read_only,
+            toolchain=toolchain_of(repo),
+        )
+    if config.build_host_image is None or config.build_host_run_key is None:
+        names = " and ".join(name for _, name in OPTIONAL_ENV)
+        raise RefusedError(f"this node's repository builds on macOS: a build host needs {names} set (D-62)")
+    return BuildHostWorkspace(
+        docker,
+        volume=config.volume,
+        remote=remote,
+        image=config.build_host_image,
+        proxy=config.proxy,
+        read_only=read_only,
+        run_key=config.build_host_run_key,
+    )
 
 
 class StaticKey:
@@ -183,8 +223,14 @@ def run_local(
     name = str(node.get("repo") or (found.platform or {}).get("id") or "")
     if name not in declared:
         raise RefusedError(f"{node_id}'s repository {name or '(none)'} is not one {PLATFORM} declares")
-    toolchain = toolchain_of(declared[name])  # D-71: the repository's JDK and build tool, else the image's default
     agent = _agent(harness / "definitions" / "agents", str(node.get("agent") or ""))
+    workspace = workspace_for(  # before the claim: a node no host can run writes nothing
+        declared[name],
+        config,
+        docker=docker or DockerCli(),
+        remote=Remote.local(origin),
+        read_only=bool(agent.definition.get("readOnly")),
+    )
     paused = node["status"] in PAUSED
     model = None
     if paused:
@@ -217,15 +263,6 @@ def run_local(
         change=change,
         model=model,
         models=models,
-    )
-    workspace = DockerWorkspace(
-        docker or DockerCli(),
-        volume=config.volume,
-        remote=Remote.local(origin),
-        image=config.image,
-        proxy=config.proxy,
-        read_only=bool(agent.definition.get("readOnly")),
-        toolchain=toolchain,
     )
     ports = Ports(StaticKey(config.gateway_key), workspace)
     go = resume_node if paused else run_node
