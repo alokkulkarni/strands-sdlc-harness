@@ -147,6 +147,9 @@ def _write(a: ActivePlan, path: str, doc: dict[str, Any], who: str) -> Callable[
         raise RefusedError(
             f"the run record {path} would be invalid: {'; '.join(f'{i.path} {i.message}' for i in check.issues)}"
         )
+    text = f"{json.dumps(doc, indent=2, ensure_ascii=False)}\n"
+    if len(text.encode()) > _MAX_RECORD:  # a larger file reads as no record (`_on_disk`): its keys would be lost
+        raise RefusedError(f"the run record {path} would hold more than 64 KiB; {who} writes no more to it")
     file = a.root / path
     before = None
     if file.exists():  # no link: no_link refused one
@@ -162,7 +165,7 @@ def _write(a: ActivePlan, path: str, doc: dict[str, Any], who: str) -> Callable[
         made.append(folder)
         folder = folder.parent
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(f"{json.dumps(doc, indent=2, ensure_ascii=False)}\n", encoding="utf-8")
+    file.write_text(text, encoding="utf-8")
 
     def undo() -> None:
         if before is None:
