@@ -86,7 +86,9 @@ class RunPulls:
 
     def merge(self, number: int) -> str:
         pr = self._pull(number)
-        if pr.head == self._change_branch():  # D-102: no key on the change PR's merge
+        if pr.state != "open" or pr.head == self._change_branch():
+            # no key: a merged or closed PR gets no new merge (M04 says it is recorded, or refuses it), and the change
+            # PR's merge writes none (D-102)
             self._merge_library(number)
             return self._pull(number).merge_commit
         if not pr.head_sha:
@@ -95,7 +97,7 @@ class RunPulls:
 
         def send() -> Result:
             self._merge_library(number)
-            return {"sha": self._merged_at(number, head)}
+            return {"sha": self._merged_at(number)}
 
         result = self._operations.call(
             "merge_request", f"merge_request:{number}:{head}", send, lambda: self._merge_found(number, head)
@@ -110,17 +112,18 @@ class RunPulls:
         return self._merge_found(int(number), head)
 
     def _merge_found(self, number: int, head: str) -> Result | None:
-        """The merge GitHub made of PR `number` at `head`, M04's record of it finished; None when it made none."""
-        pr = self._pull(number)
-        if pr.state != "merged" or pr.head_sha != head:
+        """The merge GitHub made of PR `number`, keyed when its head was `head`, M04's record of it finished; None when
+        it is not merged. A PR merges once, so a merge at a head pushed after the key's read is the call's: M04's call,
+        run again, refuses a merge it did not make (fail closed, the key kept)."""
+        if self._pull(number).state != "merged":
             return None
         self._merge_library(number)
-        return {"sha": self._merged_at(number, head)}
+        return {"sha": self._merged_at(number)}
 
-    def _merged_at(self, number: int, head: str) -> str:
+    def _merged_at(self, number: int) -> str:
         pr = self._pull(number)
-        if pr.state != "merged" or pr.head_sha != head or not pr.merge_commit:
-            raise ToolError(f"PR #{number} is not merged at {head[:12]} as GitHub says it")
+        if pr.state != "merged" or not pr.merge_commit:
+            raise ToolError(f"PR #{number} is not merged as GitHub says it")
         return pr.merge_commit
 
     def _merge_library(self, number: int) -> None:

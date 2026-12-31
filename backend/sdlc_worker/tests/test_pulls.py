@@ -424,9 +424,9 @@ def test_the_change_prs_merge_returns_githubs_merge_commit_and_still_writes_no_k
 def test_a_merge_m04_reports_that_github_does_not_show_is_not_taken_and_its_key_is_dropped(
     approved: tuple[Path, FakeGitHub, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo, gh, node_head = approved
+    repo, gh = approved[:2]
     monkeypatch.setattr("sdlc_worker.pulls.merge_request", lambda *_, **__: None)
-    with pytest.raises(ToolError, match=rf"PR #1 is not merged at {node_head[:12]} as GitHub says it"):
+    with pytest.raises(ToolError, match=r"PR #1 is not merged as GitHub says it"):
         merging(repo, gh).merge(1)
     assert merge_keys(repo) == []
 

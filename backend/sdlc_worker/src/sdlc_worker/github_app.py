@@ -166,8 +166,16 @@ class AppGitHub:
                 raise RuntimeError(f"unexpected answer from GitHub for {path.split('?', 1)[0]}")
             items.extend(page)
             nxt = response.links.get("next", {}).get("url")
-            url = nxt if isinstance(nxt, str) and nxt.startswith(str(self._http.base_url)) else None
+            url = self._on_api(nxt) if isinstance(nxt, str) else None
         return items
+
+    def _on_api(self, url: str) -> str:
+        """A next page's URL, only on the API's own scheme, host and port: the token goes nowhere else. Another
+        fails the listing, since a listing cut short could hide a PR."""
+        base, u = self._http.base_url, httpx.URL(url)
+        if (u.scheme, u.host, u.port, u.userinfo) != (base.scheme, base.host, base.port, b""):
+            raise RuntimeError("GitHub's next page is not on its API host: the listing is not read")
+        return url
 
     @staticmethod
     def _slug(root: Path) -> str:
