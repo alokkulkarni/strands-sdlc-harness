@@ -278,12 +278,18 @@ only the paths it names, which policy then checks as for any run (§6.6). When t
 worktree back to the run volume, committed or not, so a resumed run loses nothing. When the run finishes or pauses,
 the worker removes the user and its folder. Each run user reaches the network only through the egress proxy, with
 the same allowlist as a run container (§9.6). M07 tests that, the limits and the isolation between users against
-REQ-RUN-005's acceptance on a Linux sshd container, the owner's choice: the run user's own commands are behind one
-interface, and their macOS form comes with the host at M10's Swift fixture node, where REQ-RUN-005's acceptance is
-met on macOS (D-89). `code-intel` and the delivery
-check never run there. The SSH half of M01 S-01 (does
-`create_harness` pass the SSH sandbox through unchanged) was not run, because the owner excluded an SSH host on the
-development machine; it is an entry spike of M07 (D-34).
+REQ-RUN-005's acceptance on Linux sshd containers, the owner's choice (D-89): the worker starts one for each run, so
+no two runs share a host, reads its new host key through the Docker API and pins that key for the run alone, and
+connects through `docker exec` to the container's own sshd, so the container sits only on the run's proxy-only
+network, as a run container does (D-101). On one host the helper keeps two runs' users apart, as a shared Mac needs.
+The run user's own commands are behind one interface, and their macOS form comes with the host at M10's Swift fixture
+node, where REQ-RUN-005's acceptance is met on macOS (D-89). `code-intel` and the delivery check never run there. The
+shell and file tools are the Strands SSH sandbox through a narrow subclass in `sdlc_runtime` (D-101), from M07's run
+of M01 S-01's SSH half (D-34, `docs/spikes/M07.md`): `create_harness` passes it through unchanged. The subclass reads
+no ssh configuration but its own and accepts only the pinned host key (`StrictHostKeyChecking=yes`, the pin's key type
+only), where the stock class trusts a host it has no entry for or an entry in the wrong form. It sends a file's
+content and a code call's code on ssh's standard input, never on the command line, where other users on the host would
+see it and where Linux refuses an argument over 128 KiB.
 
 ### 6.6 Git across the sandbox boundary
 
