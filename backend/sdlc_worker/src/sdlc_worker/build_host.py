@@ -19,7 +19,9 @@ of `run_node` for a node whose repository's `stacks` include `swift`.
   pushes, as for a Linux run. The host's copy of it is root's, read-only for the run user, for `git status`.
 - **End.** A pause stops the user's processes, copies the work back and removes the host; a resume gets a new host,
   user and key pin, and the work in progress in its copy-in. A copy-back that fails keeps the host, whose work is
-  only there, for the next stop.
+  only there, for the next stop. A worker killed mid-run loses what the host held since its last copy-back: the
+  resume's recovery removes the lost host (restart recovery is batch 5's). A read-only agent's work folder is
+  writable on the host, but nothing of it comes back.
 """
 
 from __future__ import annotations
