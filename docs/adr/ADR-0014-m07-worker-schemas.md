@@ -30,7 +30,7 @@ the push key before the rebase, the request's closing and one open request per n
 and the role map (D-98).
 
 ## Decision
-1. **Operation keys** (D-95, addition). The version 2 run record gains `operations`, a list of
+1. **Operation keys** (D-95, addition; amended by D-102 and D-103). The version 2 run record gains `operations`, a list of
    `{key, tool, at, result?}`:
    - `tool` is `push`, `pr_open` or `merge_request`, the tools M07 builds. Each later tool that changes something
      outside the run joins the enum when it is built, again an addition.
@@ -39,8 +39,11 @@ and the role map (D-98).
        notes, owner 2026-12-24), so neither the key's own state commit nor a moved base changes it *(reading)*. The
        order is: write the key, fetch and rebase, push, write the result (the pushed head);
      - `pr_open:<head>:<base>`;
-     - `merge_request:<PR number>:<head SHA>`. It wraps M04's merge record: the merge writes that record as before,
-       and the key only stops the merge from being sent twice.
+     - `merge_request:<PR number>:<head SHA>`, in the record of the run that calls it (D-103: in M10 the
+       orchestrator's; a node PR's own run has ended by its merge). It wraps M04's merge record: the merge writes that
+       record as before, and the key only stops the merge from being sent twice. A change PR's merge writes no key
+       (D-102): the run records are on its head branch, so a key's commit would move the head its approval covers;
+       M04's merge record and GitHub's merged state keep a re-run from merging it twice.
    - `at` is when the key was written, before the call goes out.
    - `result` is what the call returned, written after it. It names what its tool returns (`sha` for a push and a
      merge, `number` for a PR) *(reading)*, and may add:
