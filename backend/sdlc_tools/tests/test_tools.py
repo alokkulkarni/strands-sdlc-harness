@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from gate_hooks import CHANGE, drafted
-from sdlc_tools import TOOLS, Context, ToolError, typed_tools_for
+from sdlc_tools import TOOLS, Context, Opened, ToolError, typed_tools_for
 
 
 @dataclass
@@ -33,12 +33,34 @@ class FakeGit:
         return "feature/CHG-0001-x"
 
 
-def context(root: Path = Path("."), git: FakeGit | None = None) -> Context:
-    return Context(root=root, change=CHANGE, git=git or FakeGit())
+@dataclass
+class FakePulls:
+    """The worker's PR port: what was asked of it."""
+
+    opened: list[tuple[str, str]] = field(default_factory=list)
+    merged: list[int] = field(default_factory=list)
+
+    def open(self, title: str, body: str) -> Opened:
+        self.opened.append((title, body))
+        return Opened(7, "feature/CHG-0001-x--p1-requirements", "https://github.com/org/app/pull/7")
+
+    def merge(self, number: int) -> str:
+        self.merged.append(number)
+        return "d" * 40
+
+
+def context(root: Path = Path("."), git: FakeGit | None = None, pulls: FakePulls | None = None) -> Context:
+    return Context(root=root, change=CHANGE, git=git or FakeGit(), pulls=pulls)
 
 
 def test_each_tool_has_a_kind_a_description_and_a_closed_input_schema() -> None:
-    assert {name: t.kind for name, t in TOOLS.items()} == {"commit": "write", "push": "write", "plan_status": "read"}
+    assert {name: t.kind for name, t in TOOLS.items()} == {
+        "commit": "write",
+        "push": "write",
+        "plan_status": "read",
+        "pr_open": "write",
+        "merge_request": "write",
+    }
     for t in TOOLS.values():
         schema = t.input_schema()
         assert t.description and schema["type"] == "object" and schema.get("additionalProperties") is False
@@ -93,5 +115,56 @@ def test_plan_status_reads_the_runs_change(tmp_path: Path) -> None:
 
 def test_typed_tools_for_returns_the_granted_tools_in_order_and_refuses_an_unknown_name() -> None:
     assert [t.name for t in typed_tools_for(["plan_status", "commit"])] == ["commit", "plan_status"]
-    with pytest.raises(KeyError, match="pr_open"):
-        typed_tools_for(["pr_open"])
+    with pytest.raises(KeyError, match="pr_edit"):
+        typed_tools_for(["pr_edit"])
+
+
+# --- pr_open and merge_request (D-90: M07 builds them; the orchestrator that calls them is M10's) -------------------
+
+
+def test_pr_open_opens_the_runs_pr_with_its_title_and_body_and_names_it() -> None:
+    pulls = FakePulls()
+    shown = TOOLS["pr_open"].call({"title": "N02: the requirements", "body": "Evidence: …"}, context(pulls=pulls))
+    assert shown == (
+        "PR #7 into feature/CHG-0001-x--p1-requirements, a draft until its gates pass: https://github.com/org/app/pull/7"
+    )
+    assert pulls.opened == [("N02: the requirements", "Evidence: …")]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {},
+        {"title": "", "body": "b"},
+        {"title": "t" * 257, "body": "b"},
+        {"title": "t", "body": "b" * 65537},
+        {"title": "t", "body": "b", "base": "main"},  # the base is the plan's, never the agent's
+        {"title": "t", "body": "b", "draft": False},
+    ],
+)
+def test_pr_open_refuses_arguments_outside_its_schema(arguments: dict[str, object]) -> None:
+    pulls = FakePulls()
+    with pytest.raises(ToolError, match="pr_open: "):
+        TOOLS["pr_open"].call(arguments, context(pulls=pulls))
+    assert pulls.opened == []
+
+
+def test_merge_request_merges_the_pr_it_names_and_shows_the_merge_commit() -> None:
+    pulls = FakePulls()
+    assert TOOLS["merge_request"].call({"pr": 3}, context(pulls=pulls)) == f"merged PR #3 ({'d' * 12})"
+    assert pulls.merged == [3]
+
+
+@pytest.mark.parametrize("arguments", [{}, {"pr": 0}, {"pr": "3"}, {"pr": True}, {"pr": 3, "squash": True}])
+def test_merge_request_refuses_arguments_outside_its_schema(arguments: dict[str, object]) -> None:
+    pulls = FakePulls()
+    with pytest.raises(ToolError, match="merge_request: "):
+        TOOLS["merge_request"].call(arguments, context(pulls=pulls))
+    assert pulls.merged == []
+
+
+def test_a_run_without_a_pr_port_opens_and_merges_nothing() -> None:
+    with pytest.raises(ToolError, match="this run opens no PR"):
+        TOOLS["pr_open"].call({"title": "t", "body": "b"}, context())
+    with pytest.raises(ToolError, match="this run merges no PR"):
+        TOOLS["merge_request"].call({"pr": 3}, context())
