@@ -24,9 +24,10 @@ from sdlc_core.issues import Issue
 from sdlc_core.schemas import SCHEMA_NAMES, model_for, validate_schema
 
 PORTED = sorted(name for name in reference_schemas() if name not in NOT_PORTED)
-# New here, tested in test_governance_schemas.py: build hosts (SDD §6.5). The register keeps its name
-# at version 2 (D-45); the oracle derives its reference from version 1.
-NEW = ["build-hosts"]
+# New here, tested in test_governance_schemas.py: build hosts (SDD §6.5); in test_m07_schemas.py: the run request
+# (D-96) and the role map (D-98). The register keeps its name at version 2 (D-45); the oracle derives its reference
+# from version 1.
+NEW = ["build-hosts", "role-map", "run-request"]
 # Carried examples that the port refuses by decision: the version 1 register (D-45) and run record (D-52).
 SUPERSEDED = {"models.yaml", "run.json"}
 PORTED_EXAMPLES = {
@@ -511,3 +512,100 @@ def test_a_toolchain_outside_the_pinned_choices_or_on_a_repository_without_a_jvm
     platform = _platform(stacks=stacks, toolchains=toolchains)
     assert not validate_schema("platform", platform).ok
     assert not reference_validators()["platform"].is_valid(platform)
+
+
+# ADR-0014 (D-95): a run's operation keys (REQ-RUN-015), each written before its call goes out, its result after
+OPERATIONS: list[dict[str, Any]] = [
+    {
+        "key": "push:feature/CHG-0001--N05-java:" + "3f" * 20,
+        "tool": "push",
+        "at": "2026-12-30T10:02:11.000Z",
+        "result": {"ref": "feature/CHG-0001--N05-java", "sha": "3f" * 20},
+    },
+    {
+        "key": "pr_open:feature/CHG-0001--N05-java:feature/CHG-0001--p5-build",
+        "tool": "pr_open",
+        "at": "2026-12-30T10:02:15.000Z",
+        "result": {"number": 42, "url": "https://github.com/acme/accounts/pull/42"},
+    },
+    {"key": "merge_request:42:" + "3f" * 20, "tool": "merge_request", "at": "2026-12-30T10:09:00.000Z"},
+]
+
+
+def test_a_run_record_holds_its_operation_keys_with_or_without_a_result() -> None:
+    run = {**AGENT_RUN, "operations": OPERATIONS}
+    assert validate_schema("run-record", run).issues == []
+    assert reference_validators()["run-record"].is_valid(run)
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        {k: v for k, v in OPERATIONS[0].items() if k != "key"},
+        {**OPERATIONS[0], "key": ""},
+        {**OPERATIONS[0], "key": "k" * 513},
+        {**OPERATIONS[0], "tool": "commit"},
+        {**OPERATIONS[0], "at": "yesterday"},
+        {**OPERATIONS[0], "result": {}},
+        {**OPERATIONS[0], "result": {"sha": "3F" * 20}},
+        {**OPERATIONS[1], "result": {"number": 0}},
+        {**OPERATIONS[1], "result": {"url": "not a url"}},
+        {**OPERATIONS[1], "result": {"body": "the PR text"}},
+        {**OPERATIONS[0], "args": {"branch": "main"}},
+        {**OPERATIONS[0], "key": OPERATIONS[1]["key"]},
+        {**OPERATIONS[1], "key": "push:feature/CHG-0001--N05-java:" + "3f" * 20},
+        {**OPERATIONS[2], "key": "merge:42"},
+        {**OPERATIONS[0], "result": {"ref": "feature/CHG-0001--N05-java"}},
+        {**OPERATIONS[1], "result": {"url": "https://github.com/acme/accounts/pull/42"}},
+        {**OPERATIONS[2], "result": {"number": 42}},
+    ],
+)
+def test_a_run_records_operations_are_refused_when_malformed(operation: dict[str, Any]) -> None:
+    run = {**AGENT_RUN, "operations": [operation]}
+    assert not validate_schema("run-record", run).ok
+    assert not reference_validators()["run-record"].is_valid(run)
+
+
+# ADR-0014 (D-97): a run, and its plan node, waiting for a person's answer (SDD §6.1 5a)
+def test_a_run_waiting_for_a_persons_answer_is_paused_ask_with_no_paused_reason() -> None:
+    run = {**AGENT_RUN, "status": "paused-ask"}
+    assert validate_schema("run-record", run).issues == []
+    assert reference_validators()["run-record"].is_valid(run)
+    refused = {**run, "pausedReason": "turn-limit"}
+    assert not validate_schema("run-record", refused).ok
+    assert not reference_validators()["run-record"].is_valid(refused)
+
+
+def test_a_plan_node_waiting_for_a_persons_answer_keeps_its_claim() -> None:
+    claim = {"runId": "run-m3k2x", "executor": "strands", "leaseUntil": "2026-12-30T11:00:00.000Z"}
+    plan = _plan_with(status="paused-ask", claim=claim)
+    assert validate_schema("harness-plan", plan).issues == []
+    assert reference_validators()["harness-plan"].is_valid(plan)
+    refused = _plan_with(status="paused-ask", pausedReason="turn-limit")
+    assert not validate_schema("harness-plan", refused).ok
+    assert not reference_validators()["harness-plan"].is_valid(refused)
+
+
+def test_an_evidence_packs_plan_node_may_be_paused_ask() -> None:
+    from sdlc_core.load import read_data
+
+    evidence = read_data(DATA / "examples" / "evidence.json")
+    evidence["plan"]["nodes"][0] = {**evidence["plan"]["nodes"][0], "executor": "strands", "status": "paused-ask"}
+    assert validate_schema("evidence-pack", evidence).issues == []
+    assert reference_validators()["evidence-pack"].is_valid(evidence)
+
+
+def test_an_operation_key_may_be_512_characters() -> None:
+    key = "push:" + "b" * 507
+    run = {**AGENT_RUN, "operations": [{**OPERATIONS[0], "key": key}]}
+    assert len(key) == 512
+    assert validate_schema("run-record", run).ok
+    assert reference_validators()["run-record"].is_valid(run)
+
+
+# ADR-0014 (D-94): the run's running time, the sum of its segments, which the lease cap reads
+@pytest.mark.parametrize(("value", "ok"), [(0, True), (5_400_000, True), (-1, False), (1.5, False), ("60000", False)])
+def test_a_run_record_keeps_its_running_time(value: Any, ok: bool) -> None:
+    run = {**AGENT_RUN, "runningMs": value}
+    assert validate_schema("run-record", run).ok is ok
+    assert reference_validators()["run-record"].is_valid(run) is ok

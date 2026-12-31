@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "requestId": "req-20261230-0001",
+  "changeId": "CHG-0001",
+  "node": "N05-java",
+  "requestedBy": "dev-alice",
+  "requestedAt": "2026-12-30T10:00:00.000Z",
+  "via": "console",
+  "runId": "run-q7d2"
+}

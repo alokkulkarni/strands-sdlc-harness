@@ -7,6 +7,7 @@
 # Agents, skills and profiles: maintainers.
 /definitions/                   @alokkulkarni
 
-# Model register and MCP registry: platform-admins.
+# Model register, MCP registry and role map: platform-admins.
 /governance/models.yaml         @alokkulkarni
 /governance/mcp-registry.yaml   @alokkulkarni
+/governance/roles.yaml          @alokkulkarni
