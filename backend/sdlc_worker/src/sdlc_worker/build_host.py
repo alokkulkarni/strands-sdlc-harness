@@ -378,6 +378,8 @@ class _BoundedInfo(tarfile.TarInfo):
     budget = MAX_HEADER_TOTAL
 
     def _proc_member(self, tarfile_: tarfile.TarFile) -> tarfile.TarInfo:
+        if self.size < 0:  # base-256 allows it; it would lower the running total
+            raise BuildHostError("the copy-back holds a header with a negative size")
         if self.type in (tarfile.XGLTYPE, tarfile.GNUTYPE_SPARSE):
             raise BuildHostError("the copy-back holds a global header or a sparse member")
         extended = (tarfile.XHDTYPE, tarfile.SOLARIS_XHDTYPE, tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK)
@@ -389,6 +391,12 @@ class _BoundedInfo(tarfile.TarInfo):
                 raise BuildHostError("the copy-back's extended headers are over their budget")
             tarfile_._sdlc_header_bytes = spent  # type: ignore[attr-defined]  # one archive's running total
         return super()._proc_member(tarfile_)  # type: ignore[misc, no-any-return]
+
+    def _sparse(self, *_: Any) -> None:
+        """PAX sparse members (GNU 0.0, 0.1 and 1.0): refused before tarfile reads a map as long as it says."""
+        raise BuildHostError("the copy-back holds a sparse member")
+
+    _proc_gnusparse_00 = _proc_gnusparse_01 = _proc_gnusparse_10 = _sparse
 
 
 def _no_link_above(worktree: Path, parts: tuple[str, ...]) -> None:
