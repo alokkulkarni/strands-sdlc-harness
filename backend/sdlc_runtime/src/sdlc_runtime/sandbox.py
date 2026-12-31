@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 import shlex
 import threading
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -98,12 +98,15 @@ class PinnedSshSandbox(SshSandbox):
     """The Strands SSH sandbox with ssh's arguments and the file channel overridden (D-101); see the module docstring.
     Everything else, its tools and its `read_file` (contents come back on standard output), is the stock class's."""
 
-    def __init__(self, target: SshTarget, *, working_dir: str) -> None:
+    def __init__(self, target: SshTarget, *, working_dir: str, env: Mapping[str, str] | None = None) -> None:
+        """`env` is the run's own environment, sent with every command (sshd starts a session with a clean one); a
+        call's own variables win."""
         super().__init__(
             f"{target.user}@{target.host}", working_dir=working_dir, identity_file=str(target.identity_file),
             port=target.port,
         )  # fmt: skip
         self.target = target
+        self.env = dict(env or {})
 
     def _ssh_args(self, remote_command: str) -> list[str]:
         target = self.target
@@ -136,7 +139,7 @@ class PinnedSshSandbox(SshSandbox):
         stdin: str | None = None,
     ) -> AsyncGenerator[StreamChunk | ExecutionResult, None]:
         folder = shlex.quote(cwd if cwd is not None else self.working_dir)
-        remote = f"cd {folder} && {build_shell_env_prefix(env)}{command}"
+        remote = f"cd {folder} && {build_shell_env_prefix(self.env | (env or {}))}{command}"
         async for chunk in _stream_process(
             "ssh",
             self._ssh_args(remote),
@@ -192,5 +195,5 @@ class PinnedSshSandbox(SshSandbox):
             raise OSError((result.stderr if result else "") or f"Failed to write file: {path}")
 
 
-def ssh_sandbox(target: SshTarget, *, working_dir: str) -> Sandbox:
-    return PinnedSshSandbox(target, working_dir=working_dir)
+def ssh_sandbox(target: SshTarget, *, working_dir: str, env: Mapping[str, str] | None = None) -> Sandbox:
+    return PinnedSshSandbox(target, working_dir=working_dir, env=env)

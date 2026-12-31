@@ -138,14 +138,22 @@ class DockerWorkspace:
                 done = run_git(["rebase", "--abort"], git_dir=git_dir, work_tree=worktree, frozen=gone)
                 if done.returncode != 0:  # a worker killed in push's rebase: its work and autostash back
                     raise GitBoundaryError(f"git rebase --abort failed: {done.stderr.strip()}")
-            container = RunContainer(self.docker, spec)
-            container.start()
+            container = self._start(spec)
         except BaseException:
             if fresh:
                 shutil.rmtree(git_dir, ignore_errors=True)
                 shutil.rmtree(worktree, ignore_errors=True)
             raise
         self._container = container
+        return self._prepared(container, worktree, git_dir)
+
+    def _start(self, spec: RunSpec) -> RunContainer:
+        """Start the run's container; one that fails removes what it made and raises."""
+        container = RunContainer(self.docker, spec)
+        container.start()
+        return container
+
+    def _prepared(self, container: RunContainer, worktree: Path, git_dir: Path) -> Prepared:
         sandbox = run_sandbox(container.name, user=RUN_USER)
         code_intel = None if self.read_only else partial(self._code_intel, container.name)
         return Prepared(worktree.resolve(), sandbox, git=self, git_dir=git_dir.resolve(), code_intel=code_intel)

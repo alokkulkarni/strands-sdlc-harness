@@ -13,7 +13,7 @@ ARG ADMIN_USER
 
 COPY docker/runner/apt-install.sh /usr/local/lib/sdlc/apt-install.sh
 RUN test -n "${UBUNTU_SNAPSHOT}" \
-    && bash /usr/local/lib/sdlc/apt-install.sh "${UBUNTU_SNAPSHOT}" openssh-server sudo procps \
+    && bash /usr/local/lib/sdlc/apt-install.sh "${UBUNTU_SNAPSHOT}" openssh-server sudo procps git \
     && rm -rf /usr/local/lib/sdlc
 
 # The admin, in the admin group sshd allows; run users go in `sdlc-run`, under /home/runs, which no user may list. The
