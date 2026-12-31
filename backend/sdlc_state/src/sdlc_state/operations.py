@@ -22,9 +22,11 @@ from sdlc_state.errors import RefusedError
 from sdlc_state.plan_dag import ActivePlan, active_plan, iso
 from sdlc_state.plan_write import Change, by_id, write_plan
 from sdlc_state.repo_files import no_link
-from sdlc_state.run_records import _on_disk, _write, check_run_id, run_path
+from sdlc_state.run_records import _MAX_RECORD, _on_disk, _write, check_run_id, record_text, run_path
 
 WHO = "the worker"
+RESULT_ROOM = 1024  # the most an open key's result adds: a long branch's ref, a SHA, a number and a URL
+END_ROOM = 8 * 1024  # the run's end: its status and times, agent fields, served models and spend
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,12 @@ def begin_operation(
             result = found.get("result")
             return Change("", Begun(result, open=result is None), state_only=True)  # nothing changed: no commit
         ops.append({"key": key, "tool": tool, "at": iso(clock())})
+        still_open = sum(1 for o in ops if "result" not in o)
+        if len(record_text({**doc, "operations": ops}).encode()) + still_open * RESULT_ROOM + END_ROOM > _MAX_RECORD:
+            raise RefusedError(
+                f"run {run_id}'s record has no room for another operation key: it keeps room for the results of its "
+                f"{still_open - 1} open keys and its end; nothing is sent"
+            )
         c = _commit(a, path, doc, ops, f"chore(harness): {node_id} run {run_id} operation {key}")
         return Change(c.message, Begun(None), paths=c.paths, undo=c.undo, state_only=True)
 

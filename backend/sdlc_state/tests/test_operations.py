@@ -14,9 +14,9 @@ from scratch import git, put
 from sdlc_state.errors import RefusedError
 from sdlc_state.node_run import RunEnd, end_agent_run
 from sdlc_state.operations import Begun, begin_operation, drop_operation, finish_operation, open_operations
+from test_node_run import FIELDS, SERVED
 from test_plan_claim import CATALOGUE, take
 from test_plan_complete import commit, shown
-from test_node_run import FIELDS, SERVED
 from test_run_records import RUNS, at, record
 
 pytestmark = pytest.mark.usefixtures("no_actor")
