@@ -1070,3 +1070,55 @@ def test_a_resume_with_an_open_push_key_and_no_git_to_reconcile_it_runs_no_turn(
         repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=ports, setup=setup(repo, tmp_path, model)
     )
     assert result.outcome.run == "failed" and model.requests == []
+
+
+def resumed_with_open_pr_key(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, *, github: bool
+) -> tuple[Path, Any, list[str], str]:
+    """A two-level change's N01 resumed with its change PR's open key (killed after the key): PR #6 is on GitHub with
+    that head and base when `github`, the squad's App configured; else the worker has no GitHub."""
+    from github_fake import FakeGitHub
+    from sdlc_state.github import PullRequest
+    from sdlc_state.operations import begin_operation
+    from sdlc_worker.run import resume_node
+    from test_gate_levels import SLUG, on_github
+
+    repo = change(remote=True)
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)
+    p = plan(repo)
+    key = f"pr_open:{p['branch']}:{p['baseBranch']}"
+    begin_operation(repo, "N01-clarify", "run-1", key, "pr_open", catalogue=CATALOGUE)
+    on_github(repo)
+    order: list[str] = []
+    run_setup = setup(repo, tmp_path, ScriptedModel([Text("done")]))
+    built = run_setup.agent
+
+    def agent(started: Started) -> NodeAgent:
+        order.append("build")
+        return built(started)
+
+    gh = FakeGitHub(repo=SLUG, prs=[PullRequest(6, p["branch"], p["baseBranch"], "open", False, head_repo=SLUG)])
+    ports = Ports(Keys(), Landing(tmp_path, LandingGit(None, order)), github=gh if github else None)
+    result = resume_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=ports, setup=replace(run_setup, agent=agent)
+    )
+    return repo, result, order, key
+
+
+@pytest.mark.usefixtures("earlier_model")  # a two-level change: its change PR is found on GitHub, recorded nowhere
+def test_a_resumed_runs_open_pr_key_is_reconciled_from_the_squads_github_before_its_first_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo, _, order, key = resumed_with_open_pr_key(change, tmp_path, bundle, github=True)
+    assert order == ["build"]
+    [op] = record(repo, "run-1")["operations"]
+    assert (op["key"], op["result"]) == (key, {"number": 6, "url": "https://github.com/acme/shop/pull/6"})
+
+
+@pytest.mark.usefixtures("earlier_model")
+def test_a_resume_with_an_open_pr_key_and_no_github_to_reconcile_it_runs_no_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo, result, order, _ = resumed_with_open_pr_key(change, tmp_path, bundle, github=False)
+    assert order == [] and (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert [("result" in o) for o in record(repo, "run-1")["operations"]] == [False]
