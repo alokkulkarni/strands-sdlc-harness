@@ -267,7 +267,7 @@ def test_the_whole_tree_replaces_the_worktree(tmp_path: Path, tree: Path) -> Non
 
 def test_a_link_inside_the_worktree_comes_back_as_a_link(tmp_path: Path, tree: Path) -> None:
     """Git keeps a link as a link; a relative one that stays in the worktree is the repository's, as SwiftPM's and a
-    framework's are (the data filter's reading, D-101)."""
+    framework's are (the author's reading: tarfile's data filter decides, for the owner at batch 1's end)."""
     back = archive(tmp_path, [("src/a.swift", b"a\n"), link("src/current", "a.swift")])
     unpack_back(back, tree, None, scratch=tmp_path / "scratch")
     assert (tree / "src" / "current").is_symlink() and (tree / "src" / "current").readlink() == Path("a.swift")
@@ -308,7 +308,9 @@ def test_a_copy_back_holding_anything_but_plain_files_in_the_worktree_is_refused
     assert files(tree) == before and not (tmp_path / "x").exists()
 
 
-@pytest.mark.parametrize("name", ["../x", "/etc/passwd", ".git/config", "src/.Git/hooks/pre-commit", "", "src/../.."])
+@pytest.mark.parametrize(
+    "name", ["../x", "/etc/passwd", ".git/config", "src/.Git/hooks/pre-commit", "", "src/../..", ".", "./"]
+)
 def test_a_named_path_outside_the_worktree_or_in_git_is_refused(tmp_path: Path, tree: Path, name: str) -> None:
     before = files(tree)
     with pytest.raises(BuildHostError):
@@ -375,6 +377,29 @@ def test_a_member_with_a_negative_or_sparse_size_is_refused(kind: str) -> None:
         member.sparse = [(0, 1)]  # type: ignore[assignment]  # typeshed has it as bytes; tarfile keeps a list
     with pytest.raises(BuildHostError, match=kind):
         _check_members([member], None, max_bytes=1000, max_members=10)
+
+
+@pytest.mark.parametrize("name", ["/".join(["d"] * 257), "x" * 4097])
+def test_a_member_too_deep_or_too_long_is_refused(name: str) -> None:
+    with pytest.raises(BuildHostError, match="too long"):
+        _check_members([tarfile.TarInfo(name)], None, max_bytes=1000, max_members=10)
+
+
+def test_an_extended_header_over_its_cap_is_refused_whole(tmp_path: Path, tree: Path) -> None:
+    """tarfile reads a pax or long-name header into memory before any check, and past the first member it ends the
+    archive quietly on a bad header, so the bound is ours (security review of 68d496a)."""
+    big = tarfile.TarInfo("src/a.swift")
+    big.pax_headers = {"comment": "x" * 100_000}
+    back = archive(tmp_path, [("README.md", b"r\n"), big])
+    before = files(tree)
+    with pytest.raises(BuildHostError, match="header"):
+        unpack_back(back, tree, None, scratch=tmp_path / "scratch")
+    assert files(tree) == before
+
+
+def test_the_helpers_error_output_is_kept_to_its_first_64_kib(tmp_path: Path) -> None:
+    done = _run(["sh", "-c", "head -c 300000 /dev/zero >&2"], stdin=None, stdout=tmp_path / "o", timeout=20)
+    assert len(done.stderr) == 65536
 
 
 def test_a_device_or_fifo_is_refused(tmp_path: Path, tree: Path) -> None:
@@ -528,7 +553,8 @@ def test_a_commit_copies_back_only_what_it_names_then_commits_it(tmp_path: Path,
     prepared = space.prepare({"id": "N05-ios"}, "run-1", BRANCH, "develop")
     users.host |= {"Package.swift": b"// swift-tools-version:5.9\n", "notes.txt": b"not named\n"}
     sha = space.commit(["Package.swift"], "feat(ios): the package", check=allow)
-    assert users.calls[-1] == ("copy-back", "run-1", "Package.swift")
+    # the named path back, then the git copy in again, so the agent's git status sees the commit
+    assert users.calls[-2:] == [("copy-back", "run-1", "Package.swift"), ("copy-in", "run-1", "git")]
     git_dir = tmp_path / "volume" / "git" / "run-1.git"
     assert git(tmp_path, f"--git-dir={git_dir}", "show", "--name-only", "--format=", sha) == "Package.swift"
     assert not (prepared.worktree / "notes.txt").exists()  # only what the commit names comes back
@@ -583,6 +609,7 @@ def test_a_push_syncs_the_whole_tree_back_first_and_in_again_after(tmp_path: Pat
         ("kill", "run-1"),
         ("copy-back", "run-1", "."),
         ("copy-in", "run-1", "work"),
+        ("copy-in", "run-1", "git"),
     ]
     assert pushed.branch == BRANCH
     assert users.host["CHANGELOG.md"] == b"moved\n"  # the rebased tree is on the host again
@@ -692,3 +719,23 @@ def test_a_kill_that_fails_falls_back_to_restarting_the_host_from_outside(
     space.stop()
     assert ("restart", "--time", "0", "sdlc-run-run-1") in docker.calls[-6:]
     assert (tmp_path / "volume" / "worktrees" / "run-1" / "wip.swift").exists()  # copied back after the restart
+
+
+def test_a_commit_of_the_worktree_itself_is_refused(tmp_path: Path, origin: Path, run_key: Path) -> None:
+    space = host_workspace(tmp_path, origin, run_key, FakeUsers())
+    prepared = space.prepare({"id": "N05-ios"}, "run-1", BRANCH, "develop")
+    with pytest.raises(ToolError, match="worktree itself"):
+        space.commit(["."], "chore: everything", check=allow)
+    assert (prepared.worktree / "README.md").exists()
+
+
+def test_a_commit_whose_git_copy_is_not_refreshed_says_it_committed(
+    tmp_path: Path, origin: Path, run_key: Path
+) -> None:
+    users = FakeUsers()
+    space = host_workspace(tmp_path, origin, run_key, users)
+    space.prepare({"id": "N05-ios"}, "run-1", BRANCH, "develop")
+    users.host["Package.swift"] = b"p\n"
+    users.fail.add("copy-in")
+    with pytest.raises(ToolError, match=r"committed [0-9a-f]{40}"):
+        space.commit(["Package.swift"], "feat(ios): the package", check=allow)

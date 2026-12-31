@@ -106,6 +106,8 @@ def test_a_run_works_commits_and_pushes_on_its_own_host(space: BuildHostWorkspac
     code, out = execute(prepared.sandbox, "git status --porcelain; echo $https_proxy")
     assert (code, out) == (0, "?? Sources/\nhttp://egress-proxy:3128\n")  # its git copy, read-only, and the proxy
     space.commit(["Sources/App/main.swift"], "feat(ios): main", check=allow)
+    code, out = execute(prepared.sandbox, "git status --porcelain; git log -1 --format=%s")
+    assert (code, out) == (0, "feat(ios): main\n")  # the host's git copy has the commit
     pushed = space.push()
     shown = run("git", f"--git-dir={origin}", "show", "--name-only", "--format=", pushed.to)
     assert shown == "Sources/App/main.swift"
@@ -143,3 +145,15 @@ def test_two_runs_never_share_a_host_and_a_pause_keeps_the_work(
     finally:
         one.discard()
         two.discard()
+
+
+def test_the_run_users_process_limit_leaves_room_and_its_processes_stop(space: BuildHostWorkspace) -> None:
+    """Under the per-run host's own capabilities: the user's limit is 64 below the host's (here 256), and the helper's
+    kill, as root through docker exec, stops what the user left running."""
+    run_id = f"run-{uuid.uuid4().hex[:8]}"
+    prepared = space.prepare({"id": "N05-ios"}, run_id, BRANCH, "develop")
+    assert execute(prepared.sandbox, "ulimit -u") == (0, "192\n")
+    execute(prepared.sandbox, "setsid nohup sleep 300 >/dev/null 2>&1 < /dev/null &")
+    assert execute(prepared.sandbox, "pgrep -c -u $(id -un) -x sleep")[1].strip() == "1"
+    space.stop_processes()
+    assert execute(prepared.sandbox, "pgrep -c -u $(id -un) -x sleep")[1].strip() == "0"
