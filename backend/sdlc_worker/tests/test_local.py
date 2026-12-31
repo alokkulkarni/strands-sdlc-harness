@@ -24,6 +24,7 @@ from sdlc_worker.local import (
     memory_key,
     run_local,
     safe_path,
+    workspace_for,
 )
 from test_branches import BRANCH, CATALOGUE
 from test_run_local import OUTPUT, ROOT, Racing, bundle, git, one_branch, scripted  # noqa: F401
@@ -70,6 +71,45 @@ def test_the_configuration_comes_from_the_environment_and_names_every_missing_va
     assert "SDLC_GATEWAY_URL" in str(missing.value) and "SDLC_RUN_IMAGE" in str(missing.value)
     with pytest.raises(UsageError, match="SDLC_TEST_GATEWAY_KEY"):
         LocalConfig.from_env({**env, "SDLC_TEST_GATEWAY_KEY": ""})
+
+
+def test_a_build_host_is_optional_configuration(tmp_path: Path) -> None:
+    env = {name: f"value-{name}" for _, name in ENV} | {"SDLC_RUN_VOLUME": "v", "SDLC_MEMORY_ROOT": "m"}
+    assert (LocalConfig.from_env(env).build_host_image, LocalConfig.from_env(env).build_host_run_key) == (None, None)
+    got = LocalConfig.from_env(env | {"SDLC_BUILD_HOST_IMAGE": "sdlc-build-host:t", "SDLC_BUILD_HOST_RUN_KEY": "/k"})
+    assert (got.build_host_image, got.build_host_run_key) == ("sdlc-build-host:t", Path("/k"))
+
+
+def test_a_swift_repositorys_node_gets_a_build_host_and_any_other_the_run_container(tmp_path: Path) -> None:
+    """D-62, D-86: the node's OS comes from its repository's stacks."""
+    from dataclasses import replace
+
+    from sdlc_worker.build_host import BuildHostWorkspace
+    from sdlc_worker.workspace import DockerWorkspace, Remote
+
+    hosted = replace(config(tmp_path), build_host_image="sdlc-build-host:t", build_host_run_key=tmp_path / "k")
+    remote = Remote("/origin.git", "file")
+    mac = workspace_for({"stacks": ["swift"]}, hosted, docker=Racing(), remote=remote, read_only=False)
+    assert isinstance(mac, BuildHostWorkspace) and (mac.image, mac.run_key) == ("sdlc-build-host:t", tmp_path / "k")
+    linux = workspace_for({"stacks": ["java"]}, hosted, docker=Racing(), remote=remote, read_only=True)
+    assert type(linux) is DockerWorkspace and (linux.image, linux.read_only) == ("sdlc-runner:test", True)
+    with pytest.raises(RefusedError, match="build host"):
+        workspace_for({"stacks": ["swift"]}, config(tmp_path), docker=Racing(), remote=remote, read_only=False)
+
+
+def test_a_swift_node_with_no_build_host_is_refused_and_writes_nothing(one_branch: Path, tmp_path: Path) -> None:  # noqa: F811
+    from sdlc_core.load import read_data
+    from test_branches import commit
+
+    path = one_branch / ".harness" / "platform.yaml"
+    platform = read_data(path)
+    platform["repos"][0] |= {"stacks": ["swift"]}
+    path.write_text(json.dumps(platform), encoding="utf-8")  # JSON is YAML
+    commit(one_branch, "chore: an iOS repository (fixture)")
+    before = state(one_branch)
+    with pytest.raises(RefusedError, match="SDLC_BUILD_HOST_IMAGE"):
+        local(one_branch, tmp_path)
+    assert state(one_branch) == before
 
 
 def test_the_key_is_never_in_the_configurations_text(tmp_path: Path) -> None:
