@@ -99,6 +99,26 @@ class FakeGit:
         self.pushes += 1
         return Pushed("feature/x", *self.move)
 
+    def push_key(self) -> str:
+        return f"push:feature/x:{self.move[0]}"
+
+    def landed(self) -> str | None:
+        self.reconciled = getattr(self, "reconciled", 0) + 1
+        return None
+
+
+class Direct:
+    """The run's keyed calls, recorded: each call's tool and key, sent straight through."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.reconciles: list[Callable[[], Any]] = []
+
+    def call(self, tool: str, key: str, send: Callable[[], Any], reconcile: Callable[[], Any]) -> Any:
+        self.calls.append((tool, key))
+        self.reconciles.append(reconcile)
+        return send()
+
 
 class FakeEngine:
     def __init__(self, decision: Any) -> None:
@@ -311,13 +331,13 @@ def test_the_commit_tools_git_decides_the_same_call_again_under_the_freeze(
     setup = composed(change(), tmp_path, bundle)
     run = setup.run("run-1", "feature/x")
     git, engine = FakeGit(), FakeEngine(Allow())
-    decided = Decided(git, cast(Any, engine), run, hooks(tmp_path))
+    decided = Decided(git, cast(Any, engine), run, hooks(tmp_path), Direct())
     assert decided.commit(["docs/a.md"], "docs: a") == "c" * 40 and decided.push() == "feature/x"
     assert engine.calls == [(Call("commit", {"paths": ["docs/a.md"], "message": "docs: a"}), run)]
     for refusal in (Deny("deny-secrets: an access key", rule="deny-secrets"), AskPerson("a person decides", "ask")):
         engine.decision = refusal
         with pytest.raises(ValueError, match=r"deny-secrets|a person decides"):  # the workspace makes it a ToolError
-            Decided(FakeGit(), cast(Any, engine), run, hooks(tmp_path)).commit(["docs/a.md"], "docs: a")
+            Decided(FakeGit(), cast(Any, engine), run, hooks(tmp_path), Direct()).commit(["docs/a.md"], "docs: a")
 
 
 def hooks(volume: Path) -> Any:
@@ -340,7 +360,7 @@ def test_a_push_records_the_move_it_made_for_the_review_readers(tmp_path: Path) 
     from sdlc_worker.compose import Decided
 
     git = FakeGit()
-    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
+    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path), Direct())
     assert decided.push() == "feature/x"
     assert moves(tmp_path) == [("a" * 40, "b" * 40)]
     git.move = ("b" * 40, "b" * 40)
@@ -358,7 +378,7 @@ def test_a_push_whose_record_cannot_be_written_fails_the_tool_call_and_sends_not
 
     (tmp_path / "changes").write_text("not a directory\n")
     git = FakeGit()
-    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
+    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path), Direct())
     with pytest.raises(ToolError, match="did not push: its commit record could not be written"):
         decided.push()
     assert git.pushes == 0
@@ -522,3 +542,39 @@ def test_a_graph_that_cannot_be_built_fails_the_runs_start(
     graphs = Graphs(DockerError("docker exec failed (1): extract"))
     with pytest.raises(DockerError):
         setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit(), code_intel=graphs))
+
+
+def test_a_push_goes_out_under_its_operation_key_and_its_result_names_the_pushed_head(tmp_path: Path) -> None:
+    """REQ-RUN-015: the key is the git port's (the branch and the run's head before the fetch and rebase); the result
+    is the ref and the commit pushed; its reconcile is the port's landed check."""
+    from sdlc_policy.engine import Allow
+    from sdlc_worker.compose import Decided
+
+    git, keyed = FakeGit(), Direct()
+    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path), keyed)
+    assert decided.push() == "feature/x"
+    assert keyed.calls == [("push", "push:feature/x:" + "a" * 40)] and git.pushes == 1
+    assert keyed.reconciles[0]() is None and git.reconciled == 1
+
+
+def test_a_pushs_result_is_the_ref_and_sha_and_a_landed_reconcile_names_the_remote_head(tmp_path: Path) -> None:
+    from sdlc_policy.engine import Allow
+    from sdlc_worker.compose import Decided
+
+    class Landed(FakeGit):
+        def landed(self) -> str | None:
+            return "e" * 40
+
+    results: list[Any] = []
+
+    class Keep(Direct):
+        def call(self, tool: str, key: str, send: Callable[[], Any], reconcile: Callable[[], Any]) -> Any:
+            results.extend([send(), reconcile()])
+            return results[0]
+
+    decided = Decided(Landed(), cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path), Keep())
+    decided.push()
+    assert results == [
+        {"ref": "refs/heads/feature/x", "sha": "b" * 40},
+        {"ref": "refs/heads/feature/x", "sha": "e" * 40},
+    ]

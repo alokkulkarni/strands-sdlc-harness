@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from local_sandbox import NotASandboxLocalEnvironment
@@ -965,3 +965,103 @@ def test_a_code_intel_server_that_does_not_start_fails_the_run_before_its_first_
     )  # fmt: skip
     assert (again.outcome.run, again.outcome.node) == ("succeeded", "awaiting-gates")
     assert not any(name.startswith("code-intel_") for name in control.requests[0].tool_names)
+
+
+# --- operation keys on resume (REQ-RUN-015, D-95, ADR-0014 decision 1) ----------------------------------------------
+
+PUSH_KEY = "push:feature/CHG-0001-statements:" + "a" * 40
+SQS = "SQS-core-01JZ0000000000000000000000"
+
+
+class LandingGit:
+    """A git port whose push reconcile finds `landed` (a SHA, None for nothing, an error to raise), noting when."""
+
+    def __init__(self, landed: str | Exception | None, order: list[str]) -> None:
+        self.landed_as, self.order = landed, order
+
+    def landed(self) -> str | None:
+        self.order.append("landed")
+        if isinstance(self.landed_as, Exception):
+            raise self.landed_as
+        return self.landed_as
+
+
+class Landing(Workspace):
+    def __init__(self, root: Path, git: LandingGit) -> None:
+        super().__init__(root)
+        self.git = git
+
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
+        return replace(super().prepare(node, run_id, branch, base), git=cast(Any, self.git))
+
+
+def resumed_with_open_push(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, landed: str | Exception | None
+) -> tuple[Path, Any, list[str]]:
+    from sdlc_state.operations import begin_operation
+    from sdlc_worker.run import resume_node
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)  # an asked run: still running
+    begin_operation(repo, "N01-clarify", "run-1", PUSH_KEY, "push", catalogue=CATALOGUE)  # killed after its key
+    order: list[str] = []
+    run_setup = setup(repo, tmp_path, ScriptedModel([Text("done")]))
+    built = run_setup.agent
+    run_setup = replace(run_setup, agent=lambda started: (order.append("build"), built(started))[1])
+    ports = Ports(Keys(), Landing(tmp_path, LandingGit(landed, order)))
+    result = resume_node(repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=ports, setup=run_setup)
+    return repo, result, order
+
+
+def test_a_resumed_runs_open_push_key_is_reconciled_before_its_first_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo, result, order = resumed_with_open_push(change, tmp_path, bundle, "d" * 40)
+    assert order == ["landed", "build"]
+    assert record(repo, "run-1")["operations"] == [
+        {
+            **record(repo, "run-1")["operations"][0],
+            "result": {"ref": "refs/heads/feature/CHG-0001-statements", "sha": "d" * 40},
+        }
+    ]
+    assert result.outcome.run == "succeeded"
+
+
+def test_an_open_push_key_with_nothing_landed_is_dropped_on_the_runs_audit_chain(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo, _, order = resumed_with_open_push(change, tmp_path, bundle, None)
+    assert order == ["landed", "build"] and record(repo, "run-1")["operations"] == []
+    chain = tmp_path / "volume" / "audit" / SQS / "run-1.jsonl"
+    dropped = [r for r in map(json.loads, chain.read_text().splitlines()) if r["event"] == "operation-dropped"]
+    assert [(r["tool"], r["key"], r["why"], r["agentRunId"], r["changeId"]) for r in dropped] == [
+        ("push", PUSH_KEY, "nothing found", "run-1", "CHG-0001")
+    ]
+
+
+def test_a_resume_that_cannot_reconcile_a_key_runs_no_turn_and_keeps_the_key(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    from sdlc_tools import ToolError
+
+    repo, result, order = resumed_with_open_push(change, tmp_path, bundle, ToolError("origin cannot be read"))
+    assert order == ["landed"]  # no agent built: nothing sent
+    assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert [("result" in o) for o in record(repo, "run-1")["operations"]] == [False]
+
+
+def test_a_resume_with_an_open_push_key_and_no_git_to_reconcile_it_runs_no_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    from sdlc_state.operations import begin_operation
+    from sdlc_worker.run import resume_node
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)
+    begin_operation(repo, "N01-clarify", "run-1", PUSH_KEY, "push", catalogue=CATALOGUE)
+    model = ScriptedModel([Text("done")])
+    ports = Ports(Keys(), Workspace(tmp_path))  # a reader's workspace: no git port
+    result = resume_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=ports, setup=setup(repo, tmp_path, model)
+    )
+    assert result.outcome.run == "failed" and model.requests == []
