@@ -1708,6 +1708,9 @@ name = "sdlc-worker"
 version = "0.0.0"
 source = { editable = "backend/sdlc_worker" }
 dependencies = [
+    { name = "cryptography" },
+    { name = "httpx" },
+    { name = "pyjwt" },
     { name = "sdlc-policy" },
     { name = "sdlc-runtime" },
     { name = "sdlc-state" },
@@ -1716,6 +1719,9 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = "==51.0.1" },
+    { name = "httpx", specifier = "==0.29.0" },
+    { name = "pyjwt", specifier = "==2.15.1" },
     { name = "sdlc-policy", editable = "backend/sdlc_policy" },
     { name = "sdlc-runtime", editable = "backend/sdlc_runtime" },
     { name = "sdlc-state", editable = "backend/sdlc_state" },

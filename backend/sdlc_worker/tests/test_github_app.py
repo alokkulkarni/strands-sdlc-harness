@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from scratch import git
 from sdlc_state.github import BranchRules, Check, PullRequest
 from sdlc_worker.github_app import AppGitHub
+from sdlc_worker.pulls import Opener
 
 SLUG = "acme/shop"
 TOKEN = f"ghs_{secrets.token_hex(8)}"  # the fake GitHub's, made per run (rule 18)
@@ -68,6 +69,11 @@ class GitHubApi:
         return httpx.Response(status, json=body, headers=headers)
 
 
+def test_the_app_client_is_the_github_the_runs_pr_port_takes(key: rsa.RSAPrivateKey) -> None:
+    opener: Opener = AppGitHub("1234", 42, pem(key))  # mypy checks it is M04's GitHub plus the PR create
+    assert opener is not None
+
+
 def client(key: rsa.RSAPrivateKey, api: GitHubApi, now: Callable[[], float] | None = None) -> AppGitHub:
     return AppGitHub(
         "1234", 42, pem(key), transport=httpx.MockTransport(api), clock=now or (lambda: 1_798_718_400.0)
@@ -96,7 +102,9 @@ def test_the_installation_token_is_minted_with_a_short_rs256_jwt_once_and_sent_o
     assert gh.pull_request(repo, f"https://github.com/{SLUG}/pull/3").number == 3
     mint, *calls = api.requests
     token = mint.headers["authorization"].removeprefix("Bearer ")
-    claims = jwt.decode(token, key.public_key(), algorithms=["RS256"], options={"verify_exp": False})
+    claims = jwt.decode(
+        token, key.public_key(), algorithms=["RS256"], options={"verify_exp": False, "verify_iat": False}
+    )
     assert claims["iss"] == "1234" and claims["iat"] == 1_798_718_400 - 60
     assert claims["exp"] - claims["iat"] <= 600
     assert api.minted == 1
@@ -138,8 +146,8 @@ def test_pull_requests_lists_every_page_of_every_state(key: rsa.RSAPrivateKey, r
 
 def test_a_pr_ref_that_is_not_a_number_or_link_is_refused_unsent(key: rsa.RSAPrivateKey, repo: Path) -> None:
     api = GitHubApi()
-    with pytest.raises(RuntimeError, match=r"x/../1 is not a pull request number or link"):
-        client(key, api).pull_request(repo, "x/../1")
+    with pytest.raises(RuntimeError, match=r"pull/1x is not a pull request number or link"):
+        client(key, api).pull_request(repo, "pull/1x")
     assert api.requests == []
 
 
@@ -285,3 +293,94 @@ def test_a_repository_whose_origin_is_not_on_github_is_never_read(key: rsa.RSAPr
     with pytest.raises(RuntimeError, match=r"origin is not a GitHub repository"):
         gh.pull_request(tmp_path, "3")
     assert api.requests == []
+
+
+def test_odd_answers_and_refusals_other_than_none_found_raise_never_read_as_nothing(
+    key: rsa.RSAPrivateKey, repo: Path
+) -> None:
+    def raises(call: Callable[[AppGitHub], object], match: str, api: GitHubApi) -> None:
+        with pytest.raises(RuntimeError, match=match):
+            call(client(key, api))
+
+    api = GitHubApi()
+    api.on("GET", f"/repos/{SLUG}/pulls/3", ["not", "an", "object"])
+    api.on("GET", f"/repos/{SLUG}/pulls/3/reviews?per_page=100", {"not": "a list"})
+    api.on("GET", "/app", {"name": "no slug"})
+    api.on("POST", f"/repos/{SLUG}/pulls", [])
+    api.on("GET", f"/repos/{SLUG}/branches/develop", {"message": "Server Error"}, status=500)
+    api.on("GET", f"/repos/{SLUG}/branches/main", {"protected": True})
+    api.on("GET", f"/repos/{SLUG}/rules/branches/main?per_page=100", {"message": "Forbidden"}, status=403)
+    api.on("GET", f"/repos/{SLUG}/contents/.github/workflows?ref=develop", {"message": "Forbidden"}, status=403)
+    raises(lambda g: g.pull_request(repo, "3"), r"unexpected answer from GitHub for /repos/acme/shop/pulls/3", api)
+    raises(lambda g: g.reviews(repo, 3), r"unexpected answer from GitHub for /repos/acme/shop/pulls/3/reviews", api)
+    raises(lambda g: g.login(), r"unexpected answer from GitHub for the App", api)
+    raises(
+        lambda g: g.open_pull_request(repo, head="a", base="b", title="t", body="", draft=True),
+        r"unexpected answer from GitHub for the PR it opened",
+        api,
+    )
+    raises(lambda g: g.branch_rules(repo, "develop"), r"HTTP 500: Server Error", api)
+    raises(lambda g: g.branch_rules(repo, "main"), r"HTTP 403: Forbidden", api)
+    raises(lambda g: g.workflows(repo, "develop"), r"HTTP 403: Forbidden", api)
+    raises(lambda g: g.branch_rules(repo, "-x"), r"'-x' is not a branch name it reads", api)
+    for answer, match in [
+        ({"data": {"repository": {"pullRequest": {"commits": {"nodes": "x"}}}}}, r"unexpected answer"),
+        (
+            {
+                "data": {
+                    "repository": {
+                        "pullRequest": {
+                            "commits": {
+                                "nodes": [
+                                    {
+                                        "commit": {
+                                            "statusCheckRollup": {
+                                                "contexts": {"pageInfo": {"hasNextPage": True}, "nodes": []}
+                                            }
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            r"more than 100 checks",
+        ),
+        (
+            {
+                "data": {
+                    "repository": {
+                        "pullRequest": {
+                            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": "x"}}}}]}
+                        }
+                    }
+                }
+            },
+            r"unexpected answer",
+        ),
+    ]:
+        api.on("POST", "/graphql", answer)
+        raises(lambda g: g.checks(repo, 3), match, api)
+
+
+def test_a_token_answer_github_does_not_give_or_a_non_json_error_still_names_only_the_call(
+    key: rsa.RSAPrivateKey, repo: Path
+) -> None:
+    def odd(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/access_tokens"):
+            return httpx.Response(201, json={"token": ""})
+        return httpx.Response(502, text="<html>Bad Gateway</html>")
+
+    gh = AppGitHub("1234", 42, pem(key), transport=httpx.MockTransport(odd), clock=lambda: 1_798_718_400.0)
+    with pytest.raises(RuntimeError, match=r"POST /app/installations/42/access_tokens: unexpected answer"):
+        gh.pull_request(repo, "3")
+    with pytest.raises(RuntimeError, match=r"^GET /app: HTTP 502: Bad Gateway$"):
+        gh.login()
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    down = AppGitHub("1234", 42, pem(key), transport=httpx.MockTransport(refused), clock=lambda: 1_798_718_400.0)
+    with pytest.raises(RuntimeError, match=r"no answer from GitHub \(ConnectError\)"):
+        down.login()
