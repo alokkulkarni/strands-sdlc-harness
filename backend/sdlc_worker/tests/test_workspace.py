@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdlc_policy.state import PUSHED
 from sdlc_tools import ToolError
 from sdlc_worker.container import DockerError
 from sdlc_worker.git_boundary import GitBoundaryError
@@ -606,3 +607,64 @@ def test_a_read_only_run_has_no_code_intel_to_start(tmp_path: Path, origin: Path
         {"id": "N02-requirements"}, "run-1", BRANCH, "develop"
     )
     assert prepared.code_intel is None
+
+
+# --- operation keys (REQ-RUN-015, D-95, ADR-0014 decision 1) --------------------------------------------------------
+
+
+def test_a_pushs_key_names_its_branch_and_the_runs_head_before_the_fetch_and_rebase(
+    tmp_path: Path, origin: Path
+) -> None:
+    """Neither the key's own state commit nor a moved base changes it (ADR-0014 decision 1)."""
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "requirements.md").write_text("# Requirements\n")
+    sha = space.commit(["requirements.md"], "docs(spec): the requirements", check=allow)
+    push_from(other_clone(tmp_path, origin), ".harness/run.json", "{}\n", "chore(harness): a state write")
+    assert space.push_key() == f"push:{BRANCH}:{sha}"
+    pushed = space.push()
+    assert pushed.to != sha  # rebased onto the moved branch: the key named the head before
+    assert space.push_key() == f"push:{BRANCH}:{pushed.to}"
+
+
+def test_a_push_that_landed_before_its_result_was_written_is_found_landed_even_with_the_branch_moved_since(
+    tmp_path: Path, origin: Path
+) -> None:
+    """Killed after the push, before its result (and before PUSHED moved): fetched and rebased again, nothing is left
+    to push, so the remote head is its result and the run's work counts as pushed."""
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "requirements.md").write_text("# Requirements\n")
+    before = git(origin, "rev-parse", BRANCH)
+    space.commit(["requirements.md"], "docs(spec): the requirements", check=allow)
+    space.push()
+    git_dir = tmp_path / "volume" / "git" / "run-1.git"
+    git(tmp_path, f"--git-dir={git_dir}", "update-ref", PUSHED, before)  # the kill: PUSHED never moved
+    push_from(other_clone(tmp_path, origin), ".harness/run.json", "{}\n", "chore(harness): a state write")
+    space.stop()
+    again = workspace(tmp_path, origin)  # a new worker on the same volume
+    again.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    assert again.unpushed()
+    assert again.landed() == git(origin, "rev-parse", BRANCH)
+    assert not again.unpushed() and head(tmp_path) == git(origin, "rev-parse", BRANCH)
+
+
+def test_a_push_that_never_sent_is_not_landed_and_its_commits_stay(tmp_path: Path, origin: Path) -> None:
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "requirements.md").write_text("# Requirements\n")
+    tip = git(origin, "rev-parse", BRANCH)
+    sha = space.commit(["requirements.md"], "docs(spec): the requirements", check=allow)
+    assert space.landed() is None
+    assert git(origin, "rev-parse", BRANCH) == tip and head(tmp_path) == sha and space.unpushed()
+
+
+def test_commits_that_do_not_rebase_are_not_landed_and_change_nothing(tmp_path: Path, origin: Path) -> None:
+    space = workspace(tmp_path, origin)
+    prepared = space.prepare({"id": "N02-requirements"}, "run-1", BRANCH, "develop")
+    (prepared.worktree / "README.md").write_text("# the run's\n")
+    sha = space.commit(["README.md"], "docs: the run's readme", check=allow)
+    push_from(other_clone(tmp_path, origin), "README.md", "# someone else's\n", "docs: theirs")
+    assert space.landed() is None
+    assert head(tmp_path) == sha and staged(tmp_path) == ""
+    assert (prepared.worktree / "README.md").read_text() == "# the run's\n"
