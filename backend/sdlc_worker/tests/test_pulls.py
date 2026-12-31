@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,9 @@ from github_fake import FakeGitHub
 from scratch import git
 from sdlc_state.errors import RefusedError
 from sdlc_state.github import PullRequest
+from sdlc_state.plan_dag import ActivePlan, iso
+from sdlc_state.plan_write import Change, by_id, write_plan
+from sdlc_state.run_records import start_run
 from sdlc_tools import Opened, ToolError
 from sdlc_worker.operations import RunOperations
 from sdlc_worker.pulls import RunPulls
@@ -30,6 +35,7 @@ from test_branches import (  # noqa: F401 - the fixtures, as pytest finds them
     three,
 )
 from test_gate_levels import SLUG, on_github
+from test_merge_request import awaiting, review
 
 NODE = "N02-requirements"
 NODE_BRANCH = f"{BRANCH}--{NODE}"
@@ -230,3 +236,173 @@ def test_a_pr_the_plan_cannot_record_is_named_and_its_key_stays_open(
     with pytest.raises(ToolError, match=r"PR #5 is open, but the plan could not record it: .* records PR #4"):
         pulls(repo, gh).open("t", "b")
     assert gh.opened == [] and [o["key"] for o in keys(repo)] == [KEY] and "result" not in keys(repo)[0]
+
+
+# --- merge_request (owner 2026-12-31: the key in the caller's running run record, M10's orchestrator's; D-102) -----
+
+
+def orchestrating(repo: Path, run: str = "o-1") -> None:
+    """N01 (the orchestrator's node) running under `run`, its record started as a claim starts it: M10's
+    orchestrator run, which calls merge_request while N02's PR awaits its merge (a fixture: the plan's rules never
+    run N01 again)."""
+
+    def mutate(a: ActivePlan) -> Change[None]:
+        n = by_id(a.plan, "N01-clarify")
+        now = datetime.now(UTC)
+        n["status"] = "running"
+        n["claim"] = {
+            "runId": run,
+            "executor": "strands",
+            "leaseUntil": iso(now + timedelta(days=1)),
+            "claimedAt": iso(now),
+        }
+        w = start_run(a, n, n["claim"], who="the fixture")
+        return Change(f"chore: the orchestrator's run {run} (fixture)", None, paths=w.paths, undo=w.undo)
+
+    write_plan(repo, None, mutate, catalogue=CATALOGUE)
+
+
+@pytest.fixture
+def approved(three: Callable[..., Path], tmp_path: Path) -> Iterator[tuple[Path, FakeGitHub, str]]:  # noqa: F811
+    """N02 awaiting its PR #1's merge into its phase branch, approved at its head by @tl; the orchestrator running."""
+    repo, gh, node_head = awaiting(three, tmp_path / "run")
+    review(gh, 1, "tl", "APPROVED", node_head)
+    orchestrating(repo)
+    yield repo, gh, node_head
+
+
+def merging(repo: Path, gh: FakeGitHub, audit: list[dict[str, Any]] | None = None) -> RunPulls:
+    ops = RunOperations(
+        repo, "N01-clarify", "o-1", catalogue=CATALOGUE, audit=(audit if audit is not None else []).append
+    )
+    return RunPulls(repo, "N01-clarify", "o-1", catalogue=CATALOGUE, github=gh, operations=ops)
+
+
+def merge_resume(repo: Path, gh: FakeGitHub, audit: list[dict[str, Any]] | None = None) -> None:
+    ops = RunOperations(
+        repo, "N01-clarify", "o-1", catalogue=CATALOGUE, audit=(audit if audit is not None else []).append
+    )
+    ops.reconcile(RunPulls(repo, "N01-clarify", "o-1", catalogue=CATALOGUE, github=gh, operations=ops).reconcilers())
+
+
+def merge_keys(repo: Path) -> list[dict[str, Any]]:
+    runs = next(p for p in (repo / ".harness/changes").glob("*/runs/o-1.json"))
+    return list(json.loads(runs.read_text()).get("operations") or [])
+
+
+def p1_tip(repo: Path) -> str:
+    return git(origin_of(repo), "rev-parse", f"refs/heads/{P1}")
+
+
+def merged_record(repo: Path, node_head: str) -> None:
+    """M04's record of N02's merge: complete, its PR's merged head and approving review."""
+    n = next(x for x in plan(repo)["nodes"] if x["id"] == NODE)
+    assert (n["status"], n["pr"]["number"], n["pr"]["head"]) == ("complete", 1, node_head)
+    assert n["pr"]["review"].endswith("#pullrequestreview-101")
+
+
+class KilledBeforeMerge(FakeGitHub):
+    def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
+        raise Killed
+
+
+class KilledAfterMerge(FakeGitHub):
+    """GitHub merges, and the worker dies before it hears back (before M04's record)."""
+
+    def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
+        super().merge(root, number, head=head, branch=branch, squash=squash)
+        raise Killed
+
+
+def as_(cls: type[FakeGitHub], gh: FakeGitHub) -> FakeGitHub:
+    return cls(**{f: getattr(gh, f) for f in gh.__dataclass_fields__})
+
+
+def test_a_node_pr_merges_under_its_key_in_the_callers_run_record_and_a_repeat_merges_nothing(
+    approved: tuple[Path, FakeGitHub, str],
+) -> None:
+    repo, gh, node_head = approved
+    sha = merging(repo, gh).merge(1)
+    assert sha == p1_tip(repo) and gh.merges == [1]
+    merged_record(repo, node_head)
+    [op] = merge_keys(repo)
+    assert (op["key"], op["tool"], op["result"]) == (f"merge_request:1:{node_head}", "merge_request", {"sha": sha})
+    assert merging(repo, gh).merge(1) == sha and gh.merges == [1] and len(merge_keys(repo)) == 1
+
+
+def test_a_kill_before_githubs_merge_drops_the_key_on_resume_and_the_next_call_merges_once(
+    approved: tuple[Path, FakeGitHub, str],
+) -> None:
+    repo, gh, node_head = approved
+    with pytest.raises(Killed):
+        merging(repo, as_(KilledBeforeMerge, gh)).merge(1)
+    seen: list[dict[str, Any]] = []
+    merge_resume(repo, gh, seen)
+    assert merge_keys(repo) == [] and [e["event"] for e in seen] == ["operation-dropped"]
+    assert merging(repo, gh).merge(1) == p1_tip(repo) and gh.merges == [1]
+    merged_record(repo, node_head)
+
+
+def test_a_kill_after_githubs_merge_is_found_on_resume_and_m04s_record_finished_never_merged_again(
+    approved: tuple[Path, FakeGitHub, str],
+) -> None:
+    repo, gh, node_head = approved
+    dies = as_(KilledAfterMerge, gh)
+    with pytest.raises(Killed):
+        merging(repo, dies).merge(1)
+    assert dies.merges == [1] and "result" not in merge_keys(repo)[0]
+    assert next(x for x in plan(repo)["nodes"] if x["id"] == NODE)["status"] == "awaiting-merge"
+    gh.prs, gh.merges = list(dies.prs), list(dies.merges)
+    merge_resume(repo, gh)
+    merged_record(repo, node_head)  # M04's marker recovery, run by the reconcile
+    assert merge_keys(repo)[0]["result"] == {"sha": p1_tip(repo)}
+    assert merging(repo, gh).merge(1) == p1_tip(repo) and gh.merges == [1]
+
+
+def test_a_kill_after_m04s_record_before_the_keys_result_finishes_the_key_on_resume(
+    approved: tuple[Path, FakeGitHub, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, node_head = approved
+
+    def killed(*_: object, **__: object) -> None:
+        raise Killed
+
+    with monkeypatch.context() as m:
+        m.setattr("sdlc_worker.operations.finish_operation", killed)
+        with pytest.raises(Killed):
+            merging(repo, gh).merge(1)
+    merged_record(repo, node_head)
+    merge_resume(repo, gh)
+    assert merge_keys(repo)[0]["result"] == {"sha": p1_tip(repo)} and gh.merges == [1]
+
+
+def test_a_merge_m04_refuses_reaches_the_agent_and_its_key_is_dropped_audited(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, gh, _ = awaiting(three, tmp_path / "run")  # no approval
+    orchestrating(repo)
+    seen: list[dict[str, Any]] = []
+    with pytest.raises(ToolError, match=r"PR #1 needs an approving review of"):
+        merging(repo, gh, seen).merge(1)
+    assert gh.merges == [] and merge_keys(repo) == [] and [e["event"] for e in seen] == ["operation-dropped"]
+
+
+def test_an_unreadable_pr_or_one_whose_head_github_does_not_name_is_never_merged(
+    approved: tuple[Path, FakeGitHub, str],
+) -> None:
+    repo, gh, _ = approved
+    with pytest.raises(ToolError, match=r"could not read PR #9: HTTP 404"):
+        merging(repo, gh).merge(9)
+    gh.prs[0] = replace(gh.prs[0], head_sha="")
+    with pytest.raises(ToolError, match=r"GitHub does not say PR #1's head: it is not merged"):
+        merging(repo, gh).merge(1)
+    assert gh.merges == [] and merge_keys(repo) == []
+
+
+def test_the_change_prs_merge_writes_no_key_on_its_own_head(approved: tuple[Path, FakeGitHub, str]) -> None:
+    repo, gh, _ = approved
+    gh.prs.append(PullRequest(9, BRANCH, "develop", "open", False, head_repo=SLUG, head_sha="c" * 40))
+    with pytest.raises(ToolError):  # M04 refuses it here (the plan records no change PR): what matters is no key
+        merging(repo, gh).merge(9)
+    assert merge_keys(repo) == [] and gh.merges == []
