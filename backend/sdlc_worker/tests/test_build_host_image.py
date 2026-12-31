@@ -63,3 +63,13 @@ def test_the_helper_names_a_run_user_from_the_run_id_and_refuses_any_other_name(
     assert "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" in body  # the run record's RUN_ID
     for verb in ("user", "create", "copy-in", "copy-back", "kill", "remove"):
         assert re.search(rf"^\s*{re.escape(verb)}\)", body, re.MULTILINE), verb
+
+
+def test_the_per_run_mode_makes_host_keys_and_starts_no_listening_sshd() -> None:
+    """D-101: a per-run host is reached only through `docker exec … sshd -i`; it needs host keys and sshd's privilege
+    separation folder, and neither the admin's key nor a daemon on a port."""
+    body = (HOST / "entrypoint.sh").read_text(encoding="utf-8")
+    per_run = body[body.index('"per-run"') : body.index("fi", body.index('"per-run"'))]
+    assert "ssh-keygen -A" in per_run and "install -d -m 0755 /run/sshd" in per_run
+    assert "exec sleep infinity" in per_run
+    assert "sshd -D" not in per_run and "build-host-admin.pub" not in per_run
