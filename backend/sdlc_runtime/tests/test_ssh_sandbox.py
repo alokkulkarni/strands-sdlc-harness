@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from sdlc_runtime import sandbox as module
 from sdlc_runtime.sandbox import SshTarget, known_hosts_line, ssh_sandbox
+from strands.sandbox.posix_shell import build_shell_env_prefix
 from strands.sandbox.ssh import SshSandbox
 from strands.sandbox.types import ExecutionResult, StreamChunk
 
@@ -146,7 +147,7 @@ def test_a_language_that_is_not_one_word_is_refused(tmp_path: Path, recorded: Re
 def test_the_environment_and_folder_are_as_the_stock_class_sends_them(tmp_path: Path, recorded: Recorded) -> None:
     sandbox = ssh_sandbox(target(tmp_path), working_dir=WORK)
     asyncio.run(sandbox.execute("make", cwd=f"{WORK}/app", env={"CI": "1"}))
-    assert recorded.calls[0][1][-1] == f"cd {WORK}/app && CI=1 make"
+    assert recorded.calls[0][1][-1] == f"cd {WORK}/app && {build_shell_env_prefix({'CI': '1'})}make"
 
 
 @pytest.mark.parametrize(
