@@ -44,6 +44,11 @@ class FakeGitHub:
     approvals_of: dict[str, int] = field(default_factory=dict)
     # every protection, workflow and approvals read, as `rules <b>`, `workflows <ref>` or `approvals <b>`
     drift_reads: list[str] = field(default_factory=list)
+    # owner/repo the PRs it opens are from (the worker's App, M07); what the open call refuses with, when set
+    repo: str = ""
+    refuse_open: str | None = None
+    # every PR it opened, as (head, base, title, body, draft)
+    opened: list[tuple[str, str, str, str, bool]] = field(default_factory=list)
 
     def login(self) -> str:
         if self.user is None:
@@ -102,6 +107,35 @@ class FakeGitHub:
         if self.unreadable or self.unreadable_workflows is not None:
             raise RuntimeError(self.unreadable_workflows or "HTTP 502: Bad Gateway")
         return [w for w in self.workflows_of.get(ref, []) if w.endswith((".yml", ".yaml"))]
+
+    def open_pull_request(self, root: Path, *, head: str, base: str, title: str, body: str, draft: bool) -> PullRequest:
+        """GitHub's PR create: refused (422) when the head branch is not on the bare origin; else the next number, open,
+        from `repo`, at the head branch's tip."""
+        if self.unreadable:
+            raise RuntimeError("HTTP 502: the pull request could not be created")
+        if self.refuse_open is not None:
+            raise RuntimeError(self.refuse_open)
+        assert self.origin is not None, "FakeGitHub.origin names the bare repository PRs are opened on"
+        tip = subprocess.run(
+            [GIT, "rev-parse", "--verify", "-q", f"refs/heads/{head}"], cwd=self.origin, capture_output=True, text=True
+        )
+        if tip.returncode != 0:
+            raise RuntimeError(f"Validation Failed (HTTP 422): head {head} is not on {self.repo}")
+        number = max((p.number for p in self.prs), default=0) + 1
+        pr = PullRequest(
+            number,
+            head,
+            base,
+            "open",
+            False,
+            head_repo=self.repo,
+            author="app/squad",
+            head_sha=tip.stdout.strip(),
+            draft=draft,
+        )
+        self.prs.append(pr)
+        self.opened.append((head, base, title, body, draft))
+        return pr
 
     def merge(self, root: Path, number: int, *, head: str, branch: str, squash: bool) -> str:
         """GitHub's merge on the bare origin: refused when the branch's head is not `head` (409) or does not merge
