@@ -406,3 +406,48 @@ def test_the_change_prs_merge_writes_no_key_on_its_own_head(approved: tuple[Path
     with pytest.raises(ToolError):  # M04 refuses it here (the plan records no change PR): what matters is no key
         merging(repo, gh).merge(9)
     assert merge_keys(repo) == [] and gh.merges == []
+
+
+def test_the_change_prs_merge_returns_githubs_merge_commit_and_still_writes_no_key(
+    approved: tuple[Path, FakeGitHub, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh = approved[:2]
+    gh.prs.append(PullRequest(9, BRANCH, "develop", "open", False, head_repo=SLUG, head_sha="c" * 40))
+
+    def library(root: Path, n: int, **_: object) -> None:  # M04's change-level merge, as GitHub then shows it
+        gh.prs[-1] = replace(gh.prs[-1], state="merged", merge_commit="e" * 40)
+
+    monkeypatch.setattr("sdlc_worker.pulls.merge_request", library)
+    assert merging(repo, gh).merge(9) == "e" * 40 and merge_keys(repo) == []
+
+
+def test_a_merge_m04_reports_that_github_does_not_show_is_not_taken_and_its_key_is_dropped(
+    approved: tuple[Path, FakeGitHub, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, node_head = approved
+    monkeypatch.setattr("sdlc_worker.pulls.merge_request", lambda *_, **__: None)
+    with pytest.raises(ToolError, match=rf"PR #1 is not merged at {node_head[:12]} as GitHub says it"):
+        merging(repo, gh).merge(1)
+    assert merge_keys(repo) == []
+
+
+def test_a_github_error_inside_the_merge_reaches_the_agent_by_its_first_line_only(
+    approved: tuple[Path, FakeGitHub, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh = approved[:2]
+
+    def fails(*_: object, **__: object) -> None:
+        raise RuntimeError("HTTP 502: Bad Gateway\nx-github-request-id: 1234")
+
+    monkeypatch.setattr("sdlc_worker.pulls.merge_request", fails)
+    with pytest.raises(ToolError, match=r"could not merge PR #1: HTTP 502: Bad Gateway$"):
+        merging(repo, gh).merge(1)
+
+
+def test_a_change_the_checkout_does_not_have_merges_nothing(approved: tuple[Path, FakeGitHub, str]) -> None:
+    repo, gh = approved[:2]
+    seen: list[dict[str, Any]] = []
+    ops = RunOperations(repo, "N01-clarify", "o-1", catalogue=CATALOGUE, audit=seen.append, change="CHG-9999")
+    with pytest.raises(ToolError, match=r"CHG-9999"):
+        RunPulls(repo, "N01-clarify", "o-1", catalogue=CATALOGUE, github=gh, operations=ops, change="CHG-9999").merge(1)
+    assert gh.merges == []

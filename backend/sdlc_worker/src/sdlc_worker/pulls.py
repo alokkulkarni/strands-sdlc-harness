@@ -1,11 +1,17 @@
-"""The run's PRs (D-90, REQ-RUN-015, ADR-0014 decision 1): `pr_open` through the squad App's GitHub client, which only
-the worker holds (SDD §5).
+"""The run's PRs (D-90, REQ-RUN-015, ADR-0014 decision 1): `pr_open` and `merge_request` through the squad App's
+GitHub client, which only the worker holds (SDD §5).
 
 The run's PR goes from its branch into the branch the plan says, as a draft (`sdlc_state.pr_open`; owner 2026-12-31).
 The open is a keyed call, `pr_open:<head>:<base>`: its send finds the run's PR on GitHub or opens it, and its reconcile
 finds it. A PR is the run's when GitHub lists it with that head and base, open or merged, from this repository: never a
 fork's of a branch of the same name. Both record its number in the plan before they return, so a key with a result
 always has its record, wherever a kill falls.
+
+`merge_request` is M04's library call on the run's state checkout, as a keyed call `merge_request:<PR>:<head SHA>` in
+the caller's run record (owner 2026-12-31: in M10 the orchestrator's; a node PR's own run has ended by its merge). Its
+reconcile finds the PR merged at that head and runs M04's call again, which finishes M04's own record of the merge
+(its DEV-234 marker) without merging twice; the merge commit is GitHub's. The change PR's merge writes no key (D-102):
+the run records are on its head branch, so a key would move the head its approval covers.
 """
 
 from __future__ import annotations
@@ -17,6 +23,8 @@ from typing import Any, Protocol
 from sdlc_state.catalogue import Catalogue
 from sdlc_state.errors import RefusedError, UsageError
 from sdlc_state.github import GitHub, PullRequest, origin_repo
+from sdlc_state.merge_request import merge_request
+from sdlc_state.plan_dag import active_plan
 from sdlc_state.pr_open import PrTarget, pr_target, record_pr
 from sdlc_tools import Opened, ToolError
 
@@ -76,8 +84,65 @@ class RunPulls:
         )
         return Opened(int(result["number"]), target.base, str(result["url"]))
 
+    def merge(self, number: int) -> str:
+        pr = self._pull(number)
+        if pr.head == self._change_branch():  # D-102: no key on the change PR's merge
+            self._merge_library(number)
+            return self._pull(number).merge_commit
+        if not pr.head_sha:
+            raise ToolError(f"GitHub does not say PR #{number}'s head: it is not merged")
+        head = pr.head_sha
+
+        def send() -> Result:
+            self._merge_library(number)
+            return {"sha": self._merged_at(number, head)}
+
+        result = self._operations.call(
+            "merge_request", f"merge_request:{number}:{head}", send, lambda: self._merge_found(number, head)
+        )
+        return str(result["sha"])
+
     def reconcilers(self) -> dict[str, Callable[[str], Mapping[str, Any] | None]]:
-        return {"pr_open": self._reconcile_key}
+        return {"pr_open": self._reconcile_key, "merge_request": self._reconcile_merge}
+
+    def _reconcile_merge(self, key: str) -> Result | None:
+        _, number, head = key.split(":", 2)
+        return self._merge_found(int(number), head)
+
+    def _merge_found(self, number: int, head: str) -> Result | None:
+        """The merge GitHub made of PR `number` at `head`, M04's record of it finished; None when it made none."""
+        pr = self._pull(number)
+        if pr.state != "merged" or pr.head_sha != head:
+            return None
+        self._merge_library(number)
+        return {"sha": self._merged_at(number, head)}
+
+    def _merged_at(self, number: int, head: str) -> str:
+        pr = self._pull(number)
+        if pr.state != "merged" or pr.head_sha != head or not pr.merge_commit:
+            raise ToolError(f"PR #{number} is not merged at {head[:12]} as GitHub says it")
+        return pr.merge_commit
+
+    def _merge_library(self, number: int) -> None:
+        try:
+            merge_request(self._root, number, catalogue=self._catalogue, github=self._github, change=self._change)
+        except (RefusedError, UsageError) as err:
+            raise ToolError(str(err)) from None
+        except Exception as err:  # whatever the client raises: GitHub's message, never a credential
+            raise ToolError(f"could not merge PR #{number}: {_first_line(err)}") from None
+
+    def _pull(self, number: int) -> PullRequest:
+        try:
+            return self._github.pull_request(self._root, str(number))
+        except Exception as err:  # whatever the client raises
+            raise ToolError(f"could not read PR #{number}: {_first_line(err)}") from None
+
+    def _change_branch(self) -> str:
+        try:
+            branch: str = active_plan(self._root, self._change).plan["branch"]
+        except (RefusedError, UsageError) as err:
+            raise ToolError(str(err)) from None
+        return branch
 
     def _reconcile_key(self, key: str) -> Result | None:
         slug = origin_repo(self._root)
