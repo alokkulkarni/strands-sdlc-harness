@@ -114,6 +114,8 @@ def test_the_host_container_has_the_run_containers_isolation_and_only_what_sshd_
     assert flag(args, "--memory-swap") == ["2g"]
     assert not flag(args, "--mount") and not flag(args, "--volume") and "-v" not in args  # nothing of the worker's
     assert "--privileged" not in args and "--user" not in args  # root inside, for sshd and the helper
+    # an init as PID 1 reaps a run user's orphans: a zombie it left would outlive the helper's kill
+    assert "--init" in args
     assert "http_proxy=http://egress-proxy:3128" in flag(args, "--env")
     assert args[-2:] == ["sdlc-build-host:test", "per-run"]  # the entrypoint's mode: host keys, no listening sshd
 

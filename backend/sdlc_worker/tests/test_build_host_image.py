@@ -30,6 +30,8 @@ def test_the_image_is_the_runners_pinned_ubuntu_with_apt_from_the_dated_snapshot
     assert installs and all('"${UBUNTU_SNAPSHOT}"' in line for line in installs)
     assert not any("apt-get install" in line for line in body)  # every package from the snapshot
     assert "UBUNTU_IMAGE" in versions() and "UBUNTU_SNAPSHOT" in versions()
+    # git for the run user's `git status` on its read-only copy, as a Mac's command line tools give it
+    assert any(" git " in f"{line} " for line in installs)
 
 
 def test_the_admin_may_sudo_only_the_helper_without_a_password() -> None:

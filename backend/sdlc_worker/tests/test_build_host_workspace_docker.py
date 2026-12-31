@@ -102,7 +102,7 @@ def test_a_run_works_commits_and_pushes_on_its_own_host(space: BuildHostWorkspac
     prepared = space.prepare({"id": "N05-ios"}, run_id, BRANCH, "develop")
     code, out = execute(prepared.sandbox, "id -un; pwd; cat Package.swift")
     assert code == 0 and out.splitlines()[1:] == [prepared.sandbox.working_dir, "// swift-tools-version:5.9"]
-    asyncio.run(prepared.sandbox.write_file("Sources/App/main.swift", "print(1)\n"))
+    asyncio.run(prepared.sandbox.write_file("Sources/App/main.swift", b"print(1)\n"))
     code, out = execute(prepared.sandbox, "git status --porcelain; echo $https_proxy")
     assert (code, out) == (0, "?? Sources/\nhttp://egress-proxy:3128\n")  # its git copy, read-only, and the proxy
     space.commit(["Sources/App/main.swift"], "feat(ios): main", check=allow)
@@ -130,7 +130,10 @@ def test_two_runs_never_share_a_host_and_a_pause_keeps_the_work(
         first = one.prepare({"id": "N05-ios"}, a, BRANCH, "develop")
         second = two.prepare({"id": "N05-ios"}, b, BRANCH, "develop")
         execute(first.sandbox, "echo mine > wip.txt")
-        assert execute(second.sandbox, "ls /home/runs; cat wip.txt")[1].count("sdlc-r-") == 1  # its own user only
+        mine = first.sandbox.target.user
+        assert mine != second.sandbox.target.user
+        assert execute(second.sandbox, f"id -u {mine}")[0] != 0  # no user of the other run on this host
+        assert execute(second.sandbox, "cat wip.txt")[0] != 0
         one.stop()
         assert (first.worktree / "wip.txt").read_text() == "mine\n"  # copied back at the pause
         again = workspace(tmp_path / "a", origin, run_key, proxy)
