@@ -63,6 +63,17 @@ def test_a_running_node_opens_its_node_pr_into_its_phase_cut_and_the_plan_record
     assert node_of(repo)["pr"] == {"number": 4}
 
 
+def test_a_pr_opened_into_a_branch_the_plan_no_longer_names_is_not_recorded(
+    three: Callable[..., Path],  # noqa: F811 (the imported fixture)
+    tmp_path: Path,
+) -> None:
+    repo, _ = requirements_claimed(three, tmp_path / "run")
+    moved = PrTarget("node", NODE_BRANCH, f"{BRANCH}--p1-requirements-s1", recorded=None)
+    with pytest.raises(RefusedError, match=rf"{NODE}'s PR is now {NODE_BRANCH} into {P1}: PR #4 is not recorded"):
+        record_pr(repo, NODE, "r-1", moved, 4, catalogue=CATALOGUE)
+    assert "pr" not in node_of(repo)
+
+
 def test_a_node_pr_needs_its_node_running_under_the_run_and_its_phase_cut_not_merged(
     three: Callable[..., Path],  # noqa: F811 (the imported fixture)
     tmp_path: Path,
