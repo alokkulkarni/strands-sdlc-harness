@@ -1,6 +1,7 @@
 """Typed tools (SDD §7, ADR-0006): run by the worker outside the sandbox. Never imports strands; `sdlc_runtime`
 adapts them. M06 builds the exit-run minimum (owner 2026-12-23): `commit` and `push` through the worker's git port,
-and `plan_status`. Each has a closed Pydantic input; none takes a credential or a URL. The worker supplies the ports,
+and `plan_status`; M07 adds `pr_open` and `merge_request` through its PR port (D-90), which no agent is given before
+M10's orchestrator. Each has a closed Pydantic input; none takes a credential or a URL. The worker supplies the ports,
 which hold what a tool must not (credentials only in sdlc_worker and sdlc_api, SDD §5)."""
 
 from __future__ import annotations
@@ -33,12 +34,32 @@ class GitPort(Protocol):
 
 
 @dataclass(frozen=True)
+class Opened:
+    """A PR `pr_open` opened, or found opened before: its number, the branch it goes into, and its page."""
+
+    number: int
+    base: str
+    url: str
+
+
+class PullPort(Protocol):
+    """The worker's PRs for the run (D-90): the run's PR opened from its branch into the branch the plan says, as a
+    draft; a node or phase PR merged through `merge_request`'s checks, returning its merge commit."""
+
+    def open(self, title: str, body: str) -> Opened: ...
+
+    def merge(self, number: int) -> str: ...
+
+
+@dataclass(frozen=True)
 class Context:
-    """What a run's typed tools act on: the coordination checkout, the run's change, and the worker's ports."""
+    """What a run's typed tools act on: the coordination checkout, the run's change, and the worker's ports (no PR port:
+    the run opens and merges no PR)."""
 
     root: Path
     change: str
     git: GitPort
+    pulls: PullPort | None = None
 
 
 class _Input(BaseModel):
@@ -56,6 +77,15 @@ class CommitInput(_Input):
 
 class NoInput(_Input):
     pass
+
+
+class PrOpenInput(_Input):
+    title: str = Field(min_length=1, max_length=256, description="The PR's title.")
+    body: str = Field(max_length=65536, description="The PR's description (markdown).")
+
+
+class MergeInput(_Input):
+    pr: int = Field(ge=1, strict=True, description="The number of the node or phase PR to merge.")
 
 
 @dataclass(frozen=True)
@@ -86,6 +116,19 @@ def _push(_: NoInput, context: Context) -> str:
     return f"pushed {context.git.push()}"
 
 
+def _pr_open(given: PrOpenInput, context: Context) -> str:
+    if context.pulls is None:
+        raise ToolError("this run opens no PR")
+    o = context.pulls.open(given.title, given.body)
+    return f"PR #{o.number} into {o.base}, a draft until its gates pass: {o.url}"
+
+
+def _merge_request(given: MergeInput, context: Context) -> str:
+    if context.pulls is None:
+        raise ToolError("this run merges no PR")
+    return f"merged PR #{given.pr} ({context.pulls.merge(given.pr)[:12]})"
+
+
 def _plan_status(_: NoInput, context: Context) -> str:
     status = asdict(plan_status(context.root, context.change))
     shown = {"changeId": status.pop("change_id"), "specFreeze": status.pop("spec_freeze"), **status}
@@ -98,6 +141,20 @@ TOOLS: dict[str, TypedTool] = {
         TypedTool("commit", "write", "Commit files of the run's worktree to its branch.", CommitInput, _commit),
         TypedTool("push", "write", "Push the run's branch to its repository.", NoInput, _push),
         TypedTool("plan_status", "read", "The change's nodes and their status.", NoInput, _plan_status),
+        TypedTool(
+            "pr_open",
+            "write",
+            "Open the run's PR, from its branch into the branch the plan says, as a draft.",
+            PrOpenInput,
+            _pr_open,
+        ),
+        TypedTool(
+            "merge_request",
+            "write",
+            "Merge a node or phase PR once its gates and a listed approver's review of its head allow it.",
+            MergeInput,
+            _merge_request,
+        ),
     )
 }
 
