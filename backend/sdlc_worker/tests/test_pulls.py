@@ -451,3 +451,34 @@ def test_a_change_the_checkout_does_not_have_merges_nothing(approved: tuple[Path
     with pytest.raises(ToolError, match=r"CHG-9999"):
         RunPulls(repo, "N01-clarify", "o-1", catalogue=CATALOGUE, github=gh, operations=ops, change="CHG-9999").merge(1)
     assert gh.merges == []
+
+
+def test_a_pr_already_merged_or_closed_writes_no_key_so_the_callers_run_still_resumes(
+    approved: tuple[Path, FakeGitHub, str],
+) -> None:
+    repo, gh = approved[:2]
+    gh.prs.append(
+        PullRequest(7, "elsewhere", "main", "merged", False, head_repo=SLUG, head_sha="a" * 40, merge_commit="b" * 40)
+    )
+    gh.prs.append(PullRequest(8, "old", "develop", "closed", False, head_repo=SLUG, head_sha="c" * 40))
+    for n in (7, 8):
+        with pytest.raises(ToolError):  # M04 refuses a PR that is none of the change's
+            merging(repo, gh).merge(n)
+    assert merge_keys(repo) == []
+    merge_resume(repo, gh)  # nothing open: the resume goes on
+    assert gh.merges == []
+
+
+def test_a_merge_made_at_a_head_pushed_after_the_read_is_still_the_calls_result_never_dropped(
+    approved: tuple[Path, FakeGitHub, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh, node_head = approved
+    seen: list[dict[str, Any]] = []
+
+    def library(root: Path, n: int, **_: object) -> None:  # a push lands, then M04 merges at its own read
+        gh.prs[0] = replace(gh.prs[0], state="merged", head_sha="f" * 40, merge_commit="e" * 40)
+
+    monkeypatch.setattr("sdlc_worker.pulls.merge_request", library)
+    assert merging(repo, gh, seen).merge(1) == "e" * 40
+    [op] = merge_keys(repo)
+    assert (op["key"], op["result"]) == (f"merge_request:1:{node_head}", {"sha": "e" * 40}) and seen == []

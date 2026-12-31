@@ -384,3 +384,23 @@ def test_a_token_answer_github_does_not_give_or_a_non_json_error_still_names_onl
     down = AppGitHub("1234", 42, pem(key), transport=httpx.MockTransport(refused), clock=lambda: 1_798_718_400.0)
     with pytest.raises(RuntimeError, match=r"no answer from GitHub \(ConnectError\)"):
         down.login()
+
+
+@pytest.mark.parametrize(
+    "nxt",
+    [
+        "https://api.github.com.evil.example/repos/acme/shop/pulls?page=2",
+        "https://api.github.com@evil.example/repos/acme/shop/pulls?page=2",
+        "https://api.github.com:8443/repos/acme/shop/pulls?page=2",
+        "http://api.github.com/repos/acme/shop/pulls?page=2",
+    ],
+)
+def test_a_next_page_off_githubs_api_host_is_never_fetched_and_the_listing_fails(
+    key: rsa.RSAPrivateKey, repo: Path, nxt: str
+) -> None:
+    api = GitHubApi()
+    api.on("GET", f"/repos/{SLUG}/pulls?state=all&per_page=100", [pull(1)], link=f'<{nxt}>; rel="next"')
+    with pytest.raises(RuntimeError, match=r"GitHub's next page is not on its API host: the listing is not read"):
+        client(key, api).pull_requests(repo)
+    assert all(r.url.host == "api.github.com" and r.url.port is None for r in api.requests)
+    assert all(r.url.scheme == "https" for r in api.requests)
