@@ -30,6 +30,7 @@ from sdlc_worker.build_host import (
     needs_macos,
     pack_tree,
     read_host_key,
+    wait_ready,
     unpack_back,
 )
 from sdlc_worker.container import Limits, RunSpec
@@ -124,6 +125,17 @@ def test_the_host_key_is_read_through_docker_and_must_be_one_plain_key() -> None
     for bad in ("", "not a key\n", f"{KEY}\n{KEY}\n"):
         with pytest.raises(BuildHostError):
             read_host_key(FakeDocker(out={"exec": bad}), "sdlc-run-RUN-1")
+
+
+def test_the_worker_waits_for_the_hosts_keys_and_gives_up_after_its_tries() -> None:
+    """The entrypoint makes the host keys just after the start; `/run/sshd`, made after them, says they are there."""
+    docker, naps = FakeDocker(), []
+    wait_ready(docker, "sdlc-run-RUN-1", sleep=naps.append)
+    assert docker.calls == [("exec", "sdlc-run-RUN-1", "test", "-d", "/run/sshd")] and naps == []
+    never = FakeDocker(fail={"exec": 1})
+    with pytest.raises(BuildHostError, match="not ready"):
+        wait_ready(never, "sdlc-run-RUN-1", tries=3, sleep=naps.append)
+    assert len(never.calls) == 3 and naps == [0.2, 0.2]
 
 
 # --- the helper over docker exec ------------------------------------------------------------------------------------

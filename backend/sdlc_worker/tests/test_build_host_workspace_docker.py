@@ -39,9 +39,11 @@ def run(*args: str, cwd: Path | None = None) -> str:
 def proxy() -> Iterator[str]:
     run(str(ROOT / "docker" / "build-host" / "build.sh"), TAG, "harness-admin", "--quiet")
     name = f"sdlc-test-proxy-{uuid.uuid4().hex[:8]}"
-    run("docker", "run", "--detach", "--name", name, "--network", "none", "--entrypoint", "sleep", TAG, "infinity")
+    run("docker", "network", "create", "--internal", name)  # its own, reaching nothing: `none` joins no other
+    run("docker", "run", "--detach", "--name", name, "--network", name, "--entrypoint", "sleep", TAG, "infinity")
     yield name
     subprocess.run(["docker", "rm", "--force", name], capture_output=True, check=False)  # noqa: S607
+    subprocess.run(["docker", "network", "rm", name], capture_output=True, check=False)  # noqa: S607
 
 
 @pytest.fixture
