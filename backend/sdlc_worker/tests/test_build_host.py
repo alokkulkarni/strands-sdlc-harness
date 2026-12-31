@@ -422,6 +422,34 @@ def test_global_headers_and_a_budget_of_extended_headers_are_enforced(tmp_path: 
         unpack_back(archive(tmp_path, many), tree, None, scratch=tmp_path / "scratch", max_header_total=200_000)
 
 
+def test_a_pax_sparse_map_is_refused_before_tarfile_reads_it(tmp_path: Path, tree: Path) -> None:
+    """A PAX 1.0 sparse member's map is read from its data, as long as it says (security review of ae3e18f)."""
+    sparse = tarfile.TarInfo("src/a.swift")
+    sparse.pax_headers = {"GNU.sparse.major": "1", "GNU.sparse.minor": "0", "GNU.sparse.realsize": "10"}
+    sparse.size = 512
+    back = tmp_path / "sparse.tar"
+    with tarfile.open(back, "w", format=tarfile.PAX_FORMAT) as out:
+        out.addfile(sparse, io.BytesIO(b"99999999\n".ljust(512, b"0")))
+    with pytest.raises(BuildHostError, match="sparse"):
+        unpack_back(back, tree, None, scratch=tmp_path / "scratch")
+
+
+def test_an_extended_header_with_a_negative_size_is_refused(tmp_path: Path, tree: Path) -> None:
+    """A base-256 negative size would lower the headers' running total (security review of ae3e18f)."""
+    member = tarfile.TarInfo("src/a.swift")
+    member.pax_headers = {"comment": "c"}
+    raw = bytearray(archive(tmp_path, [("README.md", b"r\n"), member]).read_bytes())
+    header = 1024  # README.md's header and its one data block come first
+    assert raw[header + 156 : header + 157] == b"x"
+    raw[header + 124 : header + 136] = b"\xff" * 12  # base-256: -1
+    raw[header + 148 : header + 156] = b" " * 8
+    raw[header + 148 : header + 156] = f"{sum(raw[header : header + 512]):06o}\0 ".encode()
+    back = tmp_path / "negative.tar"
+    back.write_bytes(bytes(raw))
+    with pytest.raises(BuildHostError, match="negative"):
+        unpack_back(back, tree, None, scratch=tmp_path / "scratch")
+
+
 def test_the_helpers_error_output_is_kept_to_its_first_64_kib(tmp_path: Path) -> None:
     done = _run(["sh", "-c", "head -c 300000 /dev/zero >&2"], stdin=None, stdout=tmp_path / "o", timeout=20)
     assert len(done.stderr) == 65536
