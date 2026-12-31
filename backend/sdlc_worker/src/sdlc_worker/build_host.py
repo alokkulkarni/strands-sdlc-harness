@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, Protocol
+from typing import IO, Any, Literal, Protocol
 
 from sdlc_core.schemas.build_hosts import HOST_KEY
 from sdlc_runtime.sandbox import SshTarget, known_hosts_line, ssh_sandbox
@@ -73,6 +73,12 @@ MAX_COPY_BYTES = 4 * 2**30
 """The most a copy-back may bring: what the helper sends, and the archive's files in total."""
 MAX_COPY_MEMBERS = 500_000
 """The most files, folders and links a copy-back may hold."""
+MAX_NAME_BYTES, MAX_DEPTH = 4096, 256
+"""Linux's longest path, and the deepest a copied-back name may go."""
+MAX_HEADER_BYTES = 65536
+"""The largest pax or long-name header a copy-back may hold: tarfile reads one whole before any check."""
+MAX_ERROR_BYTES = 65536
+"""What the worker keeps of a helper call's error output: enough to say why."""
 
 
 class BuildHostError(RuntimeError):
@@ -188,6 +194,15 @@ def _run(
         )
 
 
+def _keep_first(stream: IO[bytes] | None, kept: bytearray) -> None:
+    """Read `stream` to its end, keeping only its first `MAX_ERROR_BYTES`: nothing of the rest is stored."""
+    if stream is None:
+        return
+    with stream:
+        while chunk := os.read(stream.fileno(), 65536):
+            kept += chunk[: MAX_ERROR_BYTES - len(kept)]
+
+
 def _run_to_file(
     argv: list[str], stdin: bytes | Path | None, stdout: Path, timeout: float, max_bytes: int
 ) -> subprocess.CompletedProcess[bytes]:
@@ -196,9 +211,13 @@ def _run_to_file(
     expired = threading.Event()
     with ExitStack() as files:
         feed = files.enter_context(stdin.open("rb")) if stdin is not None else subprocess.DEVNULL
-        errors = files.enter_context(tempfile.TemporaryFile())
         out = files.enter_context(stdout.open("wb"))
-        process = subprocess.Popen(argv, stdin=feed, stdout=subprocess.PIPE, stderr=errors)  # noqa: S603 - a list
+        process = subprocess.Popen(  # noqa: S603 - an argument list, never a shell
+            argv, stdin=feed, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        kept = bytearray()
+        drain = threading.Thread(target=_keep_first, args=(process.stderr, kept), daemon=True)
+        drain.start()
 
         def expire() -> None:
             expired.set()
@@ -221,10 +240,10 @@ def _run_to_file(
             timer.cancel()
             if process.stdout is not None:
                 process.stdout.close()
+        drain.join(timeout=5)
         if expired.is_set():
             raise subprocess.TimeoutExpired(argv, timeout)
-        errors.seek(0)
-        said = errors.read(65536)  # enough to say why: never all of what it wrote
+        said = bytes(kept)
     if over:
         return subprocess.CompletedProcess(argv, code or 1, b"", said + f"over the {max_bytes}-byte cap".encode())
     return subprocess.CompletedProcess(argv, code, b"", said)
@@ -290,6 +309,8 @@ def _parts(name: str, what: str) -> tuple[str, ...]:
     if not name or name.startswith("/") or "\x00" in name:
         raise BuildHostError(f"the {what} {name!r} is not a relative path in the worktree")
     parts = tuple(part for part in PurePosixPath(name).parts if part != ".")
+    if not parts:
+        raise BuildHostError(f"the {what} {name!r} names the worktree itself")
     if any(part == ".." for part in parts):
         raise BuildHostError(f"the {what} {name!r} leaves the worktree")
     if any(part.casefold() == ".git" for part in parts):
@@ -315,7 +336,11 @@ def _check_members(
     for count, member in enumerate(members, start=1):
         if count > max_members:
             raise BuildHostError(f"the copy-back holds more than {max_members} members")
+        if len(member.name.encode("utf-8", "surrogateescape")) > MAX_NAME_BYTES:
+            raise BuildHostError("the copy-back holds a name too long")
         parts = tuple(p for p in PurePosixPath(member.name).parts if p != ".")
+        if len(parts) > MAX_DEPTH:
+            raise BuildHostError(f"the copy-back holds a name too long: deeper than {MAX_DEPTH} folders")
         if not parts:
             continue  # the archive's own folder
         _parts(member.name, "copied-back path")
@@ -338,6 +363,23 @@ def _check_members(
     for parts in seen:  # each member's own prefixes only: linear in the names' depth
         if any(parts[:depth] in links for depth in range(1, len(parts))):
             raise BuildHostError(f"the copy-back holds {'/'.join(parts)} beneath a link, which is never followed")
+
+
+class _BoundedInfo(tarfile.TarInfo):
+    """A member whose pax or long-name header is over `MAX_HEADER_BYTES` is refused before tarfile reads it. The
+    error is ours, never a `HeaderError`: past the first member tarfile reads one as the archive's end."""
+
+    def _proc_member(self, tarfile_: tarfile.TarFile) -> tarfile.TarInfo:
+        extended = (
+            tarfile.XHDTYPE,
+            tarfile.XGLTYPE,
+            tarfile.SOLARIS_XHDTYPE,
+            tarfile.GNUTYPE_LONGNAME,
+            tarfile.GNUTYPE_LONGLINK,
+        )
+        if self.type in extended and self.size > MAX_HEADER_BYTES:
+            raise BuildHostError(f"the copy-back holds an extended header over {MAX_HEADER_BYTES} bytes")
+        return super()._proc_member(tarfile_)  # type: ignore[misc, no-any-return]
 
 
 def _no_link_above(worktree: Path, parts: tuple[str, ...]) -> None:
@@ -365,10 +407,10 @@ def unpack_back(
     scratch.mkdir(parents=True)
     try:
         try:
-            with tarfile.open(archive) as tar:
+            with tarfile.open(archive, tarinfo=_BoundedInfo) as tar:
                 _check_members(tar, named, max_bytes, max_members)
                 tar.extractall(scratch, filter="data")
-        except (tarfile.TarError, OSError) as error:
+        except (tarfile.TarError, OSError, ValueError, RecursionError) as error:
             raise BuildHostError(f"the copy-back is refused: {error}") from None
         try:
             if named is None:
@@ -489,12 +531,13 @@ class BuildHostWorkspace(DockerWorkspace):
             users.copy_back(self._run, paths, archive)
             unpack_back(archive, self._paths[1], paths, scratch=scratch / "unpacked")
 
-    def _copy_in_work(self) -> None:
+    def _copy_in(self, folder: Literal["work", "git"]) -> None:
         users = self._host()
         assert self._paths is not None  # noqa: S101 - _host checked it
+        git_dir, worktree = self._paths
         with self._transfer_dir() as scratch:
-            pack_tree(self._paths[1], scratch / "work.tar")
-            users.copy_in(self._run, "work", scratch / "work.tar")
+            pack_tree(worktree if folder == "work" else git_dir, scratch / f"{folder}.tar")
+            users.copy_in(self._run, folder, scratch / f"{folder}.tar")
 
     def commit(self, paths: Sequence[str], message: str, *, check: Callable[[], None]) -> str:
         """The named paths copied back from the host, then committed as for any run (`DockerWorkspace.commit`)."""
@@ -503,7 +546,12 @@ class BuildHostWorkspace(DockerWorkspace):
                 self._copy_back(list(paths))
             except BuildHostError as error:
                 raise ToolError(str(error)) from None
-        return super().commit(paths, message, check=check)
+        sha = super().commit(paths, message, check=check)
+        try:
+            self._copy_in("git")  # the agent's git status and log see the commit
+        except BuildHostError as error:
+            raise ToolError(f"committed {sha}, but the build host's git copy is not refreshed: {error}") from None
+        return sha
 
     def _halt(self) -> None:
         """Stop the run user's processes; when root cannot exec (the user used up the host's processes, say), restart
@@ -528,7 +576,8 @@ class BuildHostWorkspace(DockerWorkspace):
             return super().push(record)
         finally:
             try:
-                self._copy_in_work()
+                self._copy_in("work")
+                self._copy_in("git")
             except BuildHostError as error:
                 raise ToolError(str(error)) from None
 

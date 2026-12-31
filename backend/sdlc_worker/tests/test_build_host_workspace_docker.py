@@ -153,7 +153,8 @@ def test_the_run_users_process_limit_leaves_room_and_its_processes_stop(space: B
     run_id = f"run-{uuid.uuid4().hex[:8]}"
     prepared = space.prepare({"id": "N05-ios"}, run_id, BRANCH, "develop")
     assert execute(prepared.sandbox, "ulimit -u") == (0, "192\n")
-    execute(prepared.sandbox, "setsid nohup sleep 300 >/dev/null 2>&1 < /dev/null &")
+    # the sandbox sends `cd <work> && <command>`: the shell's own output goes first, so only `sleep` is left behind
+    execute(prepared.sandbox, "exec >/dev/null 2>&1 </dev/null; setsid sleep 300 &")
     assert execute(prepared.sandbox, "pgrep -c -u $(id -un) -x sleep")[1].strip() == "1"
     space.stop_processes()
     assert execute(prepared.sandbox, "pgrep -c -u $(id -un) -x sleep")[1].strip() == "0"
