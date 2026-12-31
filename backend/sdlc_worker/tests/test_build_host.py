@@ -23,11 +23,13 @@ from sdlc_tools import ToolError
 from sdlc_worker.build_host import (
     HELPER,
     HOST_CAPS,
+    PID_HEADROOM,
     BuildHostError,
     BuildHostWorkspace,
     RunUsers,
     host_args,
     needs_macos,
+    _run,
     pack_tree,
     read_host_key,
     wait_ready,
@@ -327,6 +329,30 @@ def test_a_copy_back_holding_a_path_it_was_not_asked_for_is_refused(tmp_path: Pa
     assert files(tree)["README.md"] == "# app\n"
 
 
+def test_a_link_with_other_members_beneath_it_is_refused_whole(tmp_path: Path, tree: Path) -> None:
+    """Placed first, `out -> src` would redirect `out/x` into `src` (security review of 1ced74b)."""
+    back = archive(tmp_path, [link("out", "src"), ("out/x", b"x\n")])
+    for paths in (["out", "out/x"], None):
+        with pytest.raises(BuildHostError, match="beneath a link"):
+            unpack_back(back, tree, paths, scratch=tmp_path / "scratch")
+    assert not (tree / "out").exists() and not (tree / "src" / "x").exists()
+
+
+def test_a_copy_back_larger_than_its_cap_is_refused(tmp_path: Path, tree: Path) -> None:
+    back = archive(tmp_path, [("src/a.swift", b"a" * 600), ("src/b.swift", b"b" * 600)])
+    with pytest.raises(BuildHostError, match="cap"):
+        unpack_back(back, tree, None, scratch=tmp_path / "scratch", max_bytes=1000)
+    assert files(tree)["src/a.swift"] == "a\n"
+
+
+def test_the_helpers_output_is_capped_and_its_process_stopped(tmp_path: Path) -> None:
+    out = tmp_path / "out.bin"
+    done = _run(["sh", "-c", "head -c 5000 /dev/zero; sleep 30"], stdin=None, stdout=out, timeout=20, max_bytes=1000)
+    assert done.returncode != 0 and b"cap" in done.stderr and out.stat().st_size <= 1000
+    fine = _run(["sh", "-c", "printf ok"], stdin=None, stdout=out, timeout=20, max_bytes=1000)
+    assert (fine.returncode, out.read_bytes()) == (0, b"ok")
+
+
 def test_a_device_or_fifo_is_refused(tmp_path: Path, tree: Path) -> None:
     for kind in (tarfile.CHRTYPE, tarfile.FIFOTYPE):
         node = tarfile.TarInfo("src/dev")
@@ -396,6 +422,7 @@ class FakeUsers:
 
     def kill(self, run_id: str) -> None:
         self.calls.append(("kill", run_id))
+        self._check("kill")
 
     def remove(self, run_id: str) -> None:
         self.calls.append(("remove", run_id))
@@ -435,6 +462,8 @@ def test_prepare_starts_the_runs_host_makes_its_user_copies_in_and_pins_its_key(
     run = next(c for c in docker.calls if c[0] == "run")
     assert run[-2:] == ("sdlc-build-host:test", "per-run") and "--mount" not in run
     assert [c[0] for c in users.calls] == ["create", "copy-in", "copy-in"]  # a fresh host and user every prepare
+    # the user's process limit leaves the container room for root's docker exec (security review of 1ced74b)
+    assert users.calls[0][2] == str(2048 - PID_HEADROOM)
     assert [c[2] for c in users.calls[1:]] == ["work", "git"]
     assert users.host == {"README.md": b"# app\n"}
     sandbox = prepared.sandbox
@@ -623,3 +652,19 @@ def test_a_tracked_link_survives_a_pause(tmp_path: Path, origin: Path, run_key: 
     assert users.host["current"] == ("link", "README.md")
     space.stop()
     assert (prepared.worktree / "current").readlink() == Path("README.md")
+
+
+def test_a_kill_that_fails_falls_back_to_restarting_the_host_from_outside(
+    tmp_path: Path, origin: Path, run_key: Path
+) -> None:
+    """Wall time holds even when the run user has used up the host's processes, so root's exec cannot start."""
+    users, docker = FakeUsers(), FakeDocker(out={"exec": KEY + "\n"})
+    space = host_workspace(tmp_path, origin, run_key, users, docker)
+    space.prepare({"id": "N05-ios"}, "run-1", BRANCH, "develop")
+    users.fail.add("kill")
+    space.stop_processes()
+    assert docker.calls[-1] == ("restart", "--time", "0", "sdlc-run-run-1")
+    users.host["wip.swift"] = b"uncommitted\n"
+    space.stop()
+    assert ("restart", "--time", "0", "sdlc-run-run-1") in docker.calls[-6:]
+    assert (tmp_path / "volume" / "worktrees" / "run-1" / "wip.swift").exists()  # copied back after the restart
