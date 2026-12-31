@@ -79,6 +79,8 @@ MAX_NAME_BYTES, MAX_DEPTH = 4096, 256
 """Linux's longest path, and the deepest a copied-back name may go."""
 MAX_HEADER_BYTES = 65536
 """The largest pax or long-name header a copy-back may hold: tarfile reads one whole before any check."""
+MAX_HEADER_TOTAL = 16 * 2**20
+"""All the extended headers a copy-back may hold: tarfile keeps each member's."""
 MAX_ERROR_BYTES = 65536
 """What the worker keeps of a helper call's error output: enough to say why."""
 
@@ -368,19 +370,24 @@ def _check_members(
 
 
 class _BoundedInfo(tarfile.TarInfo):
-    """A member whose pax or long-name header is over `MAX_HEADER_BYTES` is refused before tarfile reads it. The
-    error is ours, never a `HeaderError`: past the first member tarfile reads one as the archive's end."""
+    """A member whose pax or long-name header is over `MAX_HEADER_BYTES`, or that takes the archive's extended
+    headers past their budget, is refused before tarfile reads it; so is a global header or a GNU sparse member,
+    which the helper's tar never writes. The error is ours, never a `HeaderError`: past the first member tarfile
+    reads one as the archive's end."""
+
+    budget = MAX_HEADER_TOTAL
 
     def _proc_member(self, tarfile_: tarfile.TarFile) -> tarfile.TarInfo:
-        extended = (
-            tarfile.XHDTYPE,
-            tarfile.XGLTYPE,
-            tarfile.SOLARIS_XHDTYPE,
-            tarfile.GNUTYPE_LONGNAME,
-            tarfile.GNUTYPE_LONGLINK,
-        )
-        if self.type in extended and self.size > MAX_HEADER_BYTES:
-            raise BuildHostError(f"the copy-back holds an extended header over {MAX_HEADER_BYTES} bytes")
+        if self.type in (tarfile.XGLTYPE, tarfile.GNUTYPE_SPARSE):
+            raise BuildHostError("the copy-back holds a global header or a sparse member")
+        extended = (tarfile.XHDTYPE, tarfile.SOLARIS_XHDTYPE, tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK)
+        if self.type in extended:
+            if self.size > MAX_HEADER_BYTES:
+                raise BuildHostError(f"the copy-back holds an extended header over {MAX_HEADER_BYTES} bytes")
+            spent = getattr(tarfile_, "_sdlc_header_bytes", 0) + self.size
+            if spent > getattr(tarfile_, "_sdlc_header_budget", self.budget):
+                raise BuildHostError("the copy-back's extended headers are over their budget")
+            tarfile_._sdlc_header_bytes = spent  # type: ignore[attr-defined]  # one archive's running total
         return super()._proc_member(tarfile_)  # type: ignore[misc, no-any-return]
 
 
@@ -398,6 +405,7 @@ def unpack_back(
     scratch: Path,
     max_bytes: int = MAX_COPY_BYTES,
     max_members: int = MAX_COPY_MEMBERS,
+    max_header_total: int = MAX_HEADER_TOTAL,
 ) -> None:
     """Place what the host copied back: `paths` replaced (one gone on the host is removed), or with None the whole
     worktree. All of it is checked, and extracted into `scratch` with the data filter, before the worktree changes;
@@ -409,7 +417,8 @@ def unpack_back(
     scratch.mkdir(parents=True)
     try:
         try:
-            with tarfile.open(archive, tarinfo=_BoundedInfo) as tar:
+            with tarfile.open(archive, "r:", tarinfo=_BoundedInfo) as tar:  # never decompressed
+                tar._sdlc_header_budget = max_header_total  # type: ignore[attr-defined]
                 _check_members(tar, named, max_bytes, max_members)
                 tar.extractall(scratch, filter="data")
         except (tarfile.TarError, OSError, ValueError, RecursionError) as error:
