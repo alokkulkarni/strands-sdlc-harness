@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from github_fake import FakeGitHub
 from scratch import git
+from sdlc_state.errors import RefusedError
 from sdlc_state.github import PullRequest
 from sdlc_tools import Opened, ToolError
 from sdlc_worker.operations import RunOperations
@@ -177,7 +178,8 @@ def test_a_pr_the_plan_does_not_let_the_run_open_is_refused_before_any_key(
     claimed: tuple[Path, FakeGitHub],
 ) -> None:
     repo, gh = claimed
-    ops = RunOperations(repo, NODE, "r-2", catalogue=CATALOGUE, audit=[].append)
+    seen: list[dict[str, Any]] = []
+    ops = RunOperations(repo, NODE, "r-2", catalogue=CATALOGUE, audit=seen.append)
     with pytest.raises(ToolError, match=rf"{NODE} is not running under r-2: it opens no PR"):
         RunPulls(repo, NODE, "r-2", catalogue=CATALOGUE, github=gh, operations=ops).open("t", "b")
     assert keys(repo) == [] and gh.opened == []
@@ -189,3 +191,42 @@ def test_a_repository_whose_origin_is_not_on_github_opens_no_pr(claimed: tuple[P
     with pytest.raises(ToolError, match=r"this repository's origin is not on GitHub: the run opens no PR"):
         pulls(repo, gh).open("t", "b")
     assert keys(repo) == [] and gh.opened == []
+
+
+def test_a_key_that_is_not_the_runs_pr_or_an_origin_off_github_fails_the_reconcile_closed(
+    claimed: tuple[Path, FakeGitHub],
+) -> None:
+    repo, gh = claimed
+    reconcile = pulls(repo, gh).reconcilers()["pr_open"]
+    with pytest.raises(
+        ToolError, match=rf"pr_open:{NODE_BRANCH}:develop is not this run's PR \({NODE_BRANCH} into {P1}\)"
+    ):
+        reconcile(f"pr_open:{NODE_BRANCH}:develop")
+    git(repo, "remote", "set-url", "origin", str(gh.origin))
+    with pytest.raises(ToolError, match=r"origin is not on GitHub: its PR key cannot be reconciled"):
+        reconcile(KEY)
+
+
+def test_an_unreadable_pr_listing_sends_nothing_and_drops_the_key(claimed: tuple[Path, FakeGitHub]) -> None:
+    repo, gh = claimed
+    gh.unreadable = True
+    with pytest.raises(ToolError, match=r"could not read the repository's PRs: HTTP 502"):
+        pulls(repo, gh).open("t", "b")
+    assert gh.opened == []
+    # the failed call's reconcile could not read either: its own error stands and the key stays open for the resume
+    assert [o["key"] for o in keys(repo)] == [KEY] and "result" not in keys(repo)[0]
+
+
+def test_a_pr_the_plan_cannot_record_is_named_and_its_key_stays_open(
+    claimed: tuple[Path, FakeGitHub], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, gh = claimed
+    gh.prs.append(PullRequest(5, NODE_BRANCH, P1, "open", False, head_repo=SLUG))
+
+    def refused(*_: object, **__: object) -> bool:
+        raise RefusedError(f"{NODE} records PR #4: PR #5 is never recorded in its place")
+
+    monkeypatch.setattr("sdlc_worker.pulls.record_pr", refused)
+    with pytest.raises(ToolError, match=r"PR #5 is open, but the plan could not record it: .* records PR #4"):
+        pulls(repo, gh).open("t", "b")
+    assert gh.opened == [] and [o["key"] for o in keys(repo)] == [KEY] and "result" not in keys(repo)[0]
