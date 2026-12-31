@@ -32,7 +32,7 @@ import tarfile
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -71,6 +71,8 @@ PID_HEADROOM = 64
 (security review of 1ced74b)."""
 MAX_COPY_BYTES = 4 * 2**30
 """The most a copy-back may bring: what the helper sends, and the archive's files in total."""
+MAX_COPY_MEMBERS = 500_000
+"""The most files, folders and links a copy-back may hold."""
 
 
 class BuildHostError(RuntimeError):
@@ -222,7 +224,7 @@ def _run_to_file(
         if expired.is_set():
             raise subprocess.TimeoutExpired(argv, timeout)
         errors.seek(0)
-        said = errors.read()
+        said = errors.read(65536)  # enough to say why: never all of what it wrote
     if over:
         return subprocess.CompletedProcess(argv, code or 1, b"", said + f"over the {max_bytes}-byte cap".encode())
     return subprocess.CompletedProcess(argv, code, b"", said)
@@ -302,17 +304,27 @@ def _remove(path: Path) -> None:
         shutil.rmtree(path)
 
 
-def _check_members(tar: tarfile.TarFile, named: list[tuple[str, ...]] | None, max_bytes: int) -> None:
-    links: list[tuple[str, ...]] = []
+def _check_members(
+    members: Iterable[tarfile.TarInfo], named: list[tuple[str, ...]] | None, max_bytes: int, max_members: int
+) -> None:
+    """Every member a plain file, folder or link in the worktree, none beneath a link, within the caps; read as a
+    stream, so an archive past its member cap is refused before the rest is read."""
+    links: set[tuple[str, ...]] = set()
     seen: list[tuple[str, ...]] = []
     total = 0
-    for member in tar.getmembers():
+    for count, member in enumerate(members, start=1):
+        if count > max_members:
+            raise BuildHostError(f"the copy-back holds more than {max_members} members")
         parts = tuple(p for p in PurePosixPath(member.name).parts if p != ".")
         if not parts:
             continue  # the archive's own folder
         _parts(member.name, "copied-back path")
         if not (member.isreg() or member.isdir() or member.issym()):
             raise BuildHostError(f"the copy-back holds {member.name!r}, neither a file, a folder nor a link")
+        if member.size < 0:
+            raise BuildHostError(f"the copy-back holds {member.name!r} with a negative size")
+        if member.sparse is not None:
+            raise BuildHostError(f"the copy-back holds {member.name!r} as a sparse file")
         if named is not None and not any(
             parts[: len(p)] == p or (member.isdir() and p[: len(parts)] == parts) for p in named
         ):
@@ -320,9 +332,11 @@ def _check_members(tar: tarfile.TarFile, named: list[tuple[str, ...]] | None, ma
         total += member.size if member.isreg() else 0
         if total > max_bytes:
             raise BuildHostError(f"the copy-back is over its {max_bytes}-byte cap")
-        (links if member.issym() else seen).append(parts)
-    for parts in seen + links:
-        if any(len(parts) > len(link) and parts[: len(link)] == link for link in links):
+        if member.issym():
+            links.add(parts)
+        seen.append(parts)
+    for parts in seen:  # each member's own prefixes only: linear in the names' depth
+        if any(parts[:depth] in links for depth in range(1, len(parts))):
             raise BuildHostError(f"the copy-back holds {'/'.join(parts)} beneath a link, which is never followed")
 
 
@@ -333,7 +347,13 @@ def _no_link_above(worktree: Path, parts: tuple[str, ...]) -> None:
 
 
 def unpack_back(
-    archive: Path, worktree: Path, paths: Sequence[str] | None, *, scratch: Path, max_bytes: int = MAX_COPY_BYTES
+    archive: Path,
+    worktree: Path,
+    paths: Sequence[str] | None,
+    *,
+    scratch: Path,
+    max_bytes: int = MAX_COPY_BYTES,
+    max_members: int = MAX_COPY_MEMBERS,
 ) -> None:
     """Place what the host copied back: `paths` replaced (one gone on the host is removed), or with None the whole
     worktree. All of it is checked, and extracted into `scratch` with the data filter, before the worktree changes;
@@ -346,7 +366,7 @@ def unpack_back(
     try:
         try:
             with tarfile.open(archive) as tar:
-                _check_members(tar, named, max_bytes)
+                _check_members(tar, named, max_bytes, max_members)
                 tar.extractall(scratch, filter="data")
         except (tarfile.TarError, OSError) as error:
             raise BuildHostError(f"the copy-back is refused: {error}") from None

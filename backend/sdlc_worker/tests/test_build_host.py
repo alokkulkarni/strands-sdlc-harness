@@ -164,6 +164,11 @@ class Runner:
         return subprocess.CompletedProcess(argv, self.code, self.out, b"refused" if self.code else b"")
 
 
+def last(runner: Runner) -> tuple[list[str], bytes | None]:
+    """The last call, read through a function: mypy keeps an assert's narrowing of `runner.calls[-1]`."""
+    return runner.calls[-1]
+
+
 def test_the_helper_runs_as_root_in_the_runs_host_container(tmp_path: Path) -> None:
     runner = Runner(out=f"{USER}\n".encode())
     users = RunUsers("/usr/local/bin/docker", "sdlc-run-RUN-1", runner=runner)
@@ -173,8 +178,7 @@ def test_the_helper_runs_as_root_in_the_runs_host_container(tmp_path: Path) -> N
         None,
     )
     users.create("RUN-1", 512, KEY)
-    created = runner.calls[-1]  # a name of its own: mypy keeps the narrowing of calls[-1] from the assert above
-    assert created == (
+    assert last(runner) == (
         ["/usr/local/bin/docker", "exec", "-i", "-u", "root", "sdlc-run-RUN-1", HELPER, "create", "RUN-1", "512"],
         f"{KEY}\n".encode(),
     )
@@ -368,7 +372,7 @@ def test_a_member_with_a_negative_or_sparse_size_is_refused(kind: str) -> None:
     if kind == "negative":
         member.size = -1
     else:
-        member.sparse = [(0, 1)]
+        member.sparse = [(0, 1)]  # type: ignore[assignment]  # typeshed has it as bytes; tarfile keeps a list
     with pytest.raises(BuildHostError, match=kind):
         _check_members([member], None, max_bytes=1000, max_members=10)
 
