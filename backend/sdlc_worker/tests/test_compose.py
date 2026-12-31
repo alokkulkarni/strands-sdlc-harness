@@ -76,7 +76,7 @@ def started(
     prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment(), git=git, code_intel=code_intel)
     records = hooks(volume or tmp_path / "volume")
     engine = engine or cast(Any, object())
-    return Started(run, node, prepared, "key-run-1", engine, cast(Any, None), setup.fields, records)
+    return Started(run, node, prepared, "key-run-1", engine, cast(Any, None), setup.fields, records, Direct())
 
 
 class FakeGit:

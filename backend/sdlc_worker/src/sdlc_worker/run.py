@@ -46,6 +46,8 @@ from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 from sdlc_state.run_records import PAUSED, resumable_record
 
+from sdlc_worker.operations import Keyed, RunOperations, push_reconciler
+
 EXECUTOR = "strands"
 
 
@@ -63,6 +65,8 @@ class CheckedGit(Protocol):
 
     def commit(self, paths: Sequence[str], message: str, *, check: Callable[[], None]) -> str: ...
     def push(self, record: Callable[[str, str], None]) -> Pushed: ...
+    def push_key(self) -> str: ...
+    def landed(self) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -129,6 +133,7 @@ class Started:
     tally: PricedTally
     fields: Mapping[str, Any]  # the run's agent fields; its model (on a resume, the record's) is the model to build
     hooks: HookRecords  # the review readers' records the run wrote once prepared; its pushes append their moves
+    operations: Keyed  # the run's keyed calls (REQ-RUN-015): its push, PR and merge go out under their keys
 
 
 @dataclass(frozen=True)
@@ -404,6 +409,17 @@ def _run(
             hooks.node(node_id)
             run = setup.run(run_id, branch)
             chain = RunChain.on_volume(setup.volume, setup.squad_session_id, run_id)
+            operations = RunOperations(
+                root,
+                node_id,
+                run_id,
+                catalogue=catalogue,
+                change=change,
+                audit=_audited(chain, run, setup.squad_session_id, a.change_id),
+            )
+            # before the first turn, every key left without a result (ADR-0014 decision 1); one that cannot be
+            # reconciled fails the run before its agent exists, so nothing is sent
+            operations.reconcile(_reconcilers(where, branch))
             wired = wire(
                 bundle,
                 run=run,
@@ -415,7 +431,9 @@ def _run(
                 tally=tally,
                 readers=setup.readers,
             )
-            built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields, hooks)))
+            built = build(
+                setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields, hooks, operations))
+            )
             wired.bind(built.plugin)
             prompt = "\n\n".join(["\n".join(notes), setup.prompt]) if notes else setup.prompt
             with traced(run):  # D-70: the turn's spans and gateway calls under the change's trace
@@ -439,6 +457,29 @@ def _run(
             ports.keys.revoke(key)
         if prepared:
             (ports.workspace.stop if goes_on else ports.workspace.discard)()
+
+
+def _audited(chain: RunChain, run: Run, squad_session_id: str, change_id: str) -> Callable[[dict[str, Any]], object]:
+    """A dropped key's record on the run's audit chain (ADR-0014 decision 1), in the chain's record shape."""
+
+    def append(fields: dict[str, Any]) -> object:
+        return chain.append(
+            {
+                "platform": "strands",
+                "agent": run.agent,
+                "agentRunId": run.run_id,
+                "squadSessionId": squad_session_id,
+                "changeId": change_id,
+                **fields,
+            }
+        )
+
+    return append
+
+
+def _reconcilers(where: Prepared, branch: str) -> dict[str, Callable[[str], Mapping[str, Any] | None]]:
+    """How the run finds what an open key's call did: a push by its git (none for a run without one)."""
+    return {} if where.git is None else {"push": push_reconciler(where.git, branch)}
 
 
 def _turn(

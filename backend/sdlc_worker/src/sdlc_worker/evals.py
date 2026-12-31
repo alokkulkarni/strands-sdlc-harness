@@ -76,6 +76,7 @@ from sdlc_tools import Context, typed_tools_for
 from sdlc_worker.compose import Decided, Definitions, Gateway, node_agent
 from sdlc_worker.container import Docker, DockerCli
 from sdlc_worker.local import LocalConfig, head
+from sdlc_worker.operations import NoOperations
 from sdlc_worker.run import Prepared, Workspace
 from sdlc_worker.workspace import DockerWorkspace, Remote
 
@@ -617,7 +618,7 @@ def _node_tools(prepared: Prepared, folder: Path, session: str, run: Run, wiring
         agent=run.agent.rsplit("/", 1)[-1],
         run_id=run.run_id,
     )
-    context = Context(folder, SCRATCH_CHANGE, Decided(prepared.git, wiring.engine, run, hooks))
+    context = Context(folder, SCRATCH_CHANGE, Decided(prepared.git, wiring.engine, run, hooks, NoOperations()))
     return [as_strands_tool(typed, context) for typed in typed_tools_for(["commit"])]
 
 

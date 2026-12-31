@@ -1007,7 +1007,12 @@ def resumed_with_open_push(
     order: list[str] = []
     run_setup = setup(repo, tmp_path, ScriptedModel([Text("done")]))
     built = run_setup.agent
-    run_setup = replace(run_setup, agent=lambda started: (order.append("build"), built(started))[1])
+
+    def agent(started: Started) -> NodeAgent:
+        order.append("build")
+        return built(started)
+
+    run_setup = replace(run_setup, agent=agent)
     ports = Ports(Keys(), Landing(tmp_path, LandingGit(landed, order)))
     result = resume_node(repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=ports, setup=run_setup)
     return repo, result, order

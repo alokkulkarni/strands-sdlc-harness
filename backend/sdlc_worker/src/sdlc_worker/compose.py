@@ -48,6 +48,7 @@ from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 from sdlc_tools import Context, ToolError, typed_tools_for
 
+from sdlc_worker.operations import Keyed, pushed
 from sdlc_worker.run import CheckedGit, Setup, Started
 
 SUMMARIZER = "harness/bounded"  # the web_fetch summarizer's alias (owner 2026-12-24)
@@ -86,10 +87,12 @@ class Identity:
 class Decided:
     """The typed tools' git: the worker's, whose commit is checked under the freeze by the engine's decision on the
     same call for this run; anything but Allow refuses (security review of 8f10dc8). Each push's move goes in the
-    run's hook records (owner decision 115); a record that cannot be written fails the call (owner 2026-12-24)."""
+    run's hook records (owner decision 115); a record that cannot be written fails the call (owner 2026-12-24). Each
+    push goes out under its operation key (REQ-RUN-015, ADR-0014 decision 1): the git's, from the run's head before
+    the fetch and rebase; its result the commit pushed; its reconcile the git's landed check."""
 
-    def __init__(self, git: CheckedGit, engine: PolicyEngine, run: Run, hooks: HookRecords) -> None:
-        self.git, self.engine, self.run, self.hooks = git, engine, run, hooks
+    def __init__(self, git: CheckedGit, engine: PolicyEngine, run: Run, hooks: HookRecords, operations: Keyed) -> None:
+        self.git, self.engine, self.run, self.hooks, self.operations = git, engine, run, hooks, operations
 
     def commit(self, paths: Sequence[str], message: str) -> str:
         def check() -> None:
@@ -100,7 +103,19 @@ class Decided:
         return self.git.commit(paths, message, check=check)
 
     def push(self) -> str:
-        return self.git.push(self._record).branch
+        key = self.git.push_key()
+        branch = key.split(":", 2)[1]  # a ref name holds no ':' (git check-ref-format)
+
+        def send() -> Mapping[str, Any]:
+            done = self.git.push(self._record)
+            return pushed(done.branch, done.to)
+
+        def reconcile() -> Mapping[str, Any] | None:
+            sha = self.git.landed()
+            return None if sha is None else pushed(branch, sha)
+
+        result = self.operations.call("push", key, send, reconcile)
+        return str(result["ref"]).removeprefix("refs/heads/")
 
     def _record(self, start: str, to: str) -> None:
         """Written before the push sends anything: a push that had landed would leave its retry nothing to move."""
@@ -222,7 +237,9 @@ def compose(
         git = started.prepared.git
         granted = ["plan_status", *(["commit", "push"] if writer and git is not None else [])]
         context = Context(
-            Path(root), a.change_id, Decided(git, started.engine, started.run, started.hooks) if git else _NoGit()
+            Path(root),
+            a.change_id,
+            Decided(git, started.engine, started.run, started.hooks, started.operations) if git else _NoGit(),
         )
         given = [as_strands_tool(typed, context) for typed in typed_tools_for(granted)]
         if web is not None and "WebFetch" in (agent.definition.get("tools") or []):

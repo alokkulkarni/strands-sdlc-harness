@@ -581,9 +581,10 @@ class BuildHostWorkspace(DockerWorkspace):
         except BuildHostError:
             self._container.stop_processes()
 
-    def push(self, record: Callable[[str, str], None] | None = None) -> Pushed:
-        """The whole worktree copied back (the host's processes stopped first), pushed as for any run, then the
-        rebased worktree copied in again, so a later commit never undoes what the rebase brought."""
+    @contextmanager
+    def _synced(self) -> Iterator[None]:
+        """The host's processes stopped and its whole worktree copied back, then, whatever the git work did, the
+        worktree and git directory copied in again, so a later commit never undoes what a rebase brought."""
         self._host()
         try:
             self._halt()
@@ -592,13 +593,23 @@ class BuildHostWorkspace(DockerWorkspace):
         except BuildHostError as error:
             raise ToolError(str(error)) from None
         try:
-            return super().push(record)
+            yield
         finally:
             try:
                 self._copy_in("work")
                 self._copy_in("git")
             except BuildHostError as error:
                 raise ToolError(str(error)) from None
+
+    def push(self, record: Callable[[str, str], None] | None = None) -> Pushed:
+        """Pushed as for any run, with the host's work synced around it (`_synced`)."""
+        with self._synced():
+            return super().push(record)
+
+    def landed(self) -> str | None:
+        """A push reconciled as for any run (ADR-0014 decision 1), its fetch and rebase synced as a push's are."""
+        with self._synced():
+            return super().landed()
 
     def stop(self) -> None:
         """Stop the user's processes and copy its work back, then remove the host; a copy-back that fails raises and

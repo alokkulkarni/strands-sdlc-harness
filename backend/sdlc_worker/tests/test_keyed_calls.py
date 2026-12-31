@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -172,10 +173,8 @@ def test_the_resume_reconciles_every_open_key_by_its_tool_before_the_first_turn(
     repo, gh, audit = running(change), GitHub(), list[dict[str, Any]]()
     other = "pr_open:feature/CHG-0001--N01-clarify:main"
     for key in (KEY, other):
-        try:
-            operations(repo).call("pr_open", key, lambda k=key: _killed_after(gh, k), lambda k=key: gh.find(k))
-        except Killed:
-            pass
+        with pytest.raises(Killed):
+            operations(repo).call("pr_open", key, partial(_killed_after, gh, key), partial(gh.find, key))
     gh.opened.remove(other)  # that one never reached GitHub
     operations(repo, audit).reconcile({"pr_open": gh.find})
     assert [(o["key"], o.get("result")) for o in keys(repo)] == [(KEY, OPENED)]
@@ -226,8 +225,12 @@ def test_a_key_the_resume_cannot_reconcile_fails_it_closed_and_keeps_the_key(cha
 
 def test_the_audit_record_holds_the_key_and_why_never_a_result(change: Callable[..., Path]) -> None:
     repo, gh, audit = running(change), GitHub(), list[dict[str, Any]]()
+
+    def killed() -> Mapping[str, Any]:
+        raise Killed
+
     with pytest.raises(Killed):
-        operations(repo).call("pr_open", KEY, lambda: (_ for _ in ()).throw(Killed()), lambda: gh.find(KEY))
+        operations(repo).call("pr_open", KEY, killed, lambda: gh.find(KEY))
     operations(repo, audit).reconcile({"pr_open": gh.find})
     assert json.dumps(audit) == json.dumps(
         [{"event": "operation-dropped", "tool": "pr_open", "key": KEY, "why": "nothing found"}]
