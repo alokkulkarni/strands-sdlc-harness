@@ -669,6 +669,40 @@ def test_a_push_syncs_the_whole_tree_back_first_and_in_again_after(tmp_path: Pat
     assert users.host["wip.swift"] == b"uncommitted\n"  # and the host's work in progress with it
 
 
+def test_a_push_reconciled_on_resume_syncs_the_tree_back_first_and_in_again_after(
+    tmp_path: Path, origin: Path, run_key: Path
+) -> None:
+    """ADR-0014 decision 1: the landed check fetches and rebases as a push does, so it takes the host's work back
+    first and puts the rebased tree on the host after; a push that landed counts the run's work as pushed."""
+    users = FakeUsers()
+    space = host_workspace(tmp_path, origin, run_key, users)
+    space.prepare({"id": "N05-ios"}, "run-1", BRANCH, "develop")
+    users.host["Package.swift"] = b"p\n"
+    space.commit(["Package.swift"], "feat(ios): the package", check=allow)
+    space.push()
+    users.host["wip.swift"] = b"uncommitted\n"
+    calls = len(users.calls)
+    assert space.landed() == git(origin, "rev-parse", BRANCH)
+    assert [c[:3] for c in users.calls[calls:]] == [
+        ("kill", "run-1"),
+        ("copy-back", "run-1", "."),
+        ("copy-in", "run-1", "work"),
+        ("copy-in", "run-1", "git"),
+    ]
+    assert users.host["wip.swift"] == b"uncommitted\n" and not space.unpushed()
+
+
+def test_a_landed_check_whose_copy_back_fails_is_the_tools_error_and_reads_nothing(
+    tmp_path: Path, origin: Path, run_key: Path
+) -> None:
+    users = FakeUsers()
+    space = host_workspace(tmp_path, origin, run_key, users)
+    space.prepare({"id": "N05-ios"}, "run-1", BRANCH, "develop")
+    users.fail.add("copy-back")
+    with pytest.raises(ToolError):
+        space.landed()
+
+
 def test_a_pause_kills_the_users_processes_copies_back_everything_then_removes_the_host(
     tmp_path: Path, origin: Path, run_key: Path
 ) -> None:
