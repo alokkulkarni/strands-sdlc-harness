@@ -47,6 +47,7 @@ from sdlc_state.plan_write import by_id
 from sdlc_state.run_records import PAUSED, resumable_record
 
 from sdlc_worker.operations import Keyed, RunOperations, push_reconciler
+from sdlc_worker.pulls import Opener, RunPulls
 
 EXECUTOR = "strands"
 
@@ -116,6 +117,7 @@ GOES_ON = ("running", "paused-limit", "paused-budget")  # the node of a run that
 class Ports:
     keys: Keys
     workspace: Workspace
+    github: Opener | None = None  # the squad App's GitHub (M07): the run's PR keys are reconciled through it
     heartbeat: Callable[..., Any] = heartbeat
     beat: float = 300.0  # seconds between lease renewals; the lease is LEASE_MINUTES
     watch: float = 5.0  # seconds between checks of the container's wall time
@@ -419,7 +421,20 @@ def _run(
             )
             # before the first turn, every key left without a result (ADR-0014 decision 1); one that cannot be
             # reconciled fails the run before its agent exists, so nothing is sent
-            operations.reconcile(_reconcilers(where, branch))
+            pulls = (
+                None
+                if ports.github is None
+                else RunPulls(
+                    Path(root),
+                    node_id,
+                    run_id,
+                    catalogue=catalogue,
+                    github=ports.github,
+                    operations=operations,
+                    change=change,
+                )
+            )
+            operations.reconcile(_reconcilers(where, branch, pulls))
             wired = wire(
                 bundle,
                 run=run,
@@ -477,9 +492,17 @@ def _audited(chain: RunChain, run: Run, squad_session_id: str, change_id: str) -
     return append
 
 
-def _reconcilers(where: Prepared, branch: str) -> dict[str, Callable[[str], Mapping[str, Any] | None]]:
-    """How the run finds what an open key's call did: a push by its git (none for a run without one)."""
-    return {} if where.git is None else {"push": push_reconciler(where.git, branch)}
+def _reconcilers(
+    where: Prepared, branch: str, pulls: RunPulls | None
+) -> dict[str, Callable[[str], Mapping[str, Any] | None]]:
+    """How the run finds what an open key's call did: a push by its git, a PR open or merge through the squad's
+    GitHub (none for a run without them: a key of theirs then fails the resume closed)."""
+    found: dict[str, Callable[[str], Mapping[str, Any] | None]] = {}
+    if where.git is not None:
+        found["push"] = push_reconciler(where.git, branch)
+    if pulls is not None:
+        found.update(pulls.reconcilers())
+    return found
 
 
 def _turn(
