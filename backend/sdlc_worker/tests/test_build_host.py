@@ -397,6 +397,31 @@ def test_an_extended_header_over_its_cap_is_refused_whole(tmp_path: Path, tree: 
     assert files(tree) == before
 
 
+def test_a_compressed_copy_back_is_refused(tmp_path: Path, tree: Path) -> None:
+    """The helper's tar never compresses: a compressed stream could unpack far past the cap (review of e4c82b8)."""
+    back = tmp_path / "back.tar.gz"
+    with tarfile.open(back, "w:gz") as out:
+        info = tarfile.TarInfo("src/a.swift")
+        out.addfile(info, io.BytesIO(b""))
+    with pytest.raises(BuildHostError):
+        unpack_back(back, tree, None, scratch=tmp_path / "scratch")
+
+
+def test_global_headers_and_a_budget_of_extended_headers_are_enforced(tmp_path: Path, tree: Path) -> None:
+    globally = tmp_path / "global.tar"
+    with tarfile.open(globally, "w", format=tarfile.PAX_FORMAT, pax_headers={"comment": "g"}) as out:
+        out.addfile(tarfile.TarInfo("README.md"), io.BytesIO(b""))
+    with pytest.raises(BuildHostError, match="global"):
+        unpack_back(globally, tree, None, scratch=tmp_path / "scratch")
+    many = []
+    for i in range(5):
+        member = tarfile.TarInfo(f"src/f{i}")
+        member.pax_headers = {"comment": "x" * 60_000}
+        many.append(member)
+    with pytest.raises(BuildHostError, match="extended headers"):
+        unpack_back(archive(tmp_path, many), tree, None, scratch=tmp_path / "scratch", max_header_total=200_000)
+
+
 def test_the_helpers_error_output_is_kept_to_its_first_64_kib(tmp_path: Path) -> None:
     done = _run(["sh", "-c", "head -c 300000 /dev/zero >&2"], stdin=None, stdout=tmp_path / "o", timeout=20)
     assert len(done.stderr) == 65536
