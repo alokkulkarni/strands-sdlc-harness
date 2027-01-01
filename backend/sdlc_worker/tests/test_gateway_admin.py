@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import secrets
 import socket
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -452,3 +453,40 @@ def test_a_slow_answer_a_config_server_and_a_doubled_row_after_the_writes_are_pr
     r = reconcile_mcp_servers({"atlassian": entry(), "github": entry(url="https://api.githubcopilot.com/mcp/")}, api)
     assert f"atlassian: {RESTART}" in r.problems
     assert "github: listed 2 times: delete the extra ones by hand" in r.problems and r.updated == []
+
+
+CLEAN = json.loads((Path(__file__).parent / "golden" / "litellm-mcp-server-row.json").read_text())["row"]
+
+
+def test_a_clean_row_as_the_pinned_gateway_lists_it_is_the_rendered_entry_and_any_other_value_is_foreign() -> None:
+    """Security review (2027-01-01): a clean row is judged by what it may carry, not by a list of fields to refuse. The
+    row the pinned image listed after one POST is unchanged; each of its other fields set to something else, or a
+    field it did not have, makes the server foreign: deleted and POSTed again."""
+    wanted = {k: CLEAN[k] for k in ("url", "transport", "description", "allowed_tools", "extra_headers")}
+    wanted["max_concurrent_requests"] = CLEAN["max_concurrent_requests"]
+    assert reconcile_mcp_servers({"clean": wanted}, Gateway([dict(CLEAN)]).api()).unchanged == ["clean"]
+    own = {"server_id", "server_name", "alias", "allow_all_keys", "is_config", *wanted}
+    meta = {"created_at", "updated_at", "created_by", "updated_by", "status", "last_health_check", "health_check_error"}
+    for field_name in [*sorted(set(CLEAN) - own - meta - {"mcp_info"}), "a_field_from_a_later_version"]:
+        changed = {**CLEAN, field_name: "set-by-hand"}
+        gw = Gateway([changed])
+        r = reconcile_mcp_servers({"clean": wanted}, gw.api())
+        assert [m for m, _, _ in gw.writes()] == ["DELETE", "POST"], field_name
+        assert r.updated == ["clean"] and r.problems == [], field_name
+
+
+def test_a_trickled_answer_stops_at_the_deadline() -> None:
+    """Security review: the deadline is checked after every read from the network, not after a buffer fills."""
+    import time
+
+    def trickle() -> Any:
+        for _ in range(400):
+            time.sleep(0.005)
+            yield b" "
+
+    api = admin_api(
+        URL, KEY, timeout=0.1, transport=httpx.MockTransport(lambda _: httpx.Response(200, content=trickle()))
+    )
+    began = time.monotonic()
+    assert "not answered within 0.1 s" in problems(reconcile_mcp_servers({}, api))
+    assert time.monotonic() - began < 1.0
