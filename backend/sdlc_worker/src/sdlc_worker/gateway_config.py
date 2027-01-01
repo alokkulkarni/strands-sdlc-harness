@@ -11,18 +11,28 @@ REQ-SQD-007, REQ-MCP-003), in place of M01's hand-edited `spikes/gateway/litellm
 - **Teams**: one per squad, `<platform>/<squad>`, with every served model and the squad's monthly budget
   (REQ-SQD-007). Its ID is its alias: the pinned gateway takes a chosen `team_id`, and it mints a key for a team that
   does not exist, so the broker must name the squad's team itself, from this render.
+- **MCP** (REQ-MCP-003, REQ-SEC-005): one gateway server per approved entry reached through the gateway
+  (`remote-via-gateway`, `gateway-hosted`), allowing exactly the registry's tools that are not destructive; each team's
+  `object_permission` is the union of its roster agents' grants in the policy bundle (access grant ∩ the agent's own
+  list, approved servers only), kept to the servers the gateway serves. The servers are registered through the
+  gateway's admin API (`gateway_admin`), never written into its config file, so a change and the kill switch act at
+  once; blocked entries are listed for that reconcile to delete.
 
 A problem anywhere renders nothing (`RenderError`, naming each rule and where).
 """
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from sdlc_core.governance import validate_mcp_registry
 from sdlc_core.schemas import validate_schema
 from sdlc_core.schemas.model_register import Model
+from sdlc_policy.compile import Bundle
 from sdlc_runtime.gateway import TAG_HEADERS
 from sdlc_runtime.routes import model_list
 
@@ -31,6 +41,38 @@ STUB = {
     "model_name": "stub",
     "litellm_params": {"model": "openai/stub", "mock_response": "stub reply", "api_key": "unused"},
 }
+
+
+ATTRIBUTION_HEADERS = (  # the run's headers (SDD §12), forwarded to every MCP server
+    "x-harness-change-id",
+    "x-harness-squad-session-id",
+    "x-harness-node-id",
+    "x-harness-agent",
+)
+HOSTED_PORT = 7430  # a gateway-hosted server listens beside the gateway on this port
+NO_MCP = "no-mcp-servers"  # LiteLLM's sentinel for no MCP server: an empty list would mean every server
+PLACEHOLDER = re.compile(r"<[^<>]+>")
+
+
+def gateway_server_name(server: str) -> str:
+    """A registry ID as the gateway names its server: LiteLLM refuses `-` there (mcp-governance.ts :545)."""
+    return server.replace("-", "_")
+
+
+@dataclass(frozen=True)
+class McpInput:
+    """The MCP registry (`governance/mcp-registry.yaml`) and the policy bundle compiled beside it (its grants)."""
+
+    registry: Mapping[str, Any]
+    bundle: Bundle
+
+
+@dataclass(frozen=True)
+class McpRendered:
+    servers: dict[str, dict[str, Any]]  # gateway server name → the admin API's entry
+    snapshots: dict[str, dict[str, Any]]  # per served server: what the drift job compares and the audit records
+    blocked: list[str]  # registry IDs the reconcile deletes from the gateway at once (the kill switch)
+    teams: dict[str, dict[str, Any]]  # team alias → object_permission
 
 
 @dataclass(frozen=True)
@@ -56,6 +98,89 @@ class Rendered:
     teams: list[dict[str, Any]]
     key_classes: dict[str, dict[str, int]]
     warnings: list[str] = field(default_factory=list)
+    mcp: McpRendered | None = None
+
+
+def _upstream(server: str, entry: Mapping[str, Any]) -> str | None:
+    if entry["hosting"] == "gateway-hosted":
+        return f"http://mcp-{server}:{HOSTED_PORT}/mcp"
+    remotes = (entry.get("serverJson") or {}).get("remotes") or [{}]
+    url = remotes[0].get("url")
+    return url if isinstance(url, str) and url and not PLACEHOLDER.search(url) else None
+
+
+def _granted(bundle: Bundle, agents: Sequence[str]) -> set[tuple[str, str]]:
+    """The (registry ID, tool) pairs the bundle grants the named agents (bare IDs, as a roster names them)."""
+    manifest = json.loads(bundle.manifest)["agents"]
+    pairs: set[tuple[str, str]] = set()
+    for who, entry in manifest.items():
+        if who.split("/", 1)[-1] in agents:
+            for grant in entry.get("mcp", ()):
+                _, server, tool = grant.split(":", 2)
+                pairs.add((server, tool))
+    return pairs
+
+
+def _permission(pairs: set[tuple[str, str]], served: Mapping[str, str]) -> dict[str, Any]:
+    by_server: dict[str, set[str]] = {}
+    for server, tool in pairs:
+        if server in served:
+            by_server.setdefault(served[server], set()).add(tool)
+    if not by_server:
+        return {"mcp_servers": [NO_MCP]}
+    names = sorted(by_server)
+    return {"mcp_servers": names, "mcp_tool_permissions": {n: sorted(by_server[n]) for n in names}}
+
+
+def _mcp(given: McpInput, squads: Sequence[Mapping[str, Any]], issues: list[Issue], warnings: list[str]) -> McpRendered:
+    checked = validate_mcp_registry(given.registry)
+    if not checked.ok:
+        issues.extend(Issue("mcp", i.path, i.message) for i in checked.issues)
+        return McpRendered({}, {}, [], {})
+    servers: dict[str, dict[str, Any]] = {}
+    snapshots: dict[str, dict[str, Any]] = {}
+    blocked: list[str] = []
+    served: dict[str, str] = {}  # registry ID → gateway name
+    for server, entry in given.registry["servers"].items():
+        if entry["status"] == "blocked":
+            blocked.append(server)
+            continue
+        if entry["hosting"] == "local-stdio" or entry["status"] == "deprecated":
+            continue
+        if entry["status"] != "approved":
+            warnings.append(f"MCP server {server} is {entry['status']}: not served until approved (SDD 13 §2)")
+            continue
+        url = _upstream(server, entry)
+        if url is None:
+            warnings.append(f"MCP server {server} has no usable upstream URL: not served")
+            continue
+        tools = [t["name"] for t in entry["tools"] if t["risk"] != "destructive"]
+        if not tools:  # LiteLLM v1.104.3 reads an empty allowed_tools as every tool
+            warnings.append(f"MCP server {server} has no tool to allow: not served")
+            continue
+        name = gateway_server_name(server)
+        servers[name] = {
+            "url": url,
+            "transport": "http",
+            "description": entry["description"],
+            "allowed_tools": tools,
+            "extra_headers": list(ATTRIBUTION_HEADERS),
+            "max_concurrent_requests": 20,
+        }
+        snapshots[name] = {
+            "registryId": server,
+            "pin": entry["pin"],
+            **({"definitionsHash": entry["definitionsHash"]} if entry.get("definitionsHash") else {}),
+            "tools": tools,
+        }
+        served[server] = name
+    teams = {
+        f"{squad['platform']}/{squad['id']}": _permission(
+            _granted(given.bundle, [a for slot in squad["roster"].values() for a in slot.get("agents", ())]), served
+        )
+        for squad in squads
+    }
+    return McpRendered(servers, snapshots, blocked, teams)
 
 
 def _classes(register: Model) -> dict[str, dict[str, int]]:
@@ -108,6 +233,7 @@ def render(
     squads: Sequence[Mapping[str, Any]] = (),
     stub: bool = False,
     api_base: str = SIGNER,
+    mcp: McpInput | None = None,
 ) -> Rendered:
     issues: list[Issue] = []
     try:
@@ -119,6 +245,12 @@ def render(
     teams = _teams(squads, sorted(m["model_name"] for m in models), issues, warnings)
     if issues:
         raise RenderError(issues)
+    rendered_mcp = None if mcp is None else _mcp(mcp, squads, issues, warnings)
+    if issues:
+        raise RenderError(issues)
+    if rendered_mcp is not None:
+        for team in teams:
+            team["object_permission"] = rendered_mcp.teams[team["team_alias"]]
     settings: dict[str, Any] = {
         "drop_params": True,
         "callbacks": ["otel"],
@@ -141,4 +273,5 @@ def render(
         teams=teams,
         key_classes=classes,
         warnings=warnings,
+        mcp=rendered_mcp,
     )
