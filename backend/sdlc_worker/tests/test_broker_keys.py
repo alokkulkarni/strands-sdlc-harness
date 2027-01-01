@@ -71,11 +71,15 @@ def test_mint_sends_the_ask_with_the_credential_and_returns_the_key() -> None:
 def test_a_refused_or_odd_mint_raises_naming_the_broker_never_a_key_and_is_not_retried() -> None:
     key = f"sk-{secrets.token_hex(8)}"
     cases: list[tuple[httpx.Response | Exception, str]] = [
-        (httpx.Response(403, json={"error": "harness/x is not a model of squad payments/accounts"}), "403: harness/x"),
+        (
+            httpx.Response(403, json={"error": "harness/x is not a model of squad payments/accounts"}),
+            "403 to /v1/keys: harness/x",
+        ),
         (httpx.Response(200, json={"key": key}), "answered 200"),  # only 201 is a mint
         (httpx.Response(201, json={"token": "t"}), "no key"),
         (httpx.Response(201, content=b"not json"), "no key"),
         (httpx.ConnectError("refused"), "did not answer"),
+        (httpx.Response(500, content=b"<html>"), "answered 500 to /v1/keys$"),  # no reason it did not give
     ]
     for answer, said in cases:
         b = Broker(answer)
