@@ -516,3 +516,77 @@ def test_teams_are_provisioned_only_from_a_list_the_gateway_answered() -> None:
         api = admin_api(URL, KEY, transport=httpx.MockTransport(lambda _, a=answer: a))
         made = provision_teams([team], api)
         assert made.problems[0].endswith("to GET /team/list, not a list of teams") and not made.created
+
+
+class TeamStandIn:
+    """LiteLLM v1.104.3's team routes as probed (2027-01-01): `/team/update` merges `object_permission` field by field,
+    so a field the update leaves out keeps its old value."""
+
+    def __init__(self, teams: list[dict[str, Any]], *, sticky: bool = False) -> None:
+        self.teams, self.sticky = teams, sticky
+        self.seen: list[tuple[str, str, Any]] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        body: Any = json.loads(request.content) if request.content else None
+        self.seen.append((request.method, request.url.path, body))
+        if request.url.path == "/team/list":
+            return httpx.Response(200, json=self.teams)
+        if request.url.path == "/team/new":
+            if not self.sticky:
+                self.teams.append(json.loads(json.dumps(body)))
+            return httpx.Response(200, json=body)
+        found = next(t for t in self.teams if t["team_id"] == body["team_id"])
+        if not self.sticky:
+            merged = {**found.get("object_permission", {}), **body.get("object_permission", {})}
+            found.update({k: v for k, v in body.items() if k != "object_permission"}, object_permission=merged)
+        return httpx.Response(200, json=found)
+
+
+def rendered_team(**more: Any) -> dict[str, Any]:
+    return {
+        "team_id": "p/a",
+        "team_alias": "p/a",
+        "models": ["harness/fast"],
+        "max_budget": 100.0,
+        "budget_duration": "1mo",
+        "metadata": {"platform": "p", "squad": "a"},
+        "object_permission": {"mcp_servers": ["no-mcp-servers"]},
+        **more,
+    }
+
+
+def test_a_team_update_names_every_grant_field_so_a_stale_grant_is_cleared_and_the_teams_are_read_back() -> None:
+    """Security review (2027-01-01): an update that sends only the sentinel leaves the old tool grants and access
+    groups on v1.104.3 (probed); every grant field is sent, and the list read after must show the render."""
+    from sdlc_worker.gateway_admin import provision_teams
+
+    stale = {"mcp_servers": ["github"], "mcp_tool_permissions": {"github": ["x"]}, "mcp_access_groups": ["g1"]}
+    gw = TeamStandIn([{"team_id": "p/a", "team_alias": "p/a", "object_permission": stale}])
+    made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(gw.handle)))
+    assert made.problems == [] and made.updated == ["p/a"]
+    assert gw.teams[0]["object_permission"] == {
+        "mcp_servers": ["no-mcp-servers"],
+        "mcp_tool_permissions": {},
+        "mcp_access_groups": [],
+        "mcp_toolsets": [],
+    }
+    assert [(m, p) for m, p, _ in gw.seen] == [("GET", "/team/list"), ("POST", "/team/update"), ("GET", "/team/list")]
+    sticky = TeamStandIn([{"team_id": "p/a", "team_alias": "p/a", "object_permission": stale}], sticky=True)
+    made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(sticky.handle)))
+    assert made.problems == ["p/a: on the gateway, but not as rendered after POST /team/update"]
+    assert made.updated == []
+
+
+def test_teams_are_matched_by_their_id_and_an_alias_held_by_another_team_is_a_problem() -> None:
+    """Security review: the squad's team is the one with the rendered `team_id`; another team carrying its alias, or
+    the team under another alias, is named and never written."""
+    from sdlc_worker.gateway_admin import provision_teams
+
+    squatted = TeamStandIn([{"team_id": "hand-made", "team_alias": "p/a"}])
+    made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(squatted.handle)))
+    assert made.problems == ["p/a: the alias is held by team hand-made on the gateway: rename or delete it by hand"]
+    assert [m for m, _, _ in squatted.seen] == ["GET"]
+    renamed = TeamStandIn([{"team_id": "p/a", "team_alias": "renamed"}])
+    made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(renamed.handle)))
+    assert made.problems == ["p/a: listed with the alias renamed on the gateway: rename it back by hand"]
+    assert [m for m, _, _ in renamed.seen] == ["GET"]
