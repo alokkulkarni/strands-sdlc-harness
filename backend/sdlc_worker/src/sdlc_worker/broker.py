@@ -7,12 +7,13 @@ strong as the master key, so the controls are this minting code, the container a
 
 - `POST /v1/keys` mints one run's key. The broker sets the team (the squad's rendered team), `allowed_routes`
   (`llm_api_routes` only), the key's alias and its marker; the caller cannot choose them, and a field it does not take
-  is refused, not dropped. Each limit the worker asks for is checked against the rendered gateway config
-  (`teams.json`): every model is one of the squad team's, every MCP grant one the team holds (which the render keeps to
-  the registry's served, allowed tools), the budget at most the broker's own ceiling (a run with no budget gets the
-  ceiling, a reading), the expiry the run's wall time plus 15 minutes. An MCP grant is always explicit: a server with
-  its tools, or LiteLLM's sentinel for none (probed on v1.104.3: no `object_permission`, or an empty tool list,
-  inherits the team's grants). The key the gateway answers is read back and deleted if it is not as asked.
+  is refused, not dropped. Each limit the worker asks for is checked against the rendered gateway config (`teams.json`):
+  every model is one of the squad team's, every MCP grant one the team holds (which the render keeps to the registry's
+  served, allowed tools), the budget at most the broker's own ceiling (a run with no budget gets the ceiling, a reading)
+  less the run's spend so far (`spentUsd`), the expiry the run's wall time plus 15 minutes. An MCP grant is always
+  explicit: a server with its tools, or LiteLLM's sentinel for none (probed on v1.104.3: no `object_permission`, or an
+  empty tool list, inherits the team's grants). The key the gateway answers is read back and deleted if it is not as
+  asked.
 - `POST /v1/keys/revoke` takes the key's sha256 (the gateway's token), so the key never travels back; it deletes only
   a key carrying the broker's marker.
 - `GET /health` says whether the scoped key may serve (200) or why not (503), with no credential and never the key.
@@ -57,7 +58,7 @@ MAX_ANSWER = 1024 * 1024
 TIMEOUT = 15.0
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 TOKEN = re.compile(r"^[0-9a-f]{64}$")
-ASK_FIELDS = frozenset({"runId", "squad", "models", "mcp", "budgetUsd", "minutes", "metadata"})
+ASK_FIELDS = frozenset({"runId", "squad", "models", "mcp", "budgetUsd", "spentUsd", "minutes", "metadata"})
 METADATA_FIELDS = frozenset({"change", "node", "agent", "squadSession"})
 
 Send = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]]
@@ -251,14 +252,23 @@ class Broker:
             granted[server] = sorted(wanted)
         return {"mcp_servers": sorted(granted), "mcp_tool_permissions": granted}
 
-    def _budget(self, asked: Any) -> float:
+    def _budget(self, asked: Any, spent: Any) -> float:
+        """The key's max_budget: the run budget asked for (the ceiling when none) less the run's spend so far, so a
+        key minted at a resume does not reset the limit."""
+        if isinstance(spent, bool) or not isinstance(spent, int | float) or not math.isfinite(spent) or spent < 0:
+            raise RefusedError("spentUsd must be a number of dollars, 0 or more")
         if asked is None:
-            return self.ceiling_usd
-        if isinstance(asked, bool) or not isinstance(asked, int | float) or not math.isfinite(asked) or asked <= 0:
+            budget = self.ceiling_usd
+        elif isinstance(asked, bool) or not isinstance(asked, int | float) or not math.isfinite(asked) or asked <= 0:
             raise RefusedError("budgetUsd must be a positive number of dollars")
-        if asked > self.ceiling_usd:
+        elif asked > self.ceiling_usd:
             raise RefusedError(f"budgetUsd {asked} is above the broker's ceiling of {self.ceiling_usd}")
-        return float(asked)
+        else:
+            budget = float(asked)
+        left = round(budget - spent, 6)
+        if left <= 0:
+            raise RefusedError(f"the run has nothing left of its {budget} USD budget: it spent {spent}")
+        return left
 
     def mint(self, ask: Any) -> dict[str, Any]:
         self._serving()
@@ -279,7 +289,7 @@ class Broker:
             if model not in (team.get("models") or ()):
                 raise RefusedError(f"{model} is not a model of squad {squad}")
         permission = self._grants(ask.get("mcp", {}), team, squad)
-        budget = self._budget(ask.get("budgetUsd"))
+        budget = self._budget(ask.get("budgetUsd"), ask.get("spentUsd", 0.0))
         minutes = ask.get("minutes")
         if isinstance(minutes, bool) or not isinstance(minutes, int) or not 0 < minutes <= MAX_MINUTES:
             raise RefusedError(f"minutes must be a whole number from 1 to {MAX_MINUTES}")

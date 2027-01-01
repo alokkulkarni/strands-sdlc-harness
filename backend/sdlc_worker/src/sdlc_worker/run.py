@@ -66,14 +66,16 @@ class Grant:
 
 @dataclass(frozen=True)
 class KeyAsk:
-    """One run's key as the key broker is asked for it: the grant, with the run's ID, the run budget less its spend so
-    far (None: the broker's ceiling) and the metadata the gateway's spend logs carry."""
+    """One run's key as the key broker is asked for it: the grant, with the run's ID, its run budget (None: the
+    broker's ceiling), its spend so far, which the broker takes off that budget so a key minted at a resume does not
+    reset the limit, and the metadata the gateway's spend logs carry."""
 
     run_id: str
     squad: str
     models: tuple[str, ...]
     mcp: Mapping[str, tuple[str, ...]]
     budget_usd: float | None
+    spent_usd: float
     minutes: int
     metadata: Mapping[str, str]
 
@@ -509,15 +511,15 @@ def _run(
 
 
 def _ask(run_id: str, node_id: str, claimed: Mapping[str, Any], earlier: float, change_id: str, setup: Setup) -> KeyAsk:
-    """The run's key ask (ADR-0015 decision 7): its budget is the run budget less the run's spend so far, so a key
-    minted at a resume does not reset the limit."""
+    """The run's key ask (ADR-0015 decision 7): its run budget and its spend so far, which the broker subtracts."""
     grant = setup.grant
     return KeyAsk(
         run_id=run_id,
         squad=grant.squad,
         models=grant.models,
         mcp=grant.mcp,
-        budget_usd=None if setup.run_budget is None else setup.run_budget - earlier,
+        budget_usd=setup.run_budget,
+        spent_usd=earlier,
         minutes=grant.minutes,
         metadata={
             "change": change_id,
