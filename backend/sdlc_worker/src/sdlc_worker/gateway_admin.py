@@ -310,7 +310,22 @@ class Provisioned:
     problems: list[str] = field(default_factory=list)
 
 
-GRANTS = {"mcp_servers": [NO_MCP], "mcp_tool_permissions": {}, "mcp_access_groups": [], "mcp_toolsets": []}
+# Every object_permission field a team holds on v1.104.3 (probed 2027-01-01), empty: each takes an empty value on
+# /team/update, which merges field by field, so naming them all clears a stale grant.
+GRANTS: dict[str, Any] = {
+    "mcp_servers": [NO_MCP],
+    "mcp_tool_permissions": {},
+    "mcp_access_groups": [],
+    "mcp_toolsets": [],
+    "vector_stores": [],
+    "agents": [],
+    "agent_access_groups": [],
+    "models": [],
+    "blocked_tools": [],
+    "search_tools": [],
+    "skills": [],
+    "mcp_tool_search_enabled": None,
+}
 
 
 def _grants(team: Mapping[str, Any]) -> dict[str, Any]:
@@ -335,8 +350,11 @@ def _listed_teams(admin: Admin) -> list[Mapping[str, Any]] | str:
 
 
 def _team_as_rendered(team: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
-    held = row.get("object_permission") or {}
-    if any(_norm(held.get(k)) != _norm(v) and held.get(k) != v for k, v in _grants(team).items()):
+    """Judged by what the team may hold: every named grant as sent, and any other field empty (a later version's)."""
+    held, wanted = row.get("object_permission") or {}, _grants(team)
+    if any(_norm(held.get(k)) != _norm(v) and held.get(k) != v for k, v in wanted.items()):
+        return False
+    if any(k not in wanted and k != "object_permission_id" and v not in EMPTY for k, v in held.items()):
         return False
     return _norm(row.get("models")) == _norm(team.get("models")) and row.get("max_budget") == team.get("max_budget")
 
