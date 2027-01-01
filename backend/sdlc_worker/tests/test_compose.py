@@ -590,9 +590,12 @@ def test_the_runs_key_grant_is_its_squad_the_gateway_names_its_calls_use_and_the
 
     repo = change()
     choice = route_for("harness/analyst", REGISTER, spent=0.0, budget=plan(repo).get("budgetUsd"))
-    lite = composed(repo, tmp_path, bundle)
-    assert lite.grant == Grant(squad="core", models=tuple(sorted({str(choice.route), "harness/bounded"})), minutes=120)
-    smart = composed(repo, tmp_path, bundle, identity=Identity(squad="core", profile="smart", requester="@dev"))
+    core = Identity(squad="core", profile="lite", requester="@dev", platform="payments")
+    lite = composed(repo, tmp_path, bundle, identity=core)
+    models = tuple(sorted({str(choice.route), "harness/bounded"}))
+    assert lite.grant == Grant(squad="payments/core", models=models, minutes=120)
+    smart_id = Identity(squad="core", profile="smart", requester="@dev", platform="payments")
+    smart = composed(repo, tmp_path, bundle, identity=smart_id)
     assert "harness/policy-classifier" in smart.grant.models
     pin = "harness/pin/claude-opus-5-5"
     pinned = composed(repo, tmp_path, bundle, model={"alias": "harness/analyst", "pin": pin}, key_minutes=30)
@@ -602,3 +605,47 @@ def test_the_runs_key_grant_is_its_squad_the_gateway_names_its_calls_use_and_the
     assert economy.grant.models == tuple(sorted({ECONOMY, "harness/bounded"}))
     agent = economy.agent(started(economy, tmp_path, {"id": NODE}))
     assert agent.model.get_config()["model_id"].removeprefix("litellm_proxy/") in economy.grant.models
+
+
+def test_every_grant_compose_makes_is_minted_by_the_broker_over_the_teams_the_render_makes(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The names join (advisor 2027-01-01): the sample platform's squads rendered with the real register and rules,
+    that teams.json loaded into the broker, and compose's grant minted through BrokerKeys, for a routed alias, a pin,
+    the smart profile and a step-down. The grant's squad is the team's alias, `<platform>/<squad>`."""
+    import threading
+
+    from ruamel.yaml import YAML
+    from sdlc_worker.broker import make_server
+    from sdlc_worker.broker_keys import BrokerKeys
+    from sdlc_worker.gateway_config import render
+    from sdlc_worker.run import KeyAsk
+    from test_broker import CREDENTIAL, Gateway, broker_for
+
+    squads = [
+        YAML(typ="safe").load(p.read_text()) for p in sorted((ROOT / "fixtures/sample-platform/squads").iterdir())
+    ]
+    teams = {"teams": render(REGISTER, RULES, squads=squads).teams}
+    server = make_server(broker_for(Gateway(), ceiling=10.0, teams=teams), "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = BrokerKeys(f"http://127.0.0.1:{server.server_address[1]}", CREDENTIAL)
+    accounts = Identity(squad="accounts", profile="lite", requester="@dev", platform="payments")
+    smart = Identity(squad="accounts", profile="smart", requester="@dev", platform="payments")
+    repo = change()
+    pin = {"alias": "harness/analyst", "pin": "harness/pin/claude-opus-5-5"}
+    grants = [
+        composed(repo, tmp_path, bundle, identity=accounts).grant,
+        composed(repo, tmp_path, bundle, identity=accounts, model=pin).grant,
+        composed(repo, tmp_path, bundle, identity=smart).grant,
+    ]
+    spent(repo, 85.0)
+    grants.append(composed(repo, tmp_path, bundle, stepping_down(), identity=accounts).grant)
+    try:
+        for grant in grants:
+            assert grant.squad == "payments/accounts"
+            ask = KeyAsk("run-1", grant.squad, grant.models, grant.mcp, 1.0, 0.0, grant.minutes, {})
+            assert client.mint(ask).startswith("sk-"), grant
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert composed(repo, tmp_path, bundle).grant.squad == ""  # no platform: no team, so the broker refuses

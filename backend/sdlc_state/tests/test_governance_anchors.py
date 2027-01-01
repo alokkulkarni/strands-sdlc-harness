@@ -125,6 +125,7 @@ def test_reads_the_squads_owners_from_the_base_branch_and_the_requester_from_the
     repo = planned(remote=False)
     g = gov(repo)
     assert (g.squad, g.base, g.requester) == ("default", "develop", "@dev")
+    assert g.platform == "origin"  # the squad file's platform: with the squad, its gateway team (ADR-0015)
     assert "@tl" in g.owners.tech_leads
     with pytest.raises(RefusedError, match=r"cannot read CHG-0099's record on harness-state"):
         gov(repo, change="CHG-0099")
