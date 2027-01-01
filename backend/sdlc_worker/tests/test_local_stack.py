@@ -342,7 +342,10 @@ def _fakes(tmp_path: Path) -> tuple[dict[str, str], Path]:
     (bin_dir / "docker").write_text(
         f'#!/bin/sh\necho "docker $*" >> {log}\ncase "$*" in *passwd*) echo \'$6$salt$hash\' ;; esac\nexit 0\n'
     )
-    (bin_dir / "uv").write_text(f'#!/bin/sh\necho "uv $* key=${{SDLC_GATEWAY_ADMIN_KEY:+set}}" >> {log}\nexit 0\n')
+    (bin_dir / "uv").write_text(
+        f'#!/bin/sh\necho "uv $* key=${{SDLC_GATEWAY_ADMIN_KEY:+set}}" >> {log}\n'
+        'case "$*" in *--admin-url*) [ -n "$FAKE_PROVISION_FAILS" ] && exit 1 ;; esac\nexit 0\n'
+    )
     for tool in ("docker", "uv"):
         (bin_dir / tool).chmod(0o755)
     (tmp_path / ".aws").mkdir()
@@ -387,6 +390,20 @@ def test_up_renders_starts_the_gateway_provisions_it_then_starts_the_broker(tmp_
     # the broker's secret reader refuses a file others may read
     assert (secrets_dir / "broker-credential.hash").stat().st_mode & 0o777 == 0o600
     assert credential not in done.stdout + done.stderr
+
+
+def test_a_failed_provisioning_leaves_no_broker_serving_the_old_teams(tmp_path: Path) -> None:
+    """Security review 2027-01-01: the broker holds the teams it read at its start. It is stopped before the render, so
+    a provisioning that fails leaves no broker minting for a squad, model or tool the new render took away."""
+    env, log = _fakes(tmp_path)
+    env["FAKE_PROVISION_FAILS"] = "1"
+    done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=60)  # noqa: S607
+    assert done.returncode != 0
+    calls = log.read_text().splitlines()
+    stops = [i for i, c in enumerate(calls) if c.startswith("docker compose stop") and c.split()[-1] == "key-broker"]
+    renders = [i for i, c in enumerate(calls) if c.startswith("uv ")]
+    assert stops and renders and stops[0] < renders[0], calls
+    assert not any(" compose up " in c and "key-broker" in c for c in calls), calls
 
 
 def test_up_without_a_platform_renders_no_team_and_down_needs_no_ceiling(tmp_path: Path) -> None:
