@@ -8,6 +8,7 @@ the gateway's front end, while the same GET with no body is served. The hop must
 from __future__ import annotations
 
 import importlib.util
+import sys
 import threading
 import urllib.request
 from collections.abc import Iterator
@@ -224,3 +225,76 @@ def test_a_chat_completions_answer_is_served_by_bedrock_and_a_messages_answer_by
     assert module.served_provider(b'{"id":"msg_bdrk_1"}', "/inference/v1/messages") == "bedrock"
     assert module.served_provider(b'{"id":"msg_01"}', "/inference/v1/messages") == "anthropic"
     assert module.served_provider(answer, "/inference/v1/messages") is None
+
+
+# --- /health: a cached signed probe (owner 2027-01-01) ----------------------------------------------------------------
+
+
+def _health(hop: str) -> tuple[int, dict[str, Any]]:
+    import json
+    import urllib.error
+
+    try:
+        with urllib.request.urlopen(f"{hop}/health", timeout=5) as answer:  # noqa: S310 - the hop under test
+            return answer.status, json.loads(answer.read())
+    except urllib.error.HTTPError as refused:
+        return refused.code, json.loads(refused.read())
+
+
+def test_health_is_unhealthy_until_probed_then_reads_the_cached_signed_probe_without_calling_upstream(
+    hop: str,
+) -> None:
+    """Healthy only if AWS credentials load and a signed GET of AgentCore's model list answered 200. The probe runs at
+    start and every 5 minutes; /health reads its cached result, so Docker's healthcheck never calls AgentCore."""
+    module = sys.modules["agentcore_signer_under_test"]
+    assert _health(hop) == (503, {"healthy": False, "reason": "not probed yet"})
+    module.HEALTH.check()
+    method, path, body, headers = _Upstream.sent[-1]
+    assert (method, path, body) == ("GET", "/inference/v1/models", None)
+    assert headers["Authorization"].startswith("AWS4-HMAC-SHA256 ")
+    sent = len(_Upstream.sent)
+    assert _health(hop) == (200, {"healthy": True, "reason": "AgentCore answered 200"})
+    assert len(_Upstream.sent) == sent
+
+
+def test_health_is_unhealthy_when_agentcore_refuses_or_no_credentials_load(
+    hop: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = sys.modules["agentcore_signer_under_test"]
+    monkeypatch.setattr(_Response, "status", 403)
+    module.HEALTH.check()
+    assert _health(hop) == (503, {"healthy": False, "reason": "AgentCore answered 403"})
+    monkeypatch.setattr(module.SESSION, "get_credentials", lambda: None)
+    sent = len(_Upstream.sent)
+    module.HEALTH.check()
+    assert _health(hop) == (503, {"healthy": False, "reason": "no AWS credentials"})
+    assert len(_Upstream.sent) == sent  # nothing is sent unsigned
+
+
+def test_a_probe_older_than_two_periods_or_one_that_raises_is_unhealthy(hop: str) -> None:
+    module = sys.modules["agentcore_signer_under_test"]
+    now = [1000.0]
+    health = module.Health(lambda: (True, "AgentCore answered 200"), every=300, clock=lambda: now[0])
+    health.check()
+    assert health.state() == (True, "AgentCore answered 200")
+    now[0] += 601
+    assert health.state() == (False, "the last probe is 601 s old")
+
+    def down() -> tuple[bool, str]:
+        raise ConnectionError("refused")
+
+    broken = module.Health(down, every=300, clock=lambda: now[0])
+    broken.check()
+    assert broken.state() == (False, "the probe raised ConnectionError")
+
+
+@pytest.mark.parametrize("length", ["-1", "abc", "1e3", "+12", "99999999999"])
+def test_a_content_length_that_is_not_digits_is_refused(hop: str, length: str) -> None:
+    """As the broker (security review of the broker's body read): a negative length would read to the end."""
+    import socket
+
+    host, port = hop.removeprefix("http://").split(":")
+    with socket.create_connection((host, int(port)), timeout=5) as conn:
+        conn.sendall(f"POST /inference/v1/messages HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n".encode())
+        assert conn.recv(64).split(b" ")[1] in (b"400", b"413")
+    assert _Upstream.sent == []
