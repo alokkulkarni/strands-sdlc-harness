@@ -529,7 +529,7 @@ def ensure_broker_key(
             return out
         if old:
             answer = admin.call("POST", "/key/delete", {"keys": [hashlib.sha256(old.encode()).hexdigest()]})
-            if answer.status != 200:
+            if answer.status not in (200, 404):  # 404: the gateway does not hold it (a new database): already gone
                 out.problems.append(f"the broker's old key was not deleted ({answer.status}): delete it by hand")
     except (ConnectionError, ValueError) as error:
         out.problems.append(f"the broker's key: the gateway's admin API failed ({error})")
