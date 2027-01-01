@@ -355,8 +355,12 @@ class Broker:
         return (200 if state.healthy else 503), body
 
 
-def make_server(broker: Broker, host: str, port: int) -> http.server.ThreadingHTTPServer:
+def make_server(broker: Broker, host: str, port: int, *, timeout: float = TIMEOUT) -> http.server.ThreadingHTTPServer:
+    read_timeout = timeout
+
     class Handler(http.server.BaseHTTPRequestHandler):
+        # each read from a client within the timeout: one that stops sending is dropped
+        timeout = read_timeout
         server_version = "sdlc-broker"
         sys_version = ""
 
@@ -386,7 +390,11 @@ def make_server(broker: Broker, host: str, port: int) -> http.server.ThreadingHT
             if not broker.authorised(self.headers.get("authorization")):
                 self._answer(401, {"error": "the worker's broker credential is required"})
                 return
-            length = int(self.headers.get("content-length") or 0)
+            raw = self.headers.get("content-length") or "0"
+            if not re.fullmatch(r"[0-9]{1,10}", raw):  # digits only: a negative length would read to the end
+                self._answer(400, {"error": "Content-Length must be a number of bytes"})
+                return
+            length = int(raw)
             if length > MAX_BODY:
                 self._answer(413, {"error": f"the body is over {MAX_BODY} bytes"})
                 return

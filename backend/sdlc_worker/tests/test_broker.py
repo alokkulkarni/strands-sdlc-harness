@@ -640,7 +640,7 @@ def test_a_content_length_that_is_not_digits_is_400_and_a_stalled_body_is_droppe
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_address[1]
     try:
-        for length in ("-1", "abc", "1e3", " 12", "99999999999"):
+        for length in ("-1", "abc", "1e3", "+12", "99999999999"):
             with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
                 raw.sendall(
                     f"POST /v1/keys HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {CREDENTIAL}\r\n"
