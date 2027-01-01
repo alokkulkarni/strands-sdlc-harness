@@ -486,11 +486,11 @@ def test_the_gateway_client_follows_no_redirect_and_uses_no_proxy(monkeypatch: p
             return
 
     gateway = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
-    for s in (thief, gateway):
-        threading.Thread(target=s.serve_forever, daemon=True).start()
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        dead = f"http://127.0.0.1:{s.getsockname()[1]}"
+    for server in (thief, gateway):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        dead = f"http://127.0.0.1:{probe.getsockname()[1]}"
     for var in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
         monkeypatch.setenv(var, dead)
     monkeypatch.delenv("NO_PROXY", raising=False)
@@ -502,9 +502,9 @@ def test_the_gateway_client_follows_no_redirect_and_uses_no_proxy(monkeypatch: p
         with pytest.raises(ConnectionError, match="more than"):
             broker.send("GET", f"{url}/big", {"authorization": f"Bearer {KEY}"}, None)
     finally:
-        for s in (thief, gateway):
-            s.shutdown()
-            s.server_close()
+        for server in (thief, gateway):
+            server.shutdown()
+            server.server_close()
 
 
 def test_refuses_to_start_on_a_loose_key_file_no_ceiling_or_teams_it_cannot_read(tmp_path: Path) -> None:

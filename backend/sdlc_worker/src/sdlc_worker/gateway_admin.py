@@ -33,6 +33,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+NO_MCP = "no-mcp-servers"  # LiteLLM's sentinel: a grant of no MCP server (an empty list inherits the team's)
 MAX_ANSWER = 4 * 1024 * 1024
 MAX_LISTED = 1000
 FIELDS = ("url", "transport", "description", "allowed_tools", "extra_headers", "max_concurrent_requests")
@@ -309,35 +310,89 @@ class Provisioned:
     problems: list[str] = field(default_factory=list)
 
 
-def provision_teams(teams: Sequence[Mapping[str, Any]], admin: Admin) -> Provisioned:
-    """Each rendered team created once by its alias, then brought up to date (models, budget, MCP grants): ported from
-    sdlc-harness cli `provision`'s team half. A team the platform no longer lists is left; the broker mints only for
-    rendered teams."""
-    out = Provisioned()
+GRANTS = {"mcp_servers": [NO_MCP], "mcp_tool_permissions": {}, "mcp_access_groups": [], "mcp_toolsets": []}
+
+
+def _grants(team: Mapping[str, Any]) -> dict[str, Any]:
+    """Every grant field, named: an update merges `object_permission` field by field on v1.104.3 (probed), so a field
+    left out would keep a stale grant."""
+    return {**GRANTS, **(team.get("object_permission") or {})}
+
+
+def _listed_teams(admin: Admin) -> list[Mapping[str, Any]] | str:
     try:
         answer = admin.call("GET", "/team/list")
     except ConnectionError as error:
-        out.problems.append(f"the gateway's admin API is unreachable ({error})")
-        return out
+        return f"the gateway's admin API is unreachable ({error})"
     try:
         listed = json.loads(answer.text) if answer.status == 200 else None
     except ValueError:
         listed = None
     listed = listed.get("teams") if isinstance(listed, dict) else listed
     if not isinstance(listed, list):
-        out.problems.append(f"the gateway answered {answer.status} to GET /team/list, not a list of teams")
+        return f"the gateway answered {answer.status} to GET /team/list, not a list of teams"
+    return [t for t in listed if isinstance(t, dict)]
+
+
+def _team_as_rendered(team: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    held = row.get("object_permission") or {}
+    if any(_norm(held.get(k)) != _norm(v) and held.get(k) != v for k, v in _grants(team).items()):
+        return False
+    return _norm(row.get("models")) == _norm(team.get("models")) and row.get("max_budget") == team.get("max_budget")
+
+
+def provision_teams(teams: Sequence[Mapping[str, Any]], admin: Admin) -> Provisioned:
+    """Each rendered team created once, then brought up to date (models, budget, every grant field): ported from
+    sdlc-harness cli `provision`'s team half, matched by the rendered `team_id` (the squad's alias; a team holding the
+    alias under another id, or the id under another alias, is a problem, never written). The list is read again and
+    each team must be as rendered. A team the platform no longer lists is left; the broker mints only for rendered
+    teams."""
+    out = Provisioned()
+    listed = _listed_teams(admin)
+    if isinstance(listed, str):
+        out.problems.append(listed)
         return out
-    ids = {t.get("team_alias"): t.get("team_id") for t in listed if isinstance(t, dict)}
+    tried: dict[str, str] = {}
     for team in teams:
-        alias = str(team["team_alias"])
-        found = ids.get(alias)
-        if isinstance(found, str) and found:
-            body = {k: v for k, v in team.items() if k not in ("team_id", "team_alias", "metadata")}
-            problem = _write(
-                "POST /team/update", alias, partial(admin.call, "POST", "/team/update", {"team_id": found, **body})
+        tid, alias = str(team["team_id"]), str(team["team_alias"])
+        mine = [t for t in listed if t.get("team_id") == tid]
+        squatter = next((t for t in listed if t.get("team_alias") == alias and t.get("team_id") != tid), None)
+        if squatter is not None:
+            holder = squatter.get("team_id")
+            out.problems.append(
+                f"{alias}: the alias is held by team {holder} on the gateway: rename or delete it by hand"
             )
-            (out.problems.append(problem) if problem else out.updated.append(alias))
-        else:
-            problem = _write("POST /team/new", alias, partial(admin.call, "POST", "/team/new", dict(team)))
-            (out.problems.append(problem) if problem else out.created.append(alias))
+            continue
+        if mine and mine[0].get("team_alias") != alias:
+            out.problems.append(
+                f"{alias}: listed with the alias {mine[0].get('team_alias')} on the gateway: rename it back by hand"
+            )
+            continue
+        body = {k: v for k, v in team.items() if k not in ("team_alias", "metadata", "object_permission")}
+        body["object_permission"] = _grants(team)
+        what = "POST /team/update" if mine else "POST /team/new"
+        sent = body if mine else {**body, "team_alias": alias, "metadata": team.get("metadata", {})}
+        problem = _write(what, alias, partial(admin.call, "POST", what.removeprefix("POST "), sent))
+        if problem:
+            out.problems.append(problem)
+            continue
+        tried[tid] = what
+        (out.updated if mine else out.created).append(alias)
+    if not tried:
+        return out
+    after = _listed_teams(admin)
+    if isinstance(after, str):
+        out.problems.append(f"the team writes are not confirmed: {after}")
+        out.created, out.updated = [], []
+        return out
+    for team in teams:
+        tid, alias = str(team["team_id"]), str(team["team_alias"])
+        if tid not in tried:
+            continue
+        row = next((t for t in after if t.get("team_id") == tid), None)
+        if row is None or row.get("team_alias") != alias or not _team_as_rendered(team, row):
+            out.problems.append(f"{alias}: on the gateway, but not as rendered after {tried[tid]}")
+    failed = {p.split(":", 1)[0] for p in out.problems}
+    out.created = [n for n in out.created if n not in failed]
+    out.updated = [n for n in out.updated if n not in failed]
     return out

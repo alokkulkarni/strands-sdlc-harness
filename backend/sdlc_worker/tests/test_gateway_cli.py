@@ -207,7 +207,12 @@ def test_admin_url_registers_the_servers_then_the_teams_with_the_key_from_the_en
     )  # fmt: skip
     assert r.code == 0, r.out
     assert sorted(b["server_name"] for m, _, b in gw.mcp.writes() if m == "POST") == ["atlassian", "aws", "github"]
-    assert [(m, p) for m, p, _ in gw.seen] == [("GET", "/team/list"), ("POST", "/team/update"), ("POST", "/team/new")]
+    assert [(m, p) for m, p, _ in gw.seen] == [
+        ("GET", "/team/list"),
+        ("POST", "/team/update"),
+        ("POST", "/team/new"),
+        ("GET", "/team/list"),  # read back: each team as rendered
+    ]
     update = gw.seen[1][2]
     assert update["team_id"] == "payments/accounts" and update["max_budget"] == 1500.0
     assert "team_alias" not in update and "metadata" not in update and "object_permission" in update

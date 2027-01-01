@@ -44,7 +44,7 @@ from sdlc_runtime.routes import model_list
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.platform import checkout_profile, checkout_reader, load_platform
 
-from sdlc_worker.gateway_admin import admin_api, provision_teams, reconcile_mcp_servers
+from sdlc_worker.gateway_admin import NO_MCP, admin_api, provision_teams, reconcile_mcp_servers
 
 SIGNER = "http://agentcore-signer:8080/inference"  # the signing hop (D-27); only the gateway reaches it
 STUB = {
@@ -60,7 +60,6 @@ ATTRIBUTION_HEADERS = (  # the run's headers (SDD §12), forwarded to every MCP 
     "x-harness-agent",
 )
 HOSTED_PORT = 7430  # a gateway-hosted server listens beside the gateway on this port
-NO_MCP = "no-mcp-servers"  # LiteLLM's sentinel for no MCP server: an empty list would mean every server
 PLACEHOLDER = re.compile(r"<[^<>]+>")
 
 

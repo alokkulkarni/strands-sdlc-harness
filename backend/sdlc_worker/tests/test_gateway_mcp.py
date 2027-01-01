@@ -17,10 +17,10 @@ import pytest
 from sdlc_core.load import read_data
 from sdlc_core.schemas.model_register import Model
 from sdlc_policy.compile import Bundle, compile_bundle
+from sdlc_worker.gateway_admin import NO_MCP
 from sdlc_worker.gateway_config import (
     ATTRIBUTION_HEADERS,
     HOSTED_PORT,
-    NO_MCP,
     McpInput,
     RenderError,
     gateway_server_name,

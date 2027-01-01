@@ -499,15 +499,17 @@ def test_teams_are_provisioned_only_from_a_list_the_gateway_answered() -> None:
 
     team = {"team_id": "p/a", "team_alias": "p/a", "models": ["harness/fast"], "metadata": {"squad": "a"}}
     seen: list[str] = []
+    held = {"team_id": "p/a", "team_alias": "p/a"}
 
     def wrapped(request: httpx.Request) -> httpx.Response:
         seen.append(f"{request.method} {request.url.path}")
         if request.url.path == "/team/list":
-            return httpx.Response(200, json={"teams": [{"team_id": "p/a", "team_alias": "p/a"}]})
+            return httpx.Response(200, json={"teams": [held]})
+        held.update(json.loads(request.content))
         return httpx.Response(200, json={})
 
     made = provision_teams([team], admin_api(URL, KEY, transport=httpx.MockTransport(wrapped)))
-    assert made.updated == ["p/a"] and seen == ["GET /team/list", "POST /team/update"]
+    assert made.updated == ["p/a"] and seen == ["GET /team/list", "POST /team/update", "GET /team/list"]
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         closed = f"http://127.0.0.1:{s.getsockname()[1]}"
@@ -590,3 +592,28 @@ def test_teams_are_matched_by_their_id_and_an_alias_held_by_another_team_is_a_pr
     made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(renamed.handle)))
     assert made.problems == ["p/a: listed with the alias renamed on the gateway: rename it back by hand"]
     assert [m for m, _, _ in renamed.seen] == ["GET"]
+
+
+def test_team_writes_are_not_reported_done_when_the_list_cannot_be_read_again() -> None:
+    """A team not written (its alias held elsewhere) is not read back; the rest are; an unread list confirms none."""
+    from sdlc_worker.gateway_admin import provision_teams
+
+    gw = TeamStandIn([{"team_id": "hand-made", "team_alias": "p/b"}])
+    lists = 0
+    real = gw.handle
+
+    def second_list_fails(request: httpx.Request) -> httpx.Response:
+        nonlocal lists
+        if request.url.path == "/team/list":
+            lists += 1
+            if lists > 1:
+                return httpx.Response(500)
+        return real(request)
+
+    teams = [rendered_team(), rendered_team(team_id="p/b", team_alias="p/b")]
+    made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(second_list_fails)))
+    assert "the team writes are not confirmed: the gateway answered 500 to GET /team/list" in made.problems[-1]
+    assert made.created == [] and made.updated == []
+    fresh = TeamStandIn([{"team_id": "hand-made", "team_alias": "p/b"}])
+    made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(fresh.handle)))
+    assert made.created == ["p/a"] and len(made.problems) == 1
