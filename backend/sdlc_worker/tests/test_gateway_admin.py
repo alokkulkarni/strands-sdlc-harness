@@ -774,7 +774,8 @@ def test_a_scoped_key_minted_wider_or_a_user_made_with_a_key_is_deleted_and_noth
 def test_the_brokers_key_fails_closed_when_the_gateway_refuses_or_is_down_and_never_keeps_a_doubtful_key(
     tmp_path: Path,
 ) -> None:
-    """A key the gateway does not show as live, scoped and dated is replaced; a refused user or mint writes nothing."""
+    """up.test.ts:836: a key the gateway does not show as live, scoped and dated is replaced; a refused user or mint
+    writes nothing, and no problem holds the key."""
     from sdlc_worker.broker import ADMIN_ROUTES
     from sdlc_worker.gateway_admin import ensure_broker_key
 

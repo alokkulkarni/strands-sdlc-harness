@@ -32,12 +32,16 @@ them. Batch 1 (SSH and build hosts) has no upstream code; its prior cases are M0
 | Source | Cases | Destination | Notes |
 |--------|-------|-------------|-------|
 | `packages/gateway-config/test/render.test.ts` | :217, :242, :260, :279 | `backend/sdlc_worker/tests/test_gateway_config.py` | The other 16 were M06's (port-ledger-m06, **Gateway config, the model half**). |
-| `packages/gateway-config/test/mcp.test.ts` | :40, :51, :60, :70, :94, :104, :157, :166, :174 | `backend/sdlc_worker/tests/test_gateway_mcp.py`, golden file `tests/golden/gateway-mcp.json` | :120 and :132 are replaced (see **Keys** below). The CLI cases :185, :259, :283 and :301 go with the CLI (pending). |
+| `packages/gateway-config/test/mcp.test.ts` | :40, :51, :60, :70, :94, :104, :157, :166, :174 | `backend/sdlc_worker/tests/test_gateway_mcp.py`, golden file `tests/golden/gateway-mcp.json` | :120 and :132 are replaced (see **Keys** below). |
+| `packages/gateway-config/test/mcp.test.ts`, the CLI's | :185, :259, :283, :301 | `backend/sdlc_worker/tests/test_gateway_cli.py` | |
 | `packages/gateway-config/test/reconcile.test.ts` | all 15 (:110 to :312) | `backend/sdlc_worker/tests/test_gateway_admin.py` | Run against a stateful stand-in for LiteLLM v1.104.3's `/v1/mcp/server`. |
-| `packages/gateway-config/test/cli.test.ts` | 4 | pending | |
-| `packages/gateway-config/test/mcp.docker.test.ts`, `controls.docker.test.ts` | 10, 3 | pending | Marked `docker`; run locally against the pinned image. |
+| `packages/gateway-config/test/cli.test.ts` | :25, :51, :72, :90 | `backend/sdlc_worker/tests/test_gateway_cli.py` | |
+| `packages/cli/test/up.test.ts` | :763, :812, :836, :876, :903 | `test_gateway_cli.py`, `test_gateway_admin.py` (:812, :836: the broker's scoped key) | :763's three keys per team are replaced by the broker's run keys (ADR-0015). See **up.sh** below. |
+| `packages/gateway-config/test/mcp.docker.test.ts` | :296, :306, :342, :364, :414, :478 | `backend/sdlc_worker/tests/test_gateway_docker.py` | Marked `docker`; run locally against the pinned image. :325, :378, :395 and :436: see **Docker cases** below. |
+| `packages/gateway-config/test/controls.docker.test.ts` | :128 (a model outside the key's list), :135 (a revoked key; a model taken from a team) | `test_gateway_docker.py` | :121 is replaced, and :128's class bound and :135's disabled alias wait: see **Docker cases** below. |
 | `packages/gateway-config/test/index.test.ts` | 1 | not ported | It checks a package's exported name; `sdlc_worker` has no such export. |
-| `packages/exchange/src/admin-key.ts` | 9 | pending (the broker's `/health`) | The rest of `exchange` (JWT, JWKS, bundles) has no counterpart: ADR-0015 has no person keys. |
+| `packages/exchange/test/admin-key.test.ts` | all 9 (:25 to :141) | `backend/sdlc_worker/tests/test_broker.py` | The scoped key's three routes (ADR-0015 decision 7) where upstream had four. |
+| `packages/exchange/test/http.test.ts`, `main.test.ts` | :92, :109, :142; :75, :101 | `test_broker.py` | The rest of `exchange` (JWT, JWKS, bundles, the cloud-token and JWKS listeners, rate limits, its database) has no counterpart: ADR-0015 has no person keys. |
 
 - **Keys** (ADR-0015 decision 7: no person keys; the broker mints one key per run):
   - `mcp.test.ts:120` is replaced. There are no person keys, so no person class. A run key gets the `squadNode`
@@ -66,3 +70,38 @@ them. Batch 1 (SSH and build hosts) has no upstream code; its prior cases are M0
   - A row is foreign unless every field holds what a clean row does. The allowlist is checked against the row the
     pinned image lists after one POST: the golden file `tests/golden/litellm-mcp-server-row.json`.
   - The deadline is checked after every read from the network; one stalled read is bounded by the timeout itself.
+- **Probes of v1.104.3 the Docker cases found** (2027-01-01; each stand-in now answers as the pinned image does):
+  - `/key/delete` of a hash the gateway does not hold answers 404. After `docker compose down -v` the broker's saved
+    key is unknown to the new database; its renewal stopped `up.sh` before the broker started (up.test.ts:812).
+  - `GET /team/list` answers a team's `object_permission` as null beside its ID; only `GET /team/info?team_id=`
+    answers it whole. A provisioned team is read back by its info.
+  - `/key/generate` answers the key's `object_permission` as null; `/key/info?key=` answers it whole, every field not
+    sent empty. The broker compared the mint's answer, so it deleted every key it minted; it now reads the grant back
+    from the key's info and fails closed when it cannot.
+  - An MCP server POST answers 201. An MCP session's calls need no `tools/list` first.
+- **Docker cases** (`test_gateway_docker.py`, the render served unmodified, a stub on the signer's alias):
+  - Ported beyond upstream's: a second provisioning changes no server and keeps the broker's key; a worker-composed
+    key answers on its models and is refused another model and every admin route; the broker mints only in the
+    squad's team, within its ceiling and grants; the broker runs as compose starts it (capabilities dropped, file
+    secrets) and mints a working key.
+  - :395 is replaced by what our flow can meet. The broker mints only for servers the reconcile registered first, so
+    upstream's key minted before its server existed does not arise. What can: a server killed and registered again.
+    A key minted before keeps its own narrow grant by the server's name, pinned so an upgrade that changes it is seen.
+  - Waiting: :325 (the forwarded identity and attribution headers) and :378 (the spend log of an MCP call) come with
+    the first run that calls a gateway MCP server; every registry server is still `proposed`, and no runtime code
+    calls one yet. :436 is `mcp drift`, the drift half of carried `mcp-governance.ts` (M09).
+  - controls :121 is replaced: there are no person keys, and a run key gets the `squadNode` class when the register
+    sets one (owner 2027-01-01: carried, none set). :128's class bound waits for a class with values. :135's disabled
+    alias is a config change that needs a gateway restart; the render's model list is tested by the render's cases.
+- **up.sh** (owner 2027-01-01: the squads of `SDLC_PLATFORM_DIR`, the signer's cached probe): `up.sh` renders the
+  config into `docker/gateway/rendered` (git-ignored, mounted read-only), starts the gateway once the signer's probe is
+  healthy, provisions the servers, teams and the broker's scoped key with the master key in that call's environment
+  only, then starts the key broker on the internal `keys` network (`test_local_stack.py`).
+- **Security reviews of the broker and its seam** (2027-01-01):
+  - The broker's body read is strict: a Content-Length that is not 1 to 10 digits is a 400, one over its limit a
+    413, and a stalled body times out.
+  - A run's spend so far comes off its key's budget, so a key minted at a resume does not reset the limit.
+  - A failed revoke is caught by type, named in the run's result and by `sdlc run` (exit 1), and retried by the
+    client. No audit-chain record is written for it (the spec is silent).
+  - The client refuses a broker URL that is not https, loopback http or a service name, in any address spelling.
+  - The signer's probe has a 10 s timeout of its own.
