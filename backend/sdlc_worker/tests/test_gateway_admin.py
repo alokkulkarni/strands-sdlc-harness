@@ -617,3 +617,26 @@ def test_team_writes_are_not_reported_done_when_the_list_cannot_be_read_again() 
     fresh = TeamStandIn([{"team_id": "hand-made", "team_alias": "p/b"}])
     made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(fresh.handle)))
     assert made.created == ["p/a"] and len(made.problems) == 1
+
+
+def test_every_object_permission_field_is_cleared_and_a_team_is_judged_by_what_it_may_hold() -> None:
+    """Security review (2027-01-01): a stale vector store, agent, skill or tool set on a team is cleared by the update
+    (probed on v1.104.3: every field takes an empty value), and a field the provisioning does not name, holding a value
+    after the update, means the team is not as rendered."""
+    from sdlc_worker.gateway_admin import provision_teams
+
+    stale = {
+        "vector_stores": ["vs1"],
+        "agents": ["a1"],
+        "skills": ["s1"],
+        "mcp_toolsets": ["ts"],
+        "blocked_tools": ["b"],
+    }
+    gw = TeamStandIn([{"team_id": "p/a", "team_alias": "p/a", "object_permission": dict(stale)}])
+    made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(gw.handle)))
+    assert made.problems == []
+    held = gw.teams[0]["object_permission"]
+    assert all(held[k] == [] for k in stale) and held["mcp_tool_permissions"] == {}
+    later = TeamStandIn([{"team_id": "p/a", "team_alias": "p/a", "object_permission": {"a_later_grant": ["x"]}}])
+    made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(later.handle)))
+    assert made.problems == ["p/a: on the gateway, but not as rendered after POST /team/update"]
