@@ -615,6 +615,20 @@ def test_team_writes_are_not_reported_done_when_a_team_cannot_be_read_again() ->
     made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(info_fails)))
     assert "p/a: the write is not confirmed: the gateway answered 500 to GET /team/info" in made.problems
     assert made.created == [] and made.updated == []
+
+    def info_garbled(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="{nope") if request.url.path == "/team/info" else real(request)
+
+    def info_down(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/team/info":
+            raise httpx.ConnectError("refused")
+        return real(request)
+
+    for handler, said in ((info_garbled, "answered 200 to GET /team/info"), (info_down, "admin API is unreachable")):
+        gw.teams[:] = [{"team_id": "hand-made", "team_alias": "p/b"}]
+        made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(handler)))
+        assert any(p.startswith("p/a: the write is not confirmed:") and said in p for p in made.problems), made.problems
+        assert made.created == []
     fresh = TeamStandIn([{"team_id": "hand-made", "team_alias": "p/b"}])
     made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(fresh.handle)))
     assert made.created == ["p/a"] and len(made.problems) == 1
