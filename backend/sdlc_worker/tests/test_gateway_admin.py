@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sdlc_worker.gateway_admin import RESTART, admin_api, reconcile_mcp_servers
+from sdlc_worker.gateway_admin import GRANTS, RESTART, admin_api, reconcile_mcp_servers
 
 KEY = f"sk-{secrets.token_hex(12)}"  # made per run (rule 18)
 URL = "http://127.0.0.1:4000"
@@ -566,12 +566,9 @@ def test_a_team_update_names_every_grant_field_so_a_stale_grant_is_cleared_and_t
     gw = TeamStandIn([{"team_id": "p/a", "team_alias": "p/a", "object_permission": stale}])
     made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(gw.handle)))
     assert made.problems == [] and made.updated == ["p/a"]
-    assert gw.teams[0]["object_permission"] == {
-        "mcp_servers": ["no-mcp-servers"],
-        "mcp_tool_permissions": {},
-        "mcp_access_groups": [],
-        "mcp_toolsets": [],
-    }
+    assert gw.teams[0]["object_permission"] == GRANTS  # every field named, the sentinel the only grant
+    assert GRANTS["mcp_servers"] == ["no-mcp-servers"] and GRANTS["mcp_tool_permissions"] == {}
+    assert all(v in ([], None) for k, v in GRANTS.items() if k not in ("mcp_servers", "mcp_tool_permissions"))
     assert [(m, p) for m, p, _ in gw.seen] == [("GET", "/team/list"), ("POST", "/team/update"), ("GET", "/team/list")]
     sticky = TeamStandIn([{"team_id": "p/a", "team_alias": "p/a", "object_permission": stale}], sticky=True)
     made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(sticky.handle)))
