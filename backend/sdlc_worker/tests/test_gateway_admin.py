@@ -1,0 +1,301 @@
+"""The gateway's MCP servers reconciled through its admin API (REQ-MCP-003, REQ-MCP-007, D-94): DELETE what the
+registry does not serve (the kill switch, first), PUT what differs (the whole entry), POST what is missing, then list
+again to confirm. Ports sdlc-harness gateway-config reconcile.test.ts, all 15 cases (:110 to :312), against a stand-in
+that behaves as LiteLLM v1.104.3's `/v1/mcp/server` did upstream: generated IDs, names unique ignoring case, PUT a
+partial update, config-defined servers (`is_config`) 404 to PUT and DELETE."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import socket
+from typing import Any
+
+import httpx
+import pytest
+from sdlc_worker.gateway_admin import admin_api, reconcile_mcp_servers
+
+KEY = f"sk-{secrets.token_hex(12)}"  # made per run (rule 18)
+URL = "http://127.0.0.1:4000"
+
+
+def entry(**more: Any) -> dict[str, Any]:
+    return {
+        "url": "http://mock-jira-mcp:7430/mcp",
+        "transport": "http",
+        "description": "Jira",
+        "allowed_tools": ["getJiraIssue", "addCommentToJiraIssue"],
+        "extra_headers": ["x-harness-change-id"],
+        "max_concurrent_requests": 20,
+        **more,
+    }
+
+
+def row(server_id: Any, name: Any, **more: Any) -> dict[str, Any]:
+    return {
+        "server_id": server_id,
+        "server_name": name,
+        "alias": name,
+        "is_config": False,
+        "allow_all_keys": False,
+        **entry(),
+        **more,
+    }
+
+
+class Gateway:
+    """A stand-in for LiteLLM v1.104.3's MCP admin API, stateful."""
+
+    def __init__(
+        self,
+        rows: list[dict[str, Any]],
+        *,
+        fail: dict[str, int] | None = None,
+        sticky: bool = False,
+        listed: Any = None,
+        gets_then_fail: int | None = None,
+    ) -> None:
+        self.rows, self.fail, self.sticky, self.listed = rows, fail or {}, sticky, listed
+        self.gets_then_fail, self.gets, self.n = gets_then_fail, 0, 0
+        self.seen: list[tuple[str, str, str, Any]] = []
+
+    def _named(self, name: Any) -> dict[str, Any] | None:
+        for r in self.rows:
+            for x in (r.get("server_name"), r.get("alias")):
+                if isinstance(x, str) and isinstance(name, str) and x.lower() == name.lower():
+                    return r
+        return None
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        method, path = request.method, request.url.path
+        self.seen.append((method, path, request.headers.get("authorization", ""), body))
+        if method in self.fail:
+            return httpx.Response(self.fail[method], json={"detail": {"error": "refused"}})
+        if method == "GET" and path == "/v1/mcp/server":
+            self.gets += 1
+            if self.gets_then_fail is not None and self.gets > self.gets_then_fail:
+                return httpx.Response(500)
+            return httpx.Response(200, json=self.rows if self.listed is None else self.listed)
+        if method == "POST" and path == "/v1/mcp/server":
+            if self._named(body["server_name"]) or self._named(body["alias"]):
+                return httpx.Response(400, json={"detail": {"error": "already exists"}})
+            self.n += 1
+            made = {"server_id": f"gen-{self.n}", "is_config": False, **body}
+            if not self.sticky:
+                self.rows.append(made)
+            return httpx.Response(201, json=made)
+        if method == "PUT" and path == "/v1/mcp/server":
+            found = [r for r in self.rows if r.get("server_id") == body["server_id"] and r.get("is_config") is not True]
+            if not found:
+                return httpx.Response(404, json={"detail": {"error": "MCP Server not found"}})
+            if not self.sticky:
+                found[0].update(body)
+            return httpx.Response(202, json=found[0])
+        if method == "DELETE" and path.startswith("/v1/mcp/server/"):
+            sid = path.removeprefix("/v1/mcp/server/")
+            at = [i for i, r in enumerate(self.rows) if r.get("server_id") == sid and r.get("is_config") is not True]
+            if not at:
+                return httpx.Response(404, json={"detail": {"error": "MCP Server not found"}})
+            if not self.sticky:
+                del self.rows[at[0]]
+            return httpx.Response(202, json={})
+        return httpx.Response(404)
+
+    def api(self) -> Any:
+        return admin_api(URL, KEY, transport=httpx.MockTransport(self.handle))
+
+    def writes(self) -> list[tuple[str, str, Any]]:
+        return [(m, p, b) for m, p, _, b in self.seen if m != "GET"]
+
+
+def problems(result: Any) -> str:
+    return "\n".join(result.problems)
+
+
+def test_registers_each_rendered_server_with_one_post_of_the_whole_entry_never_open_to_all_keys() -> None:
+    """reconcile.test.ts:110."""
+    gw = Gateway([])
+    r = reconcile_mcp_servers(
+        {"atlassian": entry(), "github": entry(url="https://api.githubcopilot.com/mcp/")}, gw.api()
+    )
+    assert r.problems == []
+    assert sorted(r.created) == ["atlassian", "github"]
+    posts = gw.writes()
+    assert [m for m, _, _ in posts] == ["POST", "POST"]
+    assert next(b for _, _, b in posts if b["server_name"] == "atlassian") == {
+        "server_name": "atlassian",
+        "alias": "atlassian",
+        **entry(),
+        "allow_all_keys": False,
+    }
+    assert all(auth == f"Bearer {KEY}" for _, _, auth, _ in gw.seen)  # the key only in the header, every call
+    assert gw.seen[-1][:2] == ("GET", "/v1/mcp/server")  # confirmed by listing again
+
+
+def test_a_changed_server_gets_one_put_of_the_whole_entry() -> None:
+    """reconcile.test.ts:132: v1.104.3 keeps a field the PUT leaves out."""
+    gw = Gateway([row("gen-a", "atlassian", url="http://old:7430/mcp", allowed_tools=["getJiraIssue", "deleteIt"])])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert r.problems == []
+    assert r.updated == ["atlassian"]
+    assert gw.writes() == [
+        (
+            "PUT",
+            "/v1/mcp/server",
+            {
+                "server_id": "gen-a",
+                "server_name": "atlassian",
+                "alias": "atlassian",
+                **entry(),
+                "allow_all_keys": False,
+            },
+        )
+    ]
+    assert gw.rows[0]["url"] == entry()["url"]
+
+
+def test_a_server_equal_to_the_rendered_one_is_left_alone_whatever_the_order_of_its_lists() -> None:
+    """reconcile.test.ts:157."""
+    gw = Gateway([row("gen-a", "atlassian", allowed_tools=["addCommentToJiraIssue", "getJiraIssue"])])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert (r.unchanged, r.created, r.updated, r.deleted, r.problems) == (["atlassian"], [], [], [], [])
+    assert gw.writes() == []
+
+
+def test_a_server_open_to_all_keys_is_put_back() -> None:
+    """reconcile.test.ts:172."""
+    gw = Gateway([row("gen-a", "atlassian", allow_all_keys=True)])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert r.updated == ["atlassian"]
+    assert gw.rows[0]["allow_all_keys"] is False
+
+
+def test_the_kill_switch_deletes_every_api_managed_server_not_served_before_any_other_write() -> None:
+    """reconcile.test.ts:179."""
+    gw = Gateway([row("gen-f", "figma"), row("gen-p", "probe_jira")])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert r.problems == []
+    assert sorted(r.deleted) == ["figma", "probe_jira"]
+    assert r.created == ["atlassian"]
+    assert [f"{m} {p}" for m, p, _ in gw.writes()] == [
+        "DELETE /v1/mcp/server/gen-f",
+        "DELETE /v1/mcp/server/gen-p",
+        "POST /v1/mcp/server",
+    ]
+    assert [x["server_name"] for x in gw.rows] == ["atlassian"]
+
+
+def test_nothing_rendered_leaves_the_gateway_serving_no_mcp_server() -> None:
+    """reconcile.test.ts:193: this repository's registry today (every entry proposed)."""
+    gw = Gateway([row("gen-a", "atlassian")])
+    r = reconcile_mcp_servers({}, gw.api())
+    assert (r.deleted, r.problems) == (["atlassian"], [])
+    assert gw.rows == []
+
+
+def test_a_config_defined_server_is_a_problem_and_never_touched() -> None:
+    """reconcile.test.ts:200: the admin API cannot change it (v1.104.3)."""
+    gw = Gateway([row("gen-a", "atlassian", is_config=True), row("gen-o", "old_server", is_config=True)])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert "atlassian: defined in the gateway's config file" in problems(r)
+    assert "restart the gateway" in problems(r)
+    assert "old_server: defined in the gateway's config file" in problems(r)
+    assert gw.writes() == []
+
+
+def test_a_name_differing_only_in_case_is_the_same_server_put_back_to_the_rendered_name() -> None:
+    """reconcile.test.ts:213."""
+    gw = Gateway([row("gen-a", "Atlassian")])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert r.problems == []
+    assert r.updated == ["atlassian"]
+    assert (gw.rows[0]["server_name"], gw.rows[0]["alias"]) == ("atlassian", "atlassian")
+
+
+@pytest.mark.parametrize(
+    ("gw", "why"),
+    [
+        (lambda: Gateway([], fail={"GET": 500}), "answered 500 to GET /v1/mcp/server"),
+        (lambda: Gateway([], listed={"servers": []}), "not a list of servers"),
+        (lambda: Gateway([], listed=[row(f"g{i}", f"s{i}") for i in range(1001)]), "lists 1001 servers, over 1000"),
+    ],
+)
+def test_a_list_that_cannot_be_read_or_trusted_fails_closed_and_nothing_is_written(gw: Any, why: str) -> None:
+    """reconcile.test.ts:221."""
+    made = gw()
+    r = reconcile_mcp_servers({"atlassian": entry()}, made.api())
+    assert why in problems(r)
+    assert made.writes() == []
+
+
+def test_a_listed_server_without_an_id_or_a_name_is_named_and_the_rest_goes_on() -> None:
+    """reconcile.test.ts:236."""
+    gw = Gateway([{"server_name": "nameless_id"}, row("gen-x", 7)])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert "nameless_id: listed with no server_id" in problems(r)
+    assert "gen-x: listed with no name" in problems(r)
+    assert r.created == ["atlassian"]
+
+
+def test_a_refused_or_unapplied_write_is_a_problem_named_by_the_list_read_after_it() -> None:
+    """reconcile.test.ts:247."""
+    refused = Gateway([row("gen-f", "figma")], fail={"POST": 500, "DELETE": 403})
+    a = reconcile_mcp_servers({"atlassian": entry()}, refused.api())
+    assert "figma: the gateway answered 403 to DELETE" in problems(a)
+    assert "atlassian: the gateway answered 500 to POST" in problems(a)
+    assert (a.created, a.deleted) == ([], [])
+    sticky = Gateway([row("gen-f", "figma"), row("gen-a", "atlassian", url="http://old/mcp")], sticky=True)
+    b = reconcile_mcp_servers({"atlassian": entry(), "github": entry()}, sticky.api())
+    assert "figma: still on the gateway after DELETE" in problems(b)
+    assert "atlassian: on the gateway, but not as rendered after PUT" in problems(b)
+    assert "github: not on the gateway after POST" in problems(b)
+    assert (b.created, b.updated, b.deleted) == ([], [], [])
+
+
+def test_never_sends_an_empty_allowed_tools_a_served_one_leaves_the_gateway_instead() -> None:
+    """reconcile.test.ts:271: LiteLLM v1.104.3 reads an empty allowed_tools as every tool (fail closed)."""
+    gw = Gateway([row("gen-a", "atlassian")])
+    r = reconcile_mcp_servers({"atlassian": entry(allowed_tools=[]), "github": entry(allowed_tools=[])}, gw.api())
+    assert "atlassian: no allowed tool" in problems(r)
+    assert "github: no allowed tool" in problems(r)
+    assert [m for m, _, _ in gw.writes()] == ["DELETE"]
+
+
+def test_a_name_listed_twice_is_not_guessed_at_and_neither_copy_is_written() -> None:
+    """reconcile.test.ts:283."""
+    gw = Gateway([row("gen-1", "atlassian"), row("gen-2", "ATLASSIAN", url="http://x/mcp")])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert "atlassian: listed 2 times" in problems(r)
+    assert gw.writes() == []
+
+
+def test_when_the_list_cannot_be_read_again_after_the_writes_nothing_is_reported_done() -> None:
+    """reconcile.test.ts:293."""
+    gw = Gateway([], gets_then_fail=1)
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert "the writes are not confirmed" in problems(r)
+    assert "answered 500 to GET" in problems(r)
+    assert r.created == []
+
+
+def test_talks_only_https_or_plain_http_on_this_machine_and_an_unreachable_gateway_never_shows_the_key() -> None:
+    """reconcile.test.ts:312."""
+    with pytest.raises(ValueError, match=r"https \(plain http only on this machine\)"):
+        admin_api("http://gateway.example.test", KEY)
+    with pytest.raises(ValueError, match="not a URL"):
+        admin_api("not a url", KEY)
+    for url in (
+        "https://user:secret@gateway.example.test",
+        "https://gateway.example.test/?x=1",
+        "https://gateway.example.test/#f",
+    ):
+        with pytest.raises(ValueError, match="no credentials, query or fragment"):
+            admin_api(url, KEY)
+    admin_api("https://gateway.example.test/", KEY)
+    with socket.socket() as s:  # a port nothing listens on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    r = reconcile_mcp_servers({"atlassian": entry()}, admin_api(f"http://127.0.0.1:{port}", KEY, timeout=2.0))
+    assert "unreachable" in problems(r)
+    assert KEY not in repr(r)
