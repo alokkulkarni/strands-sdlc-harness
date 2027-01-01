@@ -659,3 +659,20 @@ def test_a_content_length_that_is_not_digits_is_400_and_a_stalled_body_is_droppe
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_runs_spend_so_far_comes_off_its_budget_or_the_ceiling_and_nothing_left_is_refused() -> None:
+    """ADR-0015 decision 7: a key minted at a resume does not reset the limit, with or without a run budget (security
+    review of 9982374: a run with no budget got the full ceiling at every resume)."""
+    gw = Gateway()
+    assert broker_for(gw, ceiling=10.0).mint(ask(budgetUsd=None, spentUsd=3.0))["budgetUsd"] == 7.0
+    assert broker_for(gw, ceiling=10.0).mint(ask(budgetUsd=5.0, spentUsd=2.0))["budgetUsd"] == 3.0
+    assert broker_for(gw, ceiling=10.0).mint(ask(budgetUsd=5.0))["budgetUsd"] == 5.0  # no spend said: none
+    for spent in (5.0, 6.0):
+        with pytest.raises(RefusedError, match="nothing left"):
+            broker_for(gw, ceiling=10.0).mint(ask(budgetUsd=5.0, spentUsd=spent))
+    with pytest.raises(RefusedError, match="nothing left"):
+        broker_for(gw, ceiling=4.0).mint(ask(budgetUsd=None, spentUsd=4.0))
+    for bad in (-1, math.inf, True, "1"):
+        with pytest.raises(RefusedError, match="spentUsd"):
+            broker_for(gw).mint(ask(spentUsd=bad))

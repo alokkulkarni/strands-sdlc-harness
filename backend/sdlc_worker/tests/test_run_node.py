@@ -1145,6 +1145,7 @@ def test_the_runs_key_is_asked_for_with_its_squad_models_budget_expiry_and_metad
         models=("harness/bounded", "harness/coding"),
         mcp={},
         budget_usd=10.0,
+        spent_usd=0.0,
         minutes=135,
         metadata={
             "change": "CHG-0001",
@@ -1155,11 +1156,12 @@ def test_the_runs_key_is_asked_for_with_its_squad_models_budget_expiry_and_metad
     )
 
 
-def test_a_resumed_runs_key_carries_the_run_budget_less_its_spend_and_one_at_its_budget_mints_none(
+def test_a_resumed_runs_key_carries_its_spend_so_far_and_one_at_its_budget_mints_none(
     change: Callable[..., Path], tmp_path: Path, bundle: Bundle
 ) -> None:
-    """ADR-0015 decision 7: a key minted at a resume does not reset the limit. A run already at its budget mints no
-    key and ends paused-budget, as the gateway's refusal would (SDD §6.7), never failed and back to pending."""
+    """ADR-0015 decision 7: a key minted at a resume does not reset the limit, so its ask carries the run's spend so
+    far, which the broker takes off the run budget, or off its ceiling for a run with none. A run already at its
+    budget mints no key and ends paused-budget, as the gateway's refusal would (SDD §6.7), never back to pending."""
     from scripted_model import ToolCall
 
     repo = change()
@@ -1171,7 +1173,7 @@ def test_a_resumed_runs_key_carries_the_run_budget_less_its_spend_and_one_at_its
         limits=Limits(3, 300), setup={"run_budget": spent + 0.5},
     )  # fmt: skip
     assert second.outcome.run == "paused-limit"
-    assert keys.asks[0].budget_usd == pytest.approx(0.5)
+    assert (keys.asks[0].budget_usd, keys.asks[0].spent_usd) == (spent + 0.5, spent)  # the broker subtracts
     spent = record(repo, first.run_id)["spend"]["costUsd"]
     third, keys, workspace = resumed(
         repo, tmp_path, bundle, ScriptedModel(), limits=Limits(10, 300), setup={"run_budget": spent}
@@ -1179,6 +1181,12 @@ def test_a_resumed_runs_key_carries_the_run_budget_less_its_spend_and_one_at_its
     assert (third.outcome.run, third.outcome.node) == ("paused-budget", "paused-budget")
     assert keys.minted == [] and node(repo, "N01-clarify")["status"] == "paused-budget"
     assert workspace.prepared == []  # nothing is prepared for a run that cannot spend
+    spent = record(repo, first.run_id)["spend"]["costUsd"]
+    fourth, keys, _ = resumed(
+        repo, tmp_path, bundle, ScriptedModel([Text("done")]), limits=Limits(10, 300), setup={"run_budget": None}
+    )
+    assert fourth.outcome.run == "succeeded"
+    assert (keys.asks[0].budget_usd, keys.asks[0].spent_usd) == (None, spent)  # the ceiling, less what it spent
 
 
 class StuckKeys(Keys):
