@@ -1,4 +1,5 @@
-"""The SigV4 hop (D-27), offline: what it sends upstream. No AWS call; the upstream connection is a fake.
+"""The SigV4 hop (D-27), offline: what it sends upstream. No AWS call; the upstream connection is a fake. Moved from
+spikes/tests with the signer (owner 2027-01-01: `docker/gateway/signer.py`, tests under backend/ so the gate runs them).
 
 Found against the live gateway: a GET sent with an empty body (``b""``, so ``Content-Length: 0``) is refused 400 by
 the gateway's front end, while the same GET with no body is served. The hop must send no body when it got none.
@@ -9,15 +10,16 @@ from __future__ import annotations
 import importlib.util
 import threading
 import urllib.request
+from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
-from botocore.credentials import Credentials
+from botocore.credentials import Credentials  # type: ignore[import-untyped]  # with litellm; the signer's image has it
 
-SIGNER = Path(__file__).resolve().parents[1] / "gateway" / "agentcore_signer.py"
+SIGNER = Path(__file__).resolve().parents[3] / "docker" / "gateway" / "signer.py"
 
 
 class _Response:
@@ -34,7 +36,7 @@ class _Response:
 
 
 class _Upstream:
-    sent: list[tuple[str, str, Any, dict[str, str]]] = []
+    sent: ClassVar[list[tuple[str, str, Any, dict[str, str]]]] = []
 
     def __init__(self, host: str, timeout: int) -> None:
         pass
@@ -50,7 +52,7 @@ class _Upstream:
 
 
 @pytest.fixture
-def hop(monkeypatch: pytest.MonkeyPatch):
+def hop(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setenv("AGENTCORE_GATEWAY_URL", "https://gw.example.invalid")
     spec = importlib.util.spec_from_file_location("agentcore_signer_under_test", SIGNER)
     assert spec and spec.loader
@@ -68,7 +70,7 @@ def hop(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_a_get_is_forwarded_with_no_body(hop: str) -> None:
-    urllib.request.urlopen(f"{hop}/inference/v1/models", timeout=10).read()
+    urllib.request.urlopen(f"{hop}/inference/v1/models", timeout=10).read()  # noqa: S310 - the hop under test, on this machine
     method, path, body, headers = _Upstream.sent[-1]
     assert (method, path) == ("GET", "/inference/v1/models")
     assert body is None, f"a GET must carry no body upstream, got {body!r}"
@@ -77,9 +79,10 @@ def test_a_get_is_forwarded_with_no_body(hop: str) -> None:
 
 def test_a_post_is_forwarded_with_its_body(hop: str) -> None:
     payload = b'{"model":"harness-fast","messages":[]}'
-    request = urllib.request.Request(f"{hop}/inference/v1/messages", data=payload, method="POST",
-                                     headers={"content-type": "application/json"})
-    urllib.request.urlopen(request, timeout=10).read()
+    request = urllib.request.Request(  # noqa: S310 - the hop under test, on this machine
+        f"{hop}/inference/v1/messages", data=payload, method="POST", headers={"content-type": "application/json"}
+    )
+    urllib.request.urlopen(request, timeout=10).read()  # noqa: S310 - the hop under test, on this machine
     method, _, body, _ = _Upstream.sent[-1]
     assert (method, body) == ("POST", payload)
 
@@ -102,24 +105,32 @@ def test_only_inference_paths_are_forwarded(hop: str, path: str) -> None:
     assert _Upstream.sent == []
 
 
-@pytest.mark.parametrize("path", [
-    "/inference/../admin",
-    "/inference/v1/../../admin",
-    "/inference/%2e%2e/admin",
-    "/inference/%2E%2E/admin",
-    "/inference/.%2e/admin",
-    "/inference//admin",
-    "/inference/./v1/models",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/inference/../admin",
+        "/inference/v1/../../admin",
+        "/inference/%2e%2e/admin",
+        "/inference/%2E%2E/admin",
+        "/inference/.%2e/admin",
+        "/inference//admin",
+        "/inference/./v1/models",
+    ],
+)
 def test_a_path_that_leaves_or_disguises_inference_is_refused(hop: str, path: str) -> None:
     assert _raw(hop, "GET", path) == 404, path
     assert _Upstream.sent == [], _Upstream.sent
 
 
 def test_the_callers_credentials_never_go_upstream(hop: str) -> None:
-    caller = {"authorization": "Bearer caller-key", "x-api-key": "caller-key", "cookie": "s=caller-key",
-              "x-amz-security-token": "caller-token", "x-amz-date": "20000101T000000Z", "traceparent": "00-" + "1" * 32
-              + "-" + "2" * 16 + "-01"}
+    caller = {
+        "authorization": "Bearer caller-key",
+        "x-api-key": "caller-key",
+        "cookie": "s=caller-key",
+        "x-amz-security-token": "caller-token",
+        "x-amz-date": "20000101T000000Z",
+        "traceparent": "00-" + "1" * 32 + "-" + "2" * 16 + "-01",
+    }
     assert _raw(hop, "GET", "/inference/v1/models", caller) == 200
     _, _, _, headers = _Upstream.sent[-1]
     sent = {k.lower(): v for k, v in headers.items()}
@@ -143,12 +154,15 @@ def test_a_served_model_that_is_not_a_plain_id_is_not_echoed(hop: str, model: st
 
 # --- OpenAI Chat Completions answers (harness/bounded, owner 2026-12-29) ----------------------------------------------
 
+
 class _Stream:
     """A streamed OpenAI answer whose second chunk comes only after the client has the headers."""
 
     status = 200
-    first = (b'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"qwen.qwen3-coder-next",'
-             b'"choices":[{"index":0,"delta":{"role":"assistant","content":"Hi"}}]}\n\n')
+    first = (
+        b'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"qwen.qwen3-coder-next",'
+        b'"choices":[{"index":0,"delta":{"role":"assistant","content":"Hi"}}]}\n\n'
+    )
     release = threading.Event()
 
     def __init__(self) -> None:
@@ -184,10 +198,14 @@ def test_a_streamed_chat_completions_answer_names_its_model_before_the_stream_en
     assert module is not None
     monkeypatch.setattr(module, "http", SimpleNamespace(client=SimpleNamespace(HTTPSConnection=_StreamingUpstream)))
     _Stream.release.clear()
-    request = urllib.request.Request(f"{hop}/inference/v1/chat/completions", data=b'{"model":"harness-bounded"}',
-                                     method="POST", headers={"content-type": "application/json"})
+    request = urllib.request.Request(  # noqa: S310 - the hop under test, on this machine
+        f"{hop}/inference/v1/chat/completions",
+        data=b'{"model":"harness-bounded"}',
+        method="POST",
+        headers={"content-type": "application/json"},
+    )
     try:
-        response = urllib.request.urlopen(request, timeout=5)  # returns once the headers are in
+        response = urllib.request.urlopen(request, timeout=5)  # returns once the headers are in  # noqa: S310 - the hop under test, on this machine
         assert response.headers["x-harness-served-model"] == "qwen.qwen3-coder-next"
         assert response.headers["x-harness-served-provider"] == "bedrock"
     finally:

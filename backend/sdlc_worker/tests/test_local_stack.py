@@ -222,12 +222,17 @@ def test_every_tag_the_model_sends_is_a_spend_tag_in_the_gateways_logs() -> None
     assert config["litellm_settings"]["extra_spend_tag_headers"] == list(TAG_HEADERS)
 
 
-def test_the_gateways_config_and_the_signer_are_the_spikes_read_only_until_m07() -> None:
+def test_the_gateways_config_is_the_spikes_read_only_until_m07_renders_it() -> None:
     """Owner 2026-12-29: M07 renders LiteLLM's config; until then the spike's, edited from the golden model list."""
     assert services()["gateway"]["volumes"] == ["../spikes/gateway/litellm.yaml:/app/config.yaml:ro"]
-    assert services()["agentcore-signer"]["volumes"] == ["../spikes/gateway/agentcore_signer.py:/app/signer.py:ro"]
-    for path in ("spikes/gateway/litellm.yaml", "spikes/gateway/agentcore_signer.py"):
-        assert (REPO / path).is_file()
+    assert (REPO / "spikes/gateway/litellm.yaml").is_file()
+
+
+def test_the_signer_is_docker_gateway_signer_py_read_only() -> None:
+    """Owner 2027-01-01: the signer moved from the spike to `docker/gateway/signer.py`, a standalone script run in the
+    pinned LiteLLM image (it has boto3), mounted read-only."""
+    assert services()["agentcore-signer"]["volumes"] == ["./gateway/signer.py:/app/signer.py:ro"]
+    assert (REPO / "docker/gateway/signer.py").is_file() and not (REPO / "spikes/gateway/agentcore_signer.py").exists()
 
 
 def test_up_writes_no_secret_when_one_cannot_be_generated(tmp_path: Path) -> None:

@@ -77,7 +77,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     entrypoint: ["python3", "-u", "/app/signer.py"]
     volumes:
-      - ../spikes/gateway/agentcore_signer.py:/app/signer.py:ro
+      - ./gateway/signer.py:/app/signer.py:ro
     secrets: [gateway_aws_credentials]
     environment:
       AGENTCORE_GATEWAY_URL: ${SDLC_AGENTCORE_GATEWAY_URL:?set it to the URL of the model router (see .env.example)}

@@ -45,10 +45,10 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: object) -> None:
         print(f"signer {self.command} {self.path} " + (fmt % args), flush=True)
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         self._forward()
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         self._forward()
 
     def _forward(self) -> None:
@@ -60,7 +60,9 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         headers = {k: v for k, v in self.headers.items() if k.lower() in FORWARD}
         headers["host"] = UPSTREAM.netloc
-        request = AWSRequest(method=self.command, url=f"https://{UPSTREAM.netloc}{self.path}", data=body, headers=headers)
+        request = AWSRequest(
+            method=self.command, url=f"https://{UPSTREAM.netloc}{self.path}", data=body, headers=headers
+        )
         SigV4Auth(SESSION.get_credentials().get_frozen_credentials(), "bedrock-agentcore", REGION).add_auth(request)
         conn = http.client.HTTPSConnection(UPSTREAM.netloc, timeout=300)
         conn.request(self.command, self.path, body, dict(request.headers.items()))
@@ -120,4 +122,4 @@ def served_provider(head: bytes, path: str) -> str | None:
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()  # noqa: S104 - reached only on `router`
