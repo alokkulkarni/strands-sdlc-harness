@@ -51,7 +51,7 @@ def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGIS
         definitions=Definitions(ANALYST, SKILLS, commit="a" * 40, contract=CONTRACT),
         gateway=Gateway("http://gateway.test", register, RULES),
         bundle=bundle,
-        identity=Identity(squad="core", profile="lite", requester="@dev"),
+        identity=over.pop("identity", Identity(squad="core", profile="lite", requester="@dev")),
         volume=tmp_path / "volume",
         memory_root=tmp_path / "memory",
         repository="org/app",
@@ -578,3 +578,27 @@ def test_a_pushs_result_is_the_ref_and_sha_and_a_landed_reconcile_names_the_remo
         {"ref": "refs/heads/feature/x", "sha": "b" * 40},
         {"ref": "refs/heads/feature/x", "sha": "e" * 40},
     ]
+
+
+def test_the_runs_key_grant_is_its_squad_the_gateway_names_its_calls_use_and_the_containers_wall_time(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """SDD §12: the key is limited to the run's route (its step-down or pin instead, D-55, D-28), `harness/bounded`
+    for its memory extractor and web summarizer, and in the smart profile `harness/policy-classifier`; it lives the
+    container's wall time (ADR-0015 decision 7), 7200 s by default. Each name is the one its call asks the gateway."""
+    from sdlc_worker.run import Grant
+
+    repo = change()
+    choice = route_for("harness/analyst", REGISTER, spent=0.0, budget=plan(repo).get("budgetUsd"))
+    lite = composed(repo, tmp_path, bundle)
+    assert lite.grant == Grant(squad="core", models=tuple(sorted({str(choice.route), "harness/bounded"})), minutes=120)
+    smart = composed(repo, tmp_path, bundle, identity=Identity(squad="core", profile="smart", requester="@dev"))
+    assert "harness/policy-classifier" in smart.grant.models
+    pin = "harness/pin/claude-opus-5-5"
+    pinned = composed(repo, tmp_path, bundle, model={"alias": "harness/analyst", "pin": pin}, key_minutes=30)
+    assert pinned.grant.models == ("harness/bounded", pin) and pinned.grant.minutes == 30
+    spent(repo, 85.0)
+    economy = composed(repo, tmp_path, bundle, stepping_down())
+    assert economy.grant.models == tuple(sorted({ECONOMY, "harness/bounded"}))
+    agent = economy.agent(started(economy, tmp_path, {"id": NODE}))
+    assert agent.model.get_config()["model_id"].removeprefix("litellm_proxy/") in economy.grant.models
