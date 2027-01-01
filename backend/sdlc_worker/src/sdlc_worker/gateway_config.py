@@ -326,7 +326,7 @@ def _parser() -> _Parser:
     )
     parser.add_argument("--root", default=".", help="this repository (governance/, definitions/)")
     parser.add_argument("--out", required=True, help="the folder to write litellm.yaml and teams.json to")
-    parser.add_argument("--platform", help="a platform checkout: its .harness/platform.yaml lists the squads")
+    parser.add_argument("--platform", help="a platform checkout: its platform file lists the squads")
     parser.add_argument("--stub", action="store_true", help="add a mock model for tests")
     parser.add_argument("--mcp", action="store_true", help="render the MCP servers and each team's grants")
     parser.add_argument("--admin-url", help="the running gateway's admin API (https, or plain http on this machine)")
