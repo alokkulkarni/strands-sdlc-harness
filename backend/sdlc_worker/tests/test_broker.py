@@ -69,8 +69,27 @@ def iso(t: float) -> str:
     return datetime.datetime.fromtimestamp(t, tz=datetime.UTC).isoformat()
 
 
+HELD_EMPTY: dict[str, Any] = {  # a key's object_permission fields as /key/info answers the ones not sent (probed)
+    "mcp_servers": [],
+    "mcp_access_groups": [],
+    "mcp_tool_permissions": None,
+    "vector_stores": [],
+    "agents": [],
+    "agent_access_groups": [],
+    "models": [],
+    "blocked_tools": [],
+    "mcp_toolsets": [],
+    "search_tools": [],
+    "mcp_tool_search_enabled": None,
+    "skills": [],
+    "teams": None,
+    "projects": None,
+}
+
+
 class Gateway:
-    """A stand-in for LiteLLM v1.104.3's key routes as the scoped key sees them (probed 2027-01-01)."""
+    """A stand-in for LiteLLM v1.104.3's key routes as the scoped key sees them (probed 2027-01-01): the mint answers
+    the key's object_permission as null; only /key/info answers it whole, every field the mint did not send empty."""
 
     def __init__(self, *, expires: float | None = NOW + 30 * DAY, routes: list[str] | None = None) -> None:
         self.self_info: dict[str, Any] = {
@@ -103,8 +122,9 @@ class Gateway:
             key = f"sk-{secrets.token_hex(8)}"
             token = hashlib.sha256(key.encode()).hexdigest()
             minted = {**data, **self.widen, "token": token, "expires": iso(NOW + 3600)}
-            self.keys[token] = minted
-            return 200, json.dumps({**minted, "key": key}).encode()
+            held = {"object_permission_id": "op-1", **HELD_EMPTY, **(minted.get("object_permission") or {})}
+            self.keys[token] = {**minted, "object_permission": held}
+            return 200, json.dumps({**minted, "object_permission": None, "key": key}).encode()
         if parsed.path == "/key/delete":
             gone = [k for k in data["keys"] if self.keys.pop(k, None) is not None]
             return 200, json.dumps({"deleted_keys": gone}).encode()
@@ -346,12 +366,42 @@ def test_a_run_without_a_budget_gets_the_ceiling() -> None:
 
 
 def test_a_key_the_gateway_answers_wider_than_asked_is_deleted_and_refused() -> None:
-    """Fail closed: the minted key's team, routes, models, budget and grants are read back from the answer."""
+    """Fail closed: the minted key's team, routes, models and budget are read back from the answer, and its grants
+    from the key's info, since the mint answers them as null (probed 2027-01-01)."""
+    widened: list[dict[str, Any]] = [
+        {"allowed_routes": []},
+        {"object_permission": {"mcp_servers": ["github"]}},
+        {"object_permission": {"mcp_servers": ["no-mcp-servers"], "vector_stores": ["vs1"]}},
+    ]
+    for widen in widened:
+        gw = Gateway()
+        gw.widen = widen
+        with pytest.raises(RefusedError, match="not as asked"):
+            broker_for(gw).mint(ask())
+        assert gw.keys == {}, widen
+
+
+def test_a_minted_key_whose_grants_cannot_be_read_back_is_deleted_and_refused() -> None:
     gw = Gateway()
-    gw.widen = {"allowed_routes": []}
+    real = gw.send
+
+    def no_info(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
+        if "/key/info?key=" in url:
+            return 500, b"{}"
+        return real(method, url, headers, body)
+
+    b = broker_for(gw)
+    b.admin._send = no_info
     with pytest.raises(RefusedError, match="not as asked"):
-        broker_for(gw).mint(ask())
+        b.mint(ask())
     assert gw.keys == {}
+
+
+def test_a_key_minted_as_asked_passes_its_read_back_for_the_sentinel_and_a_tool_grant() -> None:
+    gw = Gateway()
+    assert broker_for(gw).mint(ask())["key"].startswith("sk-")
+    held = next(iter(gw.keys.values()))["object_permission"]
+    assert held["mcp_servers"] == ["no-mcp-servers"] and held["mcp_tool_permissions"] is None
 
 
 def test_refuses_to_mint_while_the_admin_key_may_not_serve() -> None:
