@@ -121,10 +121,13 @@ def _granted(bundle: Bundle, agents: Sequence[str]) -> set[tuple[str, str]]:
     return pairs
 
 
-def _permission(pairs: set[tuple[str, str]], served: Mapping[str, str]) -> dict[str, Any]:
+def _permission(
+    pairs: set[tuple[str, str]], served: Mapping[str, str], allowed: Mapping[str, Sequence[str]]
+) -> dict[str, Any]:
+    """A team's grants: its agents' tools on served servers, each one its server allows (fail closed)."""
     by_server: dict[str, set[str]] = {}
     for server, tool in pairs:
-        if server in served:
+        if server in served and tool in allowed[served[server]]:
             by_server.setdefault(served[server], set()).add(tool)
     if not by_server:
         return {"mcp_servers": [NO_MCP]}
@@ -154,7 +157,9 @@ def _mcp(given: McpInput, squads: Sequence[Mapping[str, Any]], issues: list[Issu
         if url is None:
             warnings.append(f"MCP server {server} has no usable upstream URL: not served")
             continue
-        tools = [t["name"] for t in entry["tools"] if t["risk"] != "destructive"]
+        # by name: the gateway allows a tool by name, so one the registry marks destructive anywhere is never allowed
+        destructive = {t["name"] for t in entry["tools"] if t["risk"] == "destructive"}
+        tools = list(dict.fromkeys(t["name"] for t in entry["tools"] if t["name"] not in destructive))
         if not tools:  # LiteLLM v1.104.3 reads an empty allowed_tools as every tool
             warnings.append(f"MCP server {server} has no tool to allow: not served")
             continue
@@ -176,7 +181,9 @@ def _mcp(given: McpInput, squads: Sequence[Mapping[str, Any]], issues: list[Issu
         served[server] = name
     teams = {
         f"{squad['platform']}/{squad['id']}": _permission(
-            _granted(given.bundle, [a for slot in squad["roster"].values() for a in slot.get("agents", ())]), served
+            _granted(given.bundle, [a for slot in squad["roster"].values() for a in slot.get("agents", ())]),
+            served,
+            {name: server["allowed_tools"] for name, server in servers.items()},
         )
         for squad in squads
     }
