@@ -156,7 +156,7 @@ class Keys:
     def __init__(self) -> None:
         self.revoked: list[str] = []
 
-    def mint(self, run_id: str) -> str:
+    def mint(self, ask: Any) -> str:
         return "key-1"
 
     def revoke(self, key: str) -> None:

@@ -24,7 +24,7 @@ from sdlc_runtime.routes import BUNDLED
 from sdlc_runtime.wiring import Readers
 from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import heartbeat, release
-from sdlc_worker.run import Ports, Prepared, Setup, Started, WallTime, run_node
+from sdlc_worker.run import Grant, KeyAsk, Ports, Prepared, Setup, Started, WallTime, run_node
 from test_plan_claim import CATALOGUE, edit, node, plan, take
 from test_run_records import record
 
@@ -38,6 +38,7 @@ FIELDS = {
 }
 CHAIN = ["eu.anthropic.claude-sonnet-5-5"]
 AUTHOR = Limits(100, 300)  # SDD §6.7's author row
+GRANT = Grant(squad="payments/accounts", models=("harness/bounded", "harness/coding"), minutes=135)
 PRICE = BUNDLED[CHAIN[0]]
 
 
@@ -50,9 +51,11 @@ class Keys:
     def __init__(self) -> None:
         self.minted: list[str] = []
         self.revoked: list[str] = []
+        self.asks: list[KeyAsk] = []
 
-    def mint(self, run_id: str) -> str:
-        self.minted.append(f"key-{run_id}")
+    def mint(self, ask: KeyAsk) -> str:
+        self.asks.append(ask)
+        self.minted.append(f"key-{ask.run_id}")
         return self.minted[-1]
 
     def revoke(self, key: str) -> None:
@@ -140,6 +143,7 @@ def setup(
         readers=Readers(changes=lambda: repo / ".harness" / "changes"),
         agent=agent,
         prompt="Write the spec for N01-clarify.",
+        grant=GRANT,
     )
 
 
@@ -490,7 +494,7 @@ def test_a_container_left_after_the_run_raises_once_its_end_is_written(
 
 
 class NoKeys(Keys):
-    def mint(self, run_id: str) -> str:
+    def mint(self, ask: KeyAsk) -> str:
         raise ConnectionError("the gateway did not answer")
 
 
@@ -1122,3 +1126,74 @@ def test_a_resume_with_an_open_pr_key_and_no_github_to_reconcile_it_runs_no_turn
     repo, result, order, _ = resumed_with_open_pr_key(change, tmp_path, bundle, github=False)
     assert order == [] and (result.outcome.run, result.outcome.node) == ("failed", "pending")
     assert [("result" in o) for o in record(repo, "run-1")["operations"]] == [False]
+
+
+# --- the run's gateway key: asked of the key broker with its limits (ADR-0015 decision 7, SDD §12) ------------------
+
+
+def test_the_runs_key_is_asked_for_with_its_squad_models_budget_expiry_and_metadata(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The caller composes the squad, models and minutes; the run adds its ID, the run budget less its spend so far,
+    and the metadata the gateway's spend logs carry. No gateway MCP server is granted until a run calls one."""
+    repo = change()
+    result, keys, _ = ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]))
+    (ask,) = keys.asks
+    assert ask == KeyAsk(
+        run_id=result.run_id,
+        squad="payments/accounts",
+        models=("harness/bounded", "harness/coding"),
+        mcp={},
+        budget_usd=10.0,
+        minutes=135,
+        metadata={
+            "change": "CHG-0001",
+            "node": "N01-clarify",
+            "agent": "spec-author",
+            "squadSession": "SQS-core-01JZ0000000000000000000000",
+        },
+    )
+
+
+def test_a_resumed_runs_key_carries_the_run_budget_less_its_spend_and_one_at_its_budget_mints_none(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """ADR-0015 decision 7: a key minted at a resume does not reset the limit. A run already at its budget mints no
+    key and ends paused-budget, as the gateway's refusal would (SDD §6.7), never failed and back to pending."""
+    from scripted_model import ToolCall
+
+    repo = change()
+    reads = ScriptedModel(*[[ToolCall("read_file", {"path": "/workspace/README.md"})]] * 4)
+    first, _, _ = ran(repo, tmp_path, bundle, reads, limits=Limits(2, 300))
+    spent = record(repo, first.run_id)["spend"]["costUsd"]
+    second, keys, _ = resumed(
+        repo, tmp_path, bundle, ScriptedModel(*[[ToolCall("read_file", {"path": "/workspace/README.md"})]] * 4),
+        limits=Limits(3, 300), setup={"run_budget": spent + 0.5},
+    )  # fmt: skip
+    assert second.outcome.run == "paused-limit"
+    assert keys.asks[0].budget_usd == pytest.approx(0.5)
+    spent = record(repo, first.run_id)["spend"]["costUsd"]
+    third, keys, workspace = resumed(
+        repo, tmp_path, bundle, ScriptedModel(), limits=Limits(10, 300), setup={"run_budget": spent}
+    )
+    assert (third.outcome.run, third.outcome.node) == ("paused-budget", "paused-budget")
+    assert keys.minted == [] and node(repo, "N01-clarify")["status"] == "paused-budget"
+    assert workspace.prepared == []  # nothing is prepared for a run that cannot spend
+
+
+class StuckKeys(Keys):
+    def revoke(self, key: str) -> None:
+        raise ConnectionError(f"the broker did not answer for {key}")
+
+
+def test_a_key_that_cannot_be_revoked_still_cleans_up_and_is_named_by_type(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The key ends at its expiry anyway (the container's wall time plus 15 minutes); its workspace is still cleaned
+    up, the run's outcome still returned, and the failure named by the error's type, never its text."""
+    repo = change()
+    keys, workspace = StuckKeys(), Workspace(tmp_path)
+    result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]), keys=keys, workspace=workspace)
+    assert (result.outcome.run, result.outcome.node) == ("succeeded", "awaiting-gates")
+    assert workspace.ends == ["discard"]
+    assert result.unrevoked == "ConnectionError" and "key-" not in result.unrevoked
