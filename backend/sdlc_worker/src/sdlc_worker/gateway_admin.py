@@ -2,15 +2,17 @@
 
 - `admin_api`: the API at a URL with a key (the master key, held only by the gateway and `up.sh`, ADR-0015). The key is
   sent only in the `Authorization` header and never in what a call reports; https, or plain http on this machine; no
-  redirects and no proxy from the environment; each call within its timeout, the answer read whole within it; an
+  redirects and no proxy from the environment; each call within its timeout, the answer read whole within it (checked
+  after every read; one stalled read is bounded by the timeout itself); an
   answer over 4 MiB is cut off as it arrives, and an encoded one (which could expand past that unseen) refused.
 - `reconcile_mcp_servers`: brings the gateway's MCP servers to the rendered set (ported from sdlc-harness
   gateway-config `reconcileMcpServers`). First every API-managed server the registry does not serve is deleted (the
   kill switch, at once), then a server that differs gets one PUT of its whole entry (PUT keeps an omitted field on
   v1.104.3), then a missing one is POSTed; the list is read again and judged whole: every rendered server once and as
-  rendered, nothing else API-managed. A server carrying a field the render never sets (`FOREIGN`: an access group,
-  static headers, credentials, an auth type, a command or env) is deleted and POSTed again, as PUT cannot clear those
-  on v1.104.3 (probed: an access group and env stay, a null is a 500). Teams and keys
+  rendered, nothing else API-managed. A server carrying a value in a field the render never sets (anything but its
+  own fields, the gateway's bookkeeping and the values a clean row holds: an access group, static headers,
+  credentials, an auth type, a command, env, or a field of a later version) is deleted and POSTed again, as PUT cannot
+  clear those on v1.104.3 (probed: an access group and env stay, a null is a 500). Teams and keys
   grant servers by name, which LiteLLM resolves at each request, so a grant holds across a delete and a new POST. A
   server defined in the gateway's config file (`is_config`) cannot be changed through the admin API: it is a problem,
   never touched. Nothing is sent with an empty `allowed_tools` (every tool on v1.104.3). Names compare ignoring case,
@@ -33,21 +35,20 @@ LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 MAX_ANSWER = 4 * 1024 * 1024
 MAX_LISTED = 1000
 FIELDS = ("url", "transport", "description", "allowed_tools", "extra_headers", "max_concurrent_requests")
-FOREIGN = (
-    "auth_type",
-    "credentials",
-    "static_headers",
-    "mcp_access_groups",
-    "command",
-    "args",
-    "env",
-    "env_vars",
-    "spec_path",
-    "oauth2_flow",
-    "delegate_auth_to_upstream",
-    "oauth_passthrough",
-    "is_byok",
+OWN = frozenset({*FIELDS, "server_id", "server_name", "alias", "allow_all_keys", "is_config"})
+META = frozenset(
+    {"created_at", "updated_at", "created_by", "updated_by", "status", "last_health_check", "health_check_error"}
 )
+# Every other field a clean row carries on v1.104.3, with its value there (probed 2027-01-01: the row listed after one
+# POST of a rendered entry, backend/sdlc_worker/tests/golden/litellm-mcp-server-row.json). A row is foreign when one
+# of these holds anything else, or when it has a field this list lacks holding a value (fail closed on a later
+# version's field); an empty value counts as unset.
+CLEAN: dict[str, Any] = {
+    "approval_status": "active",
+    "available_on_public_internet": True,
+    "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+    "token_exchange_profile": "rfc8693",
+}
 EMPTY: tuple[Any, ...] = (None, "", "none", False, [], {})
 RESTART = (
     "defined in the gateway's config file (mcp_servers), which its admin API cannot change: remove it there and "
@@ -86,7 +87,7 @@ class Admin:
                 if encoding not in ("", "identity"):
                     raise ConnectionError(f"{method} {path}: answered with content-encoding {encoding}")
                 size = 0
-                for chunk in response.iter_bytes(65536):  # no encoding (refused above): these are the bytes sent
+                for chunk in response.iter_bytes():  # each read as it arrives; no encoding (refused above)
                     size += len(chunk)
                     if size > MAX_ANSWER:
                         raise ConnectionError(f"{method} {path}: answered more than {MAX_ANSWER} bytes")
@@ -156,7 +157,14 @@ def _norm(value: Any) -> Any:
 
 
 def _foreign(row: Mapping[str, Any]) -> bool:
-    return any(row.get(f) not in EMPTY for f in FOREIGN)
+    """A field the render never sets holds a value: set by hand, or by a gateway version this module does not know."""
+    for name, value in row.items():
+        if name in OWN or name in META or value in EMPTY or (name in CLEAN and value == CLEAN[name]):
+            continue
+        if name == "mcp_info" and isinstance(value, dict) and set(value) <= {"server_name", "description"}:
+            continue
+        return True
+    return False
 
 
 def _same(name: str, entry: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
