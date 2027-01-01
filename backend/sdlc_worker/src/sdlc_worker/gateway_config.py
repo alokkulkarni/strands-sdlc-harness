@@ -28,6 +28,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,7 +45,7 @@ from sdlc_runtime.routes import model_list
 from sdlc_state.catalogue import load_catalogue
 from sdlc_state.platform import checkout_profile, checkout_reader, load_platform
 
-from sdlc_worker.gateway_admin import NO_MCP, admin_api, provision_teams, reconcile_mcp_servers
+from sdlc_worker.gateway_admin import NO_MCP, admin_api, ensure_broker_key, provision_teams, reconcile_mcp_servers
 
 SIGNER = "http://agentcore-signer:8080/inference"  # the signing hop (D-27); only the gateway reaches it
 STUB = {
@@ -329,6 +330,7 @@ def _parser() -> _Parser:
     parser.add_argument("--stub", action="store_true", help="add a mock model for tests")
     parser.add_argument("--mcp", action="store_true", help="render the MCP servers and each team's grants")
     parser.add_argument("--admin-url", help="the running gateway's admin API (https, or plain http on this machine)")
+    parser.add_argument("--broker-key", help="with --admin-url: the file (0600) that holds the key broker's admin key")
     return parser
 
 
@@ -388,6 +390,8 @@ def _summary(what: str, parts: Sequence[tuple[str, Sequence[str]]]) -> str:
 def _run(args: argparse.Namespace, out: Callable[[str], None], env: Mapping[str, str], transport: Any) -> int:
     root = Path(args.root)
     admin = None
+    if args.broker_key is not None and args.admin_url is None:
+        raise _UsageError("--broker-key needs --admin-url: the key is minted on the running gateway")
     if args.admin_url is not None:
         if not args.mcp:
             raise _UsageError("--admin-url needs --mcp: the servers it registers are the rendered ones")
@@ -436,6 +440,11 @@ def _run(args: argparse.Namespace, out: Callable[[str], None], env: Mapping[str,
     made = provision_teams(rendered.teams, admin)
     out(_summary("teams", [("created", made.created), ("updated", made.updated)]))
     problems = [*servers.problems, *made.problems]
+    if args.broker_key is not None:
+        held = ensure_broker_key(args.admin_url, key, Path(args.broker_key), now=time.time(), transport=transport)
+        if held.message:
+            out(held.message)
+        problems.extend(held.problems)
     for problem in problems:
         out(f"error: {problem}")
     return 1 if problems else 0

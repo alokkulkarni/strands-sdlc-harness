@@ -302,8 +302,9 @@ def test_broker_key_mints_the_brokers_scoped_key_after_the_teams_and_needs_admin
 
     held = tmp_path / "secrets/broker-key"
     held.parent.mkdir(mode=0o700)
+    root = str(mcp_root(tmp_path))
     argv = (
-        "--root", str(mcp_root(tmp_path)), "--out", str(tmp_path / "out"), "--platform", str(platform(tmp_path)),
+        "--root", root, "--out", str(tmp_path / "out"), "--platform", str(platform(tmp_path)),
         "--mcp", "--admin-url", "http://127.0.0.1:4000", "--broker-key", str(held),
     )  # fmt: skip
     first = run(*argv, env={"SDLC_GATEWAY_ADMIN_KEY": KEY}, transport=httpx.MockTransport(handle))
@@ -312,5 +313,16 @@ def test_broker_key_mints_the_brokers_scoped_key_after_the_teams_and_needs_admin
     assert "the broker's key: minted for 30 days" in first.out and key not in first.out and KEY not in first.out
     again = run(*argv, env={"SDLC_GATEWAY_ADMIN_KEY": KEY}, transport=httpx.MockTransport(handle))
     assert again.code == 0 and "the broker's key: kept" in again.out and held.read_text().strip() == key
-    alone = run("--root", str(mcp_root(tmp_path)), "--out", str(tmp_path / "o2"), "--broker-key", str(held))
+    alone = run("--root", root, "--out", str(tmp_path / "o2"), "--broker-key", str(held))
     assert alone.code == 2 and "--broker-key needs --admin-url" in alone.out
+    refused = KeyStandIn(time.time(), master=KEY)
+    refused.narrow = []  # the gateway mints the key wider than asked
+    fresh = tmp_path / "secrets/other-key"
+    argv2 = (*argv[:-1], str(fresh))
+
+    def wide(request: httpx.Request) -> httpx.Response:
+        return refused.handle(request) if request.url.path.startswith(("/user/", "/key/")) else gw.handle(request)
+
+    bad = run(*argv2, env={"SDLC_GATEWAY_ADMIN_KEY": KEY}, transport=httpx.MockTransport(wide))
+    assert bad.code == 1 and "error: the gateway minted the broker's key with other routes" in bad.out
+    assert not fresh.exists()
