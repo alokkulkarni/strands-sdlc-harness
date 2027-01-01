@@ -25,6 +25,7 @@ from sdlc_runtime.build import EXTRACTOR
 from sdlc_worker.broker import Broker, configure, make_server
 from sdlc_worker.broker_keys import BrokerError, BrokerKeys
 from sdlc_worker.compose import SUMMARIZER
+from sdlc_worker.gateway_admin import admin_api, reconcile_mcp_servers
 from sdlc_worker.gateway_config import main as gateway_config
 from sdlc_worker.run import KeyAsk
 from test_gateway_cli import platform
@@ -313,62 +314,145 @@ def test_the_broker_mints_only_in_the_squads_team_never_admin_nor_open_routes_no
     assert info.get("user_id") is None  # not a user's key: no role to inherit
 
 
-def test_an_mcp_call_outside_the_keys_grant_is_refused(stack: Stack) -> None:
-    """A squad's team holds a served MCP server and two of its tools; the broker narrows a run's key to the one it
-    asks for. That tool answers; the team's other tool and the server's unlisted tool are refused."""
-    served = stack.admin(
-        "POST",
-        "/v1/mcp/server",
-        {
-            "server_name": "probe",
-            "alias": "probe",
-            "url": "http://mcp-probe:7430/mcp",
-            "transport": "http",
-            "allowed_tools": ["read_a", "write_b"],
-            "allow_all_keys": False,
-        },
-    )
-    assert served.status_code in (200, 201), served.text[:300]
-    grant = {"mcp_servers": ["probe"], "mcp_tool_permissions": {"probe": ["read_a", "write_b"]}}
-    team = {"team_id": "test/mcp", "team_alias": "test/mcp", "models": list(GRANT), "object_permission": grant}
+ENTRY: dict[str, Any] = {  # a rendered MCP server entry's fields (the golden render), reaching the test's server
+    "url": "http://mcp-probe:7430/mcp",
+    "transport": "http",
+    "description": "the test's MCP server",
+    "allowed_tools": ["read_a", "write_b"],
+    "extra_headers": ["x-harness-change-id"],
+    "max_concurrent_requests": 5,
+}
+TEAM_GRANT = {"mcp_servers": ["probe"], "mcp_tool_permissions": {"probe": ["read_a", "write_b"]}}
+
+
+class McpSession:
+    """One MCP session over the gateway with `key`, initialised at once; a call is True only when it answers content."""
+
+    def __init__(self, gateway: str, key: str) -> None:
+        self._client = httpx.Client(base_url=gateway, timeout=60)
+        self._headers = {"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}
+        self._id = 0
+        hello = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
+        opened = self._rpc("initialize", hello)
+        self.status = opened.status_code
+        self._headers |= {"mcp-session-id": opened.headers["mcp-session-id"]} if self.status == 200 else {}
+        if self.status == 200:
+            ready = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+            self._client.post("/mcp/", headers=self._headers, json=ready)
+
+    def _rpc(self, method: str, params: dict[str, Any]) -> httpx.Response:
+        self._id += 1
+        body = {"jsonrpc": "2.0", "id": self._id, "method": method, "params": params}
+        return self._client.post("/mcp/", headers=self._headers, json=body)
+
+    @staticmethod
+    def _body(answer: httpx.Response) -> Any:
+        data = [line[5:].strip() for line in answer.text.splitlines() if line.startswith("data:")]
+        return json.loads(data[-1]) if data else None
+
+    def tools(self) -> list[str]:
+        result = (self._body(self._rpc("tools/list", {})) or {}).get("result") or {}
+        return sorted(t["name"] for t in result.get("tools", []))
+
+    def call(self, tool: str) -> bool:
+        answer = self._rpc("tools/call", {"name": tool, "arguments": {}})
+        body = self._body(answer) if answer.status_code == 200 else None
+        done = body.get("result") if isinstance(body, dict) else None
+        return bool(done and not done.get("isError") and done.get("content"))
+
+    def close(self) -> None:
+        self._client.close()
+
+
+def calls(stack: Stack, key: str, *tools: str) -> dict[str, bool]:
+    session = McpSession(stack.gateway, key)
+    try:
+        return {tool: session.call(tool) for tool in tools}
+    finally:
+        session.close()
+
+
+@pytest.fixture(scope="module")
+def probe(stack: Stack) -> BrokerKeys:
+    """mcp.docker.test.ts:296: the server registered by the reconcile through the admin API (never the config file),
+    granted to a squad team of the test's, and a broker that knows that team."""
+    done = reconcile_mcp_servers({"probe": ENTRY}, admin_api(stack.gateway, stack.master))
+    assert (done.created, done.problems) == (["probe"], []), done
+    team = {"team_id": "test/mcp", "team_alias": "test/mcp", "models": list(GRANT), "object_permission": TEAM_GRANT}
     assert stack.admin("POST", "/team/new", team).status_code == 200
     teams = json.loads((stack.rendered / "teams.json").read_text())
     teams["teams"].append(team)
-    broker = configure(stack.env())
-    broker = Broker(broker.admin, teams, broker.ceiling_usd, broker.credential_hash)
+    given = configure(stack.env())
+    broker = Broker(given.admin, teams, given.ceiling_usd, given.credential_hash)
     broker.admin.refresh(time.time())
     url, server = serve(broker)
     stack.servers.append(server)
-    key = stack.keys(url).mint(ask(squad="test/mcp", mcp={"probe": ("read_a",)}))
-    calls = mcp_calls(stack.gateway, key, ("probe-read_a", "probe-write_b", "probe-drop_c"))
-    assert calls == {"probe-read_a": True, "probe-write_b": False, "probe-drop_c": False}
+    return stack.keys(url)
 
 
-def mcp_calls(gateway: str, key: str, tools: tuple[str, ...]) -> dict[str, bool]:
-    """Each tool called over the gateway's MCP endpoint with `key`: True when it answered with content."""
-    headers = {"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}
+def mcp_key(keys: BrokerKeys, *tools: str) -> str:
+    return keys.mint(ask(squad="test/mcp", mcp={"probe": tools}))
 
-    def rpc(client: httpx.Client, payload: dict[str, Any], session: str | None) -> httpx.Response:
-        held = {"mcp-session-id": session} if session else {}
-        return client.post("/mcp/", headers={**headers, **held}, json=payload)
 
-    def body(answer: httpx.Response) -> Any:
-        data = [line[5:].strip() for line in answer.text.splitlines() if line.startswith("data:")]
-        return json.loads(data[-1]) if data else (answer.json() if answer.text.strip().startswith("{") else None)
+def test_a_key_sees_its_granted_tools_by_the_servers_prefix_and_a_call_outside_its_grant_is_refused(
+    stack: Stack, probe: BrokerKeys
+) -> None:
+    """:306, :342, :364: the key lists only its tool, named `<server>-<tool>`; the team's other tool and a tool the
+    server does not allow are refused."""
+    key = mcp_key(probe, "read_a")
+    session = McpSession(stack.gateway, key)
+    try:
+        assert session.tools() == ["probe-read_a"]
+    finally:
+        session.close()
+    assert calls(stack, key, "probe-read_a", "probe-write_b", "probe-drop_c") == {
+        "probe-read_a": True,
+        "probe-write_b": False,
+        "probe-drop_c": False,
+    }
 
-    out: dict[str, bool] = {}
-    with httpx.Client(base_url=gateway, timeout=60) as client:
-        hello = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
-        opened = rpc(client, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": hello}, None)
-        session = opened.headers.get("mcp-session-id")
-        rpc(client, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
-        for i, tool in enumerate(tools, start=2):
-            call = {"name": tool, "arguments": {}}
-            answer = rpc(client, {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": call}, session)
-            result = body(answer) if answer.status_code == 200 else None
-            done = result.get("result") if isinstance(result, dict) else None
-            out[tool] = bool(done and not done.get("isError") and done.get("content"))
-    return out
+
+def test_a_narrower_entry_is_applied_at_once_by_put_then_put_back(stack: Stack, probe: BrokerKeys) -> None:
+    """:414: a tool that leaves the rendered entry leaves the gateway at the next reconcile, for a key granted it."""
+    admin = admin_api(stack.gateway, stack.master)
+    key = mcp_key(probe, "read_a", "write_b")
+    assert calls(stack, key, "probe-write_b") == {"probe-write_b": True}
+    narrowed = reconcile_mcp_servers({"probe": {**ENTRY, "allowed_tools": ["read_a"]}}, admin)
+    assert (narrowed.updated, narrowed.problems) == (["probe"], []), narrowed
+    assert calls(stack, key, "probe-read_a", "probe-write_b") == {"probe-read_a": True, "probe-write_b": False}
+    back = reconcile_mcp_servers({"probe": ENTRY}, admin)
+    assert (back.updated, back.problems) == (["probe"], []), back
+    assert calls(stack, key, "probe-write_b") == {"probe-write_b": True}
+
+
+def test_the_kill_switch_removes_a_server_at_once_and_a_key_from_before_it_returns_keeps_its_own_grant(
+    stack: Stack, probe: BrokerKeys
+) -> None:
+    """:478: a server the registry no longer serves leaves at once; an open session's next call and a new session are
+    refused. Registered again, a key minted before keeps its own narrow grant, by the server's name: pinned, since
+    upstream's :395 saw a key minted before its server first existed lose its grant to its team's wider one (see the
+    ledger)."""
+    admin = admin_api(stack.gateway, stack.master)
+    key = mcp_key(probe, "read_a")
+    open_session = McpSession(stack.gateway, key)
+    try:
+        assert open_session.status == 200
+        killed = reconcile_mcp_servers({}, admin)
+        assert (killed.deleted, killed.problems) == (["probe"], []), killed
+        assert not open_session.call("probe-read_a")
+    finally:
+        open_session.close()
+    fresh = McpSession(stack.gateway, key)
+    try:
+        assert fresh.status != 200 or not fresh.call("probe-read_a")
+    finally:
+        fresh.close()
+    again = reconcile_mcp_servers({"probe": ENTRY}, admin)
+    assert (again.created, again.problems) == (["probe"], []), again
+    token = hashlib.sha256(key.encode()).hexdigest()
+    held = stack.admin("GET", f"/key/info?key={token}").json()["info"]["object_permission"]
+    assert (held["mcp_servers"], held["mcp_tool_permissions"]) == (["probe"], {"probe": ["read_a"]})
+    assert calls(stack, key, "probe-read_a", "probe-write_b") == {"probe-read_a": True, "probe-write_b": False}
 
 
 def test_the_broker_runs_as_compose_starts_it_and_mints_a_working_key(stack: Stack) -> None:
