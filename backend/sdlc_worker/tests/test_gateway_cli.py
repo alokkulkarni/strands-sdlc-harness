@@ -285,3 +285,32 @@ def test_an_unreadable_input_a_broken_platform_or_a_bundle_that_will_not_compile
     (policy / "governance/mcp-access.yaml").write_text("version: 99\n")
     bad = run("--root", str(policy), "--out", str(tmp_path / "d"), "--mcp")
     assert bad.code == 1 and "the policy bundle cannot be compiled" in bad.out
+
+
+def test_broker_key_mints_the_brokers_scoped_key_after_the_teams_and_needs_admin_url(tmp_path: Path) -> None:
+    """ADR-0015 decision 7: `--broker-key PATH` writes the key broker's scoped admin key (0600) once the servers and
+    teams are in; a second start keeps it. No output shows either key."""
+    import time
+
+    from test_gateway_admin import KeyStandIn
+
+    keys = KeyStandIn(time.time(), master=KEY)
+    gw = Teams(Gateway([]))
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return keys.handle(request) if request.url.path.startswith(("/user/", "/key/")) else gw.handle(request)
+
+    held = tmp_path / "secrets/broker-key"
+    held.parent.mkdir(mode=0o700)
+    argv = (
+        "--root", str(mcp_root(tmp_path)), "--out", str(tmp_path / "out"), "--platform", str(platform(tmp_path)),
+        "--mcp", "--admin-url", "http://127.0.0.1:4000", "--broker-key", str(held),
+    )  # fmt: skip
+    first = run(*argv, env={"SDLC_GATEWAY_ADMIN_KEY": KEY}, transport=httpx.MockTransport(handle))
+    assert first.code == 0, first.out
+    key = held.read_text().strip()
+    assert "the broker's key: minted for 30 days" in first.out and key not in first.out and KEY not in first.out
+    again = run(*argv, env={"SDLC_GATEWAY_ADMIN_KEY": KEY}, transport=httpx.MockTransport(handle))
+    assert again.code == 0 and "the broker's key: kept" in again.out and held.read_text().strip() == key
+    alone = run("--root", str(mcp_root(tmp_path)), "--out", str(tmp_path / "o2"), "--broker-key", str(held))
+    assert alone.code == 2 and "--broker-key needs --admin-url" in alone.out

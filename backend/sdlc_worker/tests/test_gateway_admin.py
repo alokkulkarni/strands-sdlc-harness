@@ -643,10 +643,10 @@ def test_every_object_permission_field_is_cleared_and_a_team_is_judged_by_what_i
 class KeyStandIn:
     """LiteLLM v1.104.3's user and key routes as the master key and the scoped key see them (probed 2027-01-01)."""
 
-    def __init__(self, now: float) -> None:
+    def __init__(self, now: float, master: str = KEY) -> None:
         import hashlib
 
-        self.now, self.hash = now, hashlib.sha256
+        self.now, self.hash, self.master = now, hashlib.sha256, master
         self.users: list[dict[str, Any]] = []
         self.keys: dict[str, dict[str, Any]] = {}
         self.seen: list[tuple[str, str, Any]] = []
@@ -668,7 +668,7 @@ class KeyStandIn:
         if request.url.path == "/key/info":
             found = self.keys.get(self.token(caller))
             return httpx.Response(200, json={"info": found}) if found else httpx.Response(401, json={})
-        assert caller == KEY, "only the master key provisions"
+        assert caller == self.master, "only the master key provisions"
         if request.url.path == "/user/new":
             user = {"user_id": f"u-{len(self.users)}", "user_role": body["user_role"], "key": ""}
             self.users.append(body)
