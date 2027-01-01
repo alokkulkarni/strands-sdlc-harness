@@ -158,7 +158,11 @@ def test_no_secret_is_in_the_environment_compose_passes_and_every_secret_is_a_fi
     for name, service in services().items():
         for key, value in (service.get("environment") or {}).items():
             assert not re.search(r"KEY|PASSWORD|SECRET|TOKEN|DATABASE_URL", key) or key.endswith("_FILE"), (name, key)
-            assert "${" not in str(value) or key == "AGENTCORE_GATEWAY_URL", (name, key)
+            # interpolated only for what is no secret: the router's URL and the broker's per-run ceiling
+            assert "${" not in str(value) or key in ("AGENTCORE_GATEWAY_URL", "SDLC_BROKER_RUN_CEILING_USD"), (
+                name,
+                key,
+            )
     files = YAML(typ="safe").load(COMPOSE.read_text(encoding="utf-8"))["secrets"]
     for name, secret in files.items():
         assert re.fullmatch(r"\$\{SDLC_SECRETS_DIR:\?[^}]*\}/[a-z.-]+", secret["file"]), name
@@ -171,7 +175,7 @@ def test_the_gateway_fails_closed_on_a_secret_it_cannot_read_or_that_is_empty() 
     assert 'k="$$(cat /run/secrets/gateway_master_key)" && p="$$(cat /run/secrets/gateway_db_password)" &&' in script
     assert '[ -n "$$k" ] && [ -n "$$p" ] &&' in script
     assert '[ "$${#k}" -ge 32 ] &&' in script  # security review 2026-12-29: a key up.sh wrote short is refused too
-    assert script.rstrip().endswith("exec litellm --config /app/config.yaml --port 4000")
+    assert script.rstrip().endswith("exec litellm --config /app/config/litellm.yaml --port 4000")
 
 
 def test_the_gateway_and_the_signer_drop_every_capability_and_new_privileges() -> None:
@@ -208,24 +212,79 @@ def test_each_service_that_calls_out_has_its_own_way_out() -> None:
     assert shared == {"gateway"}
 
 
+def rendered() -> dict[str, Any]:
+    """The gateway's config as `up.sh` renders it (`sdlc_worker.gateway_config`) from the register and the rules."""
+    import json
+
+    from sdlc_core.load import read_data
+    from sdlc_core.schemas.model_register import Model
+    from sdlc_worker.gateway_config import render
+
+    register = Model.model_validate(read_data(REPO / "governance/models.yaml"))
+    rules = json.loads((REPO / "governance/router-rules.json").read_text(encoding="utf-8"))
+    return dict(render(register, rules).litellm)
+
+
 def test_the_gateway_sends_no_prompt_or_completion_to_the_collector() -> None:
     """SDD §14: records hold hashes and pointers, never content. LiteLLM's otel callback puts messages on its spans
-    unless message logging is off, which forces its NO_CONTENT mode (security review 2026-12-29)."""
-    config = YAML(typ="safe").load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text(encoding="utf-8"))
+    unless message logging is off, which forces its NO_CONTENT mode (security review 2026-12-29). Read from the
+    rendered config, which the gateway now runs (D-94), no longer the spike's."""
+    config = rendered()
     assert "otel" in config["litellm_settings"]["callbacks"]
     assert config["litellm_settings"]["turn_off_message_logging"] is True
 
 
 def test_every_tag_the_model_sends_is_a_spend_tag_in_the_gateways_logs() -> None:
     """LiteLLM logs only the headers `extra_spend_tag_headers` lists (REQ-MDL-003)."""
-    config = YAML(typ="safe").load((REPO / "spikes" / "gateway" / "litellm.yaml").read_text())
-    assert config["litellm_settings"]["extra_spend_tag_headers"] == list(TAG_HEADERS)
+    assert rendered()["litellm_settings"]["extra_spend_tag_headers"] == list(TAG_HEADERS)
 
 
-def test_the_gateways_config_is_the_spikes_read_only_until_m07_renders_it() -> None:
-    """Owner 2026-12-29: M07 renders LiteLLM's config; until then the spike's, edited from the golden model list."""
-    assert services()["gateway"]["volumes"] == ["../spikes/gateway/litellm.yaml:/app/config.yaml:ro"]
-    assert (REPO / "spikes/gateway/litellm.yaml").is_file()
+def test_the_gateway_reads_the_rendered_config_folder_read_only_and_no_render_is_committed() -> None:
+    """D-94: the config `up.sh` renders from the register, mounted as a folder (a render replaces its files, and a file
+    mount would keep the old one); the rendered folder is ignored by git."""
+    assert services()["gateway"]["volumes"] == ["./gateway/rendered:/app/config:ro"]
+    assert (
+        services()["gateway"]["entrypoint"][-1]
+        .rstrip()
+        .endswith("exec litellm --config /app/config/litellm.yaml --port 4000")
+    )
+    assert "/docker/gateway/rendered/" in (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+
+def test_the_signers_healthcheck_reads_its_cached_probe_and_the_gateway_waits_for_it() -> None:
+    """Owner 2027-01-01: Docker's healthcheck reads the signer's cached probe, and the gateway waits on
+    `service_healthy`, with a start window that covers the first probe."""
+    check = services()["agentcore-signer"]["healthcheck"]
+    assert "http://127.0.0.1:8080/health" in " ".join(check["test"]) and check["start_period"]
+    assert services()["gateway"]["depends_on"]["agentcore-signer"] == {"condition": "service_healthy"}
+
+
+def test_the_key_broker_runs_alone_on_a_network_with_the_gateway_with_only_its_own_secrets() -> None:
+    """ADR-0015 decision 7: its own container with only its own secrets and, read-only, the rendered config, on a
+    network only the worker (M07's later batch) and the gateway join; no published port."""
+    broker = services()["key-broker"]
+    assert broker["image"] == services()["gateway"]["image"]  # the pinned LiteLLM image: python3, standard library
+    assert broker["entrypoint"] == ["python3", "-u", "/app/broker.py"]
+    assert sorted(broker["volumes"]) == [
+        "../backend/sdlc_worker/src/sdlc_worker/broker.py:/app/broker.py:ro",
+        "./gateway/rendered:/app/config:ro",
+    ]
+    assert broker["secrets"] == ["broker_key", "broker_credential_hash"]
+    assert broker["environment"] == {
+        "SDLC_BROKER_GATEWAY_URL": "http://gateway:4000",
+        "SDLC_BROKER_KEY_FILE": "/run/secrets/broker_key",
+        "SDLC_BROKER_CREDENTIAL_HASH_FILE": "/run/secrets/broker_credential_hash",
+        "SDLC_BROKER_TEAMS": "/app/config/teams.json",
+        "SDLC_BROKER_RUN_CEILING_USD": "${SDLC_BROKER_RUN_CEILING_USD:?set the per-run ceiling (see .env.example)}",
+    }
+    assert broker["cap_drop"] == ["ALL"] and "no-new-privileges:true" in broker["security_opt"]
+    assert broker["networks"] == ["keys"] and "ports" not in broker
+    assert broker["depends_on"]["gateway"] == {"condition": "service_healthy"}
+    assert "http://127.0.0.1:8090/health" in " ".join(broker["healthcheck"]["test"])
+    networks = YAML(typ="safe").load(COMPOSE.read_text(encoding="utf-8"))["networks"]
+    assert networks["keys"] == {"internal": True}
+    on = {name: set(service["networks"]) for name, service in services().items()}
+    assert {n for n, nets in on.items() if "keys" in nets} == {"gateway", "key-broker"}
 
 
 def test_the_signer_is_docker_gateway_signer_py_read_only() -> None:
@@ -274,3 +333,70 @@ def test_up_reads_the_secrets_folder_by_its_real_path_and_refuses_one_in_the_run
         done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=30)  # noqa: S607
         assert done.returncode == 2, (folder, done.stderr)
     assert not (REPO / "secrets").exists() and list(volume.iterdir()) == []
+
+
+def _fakes(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    """docker and uv stand-ins that log each call; openssl, git and the rest are the real ones."""
+    bin_dir, log = tmp_path / "bin", tmp_path / "calls.log"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(
+        f'#!/bin/sh\necho "docker $*" >> {log}\ncase "$*" in *passwd*) echo \'$6$salt$hash\' ;; esac\nexit 0\n'
+    )
+    (bin_dir / "uv").write_text(f'#!/bin/sh\necho "uv $* key=${{SDLC_GATEWAY_ADMIN_KEY:+set}}" >> {log}\nexit 0\n')
+    for tool in ("docker", "uv"):
+        (bin_dir / tool).chmod(0o755)
+    (tmp_path / ".aws").mkdir()
+    (tmp_path / ".aws" / "credentials").write_text("[sdlc-harness-dev]\naws_access_key_id = AKIDEXAMPLE\n")
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "SDLC_SECRETS_DIR": str(tmp_path / "secrets"),
+        "SDLC_AGENTCORE_GATEWAY_URL": "https://example.invalid",
+        "SDLC_BROKER_RUN_CEILING_USD": "5",
+    }
+    return env, log
+
+
+def test_up_renders_starts_the_gateway_provisions_it_then_starts_the_broker(tmp_path: Path) -> None:
+    """D-94, ADR-0015 decision 7: the config is rendered before the gateway starts (from `SDLC_PLATFORM_DIR`'s squads,
+    owner 2027-01-01); once it is up, the servers and teams are provisioned and the broker's scoped key minted or
+    kept, the master key handed to that one call only; then the broker starts with the key. The worker's broker
+    credential is made once, and the broker gets only its sha256."""
+    import hashlib
+
+    env, log = _fakes(tmp_path)
+    env["SDLC_PLATFORM_DIR"] = str(tmp_path / "platform")
+    done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=60)  # noqa: S607
+    assert done.returncode == 0, done.stderr
+    calls = [c for c in log.read_text().splitlines() if c.startswith("uv ") or " compose up " in c]
+    assert len(calls) == 4, calls
+    render, gateway, provision, broker = calls
+    assert "sdlc_worker.gateway_config" in render and "--admin-url" not in render and render.endswith("key=")
+    assert f"--platform {tmp_path / 'platform'}" in render and "--mcp" in render
+    assert gateway.split()[-1] == "gateway" and "key-broker" not in gateway
+    secrets_dir = tmp_path / "secrets"
+    assert (
+        "--admin-url http://127.0.0.1:4000" in provision and f"--broker-key {secrets_dir / 'broker-key'}" in provision
+    )
+    assert provision.endswith("key=set")
+    assert broker.split()[-1] == "key-broker"
+    credential = (secrets_dir / "broker-credential").read_text().strip()
+    assert len(credential) == 48 and (secrets_dir / "broker-credential").stat().st_mode & 0o777 == 0o600
+    held = (secrets_dir / "broker-credential.hash").read_text().strip()
+    assert held == hashlib.sha256(credential.encode()).hexdigest()
+    # the broker's secret reader refuses a file others may read
+    assert (secrets_dir / "broker-credential.hash").stat().st_mode & 0o777 == 0o600
+    assert credential not in done.stdout + done.stderr
+
+
+def test_up_without_a_platform_renders_no_team_and_down_needs_no_ceiling(tmp_path: Path) -> None:
+    """Owner 2027-01-01: without `SDLC_PLATFORM_DIR` no team is rendered, so the broker refuses every key. Stopping the
+    stack needs neither the router's URL nor the ceiling."""
+    env, log = _fakes(tmp_path)
+    done = subprocess.run(["bash", str(UP)], capture_output=True, text=True, env=env, check=False, timeout=60)  # noqa: S607
+    assert done.returncode == 0, done.stderr
+    assert all("--platform" not in c for c in log.read_text().splitlines() if c.startswith("uv "))
+    for key in ("SDLC_AGENTCORE_GATEWAY_URL", "SDLC_BROKER_RUN_CEILING_USD"):
+        env.pop(key)
+    down = subprocess.run(["bash", str(UP), "down"], capture_output=True, text=True, env=env, check=False, timeout=60)  # noqa: S607
+    assert down.returncode == 0, down.stderr
