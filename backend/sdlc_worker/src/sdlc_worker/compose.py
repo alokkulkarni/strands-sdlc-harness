@@ -85,6 +85,7 @@ class Identity:
     squad: str
     profile: str
     requester: str
+    platform: str = ""  # the squad file's platform: the run key's team is `<platform>/<squad>` (ADR-0015 decision 7)
 
 
 class Decided:
@@ -271,7 +272,7 @@ def compose(
         prompt=prompt,
         prices=prices(gateway.rules),
         grant=Grant(
-            squad=identity.squad,
+            squad=f"{identity.platform}/{identity.squad}" if identity.platform else "",  # none: the broker refuses
             models=tuple(
                 sorted({route.name, EXTRACTOR, SUMMARIZER, *([CLASSIFIER] if identity.profile == "smart" else [])})
             ),

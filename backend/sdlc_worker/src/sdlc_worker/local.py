@@ -253,7 +253,7 @@ def run_local(
             json.loads((registers / "router-rules.json").read_text(encoding="utf-8")),
         ),
         bundle=bundle,
-        identity=Identity(squad=gov.squad, profile=gov.profile, requester=gov.requester),
+        identity=Identity(squad=gov.squad, profile=gov.profile, requester=gov.requester, platform=gov.platform),
         volume=config.volume,
         memory_root=config.memory_root,
         repository=memory_key(name, origin),
