@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import secrets
 import socket
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -712,6 +713,7 @@ def test_the_brokers_scoped_key_is_minted_once_kept_while_it_has_a_week_and_repl
     assert path.stat().st_mode & 0o777 == 0o600 and key.startswith("sk-") and key not in first.message
     again = ensure_broker_key(URL, KEY, path, now=now + 20 * 86400, transport=httpx.MockTransport(gw.handle))
     assert again.action == "kept" and path.read_text().strip() == key
+    gw.now = now + 24 * 86400  # the gateway's clock moves with the caller's
     late = ensure_broker_key(URL, KEY, path, now=now + 24 * 86400, transport=httpx.MockTransport(gw.handle))
     assert late.action == "minted" and late.problems == []
     assert path.read_text().strip() != key and gw.token(key) not in gw.keys  # the old one deleted
@@ -742,3 +744,44 @@ def test_a_scoped_key_minted_wider_or_a_user_made_with_a_key_is_deleted_and_noth
     loose.chmod(0o644)
     bad = ensure_broker_key(URL, KEY, loose, now=now, transport=httpx.MockTransport(KeyStandIn(now).handle))
     assert bad.problems and "readable by others" in bad.problems[0] and "sk-whatever" not in bad.problems[0]
+
+
+def test_the_brokers_key_fails_closed_when_the_gateway_refuses_or_is_down_and_never_keeps_a_doubtful_key(
+    tmp_path: Path,
+) -> None:
+    """A key the gateway does not show as live, scoped and dated is replaced; a refused user or mint writes nothing."""
+    from sdlc_worker.broker import ADMIN_ROUTES
+    from sdlc_worker.gateway_admin import ensure_broker_key
+
+    now = 1_800_000_000.0
+    wide = {"status": "active", "allowed_routes": ["/key/generate"], "expires": "2099-01-01T00:00:00+00:00"}
+    undated = {"status": "active", "allowed_routes": list(ADMIN_ROUTES), "expires": "soon"}
+    for info in ({"status": "blocked"}, wide, undated):
+        gw = KeyStandIn(now)
+        path = tmp_path / f"k{len(gw.keys)}{len(str(info))}"
+        path.write_text("sk-old\n")
+        path.chmod(0o600)
+        gw.put("sk-old", **info)
+        made = ensure_broker_key(URL, KEY, path, now=now, transport=httpx.MockTransport(gw.handle))
+        assert made.action == "minted" and path.read_text().strip() != "sk-old" and len(gw.users) == 1
+
+    def refuse(what: str) -> Callable[[httpx.Request], httpx.Response]:
+        def handle(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(500) if request.url.path == what else KeyStandIn(now).handle(request)
+
+        return handle
+
+    for what, said in (("/user/new", "500 to POST /user/new"), ("/key/generate", "500 to minting the broker's key")):
+        path = tmp_path / what.replace("/", "-")
+        out = ensure_broker_key(URL, KEY, path, now=now, transport=httpx.MockTransport(refuse(what)))
+        assert out.problems == [f"the gateway answered {said}"] and not path.exists()
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    held = tmp_path / "down"
+    held.write_text("sk-held\n")
+    held.chmod(0o600)
+    out = ensure_broker_key(URL, KEY, held, now=now, transport=httpx.MockTransport(down))
+    assert out.problems and out.problems[0].startswith("the broker's key: the gateway's admin API failed")
+    assert held.read_text() == "sk-held\n"  # a gateway that cannot be asked leaves the key as it was

@@ -18,19 +18,26 @@
   never touched. Nothing is sent with an empty `allowed_tools` (every tool on v1.104.3). Names compare ignoring case,
   as the gateway's do. The caller fails on any problem.
 - `provision_teams`: each squad's rendered team, created once by alias, then brought up to date.
+- `ensure_broker_key`: the key broker's scoped admin key, minted and renewed.
 """
 
 from __future__ import annotations
 
+import datetime
+import hashlib
 import json
+import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
+
+from sdlc_worker.broker import ADMIN_ROUTES, SecretError, read_secret
 
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 NO_MCP = "no-mcp-servers"  # LiteLLM's sentinel: a grant of no MCP server (an empty list inherits the team's)
@@ -413,4 +420,97 @@ def provision_teams(teams: Sequence[Mapping[str, Any]], admin: Admin) -> Provisi
     failed = {p.split(":", 1)[0] for p in out.problems}
     out.created = [n for n in out.created if n not in failed]
     out.updated = [n for n in out.updated if n not in failed]
+    return out
+
+
+@dataclass
+class BrokerKey:
+    """What `ensure_broker_key` did: `kept`, `minted` or `` (nothing, with problems); the message never holds a key."""
+
+    action: str = ""
+    message: str = ""
+    problems: list[str] = field(default_factory=list)
+
+
+def _scoped(info: Any, now: float) -> float | None:
+    """The key's expiry when it is a live key scoped to exactly the broker's routes, else None."""
+    if not isinstance(info, dict) or info.get("status") != "active":
+        return None
+    if sorted(map(str, info.get("allowed_routes") or ())) != sorted(ADMIN_ROUTES) or not info.get("expires"):
+        return None
+    try:
+        expires = datetime.datetime.fromisoformat(str(info["expires"])).timestamp()
+    except ValueError:
+        return None
+    return expires if expires > now else None
+
+
+def _info(url: str, key: str, transport: httpx.BaseTransport | None) -> dict[str, Any] | None:
+    try:
+        answer = admin_api(url, key, transport=transport).call("GET", "/key/info")
+        body = json.loads(answer.text) if answer.status == 200 else None
+    except (ConnectionError, ValueError):
+        return None
+    info = body.get("info") if isinstance(body, dict) else None
+    return info if isinstance(info, dict) else None
+
+
+def ensure_broker_key(
+    url: str, master: str, path: Path, *, now: float, transport: httpx.BaseTransport | None = None
+) -> BrokerKey:
+    """The key broker's scoped admin key in `path` (0600), as `docker/up.sh` provisions it (ADR-0015 decision 7): kept
+    while it has more than 7 days left; otherwise a new 30-day key for the same `proxy_admin` user (made once, with no
+    key of its own), scoped to exactly the broker's three routes, written in place, and the old key deleted. A key the
+    gateway answers with other routes is deleted and nothing is written."""
+    out = BrokerKey()
+    old: str | None = None
+    if path.exists() or path.is_symlink():
+        try:
+            old = read_secret(path)
+        except SecretError as error:
+            out.problems.append(f"the broker's key file: {error}")
+            return out
+    info = _info(url, old, transport) if old else None
+    expires = _scoped(info, now)
+    if expires is not None and expires - now > 7 * 86400:
+        out.action, out.message = "kept", f"the broker's key: kept (expires in {(expires - now) / 86400:.0f} days)"
+        return out
+    admin = admin_api(url, master, transport=transport)
+    try:
+        user = info.get("user_id") if info else None
+        if not isinstance(user, str) or not user:
+            answer = admin.call(
+                "POST", "/user/new", {"user_role": "proxy_admin", "user_alias": "sdlc-broker", "auto_create_key": False}
+            )
+            made = json.loads(answer.text) if answer.status == 200 else {}
+            user = made.get("user_id")
+            if made.get("key"):  # a key of the user's own has no route limit: never kept
+                admin.call("POST", "/key/delete", {"keys": [hashlib.sha256(made["key"].encode()).hexdigest()]})
+            if not isinstance(user, str) or not user:
+                out.problems.append(f"the gateway answered {answer.status} to POST /user/new")
+                return out
+        body = {"user_id": user, "allowed_routes": list(ADMIN_ROUTES), "duration": "30d", "key_alias": "sdlc-broker"}
+        answer = admin.call("POST", "/key/generate", body)
+        minted = json.loads(answer.text) if answer.status == 200 else {}
+        key = minted.get("key")
+        if not isinstance(key, str) or not key:
+            out.problems.append(f"the gateway answered {answer.status} to minting the broker's key")
+            return out
+        token = hashlib.sha256(key.encode()).hexdigest()
+        if sorted(map(str, minted.get("allowed_routes") or ())) != sorted(ADMIN_ROUTES):
+            admin.call("POST", "/key/delete", {"keys": [token]})
+            out.problems.append("the gateway minted the broker's key with other routes: it was deleted")
+            return out
+        temporary = path.with_name(f".{path.name}.new")
+        temporary.unlink(missing_ok=True)
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w") as f:
+            f.write(key + "\n")
+        temporary.replace(path)
+        if old:
+            admin.call("POST", "/key/delete", {"keys": [hashlib.sha256(old.encode()).hexdigest()]})
+    except (ConnectionError, ValueError) as error:
+        out.problems.append(f"the broker's key: the gateway's admin API failed ({error})")
+        return out
+    out.action, out.message = "minted", "the broker's key: minted for 30 days"
     return out
