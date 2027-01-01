@@ -124,3 +124,23 @@ def test_a_local_run_installs_the_runtimes_tracer_provider_from_its_environment(
     code, text = sdlc(one_branch, tmp_path, "run", "--node", NODE, "--local", environ=named)
     assert code == 0, text
     assert seen == [named]
+
+
+def test_a_key_left_unrevoked_is_named_and_the_run_is_not_reported_clean(
+    one_branch: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    """Security review of 9982374: a run key the broker did not revoke lives until its expiry, so a succeeded run with
+    one exits 1 and says so, by the error's type."""
+    import sdlc_worker.local as local
+    from sdlc_runtime.outcome import Outcome
+    from sdlc_runtime.tally import Taken
+    from sdlc_worker.run import Ran
+
+    ended = Ran("run-1", Outcome("succeeded", "awaiting-gates"), Taken([], 0.0), unrevoked="BrokerError")
+    monkeypatch.setattr(local, "run_local", lambda *a, **k: ended)
+    code, text = sdlc(one_branch, tmp_path, "run", "--node", NODE, "--local")
+    assert code == 1 and "its gateway key was not revoked (BrokerError): it ends at its expiry" in text
+    code, text = sdlc(one_branch, tmp_path, "run", "--node", NODE, "--local", "--json")
+    assert code == 1 and json.loads(text)["unrevoked"] == "BrokerError"
