@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Starts the local stack's gateway and egress proxy (SDD §13; modelled on spikes/gateway/up.sh). SDLC_SECRETS_DIR is an
-# absolute 0700 folder outside every repository and the run volume (REQ-SEC-007). Once, it gets a random gateway admin
-# key, database password and web-route password with its hash; at each start, the sdlc-harness-dev profile's AWS
-# credentials, copied fresh, for the signer only. Prints no secret.
-# Usage: SDLC_SECRETS_DIR=<folder> SDLC_AGENTCORE_GATEWAY_URL=<url> docker/up.sh [down]
+# Starts the local stack's gateway, key broker and egress proxy (SDD §13). SDLC_SECRETS_DIR is an absolute 0700 folder
+# outside every repository and the run volume (REQ-SEC-007). Once, it gets a random gateway admin key, database
+# password, web-route password with its hash, and the worker's broker credential with its sha256; at each start, the
+# sdlc-harness-dev profile's AWS credentials, copied fresh, for the signer only. The gateway's config is rendered from
+# the register (D-94), with the squads of the platform checkout at SDLC_PLATFORM_DIR (none without it: the broker then
+# refuses every key); once the gateway is up, its MCP servers and teams are provisioned and the broker's scoped admin
+# key minted, or kept while it has more than 7 days left (ADR-0015 decision 7). Prints no secret.
+# Usage: SDLC_SECRETS_DIR=<folder> SDLC_AGENTCORE_GATEWAY_URL=<url> SDLC_BROKER_RUN_CEILING_USD=<usd>
+#        [SDLC_PLATFORM_DIR=<platform checkout>] docker/up.sh [down]
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
@@ -22,7 +26,8 @@ if [[ -n "${SDLC_RUN_VOLUME:-}" ]]; then # run containers mount the run volume: 
   case "$secrets/" in "$(real "$SDLC_RUN_VOLUME")"/*) echo "SDLC_SECRETS_DIR must be outside the run volume" >&2; exit 2 ;; esac
 fi
 if [[ "${1:-}" == "down" ]]; then
-  SDLC_AGENTCORE_GATEWAY_URL="${SDLC_AGENTCORE_GATEWAY_URL:-unused}" docker compose down
+  SDLC_AGENTCORE_GATEWAY_URL="${SDLC_AGENTCORE_GATEWAY_URL:-unused}" \
+    SDLC_BROKER_RUN_CEILING_USD="${SDLC_BROKER_RUN_CEILING_USD:-unused}" docker compose down
   rm -f "$SDLC_SECRETS_DIR/gateway-aws-credentials"
   exit 0
 fi
@@ -38,6 +43,11 @@ secret() { # fails closed: a value that cannot be generated is never written (se
 secret gateway-master-key sk- # LiteLLM's keys start sk-
 secret gateway-db-password
 secret web-route.password # the worker's web-route credential (M07 hands it to web_fetch); the proxy gets its hash
+secret broker-credential # the worker's credential for the key broker; the broker gets only its sha256
+digest="$(tr -d '\n' < "$SDLC_SECRETS_DIR/broker-credential" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+[[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "could not hash the broker credential" >&2; exit 1; }
+printf '%s\n' "$digest" > "$SDLC_SECRETS_DIR/broker-credential.hash.new"
+mv -f "$SDLC_SECRETS_DIR/broker-credential.hash.new" "$SDLC_SECRETS_DIR/broker-credential.hash"
 squid="$(sed -n 's/^    image: \(ubuntu\/squid:.*\)$/\1/p' compose.yaml)"
 if [[ ! -s "$SDLC_SECRETS_DIR/web-route.passwd" ]]; then
   hash="$(docker run --rm -i --entrypoint openssl "$squid" passwd -6 -stdin < "$SDLC_SECRETS_DIR/web-route.password")"
@@ -49,5 +59,13 @@ creds="$SDLC_SECRETS_DIR/gateway-aws-credentials"
 awk '/^\[/{keep=($0=="[sdlc-harness-dev]")} keep' "$HOME/.aws/credentials" > "$creds.new"
 grep -q '^\[sdlc-harness-dev\]' "$creds.new" || { echo "profile sdlc-harness-dev not found" >&2; rm -f "$creds.new"; exit 1; }
 mv -f "$creds.new" "$creds"
+render=(uv run --project "$repo" python -m sdlc_worker.gateway_config --root "$repo" --out "$PWD/gateway/rendered" --mcp)
+[[ -n "${SDLC_PLATFORM_DIR:-}" ]] && render+=(--platform "$SDLC_PLATFORM_DIR")
+"${render[@]}" # before the gateway starts: it reads the rendered config
 docker compose up -d --wait --force-recreate otel-collector egress-proxy gateway-db agentcore-signer gateway
-echo "gateway up on http://127.0.0.1:4000 (admin key in \$SDLC_SECRETS_DIR/gateway-master-key); egress proxy: sdlc-egress-proxy"
+# the servers, the teams and the broker's scoped key, with the master key in this one call's environment only
+SDLC_GATEWAY_ADMIN_KEY="$(cat "$SDLC_SECRETS_DIR/gateway-master-key")" "${render[@]}" \
+  --admin-url http://127.0.0.1:4000 --broker-key "$SDLC_SECRETS_DIR/broker-key"
+docker compose up -d --wait --force-recreate key-broker # after the key: it reads the key at start
+echo "gateway up on http://127.0.0.1:4000 (admin key in \$SDLC_SECRETS_DIR/gateway-master-key); key broker on the keys"
+echo "network; egress proxy: sdlc-egress-proxy"

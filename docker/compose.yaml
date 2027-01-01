@@ -1,8 +1,8 @@
 # The local stack (SDD §13). Each service joins when the milestone that builds it lands: the egress proxy and the
-# gateway in M06; API, worker and Dex in M07; console in M08. docker/up.sh starts it. Secrets are Docker secrets, files
-# in SDLC_SECRETS_DIR, a 0700 folder outside every repository and the run volume that up.sh fills (REQ-SEC-007).
-# Images are pinned by digest. The gateway and the signer drop every capability and new privileges; the proxy's and
-# Postgres's images start as root to drop to their own users.
+# gateway in M06; the key broker, API, worker and Dex in M07; console in M08. docker/up.sh starts it. Secrets are
+# Docker secrets, files in SDLC_SECRETS_DIR, a 0700 folder outside every repository and the run volume that up.sh fills
+# (REQ-SEC-007). Images are pinned by digest. The gateway, the signer and the key broker drop every capability and new
+# privileges; the proxy's and Postgres's images start as root to drop to their own users.
 name: strands-sdlc-harness
 
 services:
@@ -32,9 +32,9 @@ services:
       retries: 20
 
   # The gateway (SDD §12; carried LiteLLM and Postgres pins, M01 S-05): keys, budgets, tags and MCP grants. Its routes
-  # go through the signer to the AgentCore model router (D-27), so it holds no AWS credentials. Its config is the
-  # spike's, edited by hand from the golden model list until M07 renders it (owner 2026-12-29). It reads its admin key
-  # and database password from its secrets, never from the environment Compose passes.
+  # go through the signer to the AgentCore model router (D-27), so it holds no AWS credentials. Its config is the one
+  # up.sh renders from the register into gateway/rendered (D-94), mounted as a folder: a render replaces its files. It
+  # reads its admin key and database password from its secrets, never from the environment Compose passes.
   gateway:
     image: ghcr.io/berriai/litellm:v1.104.3@sha256:c1909418aea76c798222f701ccd27a1b963d8cf713f797fa072fd222a6a774a4
     cap_drop: [ALL]
@@ -46,9 +46,9 @@ services:
         k="$$(cat /run/secrets/gateway_master_key)" && p="$$(cat /run/secrets/gateway_db_password)" &&
         [ -n "$$k" ] && [ -n "$$p" ] && [ "$${#k}" -ge 32 ] &&
         export LITELLM_MASTER_KEY="$$k" DATABASE_URL="postgresql://litellm:$$p@gateway-db:5432/litellm" &&
-        exec litellm --config /app/config.yaml --port 4000
+        exec litellm --config /app/config/litellm.yaml --port 4000
     volumes:
-      - ../spikes/gateway/litellm.yaml:/app/config.yaml:ro
+      - ./gateway/rendered:/app/config:ro
     secrets: [gateway_master_key, gateway_db_password]
     environment:
       OTEL_EXPORTER: otlp_http # SDD §14: its spans join the change's trace through the collector
@@ -56,10 +56,10 @@ services:
       OTEL_SERVICE_NAME: gateway
       LITELLM_LOCAL_MODEL_COST_MAP: "True" # its bundled price map: nothing fetched from GitHub at start
     ports: ["127.0.0.1:4000:4000"]
-    networks: [outbound, db, router, internal]
+    networks: [outbound, db, router, internal, keys]
     depends_on:
       gateway-db: { condition: service_healthy }
-      agentcore-signer: { condition: service_started }
+      agentcore-signer: { condition: service_healthy }
     healthcheck:
       test:
         - CMD
@@ -85,6 +85,47 @@ services:
       AWS_PROFILE: sdlc-harness-dev
       AWS_REGION: eu-west-2
     networks: [signer-out, router]
+    healthcheck: # its cached probe (owner 2027-01-01): a signed GET of AgentCore's model list answered 200
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"
+      interval: 10s
+      timeout: 6s
+      start_period: 30s # the first probe runs at start
+      retries: 3
+
+  # The key broker (ADR-0015 decision 7, D-98): each run's gateway key, within the limits it checks against the
+  # rendered config and its own per-run ceiling. Its own container, with only its own secrets (the scoped admin key
+  # up.sh mints and the worker credential's sha256) and the rendered config read-only, on a network only the gateway
+  # and the worker join. The script is sdlc_worker's, standard library only.
+  key-broker:
+    image: ghcr.io/berriai/litellm:v1.104.3@sha256:c1909418aea76c798222f701ccd27a1b963d8cf713f797fa072fd222a6a774a4
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["python3", "-u", "/app/broker.py"]
+    volumes:
+      - ../backend/sdlc_worker/src/sdlc_worker/broker.py:/app/broker.py:ro
+      - ./gateway/rendered:/app/config:ro
+    secrets: [broker_key, broker_credential_hash]
+    environment:
+      SDLC_BROKER_GATEWAY_URL: http://gateway:4000
+      SDLC_BROKER_KEY_FILE: /run/secrets/broker_key
+      SDLC_BROKER_CREDENTIAL_HASH_FILE: /run/secrets/broker_credential_hash
+      SDLC_BROKER_TEAMS: /app/config/teams.json
+      SDLC_BROKER_RUN_CEILING_USD: ${SDLC_BROKER_RUN_CEILING_USD:?set the per-run ceiling (see .env.example)}
+    networks: [keys]
+    depends_on:
+      gateway: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=5)"
+      interval: 10s
+      retries: 6
 
   gateway-db:
     image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
@@ -113,6 +154,8 @@ networks:
     internal: true # the gateway's database, reached by the gateway only
   router:
     internal: true # the gateway and the signer only
+  keys:
+    internal: true # the key broker, the gateway and (M07's worker) the worker only
 
 secrets:
   gateway_master_key:
@@ -123,6 +166,10 @@ secrets:
     file: ${SDLC_SECRETS_DIR:?}/gateway-aws-credentials
   web_route_passwd:
     file: ${SDLC_SECRETS_DIR:?}/web-route.passwd
+  broker_key:
+    file: ${SDLC_SECRETS_DIR:?}/broker-key
+  broker_credential_hash:
+    file: ${SDLC_SECRETS_DIR:?}/broker-credential.hash
 
 volumes:
   runs: {} # run state, deleted when the change merges or is abandoned (D-16)
