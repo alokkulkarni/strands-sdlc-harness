@@ -651,6 +651,7 @@ class KeyStandIn:
         self.keys: dict[str, dict[str, Any]] = {}
         self.seen: list[tuple[str, str, Any]] = []
         self.auto_key = False
+        self.refuse_delete = False
         self.narrow: list[str] | None = None
 
     def token(self, key: str) -> str:
@@ -678,13 +679,17 @@ class KeyStandIn:
                 user["key"] = made
             return httpx.Response(200, json=user)
         if request.url.path == "/key/generate":
+            if any(k.get("key_alias") == body.get("key_alias") for k in self.keys.values()):
+                return httpx.Response(400, json={"error": {"message": "Key with alias already exists"}})
             made = f"sk-{secrets.token_hex(8)}"
             days = int(body["duration"].removesuffix("d"))
             expires = datetime.datetime.fromtimestamp(self.now + days * 86400, tz=datetime.UTC).isoformat()
             routes = self.narrow if self.narrow is not None else body["allowed_routes"]
-            self.put(made, allowed_routes=routes, expires=expires, user_id=body["user_id"])
+            self.put(made, allowed_routes=routes, expires=expires, user_id=body["user_id"], key_alias=body["key_alias"])
             return httpx.Response(200, json={"key": made, "allowed_routes": routes, "expires": expires})
         if request.url.path == "/key/delete":
+            if self.refuse_delete:
+                return httpx.Response(500, json={})
             for k in body["keys"]:
                 self.keys.pop(k, None)
             return httpx.Response(200, json={"deleted_keys": body["keys"]})
@@ -785,3 +790,28 @@ def test_the_brokers_key_fails_closed_when_the_gateway_refuses_or_is_down_and_ne
     out = ensure_broker_key(URL, KEY, held, now=now, transport=httpx.MockTransport(down))
     assert out.problems and out.problems[0].startswith("the broker's key: the gateway's admin API failed")
     assert held.read_text() == "sk-held\n"  # a gateway that cannot be asked leaves the key as it was
+
+
+def test_a_renewed_key_takes_a_new_alias_and_a_delete_or_write_that_fails_is_named(tmp_path: Path) -> None:
+    """LiteLLM refuses a second key under a held alias (probed 2027-01-01: 400), so each mint takes a fresh one. A
+    delete the gateway refuses is named, never reported done; a key that cannot be written is deleted, not left live
+    with nobody holding it."""
+    from sdlc_worker.gateway_admin import ensure_broker_key
+
+    now = 1_800_000_000.0
+    gw = KeyStandIn(now)
+    path = tmp_path / "broker-key"
+    assert ensure_broker_key(URL, KEY, path, now=now, transport=httpx.MockTransport(gw.handle)).problems == []
+    gw.now = now + 24 * 86400
+    late = ensure_broker_key(URL, KEY, path, now=gw.now, transport=httpx.MockTransport(gw.handle))
+    assert late.problems == [] and late.action == "minted" and len(gw.keys) == 1
+    wide = KeyStandIn(now)
+    wide.narrow, wide.refuse_delete = [], True
+    left = ensure_broker_key(URL, KEY, tmp_path / "w", now=now, transport=httpx.MockTransport(wide.handle))
+    assert left.problems == [
+        "the gateway minted the broker's key with other routes and refused to delete it (500): delete it by hand"
+    ]
+    blocked = tmp_path / "no-folder" / "broker-key"
+    stuck = KeyStandIn(now)
+    out = ensure_broker_key(URL, KEY, blocked, now=now, transport=httpx.MockTransport(stuck.handle))
+    assert out.problems and out.problems[0].startswith("the broker's key could not be written") and stuck.keys == {}
