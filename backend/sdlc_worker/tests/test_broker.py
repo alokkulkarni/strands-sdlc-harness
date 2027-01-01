@@ -628,3 +628,34 @@ def test_post_to_health_is_405_and_a_bad_hash_file_or_teams_shape_will_not_start
     teams.write_text("[]")
     with pytest.raises(ValueError, match=r"teams\.json"):
         broker.configure(env)
+
+
+def test_a_content_length_that_is_not_digits_is_400_and_a_stalled_body_is_dropped() -> None:
+    """Security review (2027-01-01): a negative length would read to the end of the stream, past the cap; a client that
+    stops sending is dropped after the read timeout."""
+    import time
+
+    b = broker_for(Gateway())
+    server = make_server(b, "127.0.0.1", 0, timeout=0.5)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    try:
+        for length in ("-1", "abc", "1e3", " 12", "99999999999"):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                raw.sendall(
+                    f"POST /v1/keys HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {CREDENTIAL}\r\n"
+                    f"Content-Length: {length}\r\n\r\n{{}}".encode()
+                )
+                answer = raw.recv(200).decode()
+            assert answer.startswith(("HTTP/1.0 400", "HTTP/1.0 413")), (length, answer)
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+            raw.sendall(
+                f"POST /v1/keys HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {CREDENTIAL}\r\n"
+                f"Content-Length: 100\r\n\r\n{{".encode()
+            )
+            began = time.monotonic()
+            raw.recv(200)
+            assert time.monotonic() - began < 3
+    finally:
+        server.shutdown()
+        server.server_close()
