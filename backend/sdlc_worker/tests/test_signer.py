@@ -288,7 +288,7 @@ def test_a_probe_older_than_two_periods_or_one_that_raises_is_unhealthy(hop: str
     assert broken.state() == (False, "the probe raised ConnectionError")
 
 
-@pytest.mark.parametrize("length", ["-1", "abc", "1e3", "+12", "99999999999"])
+@pytest.mark.parametrize("length", ["-1", "abc", "1e3", "+12", "99999999999", "9999999999"])
 def test_a_content_length_that_is_not_digits_is_refused(hop: str, length: str) -> None:
     """As the broker (security review of the broker's body read): a negative length would read to the end."""
     import socket
@@ -298,3 +298,15 @@ def test_a_content_length_that_is_not_digits_is_refused(hop: str, length: str) -
         conn.sendall(f"POST /inference/v1/messages HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n".encode())
         assert conn.recv(64).split(b" ")[1] in (b"400", b"413")
     assert _Upstream.sent == []
+
+
+def test_a_call_when_no_credentials_load_is_answered_503_and_nothing_is_sent(
+    hop: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import urllib.error
+
+    module = sys.modules["agentcore_signer_under_test"]
+    monkeypatch.setattr(module.SESSION, "get_credentials", lambda: None)
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        urllib.request.urlopen(f"{hop}/inference/v1/models", timeout=5)  # noqa: S310 - the hop under test
+    assert refused.value.code == 503 and _Upstream.sent == []
