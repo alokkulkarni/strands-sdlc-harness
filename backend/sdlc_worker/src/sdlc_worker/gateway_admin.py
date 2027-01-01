@@ -357,6 +357,21 @@ def _listed_teams(admin: Admin) -> list[Mapping[str, Any]] | str:
     return [t for t in listed if isinstance(t, dict)]
 
 
+def _team_info(admin: Admin, tid: str) -> Mapping[str, Any] | str:
+    """A team as the gateway holds it, grants included: the list answers `object_permission` as null beside its ID on
+    v1.104.3, only the team's info answers it whole (probed 2027-01-01)."""
+    try:
+        answer = admin.call("GET", "/team/info", params={"team_id": tid})
+    except ConnectionError as error:
+        return f"the gateway's admin API is unreachable ({error})"
+    try:
+        body = json.loads(answer.text) if answer.status == 200 else None
+    except ValueError:
+        body = None
+    info = body.get("team_info") if isinstance(body, dict) else None
+    return info if isinstance(info, dict) else f"the gateway answered {answer.status} to GET /team/info"
+
+
 def _team_as_rendered(team: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
     """Judged by what the team may hold: every named grant as sent, and any other field empty (a later version's)."""
     held, wanted = row.get("object_permission") or {}, _grants(team)
@@ -371,8 +386,8 @@ def provision_teams(teams: Sequence[Mapping[str, Any]], admin: Admin) -> Provisi
     """Each rendered team created once, then brought up to date (models, budget, every grant field): ported from
     sdlc-harness cli `provision`'s team half, matched by the rendered `team_id` (the squad's alias; a team holding the
     alias under another id, or the id under another alias, is a problem, never written). The list is read again and
-    each team must be as rendered. A team the platform no longer lists is left; the broker mints only for rendered
-    teams."""
+    each team written is read back by its info and must be as rendered. A team the platform no longer lists is left;
+    the broker mints only for rendered teams."""
     out = Provisioned()
     listed = _listed_teams(admin)
     if isinstance(listed, str):
@@ -404,19 +419,14 @@ def provision_teams(teams: Sequence[Mapping[str, Any]], admin: Admin) -> Provisi
             continue
         tried[tid] = what
         (out.updated if mine else out.created).append(alias)
-    if not tried:
-        return out
-    after = _listed_teams(admin)
-    if isinstance(after, str):
-        out.problems.append(f"the team writes are not confirmed: {after}")
-        out.created, out.updated = [], []
-        return out
     for team in teams:
         tid, alias = str(team["team_id"]), str(team["team_alias"])
         if tid not in tried:
             continue
-        row = next((t for t in after if t.get("team_id") == tid), None)
-        if row is None or row.get("team_alias") != alias or not _team_as_rendered(team, row):
+        row = _team_info(admin, tid)
+        if isinstance(row, str):
+            out.problems.append(f"{alias}: the write is not confirmed: {row}")
+        elif row.get("team_id") != tid or row.get("team_alias") != alias or not _team_as_rendered(team, row):
             out.problems.append(f"{alias}: on the gateway, but not as rendered after {tried[tid]}")
     failed = {p.split(":", 1)[0] for p in out.problems}
     out.created = [n for n in out.created if n not in failed]
