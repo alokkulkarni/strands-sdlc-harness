@@ -48,10 +48,13 @@ from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 from sdlc_tools import Context, ToolError, typed_tools_for
 
+from sdlc_worker.container import Limits as ContainerLimits
 from sdlc_worker.operations import Keyed, pushed
-from sdlc_worker.run import CheckedGit, Setup, Started
+from sdlc_worker.run import CheckedGit, Grant, Setup, Started
 
 SUMMARIZER = "harness/bounded"  # the web_fetch summarizer's alias (owner 2026-12-24)
+CLASSIFIER = "harness/policy-classifier"  # the smart profile's policy classifier (SDD §12; M12 builds it)
+KEY_MINUTES = ContainerLimits().wall_seconds // 60  # a run key lives the container's wall time (ADR-0015 decision 7)
 CODE_INTEL = "code-intel"  # the per-run MCP server (SDD §6.8), by its registry key: its tools' prefix
 
 
@@ -155,9 +158,11 @@ def compose(
     model: Mapping[str, Any] | None = None,
     web: WebProxy | None = None,
     models: Callable[[str, int], Any] | None = None,
+    key_minutes: int = KEY_MINUTES,
 ) -> Setup:
     """The setup of `node_id`'s run; `model` is the record's on a resume, `web` the egress proxy's web route. `models`
-    gives the model for a gateway alias and its max_tokens in place of the gateway's (a test's scripted model)."""
+    gives the model for a gateway alias and its max_tokens in place of the gateway's (a test's scripted model).
+    `key_minutes`: the run key's life, the run container's wall time."""
     a = active_plan(root, change)
     node = by_id(a.plan, node_id)
     agent = definitions.agent
@@ -265,6 +270,13 @@ def compose(
         agent=built,
         prompt=prompt,
         prices=prices(gateway.rules),
+        grant=Grant(
+            squad=identity.squad,
+            models=tuple(
+                sorted({route.name, EXTRACTOR, SUMMARIZER, *([CLASSIFIER] if identity.profile == "smart" else [])})
+            ),
+            minutes=key_minutes,
+        ),
     )
 
 
