@@ -59,6 +59,9 @@ creds="$SDLC_SECRETS_DIR/gateway-aws-credentials"
 awk '/^\[/{keep=($0=="[sdlc-harness-dev]")} keep' "$HOME/.aws/credentials" > "$creds.new"
 grep -q '^\[sdlc-harness-dev\]' "$creds.new" || { echo "profile sdlc-harness-dev not found" >&2; rm -f "$creds.new"; exit 1; }
 mv -f "$creds.new" "$creds"
+# the broker holds the teams it read at its start: stopped first, so a failed step below leaves none minting from
+# the old ones (security review 2027-01-01)
+docker compose stop key-broker
 render=(uv run --project "$repo" python -m sdlc_worker.gateway_config --root "$repo" --out "$PWD/gateway/rendered" --mcp)
 [[ -n "${SDLC_PLATFORM_DIR:-}" ]] && render+=(--platform "$SDLC_PLATFORM_DIR")
 "${render[@]}" # before the gateway starts: it reads the rendered config
