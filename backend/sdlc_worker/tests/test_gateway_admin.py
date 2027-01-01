@@ -67,7 +67,7 @@ class Gateway:
         return None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content) if request.content else None
+        body: Any = json.loads(request.content) if request.content else None
         method, path = request.method, request.url.path
         self.seen.append((method, path, request.headers.get("authorization", ""), body))
         if method in self.fail:
@@ -299,3 +299,26 @@ def test_talks_only_https_or_plain_http_on_this_machine_and_an_unreachable_gatew
     r = reconcile_mcp_servers({"atlassian": entry()}, admin_api(f"http://127.0.0.1:{port}", KEY, timeout=2.0))
     assert "unreachable" in problems(r)
     assert KEY not in repr(r)
+
+
+def test_an_oversized_or_unparsable_list_and_a_write_with_no_answer_are_problems() -> None:
+    """An answer over 4 MiB is refused unread; a list that is not JSON is not a list; a write that gets no answer
+    is named as unreachable. The client's repr shows its URL, never its key."""
+    big = admin_api(URL, KEY, transport=httpx.MockTransport(lambda _: httpx.Response(200, text="[" + " " * 4194304)))
+    assert "answered more than 4194304 bytes" in problems(reconcile_mcp_servers({}, big))
+    garbled = admin_api(URL, KEY, transport=httpx.MockTransport(lambda _: httpx.Response(200, text="{not json")))
+    assert "not a list of servers" in problems(reconcile_mcp_servers({}, garbled))
+
+    def post_fails(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            raise httpx.ConnectError("refused")
+        return httpx.Response(200, json=[])
+
+    dropped = admin_api(URL, KEY, transport=httpx.MockTransport(post_fails))
+    r = reconcile_mcp_servers({"atlassian": entry()}, dropped)
+    assert "atlassian: the gateway's admin API is unreachable for POST (POST /v1/mcp/server: ConnectError)" in problems(
+        r
+    )
+    assert KEY not in repr(dropped) and URL in repr(dropped)
+    with pytest.raises(ValueError, match="not a URL"):
+        admin_api("http://[::1", KEY)
