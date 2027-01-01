@@ -105,3 +105,11 @@ them. Batch 1 (SSH and build hosts) has no upstream code; its prior cases are M0
     client. No audit-chain record is written for it (the spec is silent).
   - The client refuses a broker URL that is not https, loopback http or a service name, in any address spelling.
   - The signer's probe has a 10 s timeout of its own.
+- **Security review of the batch's tail** (2027-01-01, `33d69a2..08501a2`: the signer's health, the run key's team,
+  `sdlc run`'s unrevoked key, `up.sh` and the broker's service, the 404 and `/team/info` read-backs, `/key/info`):
+  - Fixed (`3084944`, `45b71b3`): `up.sh` stops the key broker before the render. The broker holds the teams it read at
+    its start, so a failed provisioning left the old broker minting for squads, models or tools the new render removed.
+  - Unconfirmed, for the PR: whether v1.104.3's `/key/delete` can answer 404 for a live key (the old broker key then
+    stays valid, unreported); the broker's scoped key crosses the `keys` network in plain HTTP, so the worker that
+    joins it in batch 5 should drop `NET_RAW` (or every capability); on a Linux host, 0600 secrets owned by the host
+    user may not be readable by a root container with every capability dropped (the owner runs Docker Desktop).
