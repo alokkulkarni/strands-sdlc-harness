@@ -18,8 +18,9 @@ import os
 import secrets
 import socket
 import threading
+import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,7 @@ from sdlc_worker.broker import (
     NO_MCP,
     AdminKey,
     Broker,
-    Refused,
+    RefusedError,
     SecretError,
     make_server,
     read_secret,
@@ -84,8 +85,8 @@ class Gateway:
         self.widen: dict[str, Any] = {}
 
     def send(self, method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
-        parsed = urllib.request.urlparse(url)
-        data = json.loads(body) if body else None
+        parsed = urllib.parse.urlparse(url)
+        data: Any = json.loads(body) if body else None
         self.seen.append((method, url, headers, data))
         if self.down:
             raise ConnectionError("refused")
@@ -331,7 +332,7 @@ def test_refuses_what_the_config_or_the_ceiling_does_not_allow_and_any_field_it_
 ) -> None:
     """The caller never chooses the team, role or routes: a field the broker does not take is refused, not dropped."""
     gw = Gateway()
-    with pytest.raises(Refused, match=why):
+    with pytest.raises(RefusedError, match=why):
         broker_for(gw).mint(ask(**change))
     assert not any(u.endswith("/key/generate") for _, u, _, _ in gw.seen)
 
@@ -348,7 +349,7 @@ def test_a_key_the_gateway_answers_wider_than_asked_is_deleted_and_refused() -> 
     """Fail closed: the minted key's team, routes, models, budget and grants are read back from the answer."""
     gw = Gateway()
     gw.widen = {"allowed_routes": []}
-    with pytest.raises(Refused, match="not as asked"):
+    with pytest.raises(RefusedError, match="not as asked"):
         broker_for(gw).mint(ask())
     assert gw.keys == {}
 
@@ -358,7 +359,7 @@ def test_refuses_to_mint_while_the_admin_key_may_not_serve() -> None:
     gw = Gateway(expires=NOW + DAY)
     b = broker_for(gw)
     b.clock = lambda: NOW + 2 * DAY
-    with pytest.raises(Refused, match="has expired"):
+    with pytest.raises(RefusedError, match="has expired"):
         b.mint(ask())
 
 
@@ -376,10 +377,10 @@ def test_revokes_by_the_keys_hash_only_a_key_carrying_its_marker() -> None:
     assert b.revoke(minted["token"]) == {"revoked": False}  # gone already: nothing to do
     foreign = hashlib.sha256(b"sk-someone-elses").hexdigest()
     gw.keys[foreign] = {"metadata": {"owner": "person"}}
-    with pytest.raises(Refused, match="not minted by the broker"):
+    with pytest.raises(RefusedError, match="not minted by the broker"):
         b.revoke(foreign)
     assert foreign in gw.keys
-    with pytest.raises(Refused, match="token"):
+    with pytest.raises(RefusedError, match="token"):
         b.revoke("sk-not-a-hash")
 
 
@@ -553,3 +554,77 @@ def test_imports_only_the_standard_library() -> None:
     import sys
 
     assert names - {"__future__"} <= set(sys.stdlib_module_names), names - set(sys.stdlib_module_names)
+
+
+def test_the_gateways_failures_and_odd_answers_are_refusals_that_name_them(tmp_path: Path) -> None:
+    """No answer, another status or an answer that is not the expected JSON: each a refusal (502), nothing assumed."""
+    gw = Gateway()
+    b = broker_for(gw)
+    real = gw.send
+
+    def failing(path: str, status: int | None) -> Any:
+        def fake(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
+            if path in url:
+                if status is None:
+                    raise ConnectionError("refused")
+                return status, b"not json"
+            return real(method, url, headers, body)
+
+        return fake
+
+    minted = b.mint(ask())
+    cases: list[tuple[str, int | None, Callable[[], object], str]] = [
+        ("/key/generate", None, lambda: b.mint(ask()), "did not answer the mint"),
+        ("/key/generate", 500, lambda: b.mint(ask()), "answered 500 to the mint"),
+        ("/key/delete", None, lambda: b.revoke(minted["token"]), "did not answer the delete"),
+        ("/key/delete", 500, lambda: b.revoke(minted["token"]), "answered 500 to the delete"),
+        ("/key/info?", None, lambda: b.revoke(minted["token"]), "did not answer"),
+        ("/key/info?", 500, lambda: b.revoke(minted["token"]), "answered 500 to /key/info"),
+    ]
+    for path, status, call_it, why in cases:
+        b.admin._send = failing(path, status)
+        with pytest.raises(RefusedError, match=why) as refused:
+            call_it()
+        assert refused.value.status == 502
+    b.admin._send = real
+    with pytest.raises(RefusedError, match="JSON object"):
+        b.mint(["not", "an", "object"])
+    with pytest.raises(RefusedError, match="mcp must map"):
+        b.mint(ask(mcp=["github"]))
+    empty = Gateway()
+    empty.self_info = None  # type: ignore[assignment]
+    with pytest.raises(broker.AdminKeyError, match="no info"):
+        AdminKey(KEY, "http://gateway:4000", send=empty.send).refresh(NOW)
+    with pytest.raises(ConnectionError):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        broker.send("GET", f"https://127.0.0.1:{port}/key/info", {}, None)
+
+
+def test_post_to_health_is_405_and_a_bad_hash_file_or_teams_shape_will_not_start(
+    served: tuple[str, Gateway, Broker], tmp_path: Path
+) -> None:
+    base, _, _ = served
+    assert call(base, "POST", "/health", {})[0] == 405
+    key = tmp_path / "k"
+    key.write_text(KEY)
+    key.chmod(0o600)
+    credential = tmp_path / "c"
+    credential.write_text("not-a-hash")
+    credential.chmod(0o600)
+    teams = tmp_path / "t.json"
+    teams.write_text(json.dumps(TEAMS))
+    env = {
+        "SDLC_BROKER_KEY_FILE": str(key),
+        "SDLC_BROKER_CREDENTIAL_HASH_FILE": str(credential),
+        "SDLC_BROKER_TEAMS": str(teams),
+        "SDLC_BROKER_RUN_CEILING_USD": "10",
+        "SDLC_BROKER_GATEWAY_URL": "http://gateway:4000",
+    }
+    with pytest.raises(ValueError, match="sha256"):
+        broker.configure(env)
+    credential.write_text(hashlib.sha256(b"x").hexdigest())
+    teams.write_text("[]")
+    with pytest.raises(ValueError, match=r"teams\.json"):
+        broker.configure(env)
