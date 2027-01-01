@@ -71,6 +71,7 @@ def test_the_person_class_is_every_keys_default_and_the_largest_class_the_upper_
     assert "default_key_generate_params" not in none.litellm["litellm_settings"]
     assert "upperbound_key_generate_params" not in none.litellm["litellm_settings"]
     assert none.key_classes == {}
+    assert render(register(rateLimits={"person": {}}), RULES).key_classes == {}  # a class with no limit
 
 
 def test_one_team_per_squad_named_by_platform_and_squad_with_every_served_model_and_the_monthly_budget() -> None:
