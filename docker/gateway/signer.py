@@ -46,10 +46,14 @@ FORWARD = ("content-type", "accept", "anthropic-version", "anthropic-beta", "tra
 SESSION = boto3.Session()
 PROBE_PATH = "/inference/v1/models"
 PROBE_EVERY = 300  # seconds
+PROBE_TIMEOUT = 10  # seconds: a hung probe must not hold the health thread for a model call's timeout
+CALL_TIMEOUT = 300  # seconds for each read of a model call's answer
 MAX_BODY = 8 * 1024 * 1024  # a model call's body; LiteLLM's requests are far smaller
 
 
-def signed(method: str, path: str, body: bytes | None, headers: dict[str, str]) -> http.client.HTTPSConnection | None:
+def signed(
+    method: str, path: str, body: bytes | None, headers: dict[str, str], *, timeout: float = CALL_TIMEOUT
+) -> http.client.HTTPSConnection | None:
     """The request sent upstream, signed for bedrock-agentcore with the stack's identity; None when no credentials load
     (nothing is ever sent unsigned). The caller reads the answer from the returned connection, then closes it."""
     credentials = SESSION.get_credentials()
@@ -58,14 +62,14 @@ def signed(method: str, path: str, body: bytes | None, headers: dict[str, str]) 
     headers = {**headers, "host": UPSTREAM.netloc}
     request = AWSRequest(method=method, url=f"https://{UPSTREAM.netloc}{path}", data=body, headers=headers)
     SigV4Auth(credentials.get_frozen_credentials(), "bedrock-agentcore", REGION).add_auth(request)
-    conn = http.client.HTTPSConnection(UPSTREAM.netloc, timeout=300)
+    conn = http.client.HTTPSConnection(UPSTREAM.netloc, timeout=timeout)
     conn.request(method, path, body, dict(request.headers.items()))
     return conn
 
 
 def probe_upstream() -> tuple[bool, str]:
     """A signed GET of AgentCore's model list: healthy only on 200."""
-    conn = signed("GET", PROBE_PATH, None, {"accept": "application/json"})
+    conn = signed("GET", PROBE_PATH, None, {"accept": "application/json"}, timeout=PROBE_TIMEOUT)
     if conn is None:
         return False, "no AWS credentials"
     try:
