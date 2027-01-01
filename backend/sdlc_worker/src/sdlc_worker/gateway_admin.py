@@ -2,11 +2,15 @@
 
 - `admin_api`: the API at a URL with a key (the master key, held only by the gateway and `up.sh`, ADR-0015). The key is
   sent only in the `Authorization` header and never in what a call reports; https, or plain http on this machine; no
-  redirects; each call within its timeout; an answer over 4 MiB is refused.
+  redirects and no proxy from the environment; each call within its timeout, the answer read whole within it; an
+  answer over 4 MiB is cut off as it arrives, and an encoded one (which could expand past that unseen) refused.
 - `reconcile_mcp_servers`: brings the gateway's MCP servers to the rendered set (ported from sdlc-harness
   gateway-config `reconcileMcpServers`). First every API-managed server the registry does not serve is deleted (the
   kill switch, at once), then a server that differs gets one PUT of its whole entry (PUT keeps an omitted field on
-  v1.104.3), then a missing one is POSTed; the list is read again and must equal the rendered set. Teams and keys
+  v1.104.3), then a missing one is POSTed; the list is read again and judged whole: every rendered server once and as
+  rendered, nothing else API-managed. A server carrying a field the render never sets (`FOREIGN`: an access group,
+  static headers, credentials, an auth type, a command or env) is deleted and POSTed again, as PUT cannot clear those
+  on v1.104.3 (probed: an access group and env stay, a null is a 500). Teams and keys
   grant servers by name, which LiteLLM resolves at each request, so a grant holds across a delete and a new POST. A
   server defined in the gateway's config file (`is_config`) cannot be changed through the admin API: it is a problem,
   never touched. Nothing is sent with an empty `allowed_tools` (every tool on v1.104.3). Names compare ignoring case,
@@ -16,6 +20,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
@@ -28,6 +33,22 @@ LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 MAX_ANSWER = 4 * 1024 * 1024
 MAX_LISTED = 1000
 FIELDS = ("url", "transport", "description", "allowed_tools", "extra_headers", "max_concurrent_requests")
+FOREIGN = (
+    "auth_type",
+    "credentials",
+    "static_headers",
+    "mcp_access_groups",
+    "command",
+    "args",
+    "env",
+    "env_vars",
+    "spec_path",
+    "oauth2_flow",
+    "delegate_auth_to_upstream",
+    "oauth_passthrough",
+    "is_byok",
+)
+EMPTY: tuple[Any, ...] = (None, "", "none", False, [], {})
 RESTART = (
     "defined in the gateway's config file (mcp_servers), which its admin API cannot change: remove it there and "
     "restart the gateway (docker/up.sh down, then docker/up.sh)"
@@ -44,23 +65,38 @@ class Admin:
     """One gateway's admin API. `call` answers the status and text; it raises only when no answer came."""
 
     def __init__(self, base: str, key: str, *, timeout: float, transport: httpx.BaseTransport | None) -> None:
-        self._base = base
+        self._base, self._timeout = base, timeout
         self._http = httpx.Client(
-            timeout=timeout, follow_redirects=False, transport=transport, headers={"authorization": f"Bearer {key}"}
+            timeout=timeout,
+            follow_redirects=False,
+            trust_env=False,
+            transport=transport,
+            headers={"authorization": f"Bearer {key}", "accept-encoding": "identity"},
         )
 
     def __repr__(self) -> str:
         return f"Admin({self._base})"
 
     def call(self, method: str, path: str, body: Any = None, params: Mapping[str, str] | None = None) -> Answer:
+        deadline = time.monotonic() + self._timeout
+        chunks: list[bytes] = []
         try:
-            response = self._http.request(method, f"{self._base}{path}", json=body, params=params)
+            with self._http.stream(method, f"{self._base}{path}", json=body, params=params) as response:
+                encoding = response.headers.get("content-encoding", "").strip().lower()
+                if encoding not in ("", "identity"):
+                    raise ConnectionError(f"{method} {path}: answered with content-encoding {encoding}")
+                size = 0
+                for chunk in response.iter_bytes(65536):  # no encoding (refused above): these are the bytes sent
+                    size += len(chunk)
+                    if size > MAX_ANSWER:
+                        raise ConnectionError(f"{method} {path}: answered more than {MAX_ANSWER} bytes")
+                    if time.monotonic() > deadline:
+                        raise ConnectionError(f"{method} {path}: not answered within {self._timeout} s")
+                    chunks.append(chunk)
+                status = response.status_code
         except httpx.HTTPError as error:
             raise ConnectionError(f"{method} {path}: {type(error).__name__}") from None
-        text = response.text
-        if len(text) > MAX_ANSWER:
-            raise ConnectionError(f"{method} {path}: answered more than {MAX_ANSWER} bytes")
-        return Answer(response.status_code, text)
+        return Answer(status, b"".join(chunks).decode("utf-8", errors="replace"))
 
     def list_servers(self) -> Answer:
         return self.call("GET", "/v1/mcp/server")
@@ -119,10 +155,14 @@ def _norm(value: Any) -> Any:
     return sorted(str(v) for v in value) if isinstance(value, list) else value
 
 
+def _foreign(row: Mapping[str, Any]) -> bool:
+    return any(row.get(f) not in EMPTY for f in FOREIGN)
+
+
 def _same(name: str, entry: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
     if row.get("server_name") != name or row.get("alias") != name or row.get("allow_all_keys") is not False:
         return False
-    return all(_norm(row.get(f)) == _norm(entry.get(f)) for f in FIELDS)
+    return not _foreign(row) and all(_norm(row.get(f)) == _norm(entry.get(f)) for f in FIELDS)
 
 
 def _read(admin: Admin) -> tuple[list[_Listed], list[str]] | str:
@@ -200,12 +240,13 @@ def reconcile_mcp_servers(desired: Mapping[str, Mapping[str, Any]], admin: Admin
         if match is not None and _same(name, entry, match.row):
             out.unchanged.append(name)
             continue
-        what = "PUT" if match is not None else "POST"
+        what = "POST" if match is None else "DELETE and POST" if _foreign(match.row) else "PUT"
         tried[key] = what
-        if match is not None:
+        if what == "PUT" and match is not None:
             problem = _write("PUT", name, partial(admin.put_server, {"server_id": match.id, **_body(name, entry)}))
         else:
-            problem = _write("POST", name, partial(admin.post_server, _body(name, entry)))
+            problem = _write("DELETE", name, partial(admin.delete_server, match.id)) if match is not None else None
+            problem = problem or _write("POST", name, partial(admin.post_server, _body(name, entry)))
         if problem:
             out.problems.append(problem)
         else:
@@ -217,20 +258,34 @@ def reconcile_mcp_servers(desired: Mapping[str, Mapping[str, Any]], admin: Admin
         out.problems.append(f"the writes are not confirmed: {after}")
         out.created, out.updated, out.deleted = [], [], []
         return out
-    now_listed = [s for s in after[0] if not s.config]
-    for key, what in tried.items():
-        name = name_of.get(key, key)
+    listed, problems = after  # judged whole, written or not
+    out.problems += problems
+    out.problems += [f"{s.name}: {RESTART}" for s in listed if s.config]
+    now_listed = [s for s in listed if not s.config]
+    for s in now_listed:
+        if s.name.lower() not in want:
+            gone = tried.get(s.name.lower()) == "DELETE"
+            out.problems.append(
+                f"{s.name}: still on the gateway after DELETE: delete it by hand"
+                if gone
+                else f"{s.name}: on the gateway, but not rendered: the writes are not confirmed"
+            )
+    for key, entry in want.items():
+        if key in config_names:
+            continue
+        done = tried.get(key)
+        name, after_what = name_of[key], f" after {done}" if done else ""
         now = [s for s in now_listed if s.name.lower() == key]
-        if what == "DELETE":
-            if now:
-                out.problems.append(f"{now[0].name}: still on the gateway after DELETE: delete it by hand")
-        elif not now:
-            out.problems.append(f"{name}: not on the gateway after {what}")
-        elif not _same(name, want[key], now[0].row):
-            out.problems.append(f"{name}: on the gateway, but not as rendered after {what}")
+        if not now:
+            out.problems.append(f"{name}: not on the gateway{after_what}")
+        elif len(now) > 1:
+            out.problems.append(f"{name}: listed {len(now)} times: delete the extra ones by hand")
+        elif not _same(name, entry, now[0].row):
+            out.problems.append(f"{name}: on the gateway, but not as rendered{after_what}")
     out.problems = list(dict.fromkeys(out.problems))
     failed = {p.split(":", 1)[0] for p in out.problems}
     out.created = [n for n in out.created if n not in failed]
     out.updated = [n for n in out.updated if n not in failed]
     out.deleted = [n for n in out.deleted if n not in failed]
+    out.unchanged = [n for n in out.unchanged if n not in failed]
     return out

@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sdlc_worker.gateway_admin import admin_api, reconcile_mcp_servers
+from sdlc_worker.gateway_admin import RESTART, admin_api, reconcile_mcp_servers
 
 KEY = f"sk-{secrets.token_hex(12)}"  # made per run (rule 18)
 URL = "http://127.0.0.1:4000"
@@ -334,7 +334,8 @@ def test_a_server_carrying_fields_the_render_never_sets_is_deleted_and_posted_ag
     assert r.problems == []
     assert r.updated == ["atlassian"]
     assert [(m, p) for m, p, _ in gw.writes()] == [("DELETE", "/v1/mcp/server/gen-a"), ("POST", "/v1/mcp/server")]
-    for empty in ({"auth_type": "none"}, {"auth_type": None, "credentials": {}, "args": []}):
+    empties: list[dict[str, Any]] = [{"auth_type": "none"}, {"auth_type": None, "credentials": {}, "args": []}]
+    for empty in empties:
         same = Gateway([row("gen-a", "atlassian", **empty)])
         assert reconcile_mcp_servers({"atlassian": entry()}, same.api()).unchanged == ["atlassian"]
         assert same.writes() == []
@@ -422,3 +423,32 @@ def test_an_answer_is_cut_off_at_the_cap_while_read_and_an_encoded_one_is_refuse
         ),
     )
     assert "answered with content-encoding gzip" in problems(reconcile_mcp_servers({}, gz))
+
+
+def test_a_slow_answer_a_config_server_and_a_doubled_row_after_the_writes_are_problems() -> None:
+    """The answer is read whole within the timeout; a config-defined server stays a problem after the writes; a server
+    the confirming list shows twice is named."""
+    import time
+
+    def slow() -> Any:
+        yield b"["
+        time.sleep(0.2)
+        yield b"]"
+
+    late = admin_api(
+        URL, KEY, timeout=0.05, transport=httpx.MockTransport(lambda _: httpx.Response(200, content=slow()))
+    )
+    assert "not answered within 0.05 s" in problems(reconcile_mcp_servers({}, late))
+    gw = Gateway([row("cfg", "atlassian", is_config=True), row("gen-b", "github", url="http://old/mcp")])
+    real = gw.handle
+
+    def doubles(request: httpx.Request) -> httpx.Response:
+        answer = real(request)
+        if request.method == "PUT":
+            gw.rows.append(row("gen-c", "GitHub", url="https://api.githubcopilot.com/mcp/"))
+        return answer
+
+    api = admin_api(URL, KEY, transport=httpx.MockTransport(doubles))
+    r = reconcile_mcp_servers({"atlassian": entry(), "github": entry(url="https://api.githubcopilot.com/mcp/")}, api)
+    assert f"atlassian: {RESTART}" in r.problems
+    assert "github: listed 2 times: delete the extra ones by hand" in r.problems and r.updated == []
