@@ -322,3 +322,103 @@ def test_an_oversized_or_unparsable_list_and_a_write_with_no_answer_are_problems
     assert KEY not in repr(dropped) and URL in repr(dropped)
     with pytest.raises(ValueError, match="not a URL"):
         admin_api("http://[::1", KEY)
+
+
+def test_a_server_carrying_fields_the_render_never_sets_is_deleted_and_posted_again() -> None:
+    """Security review (2027-01-01): a server the render would leave as it is but with an access group, static headers,
+    credentials, an auth type, env or a command set by hand differs; PUT cannot clear those on v1.104.3 (probed: an
+    access group and env stay, a null is a 500), so the server is deleted and POSTed again, under the same name that
+    teams and keys grant."""
+    gw = Gateway([row("gen-a", "atlassian", mcp_access_groups=["g1"], static_headers={"x-a": "1"}, env={"A": "1"})])
+    r = reconcile_mcp_servers({"atlassian": entry()}, gw.api())
+    assert r.problems == []
+    assert r.updated == ["atlassian"]
+    assert [(m, p) for m, p, _ in gw.writes()] == [("DELETE", "/v1/mcp/server/gen-a"), ("POST", "/v1/mcp/server")]
+    for empty in ({"auth_type": "none"}, {"auth_type": None, "credentials": {}, "args": []}):
+        same = Gateway([row("gen-a", "atlassian", **empty)])
+        assert reconcile_mcp_servers({"atlassian": entry()}, same.api()).unchanged == ["atlassian"]
+        assert same.writes() == []
+
+
+def test_the_confirming_list_is_judged_whole() -> None:
+    """Security review: after the writes every wanted server must be listed once and as rendered, whether or not it
+    was written; a server nobody wrote that is not rendered, or a row the list cannot name, is a problem."""
+    gw = Gateway([row("gen-a", "atlassian")])
+    real = gw.handle
+
+    def drifts(request: httpx.Request) -> httpx.Response:
+        answer = real(request)
+        if request.method == "POST":  # meanwhile someone widens atlassian and adds a server by hand
+            gw.rows[0]["allowed_tools"] = ["getJiraIssue", "deleteIt"]
+            gw.rows.append(row("gen-x", "sneaky"))
+            gw.rows.append({"server_name": "nameless"})
+        return answer
+
+    api = admin_api(URL, KEY, transport=httpx.MockTransport(drifts))
+    r = reconcile_mcp_servers({"atlassian": entry(), "github": entry(url="https://api.githubcopilot.com/mcp/")}, api)
+    text = problems(r)
+    assert "atlassian: on the gateway, but not as rendered" in text
+    assert "sneaky: on the gateway, but not rendered: the writes are not confirmed" in text
+    assert "nameless: listed with no server_id" in text
+    assert r.created == ["github"] and r.unchanged == []
+
+
+def test_the_key_never_goes_through_a_proxy_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Security review: the admin client ignores HTTP(S)_PROXY and ALL_PROXY, so the master key reaches only the
+    gateway; with a dead proxy in the environment a loopback gateway still answers."""
+    import http.server
+    import threading
+
+    class Listed(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"[]")
+
+        def log_message(self, *_: Any) -> None:
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Listed)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            dead = f"http://127.0.0.1:{s.getsockname()[1]}"
+        for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+            monkeypatch.setenv(var, dead)
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        monkeypatch.delenv("no_proxy", raising=False)
+        api = admin_api(f"http://127.0.0.1:{server.server_address[1]}", KEY)
+        assert reconcile_mcp_servers({}, api).problems == []
+    finally:
+        server.shutdown()
+
+
+def test_an_answer_is_cut_off_at_the_cap_while_read_and_an_encoded_one_is_refused() -> None:
+    """Security review: the cap holds while the answer arrives (it is not read whole first), and the client asks for
+    no encoding, so a compressed answer cannot expand past the cap unseen."""
+    sent: list[int] = []
+
+    def endless() -> Any:
+        for _ in range(64):
+            sent.append(1)
+            yield b" " * 1048576
+
+    seen: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("accept-encoding", ""))
+        return httpx.Response(200, content=endless())
+
+    r = reconcile_mcp_servers({}, admin_api(URL, KEY, transport=httpx.MockTransport(handle)))
+    assert "answered more than 4194304 bytes" in problems(r)
+    assert len(sent) <= 6 and seen == ["identity"]
+    gz = admin_api(
+        URL,
+        KEY,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, headers={"content-encoding": "gzip"}, content=b"x")
+        ),
+    )
+    assert "answered with content-encoding gzip" in problems(reconcile_mcp_servers({}, gz))
