@@ -15,7 +15,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import socket
 import time
 from collections.abc import Callable
 from typing import Any
@@ -34,14 +33,9 @@ class BrokerError(Exception):
 
 
 def _service(host: str) -> bool:
-    """A Compose service name: a letter, then letters, digits and dashes; never an address in any spelling."""
-    if not SERVICE.fullmatch(host):
-        return False
-    try:
-        socket.inet_aton(host)  # 0x7f000001 and the like
-    except OSError:
-        return True
-    return False
+    """A Compose service name: a letter, then letters, digits and dashes. Its first letter rules out every spelling of
+    an address (3405803777, 0xcb007101, 0177.0.0.1, an IPv6 literal)."""
+    return SERVICE.fullmatch(host) is not None
 
 
 def _reachable(url: str) -> None:
