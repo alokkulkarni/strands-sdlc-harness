@@ -690,6 +690,8 @@ class KeyStandIn:
         if request.url.path == "/key/delete":
             if self.refuse_delete:
                 return httpx.Response(500, json={})
+            if any(k not in self.keys for k in body["keys"]):  # probed 2027-01-01: an unknown hash gets 404
+                return httpx.Response(404, json={})
             for k in body["keys"]:
                 self.keys.pop(k, None)
             return httpx.Response(200, json={"deleted_keys": body["keys"]})
@@ -791,6 +793,22 @@ def test_the_brokers_key_fails_closed_when_the_gateway_refuses_or_is_down_and_ne
     out = ensure_broker_key(URL, KEY, held, now=now, transport=httpx.MockTransport(down))
     assert out.problems and out.problems[0].startswith("the broker's key: the gateway's admin API failed")
     assert held.read_text() == "sk-held\n"  # a gateway that cannot be asked leaves the key as it was
+
+
+def test_a_key_the_gateway_no_longer_knows_is_replaced_with_no_problem(tmp_path: Path) -> None:
+    """After `docker compose down -v` the gateway's database is new: the saved key is unknown there (its info refused,
+    its delete answered 404, probed 2027-01-01). A new key is minted and the old one is already gone, so up.sh goes on
+    to start the broker."""
+    from sdlc_worker.gateway_admin import ensure_broker_key
+
+    now = 1_800_000_000.0
+    gw = KeyStandIn(now)
+    path = tmp_path / "broker-key"
+    path.write_text("sk-from-the-old-database\n")
+    path.chmod(0o600)
+    out = ensure_broker_key(URL, KEY, path, now=now, transport=httpx.MockTransport(gw.handle))
+    assert (out.action, out.problems) == ("minted", [])
+    assert len(gw.keys) == 1 and path.read_text().strip() != "sk-from-the-old-database"
 
 
 def test_a_renewed_key_takes_a_new_alias_and_a_delete_or_write_that_fails_is_named(tmp_path: Path) -> None:
