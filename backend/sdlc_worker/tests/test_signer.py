@@ -38,9 +38,10 @@ class _Response:
 
 class _Upstream:
     sent: ClassVar[list[tuple[str, str, Any, dict[str, str]]]] = []
+    timeouts: ClassVar[list[float]] = []
 
-    def __init__(self, host: str, timeout: int) -> None:
-        pass
+    def __init__(self, host: str, timeout: float) -> None:
+        self.timeouts.append(timeout)
 
     def request(self, method: str, path: str, body: Any, headers: dict[str, str]) -> None:
         self.sent.append((method, path, body, headers))
@@ -63,7 +64,7 @@ def hop(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     # Only the hop's own view of http.client: the test client (urllib) keeps the real one.
     monkeypatch.setattr(module, "http", SimpleNamespace(client=SimpleNamespace(HTTPSConnection=_Upstream)))
     monkeypatch.setattr(module.SESSION, "get_credentials", lambda: Credentials("AKIDEXAMPLE", "not-a-secret"))
-    _Upstream.sent = []
+    _Upstream.sent, _Upstream.timeouts = [], []
     server = ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -269,6 +270,15 @@ def test_health_is_unhealthy_when_agentcore_refuses_or_no_credentials_load(
     module.HEALTH.check()
     assert _health(hop) == (503, {"healthy": False, "reason": "no AWS credentials"})
     assert len(_Upstream.sent) == sent  # nothing is sent unsigned
+
+
+def test_the_probe_waits_10_s_for_agentcore_and_a_model_call_300_s(hop: str) -> None:
+    """A probe that hangs must not hold the health thread for a model call's 300 s (advisor, batch 3)."""
+    module = sys.modules["agentcore_signer_under_test"]
+    module.HEALTH.check()
+    assert _Upstream.timeouts[-1] == 10
+    urllib.request.urlopen(f"{hop}/inference/v1/models", timeout=10).read()  # noqa: S310 - the hop under test, on this machine
+    assert _Upstream.timeouts[-1] == 300
 
 
 def test_a_probe_older_than_two_periods_or_one_that_raises_is_unhealthy(hop: str) -> None:
