@@ -27,6 +27,7 @@ import datetime
 import hashlib
 import json
 import os
+import secrets
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -455,6 +456,24 @@ def _info(url: str, key: str, transport: httpx.BaseTransport | None) -> dict[str
     return info if isinstance(info, dict) else None
 
 
+def _dropped(admin: Admin, token: str, why: str) -> str:
+    """Deletes a key nobody will hold and says so; a delete the gateway refuses is named, never reported done."""
+    answer = admin.call("POST", "/key/delete", {"keys": [token]})
+    if answer.status == 200:
+        return f"{why}: it was deleted"
+    return f"{why} and refused to delete it ({answer.status}): delete it by hand"
+
+
+def _write_key(path: Path, key: str) -> None:
+    """The key in place at `path`, 0600, through a temporary file beside it."""
+    temporary = path.with_name(f".{path.name}.new")
+    temporary.unlink(missing_ok=True)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w") as f:
+        f.write(key + "\n")
+    temporary.replace(path)
+
+
 def ensure_broker_key(
     url: str, master: str, path: Path, *, now: float, transport: httpx.BaseTransport | None = None
 ) -> BrokerKey:
@@ -484,12 +503,15 @@ def ensure_broker_key(
             )
             made = json.loads(answer.text) if answer.status == 200 else {}
             user = made.get("user_id")
-            if made.get("key"):  # a key of the user's own has no route limit: never kept
-                admin.call("POST", "/key/delete", {"keys": [hashlib.sha256(made["key"].encode()).hexdigest()]})
+            if made.get("key"):  # a key of the user's own has no route limit: never kept, never written
+                own = hashlib.sha256(str(made["key"]).encode()).hexdigest()
+                out.problems.append(_dropped(admin, own, "the gateway made the broker's user with a key of its own"))
+                return out
             if not isinstance(user, str) or not user:
                 out.problems.append(f"the gateway answered {answer.status} to POST /user/new")
                 return out
-        body = {"user_id": user, "allowed_routes": list(ADMIN_ROUTES), "duration": "30d", "key_alias": "sdlc-broker"}
+        alias = f"sdlc-broker/{secrets.token_hex(4)}"  # the gateway refuses a second key under a held alias
+        body = {"user_id": user, "allowed_routes": list(ADMIN_ROUTES), "duration": "30d", "key_alias": alias}
         answer = admin.call("POST", "/key/generate", body)
         minted = json.loads(answer.text) if answer.status == 200 else {}
         key = minted.get("key")
@@ -498,17 +520,17 @@ def ensure_broker_key(
             return out
         token = hashlib.sha256(key.encode()).hexdigest()
         if sorted(map(str, minted.get("allowed_routes") or ())) != sorted(ADMIN_ROUTES):
-            admin.call("POST", "/key/delete", {"keys": [token]})
-            out.problems.append("the gateway minted the broker's key with other routes: it was deleted")
+            out.problems.append(_dropped(admin, token, "the gateway minted the broker's key with other routes"))
             return out
-        temporary = path.with_name(f".{path.name}.new")
-        temporary.unlink(missing_ok=True)
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w") as f:
-            f.write(key + "\n")
-        temporary.replace(path)
+        try:
+            _write_key(path, key)
+        except OSError as error:
+            out.problems.append(_dropped(admin, token, f"the broker's key could not be written ({error.strerror})"))
+            return out
         if old:
-            admin.call("POST", "/key/delete", {"keys": [hashlib.sha256(old.encode()).hexdigest()]})
+            answer = admin.call("POST", "/key/delete", {"keys": [hashlib.sha256(old.encode()).hexdigest()]})
+            if answer.status != 200:
+                out.problems.append(f"the broker's old key was not deleted ({answer.status}): delete it by hand")
     except (ConnectionError, ValueError) as error:
         out.problems.append(f"the broker's key: the gateway's admin API failed ({error})")
         return out

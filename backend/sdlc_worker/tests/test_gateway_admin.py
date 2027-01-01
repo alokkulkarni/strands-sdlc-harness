@@ -737,7 +737,8 @@ def test_a_scoped_key_minted_wider_or_a_user_made_with_a_key_is_deleted_and_noth
     gw.auto_key = True
     path = tmp_path / "broker-key"
     made = ensure_broker_key(URL, KEY, path, now=now, transport=httpx.MockTransport(gw.handle))
-    assert made.problems == [] and len(gw.keys) == 1  # the user's own key went; the scoped one stays
+    assert made.problems == ["the gateway made the broker's user with a key of its own: it was deleted"]
+    assert gw.keys == {} and not path.exists()  # a gateway that ignores auto_create_key is not trusted further
     wide = KeyStandIn(now)
     wide.narrow = []
     path2 = tmp_path / "broker-key-2"
@@ -811,6 +812,13 @@ def test_a_renewed_key_takes_a_new_alias_and_a_delete_or_write_that_fails_is_nam
     assert left.problems == [
         "the gateway minted the broker's key with other routes and refused to delete it (500): delete it by hand"
     ]
+    stale = KeyStandIn(now)
+    kept = tmp_path / "kept"
+    ensure_broker_key(URL, KEY, kept, now=now, transport=httpx.MockTransport(stale.handle))
+    stale.now, stale.refuse_delete = now + 24 * 86400, True
+    renewed = ensure_broker_key(URL, KEY, kept, now=stale.now, transport=httpx.MockTransport(stale.handle))
+    assert renewed.problems == ["the broker's old key was not deleted (500): delete it by hand"]
+    assert len(stale.keys) == 2  # the new one written and held; the old one named for deleting by hand
     blocked = tmp_path / "no-folder" / "broker-key"
     stuck = KeyStandIn(now)
     out = ensure_broker_key(URL, KEY, blocked, now=now, transport=httpx.MockTransport(stuck.handle))
