@@ -813,9 +813,9 @@ def test_the_brokers_key_fails_closed_when_the_gateway_refuses_or_is_down_and_ne
 
 
 def test_a_key_the_gateway_no_longer_knows_is_replaced_with_no_problem(tmp_path: Path) -> None:
-    """After `docker compose down -v` the gateway's database is new: the saved key is unknown there (its info refused,
-    its delete answered 404, probed 2027-01-01). A new key is minted and the old one is already gone, so up.sh goes on
-    to start the broker."""
+    """up.test.ts:812: after `docker compose down -v` the gateway's database is new: the saved key is unknown there (its
+    info refused, its delete answered 404, probed 2027-01-01). A new key is minted and the old one is already gone, so
+    up.sh goes on to start the broker."""
     from sdlc_worker.gateway_admin import ensure_broker_key
 
     now = 1_800_000_000.0

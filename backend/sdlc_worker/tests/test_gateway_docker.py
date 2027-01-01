@@ -25,7 +25,7 @@ from sdlc_runtime.build import EXTRACTOR
 from sdlc_worker.broker import Broker, configure, make_server
 from sdlc_worker.broker_keys import BrokerError, BrokerKeys
 from sdlc_worker.compose import SUMMARIZER
-from sdlc_worker.gateway_admin import admin_api, reconcile_mcp_servers
+from sdlc_worker.gateway_admin import admin_api, provision_teams, reconcile_mcp_servers
 from sdlc_worker.gateway_config import main as gateway_config
 from sdlc_worker.run import KeyAsk
 from test_gateway_cli import platform
@@ -312,6 +312,37 @@ def test_the_broker_mints_only_in_the_squads_team_never_admin_nor_open_routes_no
     assert info["team_id"] == "payments/accounts" and info["allowed_routes"] == ["llm_api_routes"]
     assert sorted(info["models"]) == list(GRANT) and info["max_budget"] == 1.0
     assert info.get("user_id") is None  # not a user's key: no role to inherit
+
+
+def test_a_model_the_provisioning_takes_from_a_team_is_refused_at_once_to_a_live_key(stack: Stack) -> None:
+    """controls.docker.test.ts:135, the team half: the team as provisioned (its monthly budget), then a provisioning
+    that takes a model from it refuses that model to a run key that holds it, within 5 s; put back, it answers."""
+    teams = json.loads((stack.rendered / "teams.json").read_text())["teams"]
+    accounts = next(t for t in teams if t["team_id"] == "payments/accounts")
+    info = stack.admin("GET", "/team/info?team_id=payments%2Faccounts").json()["team_info"]
+    assert (info["max_budget"], info["budget_duration"]) == (accounts["max_budget"], "1mo")
+    admin = admin_api(stack.gateway, stack.master)
+    key = stack.keys().mint(ask())
+    narrowed = {**accounts, "models": [m for m in accounts["models"] if m != "harness/coding"]}
+    try:
+        assert provision_teams([narrowed], admin).problems == []
+        code = 0
+        for _ in range(10):
+            code = chat(stack, key, "harness/coding")
+            if code in (401, 403):
+                break
+            time.sleep(0.5)
+        assert code in (401, 403)
+        assert chat(stack, key, SUMMARIZER) == 200
+    finally:
+        assert provision_teams([accounts], admin).problems == []
+    code = 0
+    for _ in range(10):
+        code = chat(stack, key, "harness/coding")
+        if code == 200:
+            break
+        time.sleep(0.5)
+    assert code == 200
 
 
 ENTRY: dict[str, Any] = {  # a rendered MCP server entry's fields (the golden render), reaching the test's server
