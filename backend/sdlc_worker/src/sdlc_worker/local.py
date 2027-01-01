@@ -134,7 +134,7 @@ class StaticKey:
     def __repr__(self) -> str:
         return "StaticKey(***)"
 
-    def mint(self, run_id: str) -> str:
+    def mint(self, ask: object) -> str:
         return self._key
 
     def revoke(self, key: str) -> None:

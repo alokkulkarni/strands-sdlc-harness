@@ -52,10 +52,36 @@ from sdlc_worker.pulls import Opener, RunPulls
 EXECUTOR = "strands"
 
 
-class Keys(Protocol):
-    """The run's gateway key (SDD §12): minted for the run, revoked at its end."""
+@dataclass(frozen=True)
+class Grant:
+    """What the caller composes for a run's gateway key (SDD §12): the squad whose team it joins, the gateway names of
+    the models its calls ask for, its MCP grants (gateway server → tools; none until a run calls a gateway server) and
+    its life in minutes, the container's wall time (ADR-0015 decision 7)."""
 
-    def mint(self, run_id: str) -> str: ...
+    squad: str = ""
+    models: tuple[str, ...] = ()
+    minutes: int = 0
+    mcp: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class KeyAsk:
+    """One run's key as the key broker is asked for it: the grant, with the run's ID, the run budget less its spend so
+    far (None: the broker's ceiling) and the metadata the gateway's spend logs carry."""
+
+    run_id: str
+    squad: str
+    models: tuple[str, ...]
+    mcp: Mapping[str, tuple[str, ...]]
+    budget_usd: float | None
+    minutes: int
+    metadata: Mapping[str, str]
+
+
+class Keys(Protocol):
+    """The run's gateway key (SDD §12): asked of the key broker for the run, revoked at a pause and at its end."""
+
+    def mint(self, ask: KeyAsk) -> str: ...
     def revoke(self, key: str) -> None: ...
 
 
@@ -153,6 +179,7 @@ class Setup:
     prompt: str
     prices: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: BUNDLED)  # routes.prices(rules) in a run
     lease_minutes: int = LEASE_MINUTES
+    grant: Grant = field(default_factory=Grant)  # the run key's limits the caller composes (ADR-0015 decision 7)
 
 
 @dataclass(frozen=True)
@@ -165,6 +192,7 @@ class Ran:
     taken: Taken
     problem: str | None = None
     kept: Path | None = None
+    unrevoked: str | None = None  # the type of the error its key's revoke raised; the key ends at its expiry
 
 
 class Heartbeat:
@@ -394,9 +422,12 @@ def _run(
     key: str | None = None
     prepared = False
     goes_on = True  # until the run's end is written: a quit leaves it to its lease
+    unrevoked: str | None = None
     try:
         try:
-            key = ports.keys.mint(run_id)
+            if tally.at_budget():  # a run that cannot spend gets no key: paused as the gateway's refusal would pause it
+                raise BudgetRefused("the run is at its budget: no key is minted")
+            key = ports.keys.mint(_ask(run_id, node_id, claimed, earlier, a.change_id, setup))
             branch = claimed.get("branch") or a.plan["branch"]  # carried D-48: its node branch, else the change's
             where = ports.workspace.prepare(claimed, run_id, branch, a.plan["baseBranch"])  # base: policy's config
             prepared = True
@@ -466,12 +497,35 @@ def _run(
         if prepared and not goes_on and _unpushed(ports.workspace):  # the owner, 2026-12-29: kept, never discarded
             goes_on = True
             ran = replace(ran, kept=where.worktree)
-        return ran
     finally:
         if key is not None:
-            ports.keys.revoke(key)
+            try:
+                ports.keys.revoke(key)
+            except Exception as error:  # by its type: its text may hold the key
+                unrevoked = type(error).__name__
         if prepared:
             (ports.workspace.stop if goes_on else ports.workspace.discard)()
+    return ran if unrevoked is None else replace(ran, unrevoked=unrevoked)
+
+
+def _ask(run_id: str, node_id: str, claimed: Mapping[str, Any], earlier: float, change_id: str, setup: Setup) -> KeyAsk:
+    """The run's key ask (ADR-0015 decision 7): its budget is the run budget less the run's spend so far, so a key
+    minted at a resume does not reset the limit."""
+    grant = setup.grant
+    return KeyAsk(
+        run_id=run_id,
+        squad=grant.squad,
+        models=grant.models,
+        mcp=grant.mcp,
+        budget_usd=None if setup.run_budget is None else setup.run_budget - earlier,
+        minutes=grant.minutes,
+        metadata={
+            "change": change_id,
+            "node": node_id,
+            "agent": str(claimed.get("agent") or ""),
+            "squadSession": setup.squad_session_id,
+        },
+    )
 
 
 def _audited(chain: RunChain, run: Run, squad_session_id: str, change_id: str) -> Callable[[dict[str, Any]], object]:

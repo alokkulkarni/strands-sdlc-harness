@@ -1149,7 +1149,7 @@ def test_the_runs_key_is_asked_for_with_its_squad_models_budget_expiry_and_metad
         metadata={
             "change": "CHG-0001",
             "node": "N01-clarify",
-            "agent": "spec-author",
+            "agent": "orchestrator",  # the fixture node's agent
             "squadSession": "SQS-core-01JZ0000000000000000000000",
         },
     )
