@@ -193,3 +193,20 @@ def test_without_the_mcp_input_the_render_has_no_servers_and_teams_no_permission
     rendered = render(REGISTER, RULES, squads=[ACCOUNTS])
     assert rendered.mcp is None
     assert "object_permission" not in rendered.teams[0]
+
+
+def test_a_tool_marked_destructive_anywhere_is_never_allowed_nor_granted_to_a_team(bundle: Bundle) -> None:
+    """Security review (2027-01-01): the registry's check accepts one tool name twice, once `read` and once
+    `destructive`; the gateway allows a tool by name, so a name marked destructive anywhere is never allowed, and a
+    team is granted only tools its server allows, whatever the bundle says (fail closed)."""
+    registry = copy.deepcopy(REGISTRY)
+    registry["servers"]["github"]["tools"].append({"name": "merge_pull_request", "risk": "read"})
+    rendered = render(REGISTER, RULES, squads=[ACCOUNTS], mcp=mcp(bundle, registry))
+    assert rendered.mcp is not None
+    assert "merge_pull_request" not in rendered.mcp.servers["github"]["allowed_tools"]
+    assert "merge_pull_request" not in rendered.mcp.snapshots["github"]["tools"]
+    manifest = json.loads(bundle.manifest)
+    manifest["agents"]["sdlc-core/orchestrator"]["mcp"].append("mcp:github:merge_pull_request")
+    widened = Bundle(policies=bundle.policies, schema=bundle.schema, manifest=json.dumps(manifest))
+    team = render(REGISTER, RULES, squads=[ACCOUNTS], mcp=mcp(widened)).teams[0]["object_permission"]
+    assert "merge_pull_request" not in team["mcp_tool_permissions"]["github"]
