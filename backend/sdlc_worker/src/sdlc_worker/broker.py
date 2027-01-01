@@ -208,6 +208,17 @@ def _strings(value: Any, what: str, limit: int) -> list[str]:
     return sorted(value)
 
 
+def _held_as_asked(asked: Mapping[str, Any], held: Any) -> bool:
+    """A key's object_permission as `/key/info` answers it: every field asked for as sent, every other one empty."""
+    if not isinstance(held, dict) or any(name not in held for name in asked):
+        return False
+    return all(
+        value == asked[name] if name in asked else value in (None, [], {})
+        for name, value in held.items()
+        if name != "object_permission_id"
+    )
+
+
 @dataclass
 class Broker:
     admin: AdminKey
@@ -318,8 +329,8 @@ class Broker:
             raise RefusedError(f"the gateway answered {status} to the mint", 502)
         key = minted["key"]
         token = hashlib.sha256(key.encode()).hexdigest()
-        if any(
-            minted.get(k) != body[k] for k in ("team_id", "allowed_routes", "models", "max_budget", "object_permission")
+        if any(minted.get(k) != body[k] for k in ("team_id", "allowed_routes", "models", "max_budget")) or not (
+            self._granted_as_asked(token, permission)
         ):
             self._delete(token)
             raise RefusedError("the gateway minted a key not as asked: it was deleted", 502)
@@ -330,6 +341,16 @@ class Broker:
             "expires": minted.get("expires"),
             "budgetUsd": budget,
         }
+
+    def _granted_as_asked(self, token: str, asked: Mapping[str, Any]) -> bool:
+        """The minted key's grants read back from its info: the mint answers them as null on v1.104.3 (probed
+        2027-01-01). No answer, or any other, is not as asked."""
+        try:
+            status, info = self.admin.call("GET", f"/key/info?key={token}")
+        except ConnectionError:
+            return False
+        record = info.get("info") if status == 200 and isinstance(info, dict) else None
+        return isinstance(record, dict) and _held_as_asked(asked, record.get("object_permission"))
 
     def _delete(self, token: str) -> bool:
         try:

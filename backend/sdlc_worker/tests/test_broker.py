@@ -382,26 +382,46 @@ def test_a_key_the_gateway_answers_wider_than_asked_is_deleted_and_refused() -> 
 
 
 def test_a_minted_key_whose_grants_cannot_be_read_back_is_deleted_and_refused() -> None:
-    gw = Gateway()
-    real = gw.send
+    """A 500, an info with its grants null, or no answer at all to the read back: the key is not as asked."""
+    answers: list[tuple[int, bytes] | None] = [
+        (500, b"{}"),
+        (200, json.dumps({"info": {"object_permission": None}}).encode()),
+        None,
+    ]
+    for answer in answers:
+        gw = Gateway()
+        real: Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]] = gw.send
 
-    def no_info(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
-        if "/key/info?key=" in url:
-            return 500, b"{}"
-        return real(method, url, headers, body)
+        def no_info(
+            method: str,
+            url: str,
+            headers: dict[str, str],
+            body: bytes | None,
+            answer: tuple[int, bytes] | None = answer,
+            real: Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]] = real,
+        ) -> tuple[int, bytes]:
+            if "/key/info?key=" in url:
+                if answer is None:
+                    raise ConnectionError("refused")
+                return answer
+            return real(method, url, headers, body)
 
-    b = broker_for(gw)
-    b.admin._send = no_info
-    with pytest.raises(RefusedError, match="not as asked"):
-        b.mint(ask())
-    assert gw.keys == {}
+        b = broker_for(gw)
+        b.admin._send = no_info
+        with pytest.raises(RefusedError, match="not as asked"):
+            b.mint(ask())
+        assert gw.keys == {}, answer
 
 
 def test_a_key_minted_as_asked_passes_its_read_back_for_the_sentinel_and_a_tool_grant() -> None:
     gw = Gateway()
-    assert broker_for(gw).mint(ask())["key"].startswith("sk-")
+    assert broker_for(gw).mint(ask(mcp={}))["key"].startswith("sk-")
     held = next(iter(gw.keys.values()))["object_permission"]
     assert held["mcp_servers"] == ["no-mcp-servers"] and held["mcp_tool_permissions"] is None
+    gw = Gateway()
+    assert broker_for(gw).mint(ask())["key"].startswith("sk-")
+    held = next(iter(gw.keys.values()))["object_permission"]
+    assert held["mcp_servers"] == ["github"] and held["mcp_tool_permissions"] == {"github": ["get_issue"]}
 
 
 def test_refuses_to_mint_while_the_admin_key_may_not_serve() -> None:
