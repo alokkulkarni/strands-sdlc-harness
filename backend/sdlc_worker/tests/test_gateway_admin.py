@@ -637,3 +637,108 @@ def test_every_object_permission_field_is_cleared_and_a_team_is_judged_by_what_i
     later = TeamStandIn([{"team_id": "p/a", "team_alias": "p/a", "object_permission": {"a_later_grant": ["x"]}}])
     made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(later.handle)))
     assert made.problems == ["p/a: on the gateway, but not as rendered after POST /team/update"]
+
+
+class KeyStandIn:
+    """LiteLLM v1.104.3's user and key routes as the master key and the scoped key see them (probed 2027-01-01)."""
+
+    def __init__(self, now: float) -> None:
+        import hashlib
+
+        self.now, self.hash = now, hashlib.sha256
+        self.users: list[dict[str, Any]] = []
+        self.keys: dict[str, dict[str, Any]] = {}
+        self.seen: list[tuple[str, str, Any]] = []
+        self.auto_key = False
+        self.narrow: list[str] | None = None
+
+    def token(self, key: str) -> str:
+        return self.hash(key.encode()).hexdigest()
+
+    def put(self, key: str, **info: Any) -> None:
+        self.keys[self.token(key)] = {"status": "active", **info}
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        import datetime
+
+        body: Any = json.loads(request.content) if request.content else None
+        caller = request.headers["authorization"].removeprefix("Bearer ")
+        self.seen.append((request.method, request.url.path, body))
+        if request.url.path == "/key/info":
+            found = self.keys.get(self.token(caller))
+            return httpx.Response(200, json={"info": found}) if found else httpx.Response(401, json={})
+        assert caller == KEY, "only the master key provisions"
+        if request.url.path == "/user/new":
+            user = {"user_id": f"u-{len(self.users)}", "user_role": body["user_role"], "key": ""}
+            self.users.append(body)
+            if self.auto_key:
+                made = f"sk-{secrets.token_hex(8)}"
+                self.put(made, allowed_routes=[], user_id=user["user_id"])
+                user["key"] = made
+            return httpx.Response(200, json=user)
+        if request.url.path == "/key/generate":
+            made = f"sk-{secrets.token_hex(8)}"
+            days = int(body["duration"].removesuffix("d"))
+            expires = datetime.datetime.fromtimestamp(self.now + days * 86400, tz=datetime.UTC).isoformat()
+            routes = self.narrow if self.narrow is not None else body["allowed_routes"]
+            self.put(made, allowed_routes=routes, expires=expires, user_id=body["user_id"])
+            return httpx.Response(200, json={"key": made, "allowed_routes": routes, "expires": expires})
+        if request.url.path == "/key/delete":
+            for k in body["keys"]:
+                self.keys.pop(k, None)
+            return httpx.Response(200, json={"deleted_keys": body["keys"]})
+        return httpx.Response(404)
+
+
+def test_the_brokers_scoped_key_is_minted_once_kept_while_it_has_a_week_and_replaced_after(tmp_path: Path) -> None:
+    """ADR-0015 decision 7: a proxy_admin user made with no key of its own (probed: /user/new makes an unrestricted key
+    unless told not to), then a 30-day key scoped to exactly the three key routes, written 0600. Kept while more than
+    7 days are left; after that a new one is minted for the same user, written in place, and the old one deleted."""
+    import datetime
+
+    from sdlc_worker.broker import ADMIN_ROUTES
+    from sdlc_worker.gateway_admin import ensure_broker_key
+
+    now = 1_800_000_000.0
+    gw = KeyStandIn(now)
+    path = tmp_path / "broker-key"
+    first = ensure_broker_key(URL, KEY, path, now=now, transport=httpx.MockTransport(gw.handle))
+    assert first.problems == [] and first.action == "minted"
+    assert gw.users == [{"user_role": "proxy_admin", "user_alias": "sdlc-broker", "auto_create_key": False}]
+    made = next(b for m, p, b in gw.seen if p == "/key/generate")
+    assert sorted(made["allowed_routes"]) == sorted(ADMIN_ROUTES) and made["duration"] == "30d"
+    assert "user_role" not in made and made["user_id"] == "u-0"
+    key = path.read_text().strip()
+    assert path.stat().st_mode & 0o777 == 0o600 and key.startswith("sk-") and key not in first.message
+    again = ensure_broker_key(URL, KEY, path, now=now + 20 * 86400, transport=httpx.MockTransport(gw.handle))
+    assert again.action == "kept" and path.read_text().strip() == key
+    late = ensure_broker_key(URL, KEY, path, now=now + 24 * 86400, transport=httpx.MockTransport(gw.handle))
+    assert late.action == "minted" and late.problems == []
+    assert path.read_text().strip() != key and gw.token(key) not in gw.keys  # the old one deleted
+    assert len(gw.users) == 1  # the same user: its id read from the old key
+    left = datetime.datetime.fromisoformat(gw.keys[gw.token(path.read_text().strip())]["expires"]).timestamp()
+    assert round((left - now) / 86400) == 54
+
+
+def test_a_scoped_key_minted_wider_or_a_user_made_with_a_key_is_deleted_and_nothing_is_written(tmp_path: Path) -> None:
+    """Fail closed: a user the gateway made with a key of its own has that key deleted; a key whose routes are not
+    exactly the three is deleted, the file left as it was, and the caller fails."""
+    from sdlc_worker.gateway_admin import ensure_broker_key
+
+    now = 1_800_000_000.0
+    gw = KeyStandIn(now)
+    gw.auto_key = True
+    path = tmp_path / "broker-key"
+    made = ensure_broker_key(URL, KEY, path, now=now, transport=httpx.MockTransport(gw.handle))
+    assert made.problems == [] and len(gw.keys) == 1  # the user's own key went; the scoped one stays
+    wide = KeyStandIn(now)
+    wide.narrow = []
+    path2 = tmp_path / "broker-key-2"
+    refused = ensure_broker_key(URL, KEY, path2, now=now, transport=httpx.MockTransport(wide.handle))
+    assert refused.problems == ["the gateway minted the broker's key with other routes: it was deleted"]
+    assert not path2.exists() and wide.keys == {}
+    loose = tmp_path / "loose"
+    loose.write_text("sk-whatever\n")
+    loose.chmod(0o644)
+    bad = ensure_broker_key(URL, KEY, loose, now=now, transport=httpx.MockTransport(KeyStandIn(now).handle))
+    assert bad.problems and "readable by others" in bad.problems[0] and "sk-whatever" not in bad.problems[0]
