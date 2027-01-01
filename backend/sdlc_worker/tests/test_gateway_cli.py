@@ -251,3 +251,32 @@ def test_the_admin_key_is_never_taken_from_a_flag(tmp_path: Path, flag: str) -> 
     """A flag would put the key in the process list and shell history."""
     r = run("--root", str(ROOT), "--out", str(tmp_path / "o"), flag, KEY)
     assert r.code == 2 and KEY not in r.out
+
+
+def test_an_unreadable_input_a_broken_platform_or_a_bundle_that_will_not_compile_is_refused(tmp_path: Path) -> None:
+    """Each names what failed (exit 1): rules that cannot be read, definitions that cannot be, a squad its rules refuse,
+    an access policy the compiler refuses."""
+    root = tmp_path / "root"
+    (root / "governance/router-rules.json").mkdir(parents=True)
+    (root / "governance/models.yaml").symlink_to(ROOT / "governance/models.yaml")
+    unread = run("--root", str(root), "--out", str(tmp_path / "a"))
+    assert unread.code == 1 and "governance/router-rules.json cannot be read" in unread.out
+    (root / "governance/router-rules.json").rmdir()
+    (root / "governance/router-rules.json").write_text("{not json")
+    garbled = run("--root", str(root), "--out", str(tmp_path / "a2"))
+    assert garbled.code == 1 and "governance/router-rules.json is invalid" in garbled.out
+    flat = mcp_root(tmp_path / "flat")
+    (flat / "definitions").unlink()
+    (flat / "definitions").write_text("not a folder\n")
+    nodefs = run("--root", str(flat), "--out", str(tmp_path / "b"), "--platform", str(platform(tmp_path / "p1")))
+    assert nodefs.code == 1 and "definitions/ cannot be read" in nodefs.out
+    broken = platform(tmp_path / "p2")
+    squad = broken / ".harness/squads/cards.yaml"
+    squad.write_text(squad.read_text() + "unexpected: true\n")
+    refused = run("--root", str(ROOT), "--out", str(tmp_path / "c"), "--platform", str(broken))
+    assert refused.code == 1 and "cards.yaml" in refused.out
+    policy = mcp_root(tmp_path / "policy")
+    (policy / "governance/mcp-access.yaml").unlink()
+    (policy / "governance/mcp-access.yaml").write_text("version: 99\n")
+    bad = run("--root", str(policy), "--out", str(tmp_path / "d"), "--mcp")
+    assert bad.code == 1 and "the policy bundle cannot be compiled" in bad.out

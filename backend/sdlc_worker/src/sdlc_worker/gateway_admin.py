@@ -17,13 +17,14 @@
   server defined in the gateway's config file (`is_config`) cannot be changed through the admin API: it is a problem,
   never touched. Nothing is sent with an empty `allowed_tools` (every tool on v1.104.3). Names compare ignoring case,
   as the gateway's do. The caller fails on any problem.
+- `provision_teams`: each squad's rendered team, created once by alias, then brought up to date.
 """
 
 from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -296,4 +297,47 @@ def reconcile_mcp_servers(desired: Mapping[str, Mapping[str, Any]], admin: Admin
     out.updated = [n for n in out.updated if n not in failed]
     out.deleted = [n for n in out.deleted if n not in failed]
     out.unchanged = [n for n in out.unchanged if n not in failed]
+    return out
+
+
+@dataclass
+class Provisioned:
+    """Teams created or brought up to date, by alias, and what could not be done (any problem fails the caller)."""
+
+    created: list[str] = field(default_factory=list)
+    updated: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def provision_teams(teams: Sequence[Mapping[str, Any]], admin: Admin) -> Provisioned:
+    """Each rendered team created once by its alias, then brought up to date (models, budget, MCP grants): ported from
+    sdlc-harness cli `provision`'s team half. A team the platform no longer lists is left; the broker mints only for
+    rendered teams."""
+    out = Provisioned()
+    try:
+        answer = admin.call("GET", "/team/list")
+    except ConnectionError as error:
+        out.problems.append(f"the gateway's admin API is unreachable ({error})")
+        return out
+    try:
+        listed = json.loads(answer.text) if answer.status == 200 else None
+    except ValueError:
+        listed = None
+    listed = listed.get("teams") if isinstance(listed, dict) else listed
+    if not isinstance(listed, list):
+        out.problems.append(f"the gateway answered {answer.status} to GET /team/list, not a list of teams")
+        return out
+    ids = {t.get("team_alias"): t.get("team_id") for t in listed if isinstance(t, dict)}
+    for team in teams:
+        alias = str(team["team_alias"])
+        found = ids.get(alias)
+        if isinstance(found, str) and found:
+            body = {k: v for k, v in team.items() if k not in ("team_id", "team_alias", "metadata")}
+            problem = _write(
+                "POST /team/update", alias, partial(admin.call, "POST", "/team/update", {"team_id": found, **body})
+            )
+            (out.problems.append(problem) if problem else out.updated.append(alias))
+        else:
+            problem = _write("POST /team/new", alias, partial(admin.call, "POST", "/team/new", dict(team)))
+            (out.problems.append(problem) if problem else out.created.append(alias))
     return out

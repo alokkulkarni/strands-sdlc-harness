@@ -490,3 +490,29 @@ def test_a_trickled_answer_stops_at_the_deadline() -> None:
     began = time.monotonic()
     assert "not answered within 0.1 s" in problems(reconcile_mcp_servers({}, api))
     assert time.monotonic() - began < 1.0
+
+
+def test_teams_are_provisioned_only_from_a_list_the_gateway_answered() -> None:
+    """The team list read as LiteLLM answers it (a list, or `{"teams": [...]}`); an unreachable gateway, another status
+    or an answer that is no list writes nothing."""
+    from sdlc_worker.gateway_admin import provision_teams
+
+    team = {"team_id": "p/a", "team_alias": "p/a", "models": ["harness/fast"], "metadata": {"squad": "a"}}
+    seen: list[str] = []
+
+    def wrapped(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{request.method} {request.url.path}")
+        if request.url.path == "/team/list":
+            return httpx.Response(200, json={"teams": [{"team_id": "p/a", "team_alias": "p/a"}]})
+        return httpx.Response(200, json={})
+
+    made = provision_teams([team], admin_api(URL, KEY, transport=httpx.MockTransport(wrapped)))
+    assert made.updated == ["p/a"] and seen == ["GET /team/list", "POST /team/update"]
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        closed = f"http://127.0.0.1:{s.getsockname()[1]}"
+    assert "unreachable" in provision_teams([team], admin_api(closed, KEY)).problems[0]
+    for answer in (httpx.Response(403, json=[]), httpx.Response(200, text="{nope")):
+        api = admin_api(URL, KEY, transport=httpx.MockTransport(lambda _, a=answer: a))
+        made = provision_teams([team], api)
+        assert made.problems[0].endswith("to GET /team/list, not a list of teams") and not made.created
