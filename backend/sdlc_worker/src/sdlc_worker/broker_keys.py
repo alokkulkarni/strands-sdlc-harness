@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import socket
 import time
 from collections.abc import Callable
 from typing import Any
@@ -24,16 +26,28 @@ import httpx
 from sdlc_worker.run import KeyAsk
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
+SERVICE = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")
 
 
 class BrokerError(Exception):
     """The broker refused, gave an answer that is not a key, or did not answer."""
 
 
+def _service(host: str) -> bool:
+    """A Compose service name: a letter, then letters, digits and dashes; never an address in any spelling."""
+    if not SERVICE.fullmatch(host):
+        return False
+    try:
+        socket.inet_aton(host)  # 0x7f000001 and the like
+    except OSError:
+        return True
+    return False
+
+
 def _reachable(url: str) -> None:
     parts = urlsplit(url)
     host = parts.hostname or ""
-    plain = parts.scheme == "http" and (host in LOOPBACK or (host != "" and "." not in host))
+    plain = parts.scheme == "http" and (host in LOOPBACK or _service(host))
     if parts.username or parts.password or not (parts.scheme == "https" or plain):
         raise ValueError(
             "the key broker's URL must be https, or plain http on this machine or to a Compose service, with no "
