@@ -111,7 +111,18 @@ def test_revoke_sends_the_keys_sha256_and_tries_again_a_bounded_number_of_times(
 def test_the_url_is_https_or_http_to_this_machine_or_a_compose_service_and_the_credential_is_never_shown() -> None:
     for url in ("https://broker.example", "http://127.0.0.1:8090", "http://localhost:8090", "http://key-broker:8090"):
         assert CREDENTIAL not in repr(BrokerKeys(url, CREDENTIAL))
-    for url in ("http://broker.example:8090", "ftp://key-broker", "http://user:pw@key-broker:8090", "key-broker"):
+    wrong = (
+        "http://broker.example:8090",
+        "ftp://key-broker",
+        "http://user:pw@key-broker:8090",
+        "key-broker",
+        "http://[2001:db8::1]:8090",  # an address spelled with no dot is still not this machine (security review)
+        "http://3405803777:8090",
+        "http://0xcb007101:8090",
+        "http://0177.0.0.1:8090",
+        "http://-broker:8090",
+    )
+    for url in wrong:
         with pytest.raises(ValueError, match="https"):
             BrokerKeys(url, CREDENTIAL)
     with pytest.raises(ValueError, match="credential"):
