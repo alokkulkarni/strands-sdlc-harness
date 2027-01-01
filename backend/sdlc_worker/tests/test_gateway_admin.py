@@ -506,11 +506,13 @@ def test_teams_are_provisioned_only_from_a_list_the_gateway_answered() -> None:
         seen.append(f"{request.method} {request.url.path}")
         if request.url.path == "/team/list":
             return httpx.Response(200, json={"teams": [held]})
+        if request.url.path == "/team/info":
+            return httpx.Response(200, json={"team_id": "p/a", "team_info": held})
         held.update(json.loads(request.content))
         return httpx.Response(200, json={})
 
     made = provision_teams([team], admin_api(URL, KEY, transport=httpx.MockTransport(wrapped)))
-    assert made.updated == ["p/a"] and seen == ["GET /team/list", "POST /team/update", "GET /team/list"]
+    assert made.updated == ["p/a"] and seen == ["GET /team/list", "POST /team/update", "GET /team/info"]
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         closed = f"http://127.0.0.1:{s.getsockname()[1]}"
@@ -523,7 +525,8 @@ def test_teams_are_provisioned_only_from_a_list_the_gateway_answered() -> None:
 
 class TeamStandIn:
     """LiteLLM v1.104.3's team routes as probed (2027-01-01): `/team/update` merges `object_permission` field by field,
-    so a field the update leaves out keeps its old value."""
+    so a field the update leaves out keeps its old value; `/team/list` answers each team's `object_permission` as null
+    beside its ID, and only `/team/info?team_id=` answers it whole."""
 
     def __init__(self, teams: list[dict[str, Any]], *, sticky: bool = False) -> None:
         self.teams, self.sticky = teams, sticky
@@ -533,7 +536,12 @@ class TeamStandIn:
         body: Any = json.loads(request.content) if request.content else None
         self.seen.append((request.method, request.url.path, body))
         if request.url.path == "/team/list":
-            return httpx.Response(200, json=self.teams)
+            return httpx.Response(200, json=[{**t, "object_permission": None} for t in self.teams])
+        if request.url.path == "/team/info":
+            team = next((t for t in self.teams if t["team_id"] == request.url.params.get("team_id")), None)
+            if team is None:
+                return httpx.Response(404, json={})
+            return httpx.Response(200, json={"team_id": team["team_id"], "team_info": team})
         if request.url.path == "/team/new":
             if not self.sticky:
                 self.teams.append(json.loads(json.dumps(body)))
@@ -570,7 +578,7 @@ def test_a_team_update_names_every_grant_field_so_a_stale_grant_is_cleared_and_t
     assert gw.teams[0]["object_permission"] == GRANTS  # every field named, the sentinel the only grant
     assert GRANTS["mcp_servers"] == ["no-mcp-servers"] and GRANTS["mcp_tool_permissions"] == {}
     assert all(v in ([], None) for k, v in GRANTS.items() if k not in ("mcp_servers", "mcp_tool_permissions"))
-    assert [(m, p) for m, p, _ in gw.seen] == [("GET", "/team/list"), ("POST", "/team/update"), ("GET", "/team/list")]
+    assert [(m, p) for m, p, _ in gw.seen] == [("GET", "/team/list"), ("POST", "/team/update"), ("GET", "/team/info")]
     sticky = TeamStandIn([{"team_id": "p/a", "team_alias": "p/a", "object_permission": stale}], sticky=True)
     made = provision_teams([rendered_team()], admin_api(URL, KEY, transport=httpx.MockTransport(sticky.handle)))
     assert made.problems == ["p/a: on the gateway, but not as rendered after POST /team/update"]
@@ -592,25 +600,20 @@ def test_teams_are_matched_by_their_id_and_an_alias_held_by_another_team_is_a_pr
     assert [m for m, _, _ in renamed.seen] == ["GET"]
 
 
-def test_team_writes_are_not_reported_done_when_the_list_cannot_be_read_again() -> None:
-    """A team not written (its alias held elsewhere) is not read back; the rest are; an unread list confirms none."""
+def test_team_writes_are_not_reported_done_when_a_team_cannot_be_read_again() -> None:
+    """A team not written (its alias held elsewhere) is not read back; the rest are, each by its own info (the list
+    answers no grants); a team whose info cannot be read is not confirmed."""
     from sdlc_worker.gateway_admin import provision_teams
 
     gw = TeamStandIn([{"team_id": "hand-made", "team_alias": "p/b"}])
-    lists = 0
     real = gw.handle
 
-    def second_list_fails(request: httpx.Request) -> httpx.Response:
-        nonlocal lists
-        if request.url.path == "/team/list":
-            lists += 1
-            if lists > 1:
-                return httpx.Response(500)
-        return real(request)
+    def info_fails(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500) if request.url.path == "/team/info" else real(request)
 
     teams = [rendered_team(), rendered_team(team_id="p/b", team_alias="p/b")]
-    made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(second_list_fails)))
-    assert "the team writes are not confirmed: the gateway answered 500 to GET /team/list" in made.problems[-1]
+    made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(info_fails)))
+    assert "p/a: the write is not confirmed: the gateway answered 500 to GET /team/info" in made.problems
     assert made.created == [] and made.updated == []
     fresh = TeamStandIn([{"team_id": "hand-made", "team_alias": "p/b"}])
     made = provision_teams(teams, admin_api(URL, KEY, transport=httpx.MockTransport(fresh.handle)))

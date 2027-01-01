@@ -169,7 +169,8 @@ def test_mcp_writes_the_servers_and_snapshots_into_teams_json_and_none_into_lite
 
 
 class Teams:
-    """A stand-in for LiteLLM v1.104.3's team admin API beside the MCP one."""
+    """A stand-in for LiteLLM v1.104.3's team admin API beside the MCP one: the list answers no grants (null beside
+    the ID, probed 2027-01-01); a team's info answers it whole."""
 
     def __init__(self, mcp: Gateway, teams: list[dict[str, Any]] | None = None, fail: int | None = None) -> None:
         self.mcp, self.teams, self.fail = mcp, teams or [], fail
@@ -185,7 +186,10 @@ class Teams:
         if self.fail is not None and request.method == "POST":
             return httpx.Response(self.fail, json={"error": "refused"})
         if path == "/team/list":
-            return httpx.Response(200, json=self.teams)
+            return httpx.Response(200, json=[{**t, "object_permission": None} for t in self.teams])
+        if path == "/team/info":
+            team = next((t for t in self.teams if t["team_id"] == request.url.params.get("team_id")), None)
+            return httpx.Response(200, json={"team_info": team}) if team else httpx.Response(404, json={})
         if path == "/team/new":
             self.teams.append(dict(body))
             return httpx.Response(200, json=body)
@@ -211,7 +215,8 @@ def test_admin_url_registers_the_servers_then_the_teams_with_the_key_from_the_en
         ("GET", "/team/list"),
         ("POST", "/team/update"),
         ("POST", "/team/new"),
-        ("GET", "/team/list"),  # read back: each team as rendered
+        ("GET", "/team/info"),  # read back: each team as rendered, by its info (the list answers no grants)
+        ("GET", "/team/info"),
     ]
     update = gw.seen[1][2]
     assert update["team_id"] == "payments/accounts" and update["max_budget"] == 1500.0
