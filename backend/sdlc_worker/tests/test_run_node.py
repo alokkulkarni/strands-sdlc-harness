@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from local_sandbox import NotASandboxLocalEnvironment
@@ -24,7 +24,7 @@ from sdlc_runtime.routes import BUNDLED
 from sdlc_runtime.wiring import Readers
 from sdlc_state.errors import RefusedError
 from sdlc_state.plan_claim import heartbeat, release
-from sdlc_worker.run import Ports, Prepared, Setup, Started, WallTime, run_node
+from sdlc_worker.run import Grant, KeyAsk, Ports, Prepared, Setup, Started, WallTime, run_node
 from test_plan_claim import CATALOGUE, edit, node, plan, take
 from test_run_records import record
 
@@ -38,6 +38,7 @@ FIELDS = {
 }
 CHAIN = ["eu.anthropic.claude-sonnet-5-5"]
 AUTHOR = Limits(100, 300)  # SDD §6.7's author row
+GRANT = Grant(squad="payments/accounts", models=("harness/bounded", "harness/coding"), minutes=135)
 PRICE = BUNDLED[CHAIN[0]]
 
 
@@ -50,9 +51,11 @@ class Keys:
     def __init__(self) -> None:
         self.minted: list[str] = []
         self.revoked: list[str] = []
+        self.asks: list[KeyAsk] = []
 
-    def mint(self, run_id: str) -> str:
-        self.minted.append(f"key-{run_id}")
+    def mint(self, ask: KeyAsk) -> str:
+        self.asks.append(ask)
+        self.minted.append(f"key-{ask.run_id}")
         return self.minted[-1]
 
     def revoke(self, key: str) -> None:
@@ -140,6 +143,7 @@ def setup(
         readers=Readers(changes=lambda: repo / ".harness" / "changes"),
         agent=agent,
         prompt="Write the spec for N01-clarify.",
+        grant=GRANT,
     )
 
 
@@ -490,7 +494,7 @@ def test_a_container_left_after_the_run_raises_once_its_end_is_written(
 
 
 class NoKeys(Keys):
-    def mint(self, run_id: str) -> str:
+    def mint(self, ask: KeyAsk) -> str:
         raise ConnectionError("the gateway did not answer")
 
 
@@ -965,3 +969,239 @@ def test_a_code_intel_server_that_does_not_start_fails_the_run_before_its_first_
     )  # fmt: skip
     assert (again.outcome.run, again.outcome.node) == ("succeeded", "awaiting-gates")
     assert not any(name.startswith("code-intel_") for name in control.requests[0].tool_names)
+
+
+# --- operation keys on resume (REQ-RUN-015, D-95, ADR-0014 decision 1) ----------------------------------------------
+
+PUSH_KEY = "push:feature/CHG-0001-statements:" + "a" * 40
+SQS = "SQS-core-01JZ0000000000000000000000"
+
+
+class LandingGit:
+    """A git port whose push reconcile finds `landed` (a SHA, None for nothing, an error to raise), noting when."""
+
+    def __init__(self, landed: str | Exception | None, order: list[str]) -> None:
+        self.landed_as, self.order = landed, order
+
+    def landed(self) -> str | None:
+        self.order.append("landed")
+        if isinstance(self.landed_as, Exception):
+            raise self.landed_as
+        return self.landed_as
+
+
+class Landing(Workspace):
+    def __init__(self, root: Path, git: LandingGit) -> None:
+        super().__init__(root)
+        self.git = git
+
+    def prepare(self, node: dict[str, Any], run_id: str, branch: str, base: str) -> Prepared:
+        return replace(super().prepare(node, run_id, branch, base), git=cast(Any, self.git))
+
+
+def resumed_with_open_push(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, landed: str | Exception | None
+) -> tuple[Path, Any, list[str]]:
+    from sdlc_state.operations import begin_operation
+    from sdlc_worker.run import resume_node
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)  # an asked run: still running
+    begin_operation(repo, "N01-clarify", "run-1", PUSH_KEY, "push", catalogue=CATALOGUE)  # killed after its key
+    order: list[str] = []
+    run_setup = setup(repo, tmp_path, ScriptedModel([Text("done")]))
+    built = run_setup.agent
+
+    def agent(started: Started) -> NodeAgent:
+        order.append("build")
+        return built(started)
+
+    run_setup = replace(run_setup, agent=agent)
+    ports = Ports(Keys(), Landing(tmp_path, LandingGit(landed, order)))
+    result = resume_node(repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=ports, setup=run_setup)
+    return repo, result, order
+
+
+def test_a_resumed_runs_open_push_key_is_reconciled_before_its_first_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo, result, order = resumed_with_open_push(change, tmp_path, bundle, "d" * 40)
+    assert order == ["landed", "build"]
+    assert record(repo, "run-1")["operations"] == [
+        {
+            **record(repo, "run-1")["operations"][0],
+            "result": {"ref": "refs/heads/feature/CHG-0001-statements", "sha": "d" * 40},
+        }
+    ]
+    assert result.outcome.run == "succeeded"
+
+
+def test_an_open_push_key_with_nothing_landed_is_dropped_on_the_runs_audit_chain(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo, _, order = resumed_with_open_push(change, tmp_path, bundle, None)
+    assert order == ["landed", "build"] and record(repo, "run-1")["operations"] == []
+    chain = tmp_path / "volume" / "audit" / SQS / "run-1.jsonl"
+    dropped = [r for r in map(json.loads, chain.read_text().splitlines()) if r["event"] == "operation-dropped"]
+    assert [(r["tool"], r["key"], r["why"], r["agentRunId"], r["changeId"]) for r in dropped] == [
+        ("push", PUSH_KEY, "nothing found", "run-1", "CHG-0001")
+    ]
+
+
+def test_a_resume_that_cannot_reconcile_a_key_runs_no_turn_and_keeps_the_key(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    from sdlc_tools import ToolError
+
+    repo, result, order = resumed_with_open_push(change, tmp_path, bundle, ToolError("origin cannot be read"))
+    assert order == ["landed"]  # no agent built: nothing sent
+    assert (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert [("result" in o) for o in record(repo, "run-1")["operations"]] == [False]
+
+
+def test_a_resume_with_an_open_push_key_and_no_git_to_reconcile_it_runs_no_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    from sdlc_state.operations import begin_operation
+    from sdlc_worker.run import resume_node
+
+    repo = change()
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)
+    begin_operation(repo, "N01-clarify", "run-1", PUSH_KEY, "push", catalogue=CATALOGUE)
+    model = ScriptedModel([Text("done")])
+    ports = Ports(Keys(), Workspace(tmp_path))  # a reader's workspace: no git port
+    result = resume_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=ports, setup=setup(repo, tmp_path, model)
+    )
+    assert result.outcome.run == "failed" and model.requests == []
+
+
+def resumed_with_open_pr_key(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle, *, github: bool
+) -> tuple[Path, Any, list[str], str]:
+    """A two-level change's N01 resumed with its change PR's open key (killed after the key): PR #6 is on GitHub with
+    that head and base when `github`, the squad's App configured; else the worker has no GitHub."""
+    from github_fake import FakeGitHub
+    from sdlc_state.github import PullRequest
+    from sdlc_state.operations import begin_operation
+    from sdlc_worker.run import resume_node
+    from test_gate_levels import SLUG, on_github
+
+    repo = change(remote=True)
+    take(repo, "N01-clarify", run_id="run-1", executor="strands", fields=FIELDS)
+    p = plan(repo)
+    key = f"pr_open:{p['branch']}:{p['baseBranch']}"
+    begin_operation(repo, "N01-clarify", "run-1", key, "pr_open", catalogue=CATALOGUE)
+    on_github(repo)
+    order: list[str] = []
+    run_setup = setup(repo, tmp_path, ScriptedModel([Text("done")]))
+    built = run_setup.agent
+
+    def agent(started: Started) -> NodeAgent:
+        order.append("build")
+        return built(started)
+
+    gh = FakeGitHub(repo=SLUG, prs=[PullRequest(6, p["branch"], p["baseBranch"], "open", False, head_repo=SLUG)])
+    ports = Ports(Keys(), Landing(tmp_path, LandingGit(None, order)), github=gh if github else None)
+    result = resume_node(
+        repo, "N01-clarify", catalogue=CATALOGUE, bundle=bundle, ports=ports, setup=replace(run_setup, agent=agent)
+    )
+    return repo, result, order, key
+
+
+@pytest.mark.usefixtures("earlier_model")  # a two-level change: its change PR is found on GitHub, recorded nowhere
+def test_a_resumed_runs_open_pr_key_is_reconciled_from_the_squads_github_before_its_first_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo, _, order, key = resumed_with_open_pr_key(change, tmp_path, bundle, github=True)
+    assert order == ["build"]
+    [op] = record(repo, "run-1")["operations"]
+    assert (op["key"], op["result"]) == (key, {"number": 6, "url": "https://github.com/acme/shop/pull/6"})
+
+
+@pytest.mark.usefixtures("earlier_model")
+def test_a_resume_with_an_open_pr_key_and_no_github_to_reconcile_it_runs_no_turn(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    repo, result, order, _ = resumed_with_open_pr_key(change, tmp_path, bundle, github=False)
+    assert order == [] and (result.outcome.run, result.outcome.node) == ("failed", "pending")
+    assert [("result" in o) for o in record(repo, "run-1")["operations"]] == [False]
+
+
+# --- the run's gateway key: asked of the key broker with its limits (ADR-0015 decision 7, SDD §12) ------------------
+
+
+def test_the_runs_key_is_asked_for_with_its_squad_models_budget_expiry_and_metadata(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The caller composes the squad, models and minutes; the run adds its ID, the run budget less its spend so far,
+    and the metadata the gateway's spend logs carry. No gateway MCP server is granted until a run calls one."""
+    repo = change()
+    result, keys, _ = ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]))
+    (ask,) = keys.asks
+    assert ask == KeyAsk(
+        run_id=result.run_id,
+        squad="payments/accounts",
+        models=("harness/bounded", "harness/coding"),
+        mcp={},
+        budget_usd=10.0,
+        spent_usd=0.0,
+        minutes=135,
+        metadata={
+            "change": "CHG-0001",
+            "node": "N01-clarify",
+            "agent": "orchestrator",  # the fixture node's agent
+            "squadSession": "SQS-core-01JZ0000000000000000000000",
+        },
+    )
+
+
+def test_a_resumed_runs_key_carries_its_spend_so_far_and_one_at_its_budget_mints_none(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """ADR-0015 decision 7: a key minted at a resume does not reset the limit, so its ask carries the run's spend so
+    far, which the broker takes off the run budget, or off its ceiling for a run with none. A run already at its
+    budget mints no key and ends paused-budget, as the gateway's refusal would (SDD §6.7), never back to pending."""
+    from scripted_model import ToolCall
+
+    repo = change()
+    reads = ScriptedModel(*[[ToolCall("read_file", {"path": "/workspace/README.md"})]] * 4)
+    first, _, _ = ran(repo, tmp_path, bundle, reads, limits=Limits(2, 300))
+    spent = record(repo, first.run_id)["spend"]["costUsd"]
+    second, keys, _ = resumed(
+        repo, tmp_path, bundle, ScriptedModel(*[[ToolCall("read_file", {"path": "/workspace/README.md"})]] * 4),
+        limits=Limits(3, 300), setup={"run_budget": spent + 0.5},
+    )  # fmt: skip
+    assert second.outcome.run == "paused-limit"
+    assert (keys.asks[0].budget_usd, keys.asks[0].spent_usd) == (spent + 0.5, spent)  # the broker subtracts
+    spent = record(repo, first.run_id)["spend"]["costUsd"]
+    third, keys, workspace = resumed(
+        repo, tmp_path, bundle, ScriptedModel(), limits=Limits(10, 300), setup={"run_budget": spent}
+    )
+    assert (third.outcome.run, third.outcome.node) == ("paused-budget", "paused-budget")
+    assert keys.minted == [] and node(repo, "N01-clarify")["status"] == "paused-budget"
+    assert workspace.prepared == []  # nothing is prepared for a run that cannot spend
+    spent = record(repo, first.run_id)["spend"]["costUsd"]
+    fourth, keys, _ = resumed(
+        repo, tmp_path, bundle, ScriptedModel([Text("done")]), limits=Limits(10, 300), setup={"run_budget": None}
+    )
+    assert fourth.outcome.run == "succeeded"
+    assert (keys.asks[0].budget_usd, keys.asks[0].spent_usd) == (None, spent)  # the ceiling, less what it spent
+
+
+class StuckKeys(Keys):
+    def revoke(self, key: str) -> None:
+        raise ConnectionError(f"the broker did not answer for {key}")
+
+
+def test_a_key_that_cannot_be_revoked_still_cleans_up_and_is_named_by_type(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The key ends at its expiry anyway (the container's wall time plus 15 minutes); its workspace is still cleaned
+    up, the run's outcome still returned, and the failure named by the error's type, never its text."""
+    repo = change()
+    keys, workspace = StuckKeys(), Workspace(tmp_path)
+    result, _, _ = ran(repo, tmp_path, bundle, ScriptedModel([Text("done")]), keys=keys, workspace=workspace)
+    assert (result.outcome.run, result.outcome.node) == ("succeeded", "awaiting-gates")
+    assert workspace.ends == ["discard"]
+    assert result.unrevoked == "ConnectionError" and "key-" not in result.unrevoked

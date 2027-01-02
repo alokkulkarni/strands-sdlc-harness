@@ -4,6 +4,11 @@ version = "0.0.0"
 description = "Run slots, containers, keys, worktrees and git, event stream, resume."
 requires-python = "==3.12.*"
 dependencies = [
+    # the squad App's GitHub client (owner 2026-12-31): REST over httpx, the App's RS256 JWT through pyjwt on
+    # cryptography; all three were locked already (through strands and mcp), now direct
+    "cryptography==51.0.1",
+    "httpx==0.29.0",
+    "pyjwt==2.15.1",
     "sdlc-policy",  # the run's identity and the engine's readers (SDD §9.1, §9.3)
     "sdlc-runtime",  # builds and runs the node's agent (SDD §6.1 steps 4-5); the only importer of strands
     "sdlc-state",  # the claim, heartbeat, run records and run end (SDD §6.1 steps 2 and 6)

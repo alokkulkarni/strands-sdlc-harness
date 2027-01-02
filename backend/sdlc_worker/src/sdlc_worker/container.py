@@ -233,9 +233,18 @@ class RunContainer:
     """One run's container and network, driven through ``docker``. It removes only what it made, by the IDs Docker
     gave it; ``recover`` finds a run the worker lost track of by the run's label, never by a name."""
 
-    def __init__(self, docker: Docker, spec: RunSpec, *, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        docker: Docker,
+        spec: RunSpec,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        args: Callable[[RunSpec, str | None], list[str]] = run_args,
+    ) -> None:
+        """`args` makes the ``docker run`` arguments: the run container's, or a build host's (D-101)."""
         self.docker = docker
         self.spec = spec
+        self._args = args
         self.instance = secrets.token_hex(8)
         self._clock = clock
         self._started: float | None = None
@@ -252,7 +261,7 @@ class RunContainer:
     def start(self) -> None:
         """Create the run's isolated internal network, connect the proxy to it and start the container; on any
         failure, remove what this call made and raise."""
-        args = run_args(self.spec, self.instance)
+        args = self._args(self.spec, self.instance)
         label = f"sdlc.run={self.spec.run_id}"
         try:
             made = self.docker(

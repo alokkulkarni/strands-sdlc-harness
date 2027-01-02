@@ -1,0 +1,168 @@
+{
+  "blocked": [
+    "figma"
+  ],
+  "servers": {
+    "atlassian": {
+      "allowed_tools": [
+        "getJiraIssue",
+        "searchJiraIssuesUsingJql",
+        "getTransitionsForJiraIssue",
+        "getJiraIssueRemoteIssueLinks",
+        "getConfluencePage",
+        "searchConfluenceUsingCql",
+        "addCommentToJiraIssue",
+        "transitionJiraIssue",
+        "editJiraIssue",
+        "createJiraIssue"
+      ],
+      "description": "Jira and Confluence Cloud \u2014 features, comments, transitions, pages",
+      "extra_headers": [
+        "x-harness-change-id",
+        "x-harness-squad-session-id",
+        "x-harness-node-id",
+        "x-harness-agent"
+      ],
+      "max_concurrent_requests": 20,
+      "transport": "http",
+      "url": "http://mock-jira-mcp:7430/mcp"
+    },
+    "aws": {
+      "allowed_tools": [
+        "suggest_aws_commands",
+        "call_aws"
+      ],
+      "description": "Read-only AWS API access in non-production accounts (self-hosted; the managed AWS MCP Server would be remote-via-gateway, Frankfurt)",
+      "extra_headers": [
+        "x-harness-change-id",
+        "x-harness-squad-session-id",
+        "x-harness-node-id",
+        "x-harness-agent"
+      ],
+      "max_concurrent_requests": 20,
+      "transport": "http",
+      "url": "http://mcp-aws:7430/mcp"
+    },
+    "github": {
+      "allowed_tools": [
+        "get_issue",
+        "search_issues",
+        "get_pull_request",
+        "get_file_contents",
+        "create_issue",
+        "add_issue_comment",
+        "create_pull_request"
+      ],
+      "description": "GitHub issues, pull requests and files",
+      "extra_headers": [
+        "x-harness-change-id",
+        "x-harness-squad-session-id",
+        "x-harness-node-id",
+        "x-harness-agent"
+      ],
+      "max_concurrent_requests": 20,
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/"
+    }
+  },
+  "snapshots": {
+    "atlassian": {
+      "definitionsHash": "sha256:70e777071d6384f482490aa757fb67eb083e1eccee67400699076643540656a1",
+      "pin": "snapshot",
+      "registryId": "atlassian",
+      "tools": [
+        "getJiraIssue",
+        "searchJiraIssuesUsingJql",
+        "getTransitionsForJiraIssue",
+        "getJiraIssueRemoteIssueLinks",
+        "getConfluencePage",
+        "searchConfluenceUsingCql",
+        "addCommentToJiraIssue",
+        "transitionJiraIssue",
+        "editJiraIssue",
+        "createJiraIssue"
+      ]
+    },
+    "aws": {
+      "definitionsHash": "sha256:bd8d825c1a4b23b185cef9a14b044b9825b1f885ccba8ac4772615733b50a05e",
+      "pin": "sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "registryId": "aws",
+      "tools": [
+        "suggest_aws_commands",
+        "call_aws"
+      ]
+    },
+    "github": {
+      "definitionsHash": "sha256:ebcc98753b058fd38318fd297b2aa37a1cdc31c65a46bc3809c2db6283bf605d",
+      "pin": "snapshot",
+      "registryId": "github",
+      "tools": [
+        "get_issue",
+        "search_issues",
+        "get_pull_request",
+        "get_file_contents",
+        "create_issue",
+        "add_issue_comment",
+        "create_pull_request"
+      ]
+    }
+  },
+  "teams": {
+    "payments/accounts": {
+      "mcp_servers": [
+        "atlassian",
+        "github"
+      ],
+      "mcp_tool_permissions": {
+        "atlassian": [
+          "addCommentToJiraIssue",
+          "getConfluencePage",
+          "getJiraIssue",
+          "getTransitionsForJiraIssue",
+          "searchConfluenceUsingCql",
+          "searchJiraIssuesUsingJql",
+          "transitionJiraIssue"
+        ],
+        "github": [
+          "add_issue_comment",
+          "create_issue",
+          "create_pull_request",
+          "get_file_contents",
+          "get_issue",
+          "get_pull_request",
+          "search_issues"
+        ]
+      }
+    },
+    "payments/cards": {
+      "mcp_servers": [
+        "atlassian",
+        "github"
+      ],
+      "mcp_tool_permissions": {
+        "atlassian": [
+          "addCommentToJiraIssue",
+          "getConfluencePage",
+          "getJiraIssue",
+          "getTransitionsForJiraIssue",
+          "searchConfluenceUsingCql",
+          "searchJiraIssuesUsingJql",
+          "transitionJiraIssue"
+        ],
+        "github": [
+          "add_issue_comment",
+          "create_issue",
+          "create_pull_request",
+          "get_file_contents",
+          "get_issue",
+          "get_pull_request",
+          "search_issues"
+        ]
+      }
+    }
+  },
+  "warnings": [
+    "MCP server azure is proposed: not served until approved (SDD 13 \u00a72)",
+    "MCP server feature-flags is proposed: not served until approved (SDD 13 \u00a72)"
+  ]
+}

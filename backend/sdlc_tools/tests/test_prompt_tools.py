@@ -28,13 +28,13 @@ NAMED = re.compile(rf"`(?:{_NAMES})[^`]*`")  # `mcp_*` is a family: any name it 
 
 
 def test_a_family_matches_any_name_it_starts_and_a_name_only_itself() -> None:
-    assert NAMED.search("call `mcp_registry_list`") and NAMED.search("`pr_open --draft`")
-    assert not NAMED.search("`pr_opener`") and not NAMED.search("`plan_status`")
+    assert NAMED.search("call `mcp_registry_list`") and NAMED.search("`pr_edit --title`")
+    assert not NAMED.search("`pr_editor`") and not NAMED.search("`plan_status`")
 
 
 def test_the_map_names_the_built_tools_and_some_not_yet_built() -> None:
     assert set(TOOLS) <= mapped_tools()
-    assert {"record_verdict", "pr_open", "node_complete", "mcp_"} <= set(UNBUILT)
+    assert {"record_verdict", "pr_edit", "node_complete", "mcp_"} <= set(UNBUILT)
 
 
 @pytest.mark.parametrize(

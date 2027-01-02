@@ -50,6 +50,8 @@ class Governance:
     enforcement: str = "harness-fallback"
     # the base branch's github.checks (carried D-54): "none" where it declares no PR checks run, else ""
     checks: str = ""
+    # the platform the change's squad file names: with the squad, its gateway team `<platform>/<squad>` (ADR-0015)
+    platform: str = ""
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class SquadAt:
     owners: GateOwners
     roster: Mapping[str, tuple[str, ...]]
     shared_agents: tuple[str, ...]
+    platform: str = ""  # the platform the squad file names: with the squad, its gateway team (`<platform>/<squad>`)
 
 
 def base_ref(root: Path | str, branch: str) -> str:
@@ -100,7 +103,14 @@ def squad_at(
     squad = usable_squad(found, squad_id, where)
     roster = {str(role): _strings(mapping(slot).get("agents")) for role, slot in mapping(squad.get("roster")).items()}
     shared = mapping(mapping(mapping(found.platform).get("sharedTeams")).get("release")).get("agents")
-    return SquadAt(squad["id"], GateOwners.of(squad["gateOwners"]), roster, _strings(shared))
+    platform = squad.get("platform")
+    return SquadAt(
+        squad["id"],
+        GateOwners.of(squad["gateOwners"]),
+        roster,
+        _strings(shared),
+        platform if isinstance(platform, str) else "",
+    )
 
 
 def _plan_record(root: Path | str, state_branch: str, change_id: str) -> _Record:
@@ -216,6 +226,7 @@ def governance(root: Path | str, change_id: str, plan: Mapping[str, Any] | None,
         s.shared_agents,
         enforcement if isinstance(enforcement, str) else "(unreadable)",
         "none" if mapping(base_config.get("github")).get("checks") == "none" else "",
+        s.platform,
     )
 
 

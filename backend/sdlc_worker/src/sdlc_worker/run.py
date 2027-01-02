@@ -46,13 +46,44 @@ from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 from sdlc_state.run_records import PAUSED, resumable_record
 
+from sdlc_worker.operations import Keyed, RunOperations, push_reconciler
+from sdlc_worker.pulls import Opener, RunPulls
+
 EXECUTOR = "strands"
 
 
-class Keys(Protocol):
-    """The run's gateway key (SDD §12): minted for the run, revoked at its end."""
+@dataclass(frozen=True)
+class Grant:
+    """What the caller composes for a run's gateway key (SDD §12): the squad whose team it joins, the gateway names of
+    the models its calls ask for, its MCP grants (gateway server → tools; none until a run calls a gateway server) and
+    its life in minutes, the container's wall time (ADR-0015 decision 7)."""
 
-    def mint(self, run_id: str) -> str: ...
+    squad: str = ""
+    models: tuple[str, ...] = ()
+    minutes: int = 0
+    mcp: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class KeyAsk:
+    """One run's key as the key broker is asked for it: the grant, with the run's ID, its run budget (None: the
+    broker's ceiling), its spend so far, which the broker takes off that budget so a key minted at a resume does not
+    reset the limit, and the metadata the gateway's spend logs carry."""
+
+    run_id: str
+    squad: str
+    models: tuple[str, ...]
+    mcp: Mapping[str, tuple[str, ...]]
+    budget_usd: float | None
+    spent_usd: float
+    minutes: int
+    metadata: Mapping[str, str]
+
+
+class Keys(Protocol):
+    """The run's gateway key (SDD §12): asked of the key broker for the run, revoked at a pause and at its end."""
+
+    def mint(self, ask: KeyAsk) -> str: ...
     def revoke(self, key: str) -> None: ...
 
 
@@ -63,6 +94,8 @@ class CheckedGit(Protocol):
 
     def commit(self, paths: Sequence[str], message: str, *, check: Callable[[], None]) -> str: ...
     def push(self, record: Callable[[str, str], None]) -> Pushed: ...
+    def push_key(self) -> str: ...
+    def landed(self) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -112,6 +145,7 @@ GOES_ON = ("running", "paused-limit", "paused-budget")  # the node of a run that
 class Ports:
     keys: Keys
     workspace: Workspace
+    github: Opener | None = None  # the squad App's GitHub (M07): the run's PR keys are reconciled through it
     heartbeat: Callable[..., Any] = heartbeat
     beat: float = 300.0  # seconds between lease renewals; the lease is LEASE_MINUTES
     watch: float = 5.0  # seconds between checks of the container's wall time
@@ -129,6 +163,7 @@ class Started:
     tally: PricedTally
     fields: Mapping[str, Any]  # the run's agent fields; its model (on a resume, the record's) is the model to build
     hooks: HookRecords  # the review readers' records the run wrote once prepared; its pushes append their moves
+    operations: Keyed  # the run's keyed calls (REQ-RUN-015): its push, PR and merge go out under their keys
 
 
 @dataclass(frozen=True)
@@ -146,6 +181,7 @@ class Setup:
     prompt: str
     prices: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: BUNDLED)  # routes.prices(rules) in a run
     lease_minutes: int = LEASE_MINUTES
+    grant: Grant = field(default_factory=Grant)  # the run key's limits the caller composes (ADR-0015 decision 7)
 
 
 @dataclass(frozen=True)
@@ -158,6 +194,7 @@ class Ran:
     taken: Taken
     problem: str | None = None
     kept: Path | None = None
+    unrevoked: str | None = None  # the type of the error its key's revoke raised; the key ends at its expiry
 
 
 class Heartbeat:
@@ -387,9 +424,12 @@ def _run(
     key: str | None = None
     prepared = False
     goes_on = True  # until the run's end is written: a quit leaves it to its lease
+    unrevoked: str | None = None
     try:
         try:
-            key = ports.keys.mint(run_id)
+            if tally.at_budget():  # a run that cannot spend gets no key: paused as the gateway's refusal would pause it
+                raise BudgetRefused("the run is at its budget: no key is minted")
+            key = ports.keys.mint(_ask(run_id, node_id, claimed, earlier, a.change_id, setup))
             branch = claimed.get("branch") or a.plan["branch"]  # carried D-48: its node branch, else the change's
             where = ports.workspace.prepare(claimed, run_id, branch, a.plan["baseBranch"])  # base: policy's config
             prepared = True
@@ -404,6 +444,30 @@ def _run(
             hooks.node(node_id)
             run = setup.run(run_id, branch)
             chain = RunChain.on_volume(setup.volume, setup.squad_session_id, run_id)
+            operations = RunOperations(
+                root,
+                node_id,
+                run_id,
+                catalogue=catalogue,
+                change=change,
+                audit=_audited(chain, run, setup.squad_session_id, a.change_id),
+            )
+            # before the first turn, every key left without a result (ADR-0014 decision 1); one that cannot be
+            # reconciled fails the run before its agent exists, so nothing is sent
+            pulls = (
+                None
+                if ports.github is None
+                else RunPulls(
+                    Path(root),
+                    node_id,
+                    run_id,
+                    catalogue=catalogue,
+                    github=ports.github,
+                    operations=operations,
+                    change=change,
+                )
+            )
+            operations.reconcile(_reconcilers(where, branch, pulls))
             wired = wire(
                 bundle,
                 run=run,
@@ -415,7 +479,9 @@ def _run(
                 tally=tally,
                 readers=setup.readers,
             )
-            built = build(setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields, hooks)))
+            built = build(
+                setup.agent(Started(run, claimed, where, key, wired.engine, tally, fields, hooks, operations))
+            )
             wired.bind(built.plugin)
             prompt = "\n\n".join(["\n".join(notes), setup.prompt]) if notes else setup.prompt
             with traced(run):  # D-70: the turn's spans and gateway calls under the change's trace
@@ -433,12 +499,66 @@ def _run(
         if prepared and not goes_on and _unpushed(ports.workspace):  # the owner, 2026-12-29: kept, never discarded
             goes_on = True
             ran = replace(ran, kept=where.worktree)
-        return ran
     finally:
         if key is not None:
-            ports.keys.revoke(key)
+            try:
+                ports.keys.revoke(key)
+            except Exception as error:  # by its type: its text may hold the key
+                unrevoked = type(error).__name__
         if prepared:
             (ports.workspace.stop if goes_on else ports.workspace.discard)()
+    return ran if unrevoked is None else replace(ran, unrevoked=unrevoked)
+
+
+def _ask(run_id: str, node_id: str, claimed: Mapping[str, Any], earlier: float, change_id: str, setup: Setup) -> KeyAsk:
+    """The run's key ask (ADR-0015 decision 7): its run budget and its spend so far, which the broker subtracts."""
+    grant = setup.grant
+    return KeyAsk(
+        run_id=run_id,
+        squad=grant.squad,
+        models=grant.models,
+        mcp=grant.mcp,
+        budget_usd=setup.run_budget,
+        spent_usd=earlier,
+        minutes=grant.minutes,
+        metadata={
+            "change": change_id,
+            "node": node_id,
+            "agent": str(claimed.get("agent") or ""),
+            "squadSession": setup.squad_session_id,
+        },
+    )
+
+
+def _audited(chain: RunChain, run: Run, squad_session_id: str, change_id: str) -> Callable[[dict[str, Any]], object]:
+    """A dropped key's record on the run's audit chain (ADR-0014 decision 1), in the chain's record shape."""
+
+    def append(fields: dict[str, Any]) -> object:
+        return chain.append(
+            {
+                "platform": "strands",
+                "agent": run.agent,
+                "agentRunId": run.run_id,
+                "squadSessionId": squad_session_id,
+                "changeId": change_id,
+                **fields,
+            }
+        )
+
+    return append
+
+
+def _reconcilers(
+    where: Prepared, branch: str, pulls: RunPulls | None
+) -> dict[str, Callable[[str], Mapping[str, Any] | None]]:
+    """How the run finds what an open key's call did: a push by its git, a PR open or merge through the squad's
+    GitHub (none for a run without them: a key of theirs then fails the resume closed)."""
+    found: dict[str, Callable[[str], Mapping[str, Any] | None]] = {}
+    if where.git is not None:
+        found["push"] = push_reconciler(where.git, branch)
+    if pulls is not None:
+        found.update(pulls.reconcilers())
+    return found
 
 
 def _turn(

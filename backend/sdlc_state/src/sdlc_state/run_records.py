@@ -140,6 +140,11 @@ def _not_ours(path: str, old: dict[str, Any], run: str) -> RefusedError:
     )
 
 
+def record_text(doc: Mapping[str, Any]) -> str:
+    """A record as its file holds it."""
+    return f"{json.dumps(doc, indent=2, ensure_ascii=False)}\n"
+
+
 def _write(a: ActivePlan, path: str, doc: dict[str, Any], who: str) -> Callable[[], None]:
     """Writes the record and returns how to put back what was there (and the folders it made)."""
     check = validate_schema("run-record", doc)
@@ -147,6 +152,9 @@ def _write(a: ActivePlan, path: str, doc: dict[str, Any], who: str) -> Callable[
         raise RefusedError(
             f"the run record {path} would be invalid: {'; '.join(f'{i.path} {i.message}' for i in check.issues)}"
         )
+    text = record_text(doc)
+    if len(text.encode()) > _MAX_RECORD:  # a larger file reads as no record (`_on_disk`): its keys would be lost
+        raise RefusedError(f"the run record {path} would hold more than 64 KiB; {who} writes no more to it")
     file = a.root / path
     before = None
     if file.exists():  # no link: no_link refused one
@@ -162,7 +170,7 @@ def _write(a: ActivePlan, path: str, doc: dict[str, Any], who: str) -> Callable[
         made.append(folder)
         folder = folder.parent
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(f"{json.dumps(doc, indent=2, ensure_ascii=False)}\n", encoding="utf-8")
+    file.write_text(text, encoding="utf-8")
 
     def undo() -> None:
         if before is None:

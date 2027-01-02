@@ -42,6 +42,7 @@ A change in any of these needs a look even when the tests pass.
 | `MemoryManager`, `ModelExtractor`, `MemoryEntry`; recall injected as a `<memory>` block | guarded memory store | S-15 |
 | `Skill.from_content`; the `skills` tool result | skills from the worker | S-08 |
 | `DockerSandbox` (`docker exec` per call) | run sandbox | S-06 |
+| `SshSandbox`'s `_ssh_args` and `execute_*` signatures, and the private `_stream_process(…, input=…)` that `PinnedSshSandbox` sends commands, code and file content through (D-101: strict pin, `-F none`, nothing on the command line) | build host sandbox | `backend/sdlc_runtime/tests/test_ssh_sandbox.py`, `test_ssh_sandbox_docker.py` (`-m docker`) |
 | The vended HITL classifier's prompt and its "flag only" behaviour | smart profile step 4 | S-18 |
 | `programmatic_tool_caller` limits (time, memory, suspensions) | runaway guest code | not yet tested: add a probe before relying on the limits |
 | `stream_async` events | SSE relay | S-09 |

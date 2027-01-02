@@ -48,9 +48,13 @@ from sdlc_state.plan_dag import active_plan
 from sdlc_state.plan_write import by_id
 from sdlc_tools import Context, ToolError, typed_tools_for
 
-from sdlc_worker.run import CheckedGit, Setup, Started
+from sdlc_worker.container import Limits as ContainerLimits
+from sdlc_worker.operations import Keyed, pushed
+from sdlc_worker.run import CheckedGit, Grant, Setup, Started
 
 SUMMARIZER = "harness/bounded"  # the web_fetch summarizer's alias (owner 2026-12-24)
+CLASSIFIER = "harness/policy-classifier"  # the smart profile's policy classifier (SDD §12; M12 builds it)
+KEY_MINUTES = ContainerLimits().wall_seconds // 60  # a run key lives the container's wall time (ADR-0015 decision 7)
 CODE_INTEL = "code-intel"  # the per-run MCP server (SDD §6.8), by its registry key: its tools' prefix
 
 
@@ -81,15 +85,18 @@ class Identity:
     squad: str
     profile: str
     requester: str
+    platform: str = ""  # the squad file's platform: the run key's team is `<platform>/<squad>` (ADR-0015 decision 7)
 
 
 class Decided:
     """The typed tools' git: the worker's, whose commit is checked under the freeze by the engine's decision on the
     same call for this run; anything but Allow refuses (security review of 8f10dc8). Each push's move goes in the
-    run's hook records (owner decision 115); a record that cannot be written fails the call (owner 2026-12-24)."""
+    run's hook records (owner decision 115); a record that cannot be written fails the call (owner 2026-12-24). Each
+    push goes out under its operation key (REQ-RUN-015, ADR-0014 decision 1): the git's, from the run's head before
+    the fetch and rebase; its result the commit pushed; its reconcile the git's landed check."""
 
-    def __init__(self, git: CheckedGit, engine: PolicyEngine, run: Run, hooks: HookRecords) -> None:
-        self.git, self.engine, self.run, self.hooks = git, engine, run, hooks
+    def __init__(self, git: CheckedGit, engine: PolicyEngine, run: Run, hooks: HookRecords, operations: Keyed) -> None:
+        self.git, self.engine, self.run, self.hooks, self.operations = git, engine, run, hooks, operations
 
     def commit(self, paths: Sequence[str], message: str) -> str:
         def check() -> None:
@@ -100,7 +107,19 @@ class Decided:
         return self.git.commit(paths, message, check=check)
 
     def push(self) -> str:
-        return self.git.push(self._record).branch
+        key = self.git.push_key()
+        branch = key.split(":", 2)[1]  # a ref name holds no ':' (git check-ref-format)
+
+        def send() -> Mapping[str, Any]:
+            done = self.git.push(self._record)
+            return pushed(done.branch, done.to)
+
+        def reconcile() -> Mapping[str, Any] | None:
+            sha = self.git.landed()
+            return None if sha is None else pushed(branch, sha)
+
+        result = self.operations.call("push", key, send, reconcile)
+        return str(result["ref"]).removeprefix("refs/heads/")
 
     def _record(self, start: str, to: str) -> None:
         """Written before the push sends anything: a push that had landed would leave its retry nothing to move."""
@@ -140,9 +159,11 @@ def compose(
     model: Mapping[str, Any] | None = None,
     web: WebProxy | None = None,
     models: Callable[[str, int], Any] | None = None,
+    key_minutes: int = KEY_MINUTES,
 ) -> Setup:
     """The setup of `node_id`'s run; `model` is the record's on a resume, `web` the egress proxy's web route. `models`
-    gives the model for a gateway alias and its max_tokens in place of the gateway's (a test's scripted model)."""
+    gives the model for a gateway alias and its max_tokens in place of the gateway's (a test's scripted model).
+    `key_minutes`: the run key's life, the run container's wall time."""
     a = active_plan(root, change)
     node = by_id(a.plan, node_id)
     agent = definitions.agent
@@ -222,7 +243,9 @@ def compose(
         git = started.prepared.git
         granted = ["plan_status", *(["commit", "push"] if writer and git is not None else [])]
         context = Context(
-            Path(root), a.change_id, Decided(git, started.engine, started.run, started.hooks) if git else _NoGit()
+            Path(root),
+            a.change_id,
+            Decided(git, started.engine, started.run, started.hooks, started.operations) if git else _NoGit(),
         )
         given = [as_strands_tool(typed, context) for typed in typed_tools_for(granted)]
         if web is not None and "WebFetch" in (agent.definition.get("tools") or []):
@@ -248,6 +271,13 @@ def compose(
         agent=built,
         prompt=prompt,
         prices=prices(gateway.rules),
+        grant=Grant(
+            squad=f"{identity.platform}/{identity.squad}" if identity.platform else "",  # none: the broker refuses
+            models=tuple(
+                sorted({route.name, EXTRACTOR, SUMMARIZER, *([CLASSIFIER] if identity.profile == "smart" else [])})
+            ),
+            minutes=key_minutes,
+        ),
     )
 
 

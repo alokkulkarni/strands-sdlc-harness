@@ -138,14 +138,22 @@ class DockerWorkspace:
                 done = run_git(["rebase", "--abort"], git_dir=git_dir, work_tree=worktree, frozen=gone)
                 if done.returncode != 0:  # a worker killed in push's rebase: its work and autostash back
                     raise GitBoundaryError(f"git rebase --abort failed: {done.stderr.strip()}")
-            container = RunContainer(self.docker, spec)
-            container.start()
+            container = self._start(spec)
         except BaseException:
             if fresh:
                 shutil.rmtree(git_dir, ignore_errors=True)
                 shutil.rmtree(worktree, ignore_errors=True)
             raise
         self._container = container
+        return self._prepared(container, worktree, git_dir)
+
+    def _start(self, spec: RunSpec) -> RunContainer:
+        """Start the run's container; one that fails removes what it made and raises."""
+        container = RunContainer(self.docker, spec)
+        container.start()
+        return container
+
+    def _prepared(self, container: RunContainer, worktree: Path, git_dir: Path) -> Prepared:
         sandbox = run_sandbox(container.name, user=RUN_USER)
         code_intel = None if self.read_only else partial(self._code_intel, container.name)
         return Prepared(worktree.resolve(), sandbox, git=self, git_dir=git_dir.resolve(), code_intel=code_intel)
@@ -218,6 +226,36 @@ class DockerWorkspace:
             except GitBoundaryError as error:
                 raise ToolError(str(error)) from None
         return Pushed(self._branch, start, to)
+
+    def push_key(self) -> str:
+        """The push's operation key (ADR-0014 decision 1): its branch and the run's head before the fetch and rebase,
+        which neither the key's own state commit nor a moved branch changes."""
+        self._started()
+        return f"push:{self._branch}:{self._git(['rev-parse', 'HEAD']).strip()}"
+
+    def landed(self) -> str | None:
+        """A push reconciled (ADR-0014 decision 1): the branch fetched and the run's commits rebased onto it while the
+        container is frozen, as push does. Nothing left to push means the push landed: the remote head, now `PUSHED`,
+        is its result. None while the run has commits the branch lacks; a rebase that fails changes nothing."""
+        container, (git_dir, worktree) = self._started()
+        ref, tip = f"refs/heads/{self._branch}", _remote(self._branch)
+        with container.frozen() as held:
+            try:
+                self._transfer(["fetch", "--no-tags", self.remote.url, f"+{ref}:{tip}"])
+                done = run_git(["rebase", "-q", "--autostash", tip], git_dir=git_dir, work_tree=worktree, frozen=held)
+                if done.returncode != 0:
+                    run_git(["rebase", "--abort"], git_dir=git_dir, work_tree=worktree, frozen=held)
+                    return None
+                remote, local = (
+                    run_git(["rev-parse", r], git_dir=git_dir, work_tree=worktree, frozen=held).stdout.strip()
+                    for r in (tip, "HEAD")
+                )
+                if local != remote:  # rebased onto the remote head: anything else is still to push
+                    return None
+                self._git(["update-ref", PUSHED, remote])
+            except GitBoundaryError as error:
+                raise ToolError(str(error)) from None
+        return remote
 
     def stop(self) -> None:
         if self._container is not None:

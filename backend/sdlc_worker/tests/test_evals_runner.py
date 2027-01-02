@@ -600,6 +600,12 @@ class Recording:
     def push(self, record: Any) -> Any:  # pragma: no cover - an eval run never pushes
         raise AssertionError("an eval run never pushes")
 
+    def push_key(self) -> str:  # pragma: no cover - an eval run never pushes
+        raise AssertionError("an eval run never pushes")
+
+    def landed(self) -> str | None:  # pragma: no cover - an eval run never pushes
+        raise AssertionError("an eval run never pushes")
+
 
 class GitLocal(Local):
     """A run's workspace on this host: a clone of the run's seeded origin, on the branch the runner asks for (or

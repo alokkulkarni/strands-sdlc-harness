@@ -14,3 +14,6 @@ coverage.json
 
 # sdlc evals run results (carried tools/evals/run.sh): .build-logs/evals/<suite>/<UTC>/
 .build-logs/
+
+# the gateway config docker/up.sh renders from the register (D-94)
+/docker/gateway/rendered/

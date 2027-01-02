@@ -1,0 +1,15 @@
+# The build host's sshd (SDD §6.5, D-100), read before the image's own sshd_config, so each value here wins: keys only,
+# never root, nothing forwarded, and only the admin and the run users may log in.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PermitUserEnvironment no
+AllowTcpForwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTunnel no
+AllowGroups sdlc-admin sdlc-run
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u

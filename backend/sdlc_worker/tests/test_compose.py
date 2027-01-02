@@ -51,7 +51,7 @@ def composed(repo: Path, tmp_path: Path, bundle: Bundle, register: Model = REGIS
         definitions=Definitions(ANALYST, SKILLS, commit="a" * 40, contract=CONTRACT),
         gateway=Gateway("http://gateway.test", register, RULES),
         bundle=bundle,
-        identity=Identity(squad="core", profile="lite", requester="@dev"),
+        identity=over.pop("identity", Identity(squad="core", profile="lite", requester="@dev")),
         volume=tmp_path / "volume",
         memory_root=tmp_path / "memory",
         repository="org/app",
@@ -76,7 +76,7 @@ def started(
     prepared = Prepared(tmp_path / "worktree", NotASandboxLocalEnvironment(), git=git, code_intel=code_intel)
     records = hooks(volume or tmp_path / "volume")
     engine = engine or cast(Any, object())
-    return Started(run, node, prepared, "key-run-1", engine, cast(Any, None), setup.fields, records)
+    return Started(run, node, prepared, "key-run-1", engine, cast(Any, None), setup.fields, records, Direct())
 
 
 class FakeGit:
@@ -98,6 +98,26 @@ class FakeGit:
         record(*self.move)
         self.pushes += 1
         return Pushed("feature/x", *self.move)
+
+    def push_key(self) -> str:
+        return f"push:feature/x:{self.move[0]}"
+
+    def landed(self) -> str | None:
+        self.reconciled = getattr(self, "reconciled", 0) + 1
+        return None
+
+
+class Direct:
+    """The run's keyed calls, recorded: each call's tool and key, sent straight through."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.reconciles: list[Callable[[], Any]] = []
+
+    def call(self, tool: str, key: str, send: Callable[[], Any], reconcile: Callable[[], Any]) -> Any:
+        self.calls.append((tool, key))
+        self.reconciles.append(reconcile)
+        return send()
 
 
 class FakeEngine:
@@ -311,13 +331,13 @@ def test_the_commit_tools_git_decides_the_same_call_again_under_the_freeze(
     setup = composed(change(), tmp_path, bundle)
     run = setup.run("run-1", "feature/x")
     git, engine = FakeGit(), FakeEngine(Allow())
-    decided = Decided(git, cast(Any, engine), run, hooks(tmp_path))
+    decided = Decided(git, cast(Any, engine), run, hooks(tmp_path), Direct())
     assert decided.commit(["docs/a.md"], "docs: a") == "c" * 40 and decided.push() == "feature/x"
     assert engine.calls == [(Call("commit", {"paths": ["docs/a.md"], "message": "docs: a"}), run)]
     for refusal in (Deny("deny-secrets: an access key", rule="deny-secrets"), AskPerson("a person decides", "ask")):
         engine.decision = refusal
         with pytest.raises(ValueError, match=r"deny-secrets|a person decides"):  # the workspace makes it a ToolError
-            Decided(FakeGit(), cast(Any, engine), run, hooks(tmp_path)).commit(["docs/a.md"], "docs: a")
+            Decided(FakeGit(), cast(Any, engine), run, hooks(tmp_path), Direct()).commit(["docs/a.md"], "docs: a")
 
 
 def hooks(volume: Path) -> Any:
@@ -340,7 +360,7 @@ def test_a_push_records_the_move_it_made_for_the_review_readers(tmp_path: Path) 
     from sdlc_worker.compose import Decided
 
     git = FakeGit()
-    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
+    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path), Direct())
     assert decided.push() == "feature/x"
     assert moves(tmp_path) == [("a" * 40, "b" * 40)]
     git.move = ("b" * 40, "b" * 40)
@@ -358,7 +378,7 @@ def test_a_push_whose_record_cannot_be_written_fails_the_tool_call_and_sends_not
 
     (tmp_path / "changes").write_text("not a directory\n")
     git = FakeGit()
-    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path))
+    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path), Direct())
     with pytest.raises(ToolError, match="did not push: its commit record could not be written"):
         decided.push()
     assert git.pushes == 0
@@ -522,3 +542,110 @@ def test_a_graph_that_cannot_be_built_fails_the_runs_start(
     graphs = Graphs(DockerError("docker exec failed (1): extract"))
     with pytest.raises(DockerError):
         setup.agent(started(setup, tmp_path, {"id": NODE}, git=FakeGit(), code_intel=graphs))
+
+
+def test_a_push_goes_out_under_its_operation_key_and_its_result_names_the_pushed_head(tmp_path: Path) -> None:
+    """REQ-RUN-015: the key is the git port's (the branch and the run's head before the fetch and rebase); the result
+    is the ref and the commit pushed; its reconcile is the port's landed check."""
+    from sdlc_policy.engine import Allow
+    from sdlc_worker.compose import Decided
+
+    git, keyed = FakeGit(), Direct()
+    decided = Decided(git, cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path), keyed)
+    assert decided.push() == "feature/x"
+    assert keyed.calls == [("push", "push:feature/x:" + "a" * 40)] and git.pushes == 1
+    assert keyed.reconciles[0]() is None and git.reconciled == 1
+
+
+def test_a_pushs_result_is_the_ref_and_sha_and_a_landed_reconcile_names_the_remote_head(tmp_path: Path) -> None:
+    from sdlc_policy.engine import Allow
+    from sdlc_worker.compose import Decided
+
+    class Landed(FakeGit):
+        def landed(self) -> str | None:
+            return "e" * 40
+
+    results: list[Any] = []
+
+    class Keep(Direct):
+        def call(self, tool: str, key: str, send: Callable[[], Any], reconcile: Callable[[], Any]) -> Any:
+            results.extend([send(), reconcile()])
+            return results[0]
+
+    decided = Decided(Landed(), cast(Any, FakeEngine(Allow())), cast(Any, None), hooks(tmp_path), Keep())
+    decided.push()
+    assert results == [
+        {"ref": "refs/heads/feature/x", "sha": "b" * 40},
+        {"ref": "refs/heads/feature/x", "sha": "e" * 40},
+    ]
+
+
+def test_the_runs_key_grant_is_its_squad_the_gateway_names_its_calls_use_and_the_containers_wall_time(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """SDD §12: the key is limited to the run's route (its step-down or pin instead, D-55, D-28), `harness/bounded`
+    for its memory extractor and web summarizer, and in the smart profile `harness/policy-classifier`; it lives the
+    container's wall time (ADR-0015 decision 7), 7200 s by default. Each name is the one its call asks the gateway."""
+    from sdlc_worker.run import Grant
+
+    repo = change()
+    choice = route_for("harness/analyst", REGISTER, spent=0.0, budget=plan(repo).get("budgetUsd"))
+    core = Identity(squad="core", profile="lite", requester="@dev", platform="payments")
+    lite = composed(repo, tmp_path, bundle, identity=core)
+    models = tuple(sorted({str(choice.route), "harness/bounded"}))
+    assert lite.grant == Grant(squad="payments/core", models=models, minutes=120)
+    smart_id = Identity(squad="core", profile="smart", requester="@dev", platform="payments")
+    smart = composed(repo, tmp_path, bundle, identity=smart_id)
+    assert "harness/policy-classifier" in smart.grant.models
+    pin = "harness/pin/claude-opus-5-5"
+    pinned = composed(repo, tmp_path, bundle, model={"alias": "harness/analyst", "pin": pin}, key_minutes=30)
+    assert pinned.grant.models == ("harness/bounded", pin) and pinned.grant.minutes == 30
+    spent(repo, 85.0)
+    economy = composed(repo, tmp_path, bundle, stepping_down())
+    assert economy.grant.models == tuple(sorted({ECONOMY, "harness/bounded"}))
+    agent = economy.agent(started(economy, tmp_path, {"id": NODE}))
+    assert agent.model.get_config()["model_id"].removeprefix("litellm_proxy/") in economy.grant.models
+
+
+def test_every_grant_compose_makes_is_minted_by_the_broker_over_the_teams_the_render_makes(
+    change: Callable[..., Path], tmp_path: Path, bundle: Bundle
+) -> None:
+    """The names join (advisor 2027-01-01): the sample platform's squads rendered with the real register and rules,
+    that teams.json loaded into the broker, and compose's grant minted through BrokerKeys, for a routed alias, a pin,
+    the smart profile and a step-down. The grant's squad is the team's alias, `<platform>/<squad>`."""
+    import threading
+
+    from ruamel.yaml import YAML
+    from sdlc_worker.broker import make_server
+    from sdlc_worker.broker_keys import BrokerKeys
+    from sdlc_worker.gateway_config import render
+    from sdlc_worker.run import KeyAsk
+    from test_broker import CREDENTIAL, Gateway, broker_for
+
+    squads = [
+        YAML(typ="safe").load(p.read_text()) for p in sorted((ROOT / "fixtures/sample-platform/squads").iterdir())
+    ]
+    teams = {"teams": render(REGISTER, RULES, squads=squads).teams}
+    server = make_server(broker_for(Gateway(), ceiling=10.0, teams=teams), "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = BrokerKeys(f"http://127.0.0.1:{server.server_address[1]}", CREDENTIAL)
+    accounts = Identity(squad="accounts", profile="lite", requester="@dev", platform="payments")
+    smart = Identity(squad="accounts", profile="smart", requester="@dev", platform="payments")
+    repo = change()
+    pin = {"alias": "harness/analyst", "pin": "harness/pin/claude-opus-5-5"}
+    grants = [
+        composed(repo, tmp_path, bundle, identity=accounts).grant,
+        composed(repo, tmp_path, bundle, identity=accounts, model=pin).grant,
+        composed(repo, tmp_path, bundle, identity=smart).grant,
+    ]
+    spent(repo, 85.0)
+    grants.append(composed(repo, tmp_path, bundle, stepping_down(), identity=accounts).grant)
+    try:
+        for grant in grants:
+            assert grant.squad == "payments/accounts"
+            ask = KeyAsk("run-1", grant.squad, grant.models, grant.mcp, 1.0, 0.0, grant.minutes, {})
+            assert client.mint(ask).startswith("sk-"), grant
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert composed(repo, tmp_path, bundle).grant.squad == ""  # no platform: no team, so the broker refuses

@@ -38,7 +38,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     entrypoint: ["python3", "-u", "/app/signer.py"]
     volumes:
-      - ./agentcore_signer.py:/app/signer.py:ro
+      - ../../docker/gateway/signer.py:/app/signer.py:ro
       - ${M01_AWS_CREDENTIALS_FILE:?}:/aws/credentials:ro
     environment:
       AGENTCORE_GATEWAY_URL: ${M01_AGENTCORE_GATEWAY_URL:?}
